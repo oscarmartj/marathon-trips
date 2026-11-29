@@ -88,6 +88,7 @@ test('a customer turns on two-step verification, signs in with it, and signs ano
 test('with two-step verification on, the privacy page asks for the code before the download and before deleting the account', async ({ browser }) => {
   test.setTimeout(120_000);
   const c = await openLink(browser);
+  await expect(c.page).toHaveURL(/\/account$/); // signed in before leaving the page
   await c.page.goto('/account/security');
   await c.page.getByRole('button', { name: 'Turn on two-step verification' }).click();
   await emailStepUp(c.page, c.email);
