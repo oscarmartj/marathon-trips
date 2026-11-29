@@ -49,7 +49,8 @@
       "cancellationPolicy": "Cancellation policy",
       "reconciliation": "Reconciliation",
       "customerMoney": "Customer money",
-      "tripResults": "Trip results"
+      "tripResults": "Trip results",
+      "account": "Your sessions"
     },
     "placeholder": "This admin page is a placeholder. Its content arrives in a later task.",
     "dashboard": {
@@ -3600,6 +3601,17 @@
         "range_too_long": "Choose two years or fewer.",
         "validation_failed": "Check the dates and currency."
       }
+    },
+    "account": {
+      "title": "Your sessions",
+      "intro": "Where you're signed in to the panel. Signing out the other sessions asks for your authenticator code.",
+      "current": "This session",
+      "device": "{browser} on {os}",
+      "signedIn": "Signed in {date}",
+      "lastSeen": "Last used {date}",
+      "signOutOthers": "Sign out of all other sessions",
+      "none": "You're not signed in anywhere else.",
+      "done": "Other sessions signed out: {count}."
     }
   }
 }

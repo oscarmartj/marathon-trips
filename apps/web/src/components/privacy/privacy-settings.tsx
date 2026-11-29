@@ -42,7 +42,8 @@ export function PrivacySettings({ initial }: { initial?: AccountPrivacyView | nu
   async function askErasure(confirm: boolean) {
     const r = await api<{ status: string }>('/account/privacy/erasure-request', { method: 'POST', body: confirm ? { confirm: true } : {} });
     if (r.status !== 200) {
-      setMessage({ text: t('account.privacy.error'), tone: 'error' });
+      // Task 10.3: with two-step verification on, erasure needs a fresh check on the security page.
+      setMessage({ text: r.body.code === 'step_up_required' ? t('account.privacy.stepUpNeeded') : t('account.privacy.error'), tone: 'error' });
       return;
     }
     if (r.body.status === 'completed') setDeleted(true);
@@ -86,6 +87,9 @@ export function PrivacySettings({ initial }: { initial?: AccountPrivacyView | nu
           <a className="btn" href="/api/account/privacy/export" download>{t('account.privacy.download.link')}</a>
         </p>
         <p className="muted">{t('account.privacy.download.limit')}</p>
+        <p className="muted">
+          {t('account.privacy.stepUpNote')} <a href="/account/security">{t('account.privacy.stepUpLink')}</a>
+        </p>
       </section>
       <section className="card stack" aria-labelledby="privacy-erase">
         <h2 id="privacy-erase">{t('account.privacy.erase.heading')}</h2>
