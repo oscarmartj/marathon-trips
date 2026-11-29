@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, ParseUUIDPipe, 
 import type { Response } from 'express';
 import {
   addPackageHotelSchema, adminPackageQuerySchema, adminRaceQuerySchema, catalogueExportBodySchema, csvImportSchema, duplicatePackageSchema, createEditionSchema, createExtraSchema, createHotelSchema, createPackageSchema, createPoolSchema, createRaceSchema, distanceSchema,
-  editionStatusChangeSchema, entryOptionSchema, raceStatusChangeSchema, roomOptionSchema, saleStatusChangeSchema, setClaimSchema, setParticipationSchema, updateDistanceSchema,
+  editionStatusChangeSchema, entryOptionSchema, raceStatusChangeSchema, roomOptionSchema, saleStatusChangeSchema, setClaimSchema, setInstantBookingSchema, setParticipationSchema, updateDistanceSchema,
   updateEditionSchema, updateExtraSchema, updateRoomOptionSchema, updateHotelSchema, updatePackageSchema, updatePoolSchema, updateRaceSchema, CLAIM_KINDS,
 } from '@mt/shared';
 import type { ClaimKind } from '@mt/shared';
@@ -118,6 +118,13 @@ export class CatalogueAdminController {
 
   @Patch('packages/:id') @RequirePermission(P.packageManage)
   updatePackage(@Param('id', uuid()) id: string, @Body(new ZodPipe(updatePackageSchema)) b: In<typeof updatePackageSchema>, @Req() req: ApiRequest) { return this.packages.update(actorOf(req), id, b); }
+
+  // Task 10.4: instant booking has its own routes (owner and step-up; plan 10.4, section 10).
+  @Get('packages/:id/instant-booking') @RequirePermission(P.packageRead)
+  getInstantBooking(@Param('id', uuid()) id: string) { return this.packages.getInstantBooking(id); }
+
+  @Put('packages/:id/instant-booking') @RequirePermission(P.packageSetInstantBooking)
+  setInstantBooking(@Param('id', uuid()) id: string, @Body(new ZodPipe(setInstantBookingSchema)) b: In<typeof setInstantBookingSchema>, @Req() req: ApiRequest) { return this.packages.setInstantBooking(actorOf(req), id, b); }
 
   @Post('packages/:id/sale-status') @HttpCode(200) @RequirePermission(P.packageSetSaleStatus)
   saleStatus(@Param('id', uuid()) id: string, @Body(new ZodPipe(saleStatusChangeSchema)) b: In<typeof saleStatusChangeSchema>, @Req() req: ApiRequest) { return this.packages.setSaleStatus(actorOf(req), id, b); }

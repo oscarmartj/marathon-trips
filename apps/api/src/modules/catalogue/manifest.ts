@@ -9,6 +9,7 @@ export const CATALOGUE_PERMISSIONS = {
   packageRead: 'catalogue.package.read',
   packageManage: 'catalogue.package.manage',
   packageSetSaleStatus: 'catalogue.package.setSaleStatus',
+  packageSetInstantBooking: 'catalogue.package.setInstantBooking',
   hotelManage: 'catalogue.hotel.manage',
   inventoryManage: 'catalogue.inventory.manage',
 } as const;
@@ -26,9 +27,11 @@ export const catalogueManifest = {
     { ...def(CATALOGUE_PERMISSIONS.packageRead, 'See packages, hotels, rooms, extras and stock levels, including drafts'), apiKeyScopable: true },
     { ...def(CATALOGUE_PERMISSIONS.packageManage, 'Create and edit packages, their hotels, rooms and extras'), apiKeyScopable: true },
     { ...def(CATALOGUE_PERMISSIONS.packageSetSaleStatus, 'Change the sale status of a package'), apiKeyScopable: true },
+    // Task 10.4: confirms bookings without review on payments the gateway confirms. Step-up, never an API key, owners only.
+    def(CATALOGUE_PERMISSIONS.packageSetInstantBooking, 'Switch instant booking on or off for a package (owners only): requests are confirmed when a payment the gateway confirms covers the deposit', true),
     { ...def(CATALOGUE_PERMISSIONS.hotelManage, 'Create and edit hotels'), apiKeyScopable: true },
     { ...def(CATALOGUE_PERMISSIONS.inventoryManage, 'Create stock pools and change their capacity and supplier confirmation'), apiKeyScopable: true },
   ] satisfies PermissionDef[],
-  publishes: ['catalogue.race.published', 'catalogue.package.sale_status_changed', 'catalogue.inventory.released'],
+  publishes: ['catalogue.race.published', 'catalogue.package.sale_status_changed', 'catalogue.package.instant_booking_changed', 'catalogue.inventory.released'],
   subscribes: [] as string[],
 } as const;

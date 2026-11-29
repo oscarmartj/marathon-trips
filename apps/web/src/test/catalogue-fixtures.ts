@@ -37,7 +37,7 @@ export const packageDetail = (over: Partial<PackageDetail> = {}): PackageDetail 
   id: '88888888-8888-4888-8888-888888888888', slug: 'classic', name: { 'en-AU': 'Classic weekend' }, saleStatus: 'open', currency: 'AUD',
   race: { slug: SLUG, name: { 'en-AU': 'Sample Marathon' }, claims: [] },
   edition: { year: 2027, startDate: '2027-05-01', dateStatus: 'confirmed', dateConfirmed: true },
-  checkInDate: '2027-04-29', checkOutDate: '2027-05-03', nights: 4, includes: {}, excludes: {}, instantBooking: false, balanceDueDate: '2027-03-01',
+  checkInDate: '2027-04-29', checkOutDate: '2027-05-03', nights: 4, includes: {}, excludes: {}, balanceDueDate: '2027-03-01',
   minTravellers: 1, maxTravellers: 4, maxExtraNightsBefore: 2, maxExtraNightsAfter: 3, participation: ['runner_with_entry', 'runner_own_entry', 'supporter'], guaranteedEntry: false,
   entries: [
     { id: 'e1', distance: { id: DIST_MARATHON, kind: 'marathon', distanceMetres: 42195, name: {} }, availability: 'available' },

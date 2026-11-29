@@ -5,7 +5,7 @@ import type { AuditActor } from '../../../platform/audit/audit.service';
 import { AppError } from '../../../platform/errors/safe-error';
 import { conflict, notFound } from '../../../platform/http/api-error';
 import { BookingCoverage, BookingTransitionHooks, readBookingForPayments } from '../../bookings';
-import type { LockedBooking } from '../../bookings';
+import type { HookedBooking, LockedBooking } from '../../bookings';
 import { allocate, coverageFacts } from './allocation';
 import type { Allocation, CoverageFacts } from './allocation';
 import { ProviderGateway } from './gateway';
@@ -15,6 +15,7 @@ import type { BookingCash } from './payable';
 type Tx = Prisma.TransactionClient;
 
 export const COVERAGE_HOOK = 'payments.coverage';
+export const LIVE_ATTEMPT_HOOK = 'payments.live_attempt_guard';
 
 /**
  * The coverage rule could not be applied where money came in (plan 3.2, section 11, point 8). The transaction is undone
@@ -51,6 +52,15 @@ export class PaymentCoverageService {
     });
     hooks.register('approve', COVERAGE_HOOK, (tx, b, ctx) => this.applyById(tx, b.id, ctx.actor), 'after');
     hooks.register('confirm', COVERAGE_HOOK, (tx, b, ctx) => this.applyById(tx, b.id, ctx.actor), 'after');
+    // Task 10.4 (plan 10.4, D5): a request whose payment attempt is live keeps its stock until the attempt ends, so the
+    // money of an instant request never arrives for a released place. Oscar's approval is not held back: it releases nothing.
+    for (const event of ['decline', 'cancel', 'expire_request'] as const) hooks.register(event, LIVE_ATTEMPT_HOOK, (tx, b) => this.refuseWhileLive(tx, b));
+  }
+
+  private async refuseWhileLive(tx: Tx, b: HookedBooking): Promise<void> {
+    if (b.from !== 'requested') return;
+    const live = await tx.payment.findUnique({ where: { liveBookingId: b.id }, select: { id: true } });
+    if (live) throw conflict('payment_attempt_in_progress', 'A payment for this booking is in progress. Try again once it has finished.');
   }
 
   /** Active items, what was collected in this environment's mode, its split and the coverage facts. */

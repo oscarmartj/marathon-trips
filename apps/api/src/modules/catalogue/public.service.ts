@@ -58,7 +58,8 @@ export function packageView(race: ViewRace, pkg: ViewPackage, customFields: Publ
     includes: localised(pkg.includes), excludes: localised(pkg.excludes),
     // Only fields staff marked visible to customers, with a value; nothing else from the stored object (task 7.5).
     customFields,
-    instantBooking: pkg.instantBooking, deposit: depositView(pkg), balanceDueDate: fromDate(pkg.balanceDueDate),
+    // Task 10.4 (plan 10.4, D11): instant booking is not advertised; the server offers it only on a request it can confirm.
+    deposit: depositView(pkg), balanceDueDate: fromDate(pkg.balanceDueDate),
     minTravellers: pkg.minTravellers, maxTravellers: pkg.maxTravellers, maxExtraNightsBefore: pkg.maxExtraNightsBefore, maxExtraNightsAfter: pkg.maxExtraNightsAfter,
     participation: pkg.participationOptions.map((o) => o.type),
     guaranteedEntry: guaranteedEntryOf(guaranteedClaim, pkg.entryOptions.map((o) => o.entryPool)),

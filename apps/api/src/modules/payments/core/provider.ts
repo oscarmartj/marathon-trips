@@ -81,6 +81,13 @@ export interface AdapterManifest {
      * by a read, linked, and never sent again).
      */
     gatewayEvents?: 'none';
+    /**
+     * Task 10.4 (plan docs/plans/10.4-instant-booking.md, section 4): the methods whose success, as the gateway reports
+     * it (a signed event or our own authenticated read), is final and captured, so a booking request may be confirmed on
+     * it without Oscar. Only card and card wallets; never with `gatewayEvents: 'none'` or deferred capture (checked by
+     * the registry). In live mode it counts only for a verified adapter. Today only the simulator declares it.
+     */
+    instantConfirmation?: readonly PaymentMethod[];
   };
 }
 

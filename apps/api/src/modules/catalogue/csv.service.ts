@@ -157,11 +157,13 @@ export class CatalogueCsvService {
         const bad: CsvIssue[] = [];
         for (const k of ['minTravellers', 'maxTravellers', 'maxExtraNightsBefore', 'maxExtraNightsAfter'] as const) if (Number.isNaN(int(c[k]))) bad.push({ column: k, code: 'invalid_value' });
         for (const k of ['instantBooking', 'autoConfirmOnDeposit'] as const) if (bool(c[k]) === null) bad.push({ column: k, code: 'invalid_value' });
+        // Task 10.4: an imported package never has instant booking; only an owner switches it on, on the package.
+        if (bool(c.instantBooking) === true) bad.push({ column: 'instantBooking', code: 'instant_booking_owner_only' });
         if (bad.length > 0) return { issues: bad };
         const parsed = createPackageSchema.safeParse({
           slug: c.slug, name: text(c.name ?? ''), checkInDate: c.checkInDate, checkOutDate: c.checkOutDate, balanceDueDate: c.balanceDueDate,
           minTravellers: int(c.minTravellers), maxTravellers: int(c.maxTravellers), maxExtraNightsBefore: int(c.maxExtraNightsBefore), maxExtraNightsAfter: int(c.maxExtraNightsAfter),
-          instantBooking: bool(c.instantBooking) ?? undefined, autoConfirmOnDeposit: bool(c.autoConfirmOnDeposit) ?? undefined,
+          autoConfirmOnDeposit: bool(c.autoConfirmOnDeposit) ?? undefined,
         });
         if (!parsed.success) return { issues: zodIssues(parsed.error, (k) => k) };
         const v = parsed.data;

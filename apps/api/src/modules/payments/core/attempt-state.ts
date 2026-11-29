@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { PaymentStatus } from '@mt/shared';
+import type { PaymentMethod, PaymentStatus } from '@mt/shared';
 import type { Prisma } from '../../../generated/prisma/client';
 import { AuditService, SYSTEM_ACTOR } from '../../../platform/audit/audit.service';
 import { TasksService } from '../../../platform/common/tasks/tasks.service';
@@ -10,13 +10,17 @@ import { AppError, safeError } from '../../../platform/errors/safe-error';
 import { conflict } from '../../../platform/http/api-error';
 import { JobsService } from '../../../platform/jobs/jobs.service';
 import { QUEUES } from '../../../platform/jobs/queues';
-import { approvalExpiryJob } from '../../bookings';
+import { BookingInstantApproval, approvalExpiryJob } from '../../bookings';
 import type { LockedBooking } from '../../bookings';
 import { CoverageFailedError, PaymentCoverageService } from './coverage.service';
 import { LedgerService } from './ledger.service';
 import type { ProviderPaymentStatus } from './provider';
 import { netCollectedSource } from './payable';
 import { InboundPaymentHooks } from './inbound-hooks';
+import { coverageFacts } from './allocation';
+import { ProviderGateway } from './gateway';
+import { instantCapable } from './instant';
+import { planItems } from './schedule';
 
 type Tx = Prisma.TransactionClient;
 
@@ -94,6 +98,10 @@ export interface LockedPayment {
   providerPaymentRef: string | null;
   providerAccountId: string;
   attemptNumber: number;
+  /** Task 10.4: started on a booking request of an instant package (no plan yet). */
+  instantRequest: boolean;
+  adapterKey: string;
+  method: PaymentMethod;
 }
 
 /**
@@ -103,7 +111,8 @@ export interface LockedPayment {
 export async function lockPayment(tx: Tx, booking: LockedBooking, paymentId: string): Promise<LockedPayment | null> {
   const rows = await tx.$queryRaw<LockedPayment[]>`
     SELECT id::text AS id, "bookingId"::text AS "bookingId", status::text AS status, version, mode::text AS mode, origin::text AS origin, "amountMinor", currency,
-           "providerPaymentRef", "providerAccountId"::text AS "providerAccountId", "attemptNumber"
+           "providerPaymentRef", "providerAccountId"::text AS "providerAccountId", "attemptNumber",
+           "instantRequest", "adapterKey", method::text AS method
     FROM payments WHERE id = ${paymentId}::uuid FOR UPDATE`;
   const p = rows[0] ?? null;
   if (p && p.bookingId !== booking.id) throw new AppError('payment_lock_order', 'A payment can only be locked after its own booking');
@@ -129,6 +138,8 @@ export class PaymentStateMachine {
     @Inject(JobsService) private readonly jobs: JobsService,
     @Inject(InboundPaymentHooks) private readonly inboundHooks: InboundPaymentHooks,
     @Inject(LedgerService) private readonly ledger: LedgerService,
+    @Inject(BookingInstantApproval) private readonly instant: BookingInstantApproval,
+    @Inject(ProviderGateway) private readonly gateway: ProviderGateway,
   ) {}
 
   /** Fills in the gateway reference once (the webhook can arrive before the gateway's answer). */
@@ -175,10 +186,16 @@ export class PaymentStateMachine {
       await tx.$executeRaw`
         UPDATE payment_links SET status = 'used', "usedAt" = clock_timestamp()
         WHERE status = 'active' AND id = (SELECT "paymentLinkId" FROM payments WHERE id = ${p.id}::uuid)`;
-      await this.checkOverpayment(tx, p, bookingReference);
+      // Task 10.4: money for a booking request of an instant package may approve it, in this transaction (plan 10.4, 5.6).
+      const instant = booking.status === 'requested' && p.instantRequest;
+      if (!instant) await this.checkOverpayment(tx, p, bookingReference);
       // The ledger posting `payment:<id>:succeeded` (task 3.3): for a transfer through the inbound hooks the ledger
       // registers, for any other payment directly.
-      await this.applyCoverage(tx, booking, p, {}, p.origin === 'inbound' ? () => this.inboundHooks.runConfirmed(tx, p) : () => this.ledger.postPaymentSucceeded(tx, booking, p).then(() => undefined));
+      const post = p.origin === 'inbound' ? () => this.inboundHooks.runConfirmed(tx, p) : () => this.ledger.postPaymentSucceeded(tx, booking, p).then(() => undefined);
+      await this.applyCoverage(tx, booking, p, {}, instant ? async () => {
+        await post();
+        await this.approveInstantly(tx, booking, p);
+      } : post);
     }
     if (to === 'voided') {
       // Money that was recorded is taken back: the entries follow, then the booking is looked at again (plan 3.4, section 4).
@@ -204,6 +221,39 @@ export class PaymentStateMachine {
       throw new CoverageFailedError(p.id, err);
     }
     await this.tasks.closeSystemIn(tx, coverageTaskRef(p.id));
+  }
+
+  /**
+   * Task 10.4 (plan docs/plans/10.4-instant-booking.md, sections 3.1 and 5.6): a payment the gateway confirmed, for a
+   * booking request of an instant package. The money is already posted (as an overpayment: a request has no plan). If
+   * the request can still be confirmed on its own and this money covers the deposit of the plan approval makes, the
+   * request is approved through the state machine: its hooks make the plan (the money follows it, plan 3.3, 12.7) and
+   * apply the coverage rule, which confirms it. Anything else waits for Oscar with a task, and the money stays an
+   * overpayment. A failure throws, which undoes the whole recording (CoverageFailedError and its task).
+   */
+  private async approveInstantly(tx: Tx, booking: LockedBooking, p: LockedPayment): Promise<void> {
+    const check = await this.instant.check(tx, booking.id, true);
+    const capable = instantCapable(this.gateway.registry.get(p.adapterKey)?.manifest, { adapterKey: p.adapterKey, mode: p.mode, status: 'active' }, p.method, this.gateway.mode);
+    let reason: string | null = check.reason ?? (capable ? null : 'method_not_instant');
+    if (!reason) {
+      const hours = await this.instant.approvalHours(tx);
+      const items = planItems({ totalMinor: booking.totalMinor, depositMinor: booking.depositMinor, balanceDueDate: booking.balanceDueDate, approvalExpiresAt: new Date(check.at.getTime() + hours * 3_600_000) });
+      const collected = await netCollectedSource.collected(tx, booking.id, p.mode);
+      if (!coverageFacts(items, collected).depositCovered) reason = 'deposit_not_covered';
+    }
+    if (reason) {
+      await this.tasks.createSystemIn(tx, {
+        title: `Payment received for request ${booking.reference}: review it`,
+        description: `A payment the gateway confirmed came in for this booking request, but the request could not be confirmed on its own (${reason}). Approve it (the payment then counts towards it) or decline it and refund the payment.`,
+        entityType: 'Booking', entityId: booking.id, sourceRef: `payments:instant_review:${p.id}`,
+      });
+      await this.outbox.publish(tx, { type: PAYMENT_EVENTS.overpaid, aggregateType: 'Payment', aggregateId: p.id, aggregateVersion: p.version, payload: { paymentId: p.id, bookingId: p.bookingId }, actorType: 'system' });
+      return;
+    }
+    await this.instant.approve(tx, booking.id, SYSTEM_ACTOR);
+    // An approval without Oscar always ends confirmed (plan 10.4, D3): anything else undoes it all.
+    const [after] = await tx.$queryRaw<Array<{ status: string }>>`SELECT status::text AS status FROM bookings WHERE id = ${booking.id}::uuid`;
+    if (after?.status !== 'confirmed' && after?.status !== 'balance_paid') throw new AppError('instant_not_confirmed', 'An instant approval did not confirm the booking');
   }
 
   /**

@@ -27,6 +27,8 @@ const def = (key: string, description: string, requiresStepUp = false): Permissi
 export const BOOKING_EVENTS = {
   requested: 'bookings.booking.requested',
   approved: 'bookings.booking.approved',
+  /** Task 10.4: the system approved a request on a payment the gateway confirmed (not Oscar's approval). */
+  approvedInstantly: 'bookings.booking.approved_instantly',
   declined: 'bookings.booking.declined',
   cancelled: 'bookings.booking.cancelled',
   expired: 'bookings.booking.expired',

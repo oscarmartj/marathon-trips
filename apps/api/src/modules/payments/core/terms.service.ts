@@ -76,7 +76,8 @@ export class TermsService {
       // Read inside the transaction, so the state and the customer are those at the moment of the insert.
       const b = await readBookingForPayments(tx, { reference });
       if (!b) throw notFound();
-      if (!PAYABLE_STATES.includes(b.status)) throw conflict('booking_not_payable', 'This booking cannot take a payment in its current state');
+      // Task 10.4: a request of an instant package can be paid (and so its terms accepted) before Oscar sees it.
+      if (!PAYABLE_STATES.includes(b.status) && !(b.status === 'requested' && b.instantBooking)) throw conflict('booking_not_payable', 'This booking cannot take a payment in its current state');
       const terms = await this.current(tx as unknown as Pick<PrismaService, 'contentPage'>);
       if (!terms) throw unavailable();
       if (terms.version !== body.version || terms.digest !== body.digest) throw conflict('terms_changed', 'The booking terms have changed since you opened this page. Read them again.');
