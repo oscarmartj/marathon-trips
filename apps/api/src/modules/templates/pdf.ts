@@ -116,7 +116,7 @@ export function buildPdf({ title, body }: PdfInput): Buffer {
     `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
-    `<< /Producer (Marathon Trips) /Title (${escapeBytes(toWinAnsi(title))}) >>`,
+    `<< /Producer (Tabiso Run) /Title (${escapeBytes(toWinAnsi(title))}) >>`,
   ];
   pages.forEach((content, i) => {
     objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${7 + i * 2} 0 R >>`);

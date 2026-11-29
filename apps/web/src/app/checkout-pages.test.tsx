@@ -99,7 +99,7 @@ describe('request page link', () => {
 });
 
 const instructions = (over: Partial<ManualInstructionsView> = {}): ManualInstructionsView => ({
-  method: 'payid_transfer', reference: 'MT-4YRAQQ', amountMinor: '100000', currency: 'AUD', payeeName: 'Marathon Trips Pty Ltd',
+  method: 'payid_transfer', reference: 'MT-4YRAQQ', amountMinor: '100000', currency: 'AUD', payeeName: 'Tabiso Run Pty Ltd',
   payId: { type: 'email', value: 'pay@example.com.au' }, bank: { bsb: '062-000', accountNumber: '12345678' }, note: 'Allow one business day.',
   expiresAt: '2026-12-01T13:59:59.000Z', ...over,
 });
@@ -107,7 +107,7 @@ const instructions = (over: Partial<ManualInstructionsView> = {}): ManualInstruc
 describe('bank transfer instructions (task 3.4)', () => {
   it('shows_the_apis_payee_amount_and_reference_untouched', () => {
     const t = text(renderToStaticMarkup(<TransferInstructions instructions={instructions()} />));
-    expect(t).toContain('Marathon Trips Pty Ltd');
+    expect(t).toContain('Tabiso Run Pty Ltd');
     expect(t).toContain('pay@example.com.au');
     expect(t).toContain('062-000');
     expect(t).toContain('12345678');

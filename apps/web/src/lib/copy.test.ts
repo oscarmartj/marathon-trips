@@ -29,10 +29,21 @@ describe('copy', () => {
     expect(offenders).toEqual([]);
   });
 
+  // American spellings that must not appear. "cancelled" is the Australian form and is allowed;
+  // "canceled" and "canceling" are the American forms and are banned.
+  const us = /\b(color|colors|center|centers|favorite|organize|organization|license|program|traveler|traveling|canceled|canceling|catalog)\b/i;
+
   it('uses Australian spelling in the catalogue', () => {
-    const us = /\b(color|colors|center|centers|favorite|organize|organization|license|program|traveler|traveling|cancelled|catalog)\b/i;
     const bad = leaves(messageCatalogue()).filter(([, v]) => us.test(v)).map(([k]) => k);
     expect(bad).toEqual([]);
+  });
+
+  it('bans the American "canceled" and allows the Australian "cancelled"', () => {
+    expect(us.test('Your booking was canceled.')).toBe(true);
+    expect(us.test('Canceling a booking')).toBe(true);
+    expect(us.test('Your booking was cancelled.')).toBe(false);
+    expect(us.test('Cancelling a booking')).toBe(false);
+    expect(us.test('Cancellation policy')).toBe(false);
   });
 
   it('has no brand name typed into the catalogue (it comes from the brand config)', () => {

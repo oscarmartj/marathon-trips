@@ -40,7 +40,7 @@ services:
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?}
       AUTH_HMAC_KEY: ${AUTH_HMAC_KEY:?}
       MAIL_MODE: ${MAIL_MODE:-catch}
-      MAIL_FROM: ${MAIL_FROM:-Marathon Trips <no-reply@example.test>}
+      MAIL_FROM: ${MAIL_FROM:-Tabiso Run <no-reply@example.test>}
       SMTP_HOST: ${SMTP_HOST:-localhost}
       SMTP_PORT: ${SMTP_PORT:-587}
       FILE_STORAGE_DIR: /data/files
