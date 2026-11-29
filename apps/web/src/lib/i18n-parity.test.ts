@@ -8,15 +8,23 @@ import { DEFAULT_LOCALE, REGISTERED_LOCALES } from './locales';
 import { messageCatalogue } from './i18n';
 
 // Task 10.5: es-ES is not a partial translation. Whatever the public site and the customer area say in en-AU, they say in
-// es-ES, in step. This file is what fails when one language gets ahead of the other. The staff panel's copy (the `admin`
-// namespace, messages/en-AU.admin.json) is outside these checks until its own task (10.6) translates it.
+// es-ES, in step. This file is what fails when one language gets ahead of the other.
+// Decision by Oscar, 2026-11-29: the staff panel stays in English only. Its copy is outside every check here (see STAFF_ONLY).
 
 type Json = { [key: string]: string | Json };
 const leaves = (node: Json, prefix = ''): Array<[string, string]> =>
   Object.entries(node).flatMap(([k, v]) => (typeof v === 'string' ? [[`${prefix}${k}`, v] as [string, string]] : leaves(v, `${prefix}${k}.`)));
 const placeholders = (text: string): string[] => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).sort();
 
-const english = new Map(leaves(enAU as Json));
+/**
+ * STAFF_ONLY: English-only by decision of Oscar. The `admin` namespace lives in messages/en-AU.admin.json (not compared at all);
+ * the staff sign-in, set-up and step-up messages share en-AU.json with the public copy, so they are excluded by prefix here.
+ * `auth.staff.rateLimited` is NOT excluded: the customer sign-in form uses it. Nothing here is translated, and `t()` shows the
+ * English for these keys if es-ES is ever asked for them.
+ */
+const STAFF_ONLY = [/^admin\./, /^auth\.enrol\./, /^auth\.stepUp\./, /^auth\.staff\.(?!rateLimited$)/];
+const forCustomers = ([key]: [string, string]) => !STAFF_ONLY.some((re) => re.test(key));
+const english = new Map(leaves(enAU as Json).filter(forCustomers));
 const spanish = new Map(leaves(esES as Json));
 
 /**
@@ -69,6 +77,10 @@ describe('es-ES has exactly the messages en-AU has', () => {
 
   it('has no key in en-AU that es-ES lacks', () => {
     expect([...english.keys()].filter((k) => !spanish.has(k))).toEqual([]);
+  });
+
+  it('has no staff-only key in es-ES (the panel is English only)', () => {
+    expect([...spanish.keys()].filter((k) => STAFF_ONLY.some((re) => re.test(k)))).toEqual([]);
   });
 
   it('has no key in es-ES that en-AU lacks', () => {
@@ -134,7 +146,7 @@ function sources(dir: string): string[] {
     return /\.tsx?$/.test(n) && !/\.test\.tsx?$/.test(n) ? [p] : [];
   });
 }
-// The staff panel is English only until task 10.6; it already reads its copy from the catalogue.
+// The staff panel is English only by decision of Oscar (2026-11-29).
 const isStaffPanel = (f: string): boolean => /(^|\/)(components\/admin|app\/admin|lib\/[\w-]*-panel|lib\/i18n-admin)/.test(relative(SRC, f));
 
 /**

@@ -317,48 +317,7 @@
   },
   "auth": {
     "staff": {
-      "signInTitle": "Acceso del personal",
-      "signInIntro": "Inicia sesión con tu correo electrónico, tu contraseña y tu aplicación de autenticación.",
-      "email": "Correo electrónico",
-      "password": "Contraseña",
-      "continue": "Continuar",
-      "codeIntro": "Introduce el código de 6 dígitos de tu aplicación de autenticación.",
-      "codeLabel": "Código de autenticación",
-      "useRecovery": "Usar un código de recuperación",
-      "useCode": "Usar el código de la aplicación de autenticación",
-      "recoveryLabel": "Código de recuperación",
-      "signIn": "Iniciar sesión",
-      "invalidCredentials": "El correo electrónico o la contraseña no son correctos.",
-      "invalidCode": "Ese código no es correcto.",
-      "rateLimited": "Demasiados intentos. Espera un momento e inténtalo de nuevo.",
-      "expired": "Este paso de inicio de sesión ha caducado. Empieza de nuevo.",
-      "error": "Algo ha ido mal. Inténtalo de nuevo."
-    },
-    "enrol": {
-      "title": "Configura tu cuenta de personal",
-      "intro": "Elige una contraseña y conecta una aplicación de autenticación. Este enlace solo se usa una vez; después deja de funcionar.",
-      "missingLink": "Este enlace de configuración no existe, ya se ha usado o ha caducado. Pide uno nuevo a un propietario.",
-      "start": "Empezar la configuración",
-      "accountFor": "Cuenta: {email}",
-      "secretLabel": "Clave de autenticación",
-      "secretHelp": "Añade esta clave a una aplicación de autenticación, o abre el enlace de abajo en tu móvil, y luego introduce el código de 6 dígitos que muestre.",
-      "openInApp": "Abrir en una aplicación de autenticación",
-      "passwordLabel": "Contraseña (al menos 12 caracteres)",
-      "codeLabel": "Código de la aplicación",
-      "finish": "Terminar la configuración",
-      "invalidCode": "Ese código no es correcto. Comprueba la hora de tu móvil e inténtalo de nuevo.",
-      "passwordTooCommon": "Esta contraseña es demasiado fácil de adivinar. Elige una más larga que no sea una contraseña habitual, el nombre de la empresa ni tu correo electrónico. Funcionan bien unas cuantas palabras sin relación entre sí.",
-      "recoveryTitle": "Tus códigos de recuperación",
-      "recoveryHelp": "Cada código sirve una sola vez si pierdes el móvil. Guárdalos en un lugar seguro: no volverán a mostrarse.",
-      "goToSignIn": "Ir al acceso del personal"
-    },
-    "stepUp": {
-      "title": "Confirma que eres tú",
-      "help": "Esta acción necesita un código nuevo de tu aplicación de autenticación.",
-      "codeLabel": "Código de autenticación",
-      "confirm": "Confirmar",
-      "cancel": "Cancelar",
-      "revoked": "Demasiados códigos incorrectos. Inicia sesión de nuevo."
+      "rateLimited": "Demasiados intentos. Espera un momento e inténtalo de nuevo."
     },
     "customer": {
       "signInTitle": "Iniciar sesión",
