@@ -196,6 +196,9 @@ export class PaymentStateMachine {
         await post();
         await this.approveInstantly(tx, booking, p);
       } : post);
+      // Plan 10.4, 5.6 step 5: once approved (it has a plan now), the usual overpayment check; a request that waits for
+      // Oscar already has its own task and event.
+      if (instant && (await this.bookingStatus(tx, booking.id)) !== 'requested') await this.checkOverpayment(tx, p, bookingReference);
     }
     if (to === 'voided') {
       // Money that was recorded is taken back: the entries follow, then the booking is looked at again (plan 3.4, section 4).
@@ -254,6 +257,11 @@ export class PaymentStateMachine {
     // An approval without Oscar always ends confirmed (plan 10.4, D3): anything else undoes it all.
     const [after] = await tx.$queryRaw<Array<{ status: string }>>`SELECT status::text AS status FROM bookings WHERE id = ${booking.id}::uuid`;
     if (after?.status !== 'confirmed' && after?.status !== 'balance_paid') throw new AppError('instant_not_confirmed', 'An instant approval did not confirm the booking');
+  }
+
+  private async bookingStatus(tx: Tx, bookingId: string): Promise<string | undefined> {
+    const [row] = await tx.$queryRaw<Array<{ status: string }>>`SELECT status::text AS status FROM bookings WHERE id = ${bookingId}::uuid`;
+    return row?.status;
   }
 
   /**

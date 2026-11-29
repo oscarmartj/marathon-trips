@@ -54,13 +54,16 @@ export class PaymentCoverageService {
     hooks.register('confirm', COVERAGE_HOOK, (tx, b, ctx) => this.applyById(tx, b.id, ctx.actor), 'after');
     // Task 10.4 (plan 10.4, D5): a request whose payment attempt is live keeps its stock until the attempt ends, so the
     // money of an instant request never arrives for a released place. Oscar's approval is not held back: it releases nothing.
-    for (const event of ['decline', 'cancel', 'expire_request'] as const) hooks.register(event, LIVE_ATTEMPT_HOOK, (tx, b) => this.refuseWhileLive(tx, b));
+    for (const event of ['decline', 'cancel', 'expire_request'] as const) hooks.register(event, LIVE_ATTEMPT_HOOK, (tx, b) => this.refuseWhileLive(tx, b, event));
   }
 
-  private async refuseWhileLive(tx: Tx, b: HookedBooking): Promise<void> {
+  private async refuseWhileLive(tx: Tx, b: HookedBooking, event: 'decline' | 'cancel' | 'expire_request'): Promise<void> {
     if (b.from !== 'requested') return;
     const live = await tx.payment.findUnique({ where: { liveBookingId: b.id }, select: { id: true } });
     if (live) throw conflict('payment_attempt_in_progress', 'A payment for this booking is in progress. Try again once it has finished.');
+    // A request that holds money (an instant payment that could not confirm it) waits for Oscar's decision: the sweep
+    // never expires it and releases its stock on its own.
+    if (event === 'expire_request' && (await bookingCash(tx, b.id, this.gateway.mode)).collectedMinor > 0n) throw conflict('request_holds_payment', 'A payment was received for this request: it waits for review.');
   }
 
   /** Active items, what was collected in this environment's mode, its split and the coverage facts. */

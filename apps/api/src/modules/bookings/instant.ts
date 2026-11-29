@@ -48,6 +48,8 @@ export function instantEligibility(f: InstantFacts, at: Date): InstantIneligibil
 export interface InstantCheck {
   reason: InstantIneligibility | null;
   at: Date;
+  /** When the request stops holding its stock (an attempt must end before it, plan review of the code, point 4). */
+  requestExpiresAt: Date;
   /** The package setting, read with the check (task 10.4, D3: always true while instant booking is on). */
   autoConfirmOnDeposit: boolean;
 }
@@ -78,7 +80,7 @@ export class BookingInstantApproval {
     const f = rows[0];
     if (!f) throw notFound('booking_not_found', 'Booking not found');
     const at = await dbNow(tx);
-    return { reason: instantEligibility(f, at), at, autoConfirmOnDeposit: f.autoConfirmOnDeposit };
+    return { reason: instantEligibility(f, at), at, requestExpiresAt: f.requestExpiresAt, autoConfirmOnDeposit: f.autoConfirmOnDeposit };
   }
 
   /**

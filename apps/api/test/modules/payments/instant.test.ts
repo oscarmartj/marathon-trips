@@ -6,8 +6,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { BookingInstantApproval } from '../../../src/modules/bookings';
 import { BookingExpiryService } from '../../../src/modules/bookings/expiry.service';
 import { CrmEmails } from '../../../src/modules/crm/emails';
+import { PaymentStateMachine } from '../../../src/modules/payments/core/attempt-state';
 import { STATE_HEADERS, TestApp, createStaff, makeApp, signInStaff } from '../../support/auth';
-import { cleanBookingEvents, requestBody } from '../../support/bookings';
+import { cleanBookingEvents, makeBookingFor, requestBody, staffCancel } from '../../support/bookings';
+import { setCustomerCancellations } from '../../support/cancellations';
 import { CATALOGUE_AND_PRICING, closeCatalogue, staffClient } from '../../support/catalogue';
 import type { Client } from '../../support/catalogue';
 import { pricedWorld } from '../../support/pricing';
@@ -159,6 +161,19 @@ describe('starting to pay a request (plan 10.4, section 5, steps 2 to 4)', () =>
     expect(await paymentsOf(r.bookingId)).toHaveLength(0);
   });
 
+  it('instant_attempt_must_end_before_the_request_expires: a request with less time left than an attempt lasts is not paid now', async () => {
+    const r = await request(await instantWorld());
+    // An attempt lasts 60 minutes by default; the request stops holding its stock in 30.
+    await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = now() + interval '30 minutes' WHERE id = $1::uuid`, r.bookingId);
+    expect((await r.c.plan(r.reference)).body).toMatchObject({ payable: false, notPayableReason: 'booking_not_payable' });
+    const res = await r.c.pay(r.reference, { method: 'card' });
+    expect([res.status, res.body.code, res.body.details?.reason ?? res.body.reason]).toEqual([409, 'instant_booking_unavailable', 'request_expired']);
+    expect(await paymentsOf(r.bookingId)).toHaveLength(0);
+    // With two hours left it can.
+    await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = now() + interval '2 hours' WHERE id = $1::uuid`, r.bookingId);
+    expect((await r.c.pay(r.reference, { method: 'card' })).status).toBe(201);
+  });
+
   it('instant_start_rejects_client_amount and instant_manual_method_never_starts', async () => {
     const r = await request(await instantWorld());
     expect((await r.c.pay(r.reference, { method: 'card', amountMinor: '1' })).status).toBe(422);
@@ -210,7 +225,14 @@ describe('the money confirms the request (plan 10.4, section 5, step 6)', () => 
     const claimsBefore = await held(r.bookingId);
     const pool = await consumed(w.roomPoolId);
     const p = await payDeposit(r);
-    expect((await collect(p.id)).outcome).toBe('processed');
+    // Plan 10.4, 5.6 step 5: once approved, the usual overpayment check runs (and finds nothing to report).
+    const check = vi.spyOn(PaymentStateMachine.prototype as unknown as { checkOverpayment: () => Promise<void> }, 'checkOverpayment');
+    try {
+      expect((await collect(p.id)).outcome).toBe('processed');
+      expect(check).toHaveBeenCalledTimes(1);
+    } finally {
+      check.mockRestore();
+    }
     const b = await booking(r.bookingId);
     expect([b.status, b.approvedInstantly, b.approvedAt !== null]).toEqual(['confirmed', true, true]);
     expect(await outboxTypes(r.bookingId)).toEqual(['bookings.booking.requested', 'bookings.booking.approved_instantly', 'bookings.booking.deposit_paid', 'bookings.booking.confirmed']);
@@ -356,8 +378,21 @@ describe('when the request cannot be confirmed on its own (plan 10.4, D4, D5, D6
     const b = await booking(r.bookingId);
     const declined = await admin.post(`/admin/bookings/${r.bookingId}/decline`, { version: b.version, reason: 'No rooms' });
     expect([declined.status, declined.body.code]).toEqual([409, 'payment_attempt_in_progress']);
-    const cancelled = await admin.post(`/admin/bookings/${r.bookingId}/cancel`, { version: b.version, reason: 'x', quoteDigest: '0'.repeat(64) });
-    expect(cancelled.status).toBe(409);
+    // The real cancellation quote, so the refusal is the live attempt's and nothing else's (staff and customer routes).
+    const byStaff = await staffCancel(admin, r.bookingId, { version: b.version, reason: 'Changed plans' });
+    expect([byStaff.status, byStaff.body.code]).toEqual([409, 'payment_attempt_in_progress']);
+    await setCustomerCancellations(t, true);
+    try {
+      const quote = await t.http().get(`/account/bookings/${r.reference}/cancellation-quote`).set('Cookie', r.c.cookie);
+      expect(quote.status).toBe(200);
+      const byCustomer = await t.http().post(`/account/bookings/${r.reference}/cancel`).set(STATE_HEADERS).set('Cookie', r.c.cookie).set('Idempotency-Key', randomUUID()).send({ quoteDigest: quote.body.quoteDigest });
+      // A customer can never cancel a request online (task 6.4: only contracted states), so the live attempt is never
+      // the reason there; the request and its stock stay as they are.
+      expect([byCustomer.status, byCustomer.body.code]).toEqual([409, 'customer_cancellation_needs_staff']);
+      expect((await booking(r.bookingId)).status).toBe('requested');
+    } finally {
+      await setCustomerCancellations(t, false);
+    }
     await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = "requestedAt" + interval '1 millisecond' WHERE id = $1::uuid`, r.bookingId);
     await t.app.get(BookingExpiryService).run();
     expect((await booking(r.bookingId)).status).toBe('requested');
@@ -414,7 +449,30 @@ describe('when the request cannot be confirmed on its own (plan 10.4, D4, D5, D6
     expect((await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).status).toBe('succeeded');
     expect(await consumed(w.roomPoolId)).toBe(pool);
     expect(await held(r.bookingId)).toEqual(claims);
-    expect((await tasksOf(`payments:late_success:${p.id}`)).length + (await tasksOf(`payments:overpaid:${p.id}`)).length).toBeGreaterThan(0);
+    expect(await tasksOf(`payments:late_success:${p.id}`)).toHaveLength(1);
+    expect(await tasksOf(`payments:overpaid:${p.id}`)).toHaveLength(1);
+    expect(await tasksOf(`payments:instant_review:${p.id}`)).toHaveLength(0);
+  });
+
+  it('instant_late_success_after_expiry_never_confirms: money after the request expired stays an overpayment, stock untouched', async () => {
+    const w = await instantWorld();
+    const r = await request(w);
+    const p = await payDeposit(r);
+    await collect(p.id, 'failed');
+    await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = "requestedAt" + interval '1 millisecond' WHERE id = $1::uuid`, r.bookingId);
+    await t.app.get(BookingExpiryService).run();
+    expect((await booking(r.bookingId)).status).toBe('expired');
+    const pool = await consumed(w.roomPoolId);
+    const claims = await held(r.bookingId);
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    await deliver(t, acc, await eventFor(t, acc, p.id, { status: 'succeeded' }));
+    const after = await booking(r.bookingId);
+    expect([after.status, after.approvedInstantly]).toEqual(['expired', false]);
+    expect((await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).status).toBe('succeeded');
+    expect(await consumed(w.roomPoolId)).toBe(pool);
+    expect(await held(r.bookingId)).toEqual(claims);
+    expect(await tasksOf(`payments:late_success:${p.id}`)).toHaveLength(1);
+    expect(await tasksOf(`payments:overpaid:${p.id}`)).toHaveLength(1);
   });
 
   it('instant_attempt_after_staff_approval_confirms_normally (and instant_success_vs_staff_approve_one_plan)', async () => {
@@ -432,6 +490,94 @@ describe('when the request cannot be confirmed on its own (plan 10.4, D4, D5, D6
     expect(['confirmed']).toContain(final.status);
     expect((await outboxTypes(r.bookingId)).filter((x) => x === 'bookings.booking.approved' || x === 'bookings.booking.approved_instantly')).toHaveLength(1);
     expect(after.approvedInstantly).toBe(approved.status !== 200);
+  });
+});
+
+describe('races (plan 10.4, section 6)', () => {
+  /** The only two ends a race may have: confirmed by the instant approval, or a request with money waiting for Oscar. */
+  async function expectAllowedEnd(r: Req, paymentId: string): Promise<'confirmed' | 'review'> {
+    const b = await booking(r.bookingId);
+    if (b.status === 'confirmed') {
+      expect(b.approvedInstantly).toBe(true);
+      return 'confirmed';
+    }
+    expect([b.status, b.approvedInstantly]).toEqual(['requested', false]);
+    expect(await tasksOf(`payments:instant_review:${paymentId}`)).toHaveLength(1);
+    return 'review';
+  }
+  const settle = async (paymentId: string) => {
+    const p = await t.prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    return eventFor(t, acc, paymentId);
+  };
+  const noServerError = (statuses: number[]) => { for (const s of statuses) expect(s).toBeLessThan(500); };
+
+  it('instant_success_vs_toggle_off_concurrent: confirmed, or a request waiting for Oscar; never a server error', async () => {
+    for (let i = 0; i < 3; i++) {
+      const w = await instantWorld();
+      const r = await request(w);
+      const p = await payDeposit(r);
+      const ev = await settle(p.id);
+      const v = (await owner.get(toggleUrl(w.pkg.id))).body.version;
+      const [off, got] = await Promise.all([owner.put(toggleUrl(w.pkg.id), { enabled: false, version: v }), deliver(t, acc, ev)]);
+      noServerError([off.status, got.status]);
+      expect([off.status, got.outcome]).toEqual([200, 'processed']);
+      await expectAllowedEnd(r, p.id);
+    }
+  });
+
+  it('instant_success_vs_decline_concurrent: the decline is refused either way and the booking is confirmed', async () => {
+    for (let i = 0; i < 3; i++) {
+      const r = await request(await instantWorld());
+      const p = await payDeposit(r);
+      const ev = await settle(p.id);
+      const b = await booking(r.bookingId);
+      const [declined, got] = await Promise.all([admin.post(`/admin/bookings/${r.bookingId}/decline`, { version: b.version, reason: 'No rooms' }), deliver(t, acc, ev)]);
+      noServerError([declined.status, got.status]);
+      expect(declined.status).toBe(409);
+      expect(['payment_attempt_in_progress', 'transition_not_allowed', 'version_conflict']).toContain(declined.body.code);
+      expect(await expectAllowedEnd(r, p.id)).toBe('confirmed');
+    }
+  });
+
+  it('instant_success_vs_request_expiry_concurrent: an expired request with money waits for Oscar, its stock held', async () => {
+    for (let i = 0; i < 3; i++) {
+      const r = await request(await instantWorld());
+      const p = await payDeposit(r);
+      const ev = await settle(p.id);
+      await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = now() + interval '50 milliseconds' WHERE id = $1::uuid`, r.bookingId);
+      await new Promise((ok) => setTimeout(ok, 60));
+      const [, got] = await Promise.all([t.app.get(BookingExpiryService).run(), deliver(t, acc, ev)]);
+      noServerError([got.status]);
+      expect(await expectAllowedEnd(r, p.id)).toBe('review');
+      // A later sweep does not expire it either: it holds money.
+      await t.app.get(BookingExpiryService).run();
+      expect((await booking(r.bookingId)).status).toBe('requested');
+      expect((await held(r.bookingId)).every((c) => c.includes(':held:'))).toBe(true);
+    }
+  });
+
+  it('request_expiry_batch_not_filled_by_live_attempts: more than 100 blocked requests do not stop a due one from expiring', async () => {
+    const w = await pricedWorld(admin);
+    const blocked: string[] = [];
+    for (let i = 0; i < 101; i++) {
+      const { bookingId } = await makeBookingFor(t, w, undefined, new Date(Date.now() - 3 * 86_400_000));
+      blocked.push(bookingId);
+    }
+    await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = "requestedAt" + interval '1 millisecond' WHERE id = ANY($1::uuid[])`, blocked);
+    await t.prisma.$executeRawUnsafe(
+      `INSERT INTO payments (id, "bookingId", currency, origin, "attemptNumber", "payerCustomerId", "providerAccountId", mode, "adapterKey", method, "amountMinor", status, "liveBookingId", "idempotencyKey", "pendingExpiresAt", "instantRequest", "updatedAt")
+       SELECT gen_random_uuid(), b.id, b.currency, 'collection', 1, b."customerId", $2::uuid, 'test', 'simulator', 'card', 100, 'created', b.id, 'booking:' || b.id || ':attempt:1', now() + interval '1 hour', true, now()
+       FROM bookings b WHERE b.id = ANY($1::uuid[])`, blocked, acc.id);
+    // Due after all of them, so it comes last in the order.
+    const { bookingId: due } = await makeBookingFor(t, w, undefined, new Date(Date.now() - 86_400_000));
+    await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = now() - interval '1 second' WHERE id = $1::uuid`, due);
+    const res = await t.app.get(BookingExpiryService).run();
+    expect(res.failed).toBe(0);
+    expect((await booking(due)).status).toBe('expired');
+    expect(await t.prisma.booking.count({ where: { id: { in: blocked }, status: 'requested' } })).toBe(101);
+    // Tidy up: the blocked attempts end, so other suites see no live attempts of these requests.
+    await t.prisma.$executeRawUnsafe(`UPDATE payments SET status = 'failed', "liveBookingId" = NULL, "failureCode" = 'test', version = version + 1 WHERE "bookingId" = ANY($1::uuid[])`, blocked);
   });
 });
 
@@ -472,6 +618,26 @@ describe('instant booking in the panel (plan 10.4, section 10)', () => {
     const r2 = await t.http().put(toggleUrl(w.pkg.id)).set(STATE_HEADERS).set('Cookie', cookie).send({ enabled: true, version: v.version });
     expect([r2.status, r2.body.code]).toEqual([403, 'step_up_required']);
     expect((await t.prisma.package.findUniqueOrThrow({ where: { id: w.pkg.id } })).instantBooking).toBe(false);
+  });
+
+  it('instant_toggle_never_through_an_api_key: the permission cannot be a scope, and a key with the package scopes is refused', async () => {
+    const flag = await t.prisma.featureFlag.findUnique({ where: { key: 'module.integrations' } });
+    await t.prisma.featureFlag.update({ where: { key: 'module.integrations' }, data: { enabled: true } });
+    try {
+      const o = await createStaff(t, { owner: true });
+      const cookie = await signInStaff(t, o);
+      const refused = await t.http().post('/admin/integrations/api-keys').set(STATE_HEADERS).set('Cookie', cookie).send({ name: 'x', scopes: ['catalogue.package.setInstantBooking'] });
+      expect(refused.status).toBe(422);
+      const key = await t.http().post('/admin/integrations/api-keys').set(STATE_HEADERS).set('Cookie', cookie).send({ name: 'x', scopes: ['catalogue.package.read', 'catalogue.package.manage'] });
+      expect(key.status).toBe(201);
+      const w = await pricedWorld(admin);
+      const v = (await owner.get(toggleUrl(w.pkg.id))).body.version;
+      const res = await t.http().put(toggleUrl(w.pkg.id)).set('Authorization', `Bearer ${key.body.token}`).send({ enabled: true, version: v });
+      expect(res.status).toBe(403);
+      expect((await t.prisma.package.findUniqueOrThrow({ where: { id: w.pkg.id } })).instantBooking).toBe(false);
+    } finally {
+      if (flag) await t.prisma.featureFlag.update({ where: { key: 'module.integrations' }, data: { enabled: flag.enabled } });
+    }
   });
 
   it('instant_toggle_audited and instant_toggle_version_conflict_409', async () => {

@@ -129,13 +129,15 @@ export class PaymentAttemptsService {
    */
   private async instantPlanView(b: BookingForPayments): Promise<PaymentPlanView | null> {
     const db = this.prisma as unknown as Tx;
-    const preview = await this.instantItems(db, b, false);
+    const minutes = await this.settings.get(PAYMENT_SETTINGS.attemptExpiryMinutes.key, PAYMENT_SETTINGS.attemptExpiryMinutes.fallback);
+    const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: { status: true, method: true, amountMinor: true, currency: true } });
+    // With an attempt live, the plan stays visible (it may be resumed) whatever time is left.
+    const preview = await this.instantItems(db, b, false, live ? 0 : minutes);
     if (!preview) return null;
     const { items } = preview;
     const collected = await netCollectedSource.collected(this.prisma, b.id, this.gateway.mode);
     const p = payable(items, collected);
     const methods = await this.routing.methods(this.prisma, { currency: b.currency, country: b.residenceCountry, amountMinor: p.next?.amountMinor ?? null, instantOnly: true });
-    const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: { status: true, method: true, amountMinor: true, currency: true } });
     if (!p.next || (methods.length === 0 && !live)) return null;
     const split = allocate(items, collected);
     const paid = new Map(split.items.map((i) => [i.sequence, i.paidMinor]));
@@ -154,10 +156,13 @@ export class PaymentAttemptsService {
    * on its own; `strict` throws 409 instant_booking_unavailable with the reason instead. With `share`, the caller holds
    * the booking's lock and the package is shared (transaction A).
    */
-  private async instantItems(db: Tx, b: BookingForPayments, strict: boolean): Promise<{ items: Array<{ kind: 'deposit' | 'balance' | 'instalment' | 'adjustment' | 'penalty'; sequence: number; amountMinor: bigint; dueDate: string }> } | null> {
+  private async instantItems(db: Tx, b: BookingForPayments, strict: boolean, attemptMinutes: number): Promise<{ items: Array<{ kind: 'deposit' | 'balance' | 'instalment' | 'adjustment' | 'penalty'; sequence: number; amountMinor: bigint; dueDate: string }> } | null> {
     const check = await this.instant.check(db, b.id, strict);
-    if (check.reason) {
-      if (strict) throw conflict('instant_booking_unavailable', 'This booking cannot be confirmed straight away. We will review your request.', { reason: check.reason });
+    // A new attempt must end before the request stops holding its stock: otherwise the money could arrive for places
+    // already released (plan 10.4, section 7).
+    const reason = check.reason ?? (check.requestExpiresAt.getTime() <= check.at.getTime() + attemptMinutes * 60_000 ? 'request_expired' : null);
+    if (reason) {
+      if (strict) throw conflict('instant_booking_unavailable', 'This booking cannot be confirmed straight away. We will review your request.', { reason });
       return null;
     }
     const hours = await this.instant.approvalHours(db);
@@ -269,7 +274,8 @@ export class PaymentAttemptsService {
         const [{ at }] = await tx.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at` as [{ at: Date }];
         // Task 10.4: a booking request of an instant package takes a payment through a method that can confirm it on its
         // own; the booking does not change here (it is approved when the gateway confirms the money, plan 10.4, D1).
-        const instant = b.status === 'requested' && b.instantBooking && !viaLink ? await this.instantItems(tx, b, true) : null;
+        const resumable = b.status === 'requested' && (await tx.payment.count({ where: { liveBookingId: b.id } })) > 0;
+        const instant = b.status === 'requested' && b.instantBooking && !viaLink ? await this.instantItems(tx, b, true, resumable ? 0 : expiryMinutes) : null;
         if (!instant) this.assertPayable(b, at);
         // A booking under review after money went out takes no new payment until Oscar closes the task (plan 3.3, 12.3).
         if (await bookingUnderPaymentReview(tx, b.id, this.gateway.mode)) throw underReview();

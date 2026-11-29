@@ -47,8 +47,11 @@ export class BookingExpiryService implements OnApplicationBootstrap {
 
   async run(limit = 100): Promise<{ expired: number; failed: number; approvalsExpired: number; approvalsBlocked: number }> {
     const due = await this.prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM bookings WHERE status = 'requested' AND "requestExpiresAt" <= clock_timestamp()
-      ORDER BY "requestExpiresAt", id LIMIT ${limit}`;
+      SELECT b.id FROM bookings b WHERE b.status = 'requested' AND b."requestExpiresAt" <= clock_timestamp()
+        -- Task 10.4: a request whose payment attempt is live is refused by payments' hook; leaving it out keeps it from
+        -- filling the batch. A request holding money is refused too, so the batch is larger than that can fill.
+        AND NOT EXISTS (SELECT 1 FROM payments p WHERE p."liveBookingId" = b.id)
+      ORDER BY b."requestExpiresAt", b.id LIMIT ${limit * 5}`;
     let expired = 0;
     let failed = 0;
     for (const { id } of due) {
