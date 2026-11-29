@@ -202,7 +202,8 @@ test('customer_area_and_payment_link', async ({ page, browser }) => {
   // The fragment is cleared from the address bar once read.
   await expect(pay).toHaveURL(/\/pay$/);
   await expect(pay.getByText(reference)).toBeVisible();
-  await expect(pay.getByText('Ada')).toHaveCount(0);
+  const adaMatches = await pay.getByText('Ada').evaluateAll((els) => els.map((e) => e.outerHTML.slice(0, 400)));
+  expect(adaMatches, `DIAG reference=${reference} run=${run} body=${(await pay.locator('body').innerText()).slice(0, 1500)}`).toEqual([]);
   await expect(pay.locator('input[type="text"], input[type="number"], input[type="tel"]')).toHaveCount(0);
   await expect(pay.getByRole('radio', { name: 'Credit or debit card' })).toBeChecked();
   await pay.getByRole('button', { name: 'Pay now' }).click();
