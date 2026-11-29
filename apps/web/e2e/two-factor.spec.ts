@@ -51,6 +51,8 @@ async function emailStepUp(page: Page, email: string) {
 }
 
 test('a customer turns on two-step verification, signs in with it, and signs another device out', async ({ browser }) => {
+  // Three authenticator codes, each for a later 30-second step than the last: the third may wait for the clock.
+  test.setTimeout(120_000);
   const first = await openLink(browser);
   await expect(first.page).toHaveURL(/\/account$/);
   await first.page.getByRole('link', { name: 'Security and sign-in' }).click();
