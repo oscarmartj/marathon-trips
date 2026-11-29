@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AUTOMATION_ACTION_TYPES, AUTOMATION_EVENT_TYPES, AUTOMATION_REASON_CODES, AUTOMATION_STEP_CODES, AUTOMATION_STEP_STATUSES, automationRuleDefinitionSchema } from '@mt/shared';
-import { blankAction, bodyFromForm, codeKey, emptyForm, factsFor, formFromRule, operatorsFor, reasonKey, stepKey, valuesFor } from './automations-panel';
+import { blankAction, bodyFromForm, codeKey, emailsCustomers, emptyForm, enableBody, factsFor, formFromRule, initialServiceAck, operatorsFor, reasonKey, stepKey, valuesFor } from './automations-panel';
 import type { RuleView } from './automations-panel';
 import { t } from './i18n';
 
@@ -63,5 +63,30 @@ describe('automation copy', () => {
     for (const s of AUTOMATION_STEP_STATUSES) expect(t(stepKey({ index: 0, action: 'create_task', status: s }))).toBeTruthy();
     for (const r of AUTOMATION_REASON_CODES) expect(t(reasonKey(r))).toBeTruthy();
     for (const c of AUTOMATION_STEP_CODES) expect(t(codeKey(c))).toBeTruthy();
+  });
+});
+
+describe('service message acknowledgement (task 10.2)', () => {
+  const notice = { type: 'send_email', template: 'customer_notice_1' } as const;
+  const staff = { type: 'send_email', template: 'staff_notice' } as const;
+  const task = { type: 'create_task', title: 'Call' } as const;
+
+  it('only a rule with a customer email shows and sends the acknowledgement', () => {
+    expect(emailsCustomers([task, notice])).toBe(true);
+    expect(emailsCustomers([task, staff])).toBe(false);
+    expect(emailsCustomers([])).toBe(false);
+    expect(enableBody({ version: 3, actions: [task, staff] }, true, true)).toEqual({ version: 3, testMode: true });
+  });
+
+  it('sends false when unticked (which removes it) and true when ticked', () => {
+    expect(enableBody({ version: 3, actions: [notice] }, false, false)).toEqual({ version: 3, testMode: false, serviceMessageAck: false });
+    expect(enableBody({ version: 3, actions: [notice] }, false, true)).toEqual({ version: 3, testMode: false, serviceMessageAck: true });
+  });
+
+  it('starts ticked only for a rule that is on and already acknowledged', () => {
+    expect(initialServiceAck({ enabled: false, serviceNoticeAckAt: '2026-11-29T00:00:00Z' })).toBe(false);
+    expect(initialServiceAck({ enabled: true, serviceNoticeAckAt: null })).toBe(false);
+    expect(initialServiceAck({ enabled: true })).toBe(false);
+    expect(initialServiceAck({ enabled: true, serviceNoticeAckAt: '2026-11-29T00:00:00Z' })).toBe(true);
   });
 });
