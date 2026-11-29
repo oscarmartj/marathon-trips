@@ -275,7 +275,8 @@ describe('transitions through the API', () => {
 
   it('instant_booking_without_routable_method_stays_requested: no payment method exists before 3.1', async () => {
     const iw = await pricedWorld(admin);
-    await t.prisma.$executeRawUnsafe(`UPDATE packages SET "instantBooking" = true WHERE id = $1::uuid`, iw.pkg.id);
+    // Task 10.4: instant booking is set with who and when (CHECK packages_instant_booking_owner); a request still waits.
+    await t.prisma.$executeRawUnsafe(`UPDATE packages SET "instantBooking" = true, "instantBookingChangedAt" = now(), "instantBookingChangedById" = gen_random_uuid() WHERE id = $1::uuid`, iw.pkg.id);
     const c = await customerClient(t);
     const res = await c.request(requestBody(iw));
     expect([res.status, res.body.status]).toEqual([201, 'requested']);

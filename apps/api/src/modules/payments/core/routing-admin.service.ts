@@ -155,6 +155,16 @@ export class RoutingRulesAdminService {
   }
 
   /** Routing warnings for the panel (plan 5, 8 and 15.4, 15.5): codes and ids only. */
+  /**
+   * Task 10.4 (plan 10.4, section 10): the methods that can confirm a booking request on their own, per sales country,
+   * for the panel's instant booking warning. Health ignored, no amount (as coverage).
+   */
+  async instantConfirmation(): Promise<{ currency: string; methods: Array<{ method: string; country: string }> }> {
+    const countries = await this.coverage.salesCountries();
+    const methods = await this.prisma.$transaction((tx) => this.routing.coverage(tx, { countries, currency: COVERAGE_CURRENCY, instantOnly: true }));
+    return { currency: COVERAGE_CURRENCY, methods };
+  }
+
   async warnings(): Promise<{ items: RoutingWarning[] }> {
     const out: RoutingWarning[] = [];
     const countries = await this.coverage.salesCountries();

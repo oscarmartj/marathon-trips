@@ -63,15 +63,18 @@ export class BookingInstantApproval {
 
   /** The check, in the caller's transaction; `share` locks the package (the caller must hold the booking). */
   async check(tx: Tx, bookingId: string, share: boolean): Promise<InstantCheck> {
-    const rows = await tx.$queryRawUnsafe<Array<Omit<InstantFacts, 'claimsNotHeld'> & { claimsNotHeld: number; autoConfirmOnDeposit: boolean }>>(
-      `SELECT b.status::text AS status, (b.kind = 'catalogue') AS "fromCatalogue",
-              p."instantBooking", p."deletedAt" IS NOT NULL AS "packageDeleted", p."saleStatus"::text AS "saleStatus", p."autoConfirmOnDeposit",
-              b."requestExpiresAt", to_char(b."departureDate", 'YYYY-MM-DD') AS "departureDate", b."totalMinor", b."depositMinor",
-              (SELECT count(*)::int FROM inventory_claims c WHERE c."bookingId" = b.id AND c.status <> 'held') AS "claimsNotHeld"
-         FROM bookings b JOIN packages p ON p.id = b."packageId"
-        WHERE b.id = $1::uuid ${share ? 'FOR SHARE OF p' : ''}`,
-      bookingId,
-    );
+    type Row = Omit<InstantFacts, 'claimsNotHeld'> & { claimsNotHeld: number; autoConfirmOnDeposit: boolean };
+    const rows = share
+      ? await tx.$queryRaw<Row[]>`
+          SELECT b.status::text AS status, (b.kind = 'catalogue') AS "fromCatalogue", p."instantBooking", p."deletedAt" IS NOT NULL AS "packageDeleted",
+                 p."saleStatus"::text AS "saleStatus", p."autoConfirmOnDeposit", b."requestExpiresAt", to_char(b."departureDate", 'YYYY-MM-DD') AS "departureDate",
+                 b."totalMinor", b."depositMinor", (SELECT count(*)::int FROM inventory_claims c WHERE c."bookingId" = b.id AND c.status <> 'held') AS "claimsNotHeld"
+            FROM bookings b JOIN packages p ON p.id = b."packageId" WHERE b.id = ${bookingId}::uuid FOR SHARE OF p`
+      : await tx.$queryRaw<Row[]>`
+          SELECT b.status::text AS status, (b.kind = 'catalogue') AS "fromCatalogue", p."instantBooking", p."deletedAt" IS NOT NULL AS "packageDeleted",
+                 p."saleStatus"::text AS "saleStatus", p."autoConfirmOnDeposit", b."requestExpiresAt", to_char(b."departureDate", 'YYYY-MM-DD') AS "departureDate",
+                 b."totalMinor", b."depositMinor", (SELECT count(*)::int FROM inventory_claims c WHERE c."bookingId" = b.id AND c.status <> 'held') AS "claimsNotHeld"
+            FROM bookings b JOIN packages p ON p.id = b."packageId" WHERE b.id = ${bookingId}::uuid`;
     const f = rows[0];
     if (!f) throw notFound('booking_not_found', 'Booking not found');
     const at = await dbNow(tx);
