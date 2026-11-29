@@ -6,10 +6,14 @@ import { CancelForm } from '@/components/account/cancel-form';
 import { apiBase } from '@/lib/api-proxy';
 import { isBookingReference } from '@/lib/checkout';
 import { t } from '@/lib/i18n';
+import { localeFromParams } from '@/lib/locale-server';
 
-type Props = { params: Promise<{ reference: string }> };
+type Props = { params: Promise<{ reference: string; locale?: string }> };
 
-export const metadata: Metadata = { title: t('cancellation.page.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+export async function generateMetadata({ params }: { params?: Promise<{ locale?: string }> }): Promise<Metadata> {
+  await localeFromParams(params);
+  return { title: t('cancellation.page.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+}
 
 async function load(reference: string): Promise<CancellationQuoteView | null> {
   if (!isBookingReference(reference)) return null;
@@ -25,6 +29,7 @@ async function load(reference: string): Promise<CancellationQuoteView | null> {
 
 /** A customer's cancellation (task 6.4): the API's quote first, then one confirmation. "Not found" for anyone else's booking. */
 export default async function Page({ params }: Props) {
+  await localeFromParams(params);
   const reference = (await params).reference;
   const quote = await load(reference);
   if (!quote) {

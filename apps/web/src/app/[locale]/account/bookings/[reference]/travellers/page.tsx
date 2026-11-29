@@ -7,10 +7,14 @@ import { TravellerForms } from '@/components/account/traveller-forms';
 import { apiBase } from '@/lib/api-proxy';
 import { isBookingReference } from '@/lib/checkout';
 import { t, lp } from '@/lib/i18n';
+import { localeFromParams } from '@/lib/locale-server';
 
-type Props = { params: Promise<{ reference: string }> };
+type Props = { params: Promise<{ reference: string; locale?: string }> };
 
-export const metadata: Metadata = { title: t('account.travellers.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+export async function generateMetadata({ params }: { params?: Promise<{ locale?: string }> }): Promise<Metadata> {
+  await localeFromParams(params);
+  return { title: t('account.travellers.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+}
 
 /** The places of one of the customer's bookings, read with their session; anything else (unknown, someone else's, signed out) is null. */
 async function load(reference: string): Promise<BookingTravellersView | null> {
@@ -26,6 +30,7 @@ async function load(reference: string): Promise<BookingTravellersView | null> {
 }
 
 export default async function Page({ params }: Props) {
+  await localeFromParams(params);
   const { reference } = await params;
   const view = await load(reference);
   if (view) {

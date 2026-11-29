@@ -9,10 +9,14 @@ import { apiBase } from '@/lib/api-proxy';
 import { isBookingReference } from '@/lib/checkout';
 import { changeFormProps, packageFor } from '@/lib/account-changes';
 import { t, lp } from '@/lib/i18n';
+import { localeFromParams } from '@/lib/locale-server';
 
-type Props = { params: Promise<{ reference: string }> };
+type Props = { params: Promise<{ reference: string; locale?: string }> };
 
-export const metadata: Metadata = { title: t('amendments.pageTitle'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+export async function generateMetadata({ params }: { params?: Promise<{ locale?: string }> }): Promise<Metadata> {
+  await localeFromParams(params);
+  return { title: t('amendments.pageTitle'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+}
 
 async function load(reference: string): Promise<AccountBookingDetail | null> {
   if (!isBookingReference(reference)) return null;
@@ -28,6 +32,7 @@ async function load(reference: string): Promise<AccountBookingDetail | null> {
 
 /** A customer's change of nights and extras (task 6.3). The same page as "not found" for anyone else's booking. */
 export default async function Page({ params }: Props) {
+  await localeFromParams(params);
   const reference = (await params).reference;
   const view = await load(reference);
   if (!view) {

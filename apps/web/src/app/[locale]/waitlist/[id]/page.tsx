@@ -5,10 +5,14 @@ import { PageHeader } from '@/components/page-header';
 import { WaitlistOfferView, type WaitlistEntryView } from '@/components/booking/waitlist-offer-view';
 import { apiBase } from '@/lib/api-proxy';
 import { t, lp } from '@/lib/i18n';
+import { localeFromParams } from '@/lib/locale-server';
 
-type Props = { params: Promise<{ id: string }> };
+type Props = { params: Promise<{ id: string; locale?: string }> };
 
-export const metadata: Metadata = { title: t('waitlist.offer.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+export async function generateMetadata({ params }: { params?: Promise<{ locale?: string }> }): Promise<Metadata> {
+  await localeFromParams(params);
+  return { title: t('waitlist.offer.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -26,6 +30,7 @@ async function load(id: string): Promise<WaitlistEntryView | null> {
 }
 
 export default async function Page({ params }: Props) {
+  await localeFromParams(params);
   const view = await load((await params).id);
   if (view) return <WaitlistOfferView view={view} />;
   return (

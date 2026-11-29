@@ -9,10 +9,14 @@ import { apiBase } from '@/lib/api-proxy';
 import { isBookingReference } from '@/lib/checkout';
 import type { AccountReceipt } from '@/lib/account';
 import { t, lp } from '@/lib/i18n';
+import { localeFromParams } from '@/lib/locale-server';
 
-type Props = { params: Promise<{ reference: string }> };
+type Props = { params: Promise<{ reference: string; locale?: string }> };
 
-export const metadata: Metadata = { title: t('account.detail.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+export async function generateMetadata({ params }: { params?: Promise<{ locale?: string }> }): Promise<Metadata> {
+  await localeFromParams(params);
+  return { title: t('account.detail.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+}
 
 /** One of the customer's bookings, read with their session; anything else (unknown, someone else's, signed out) is null. */
 async function load(reference: string): Promise<AccountBookingDetail | null> {
@@ -50,6 +54,7 @@ async function loadReceipts(reference: string): Promise<AccountReceipt[] | null>
 }
 
 export default async function Page({ params }: Props) {
+  await localeFromParams(params);
   const reference = (await params).reference;
   const view = await load(reference);
   if (view) {

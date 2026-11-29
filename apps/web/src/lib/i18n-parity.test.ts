@@ -206,3 +206,14 @@ describe('no fixed text in the code', () => {
     expect(fixedText('probe.tsx', 'export const ok = <p className="card stack">{t("home.title")}</p>; const u = `/races/${1}/build?x=${2}`;')).toEqual([]);
   });
 });
+
+describe('every page sets its language', () => {
+  // Layouts and pages render separately, so a page that does not call `localeFromParams` renders in English on /es-ES while
+  // its client components hydrate in Spanish. This fails for any page under src/app/[locale] that forgets.
+  it('has localeFromParams (or setRequestLocale) in every page.tsx under [locale]', () => {
+    const dir = join(SRC, 'app', '[locale]');
+    const walk = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : n === 'page.tsx' ? [join(d, n)] : []));
+    const missing = walk(dir).filter((f) => !/localeFromParams|setRequestLocale/.test(readFileSync(f, 'utf8'))).map((f) => relative(SRC, f));
+    expect(missing).toEqual([]);
+  });
+});

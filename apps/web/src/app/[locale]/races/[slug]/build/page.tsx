@@ -8,13 +8,15 @@ import { parseBuilderParams } from '@/lib/builder';
 import { getPackage, localisedText } from '@/lib/catalogue';
 import { formatDate } from '@/lib/catalogue-format';
 import { t, lp } from '@/lib/i18n';
+import { localeFromParams } from '@/lib/locale-server';
 
-type Props = { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
+type Props = { params: Promise<{ slug: string; locale?: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 const one = (v: string | string[] | undefined): string => (Array.isArray(v) ? v[0] : v) ?? '';
 
 /** The package named by the address (`?edition=2027&package=classic`), or null if the address does not name a real one. */
 async function load({ params, searchParams }: Props) {
+  await localeFromParams(params);
   const [{ slug }, sp] = await Promise.all([params, searchParams]);
   const year = Number(one(sp.edition));
   const packageSlug = one(sp.package);

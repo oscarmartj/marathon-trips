@@ -64,3 +64,15 @@ describe('the customer area in es-ES', () => {
     expect(t).not.toMatch(/Your payment plan|Payment method|Pay now/);
   });
 });
+
+describe('customer pages take their language from the address', () => {
+  it('renders the sign-in page and its title in Spanish for /es-ES, and in English otherwise', async () => {
+    const { default: SignIn } = await import('./[locale]/account/sign-in/page');
+    const { generateMetadata } = await import('./[locale]/account/privacy/page');
+    setRequestLocale('en-AU');
+    const es = renderToStaticMarkup(await SignIn({ params: Promise.resolve({ locale: 'es-ES' }) }));
+    expect(es).toContain('<h1>Iniciar sesión</h1>');
+    expect(((await generateMetadata({ params: Promise.resolve({ locale: 'es-ES' }) })).title as string)).toBe('Privacidad y comunicaciones');
+    expect(renderToStaticMarkup(await SignIn({ params: Promise.resolve({ locale: 'en-AU' }) }))).toContain('<h1>Sign in</h1>');
+  });
+});

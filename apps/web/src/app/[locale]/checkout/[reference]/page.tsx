@@ -7,10 +7,14 @@ import { CheckoutForm } from '@/components/checkout/checkout-form';
 import { apiBase } from '@/lib/api-proxy';
 import { isBookingReference, notPayableKey } from '@/lib/checkout';
 import { t, lp } from '@/lib/i18n';
+import { localeFromParams } from '@/lib/locale-server';
 
-type Props = { params: Promise<{ reference: string }> };
+type Props = { params: Promise<{ reference: string; locale?: string }> };
 
-export const metadata: Metadata = { title: t('checkout.bookingTitle'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+export async function generateMetadata({ params }: { params?: Promise<{ locale?: string }> }): Promise<Metadata> {
+  await localeFromParams(params);
+  return { title: t('checkout.bookingTitle'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+}
 
 type Loaded = { kind: 'ok'; plan: PaymentPlanView; terms: CheckoutTermsView } | { kind: 'signedOut' } | { kind: 'notPayable'; reason: string | undefined } | { kind: 'termsUnavailable' };
 
@@ -35,6 +39,7 @@ async function load(reference: string): Promise<Loaded> {
 }
 
 export default async function Page({ params }: Props) {
+  await localeFromParams(params);
   const { reference } = await params;
   const loaded = await load(reference);
   if (loaded.kind === 'ok') {

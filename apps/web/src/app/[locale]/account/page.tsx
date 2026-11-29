@@ -7,8 +7,12 @@ import { AccountSummary } from '@/components/auth/account-summary';
 import { AccountBookings } from '@/components/account/account-bookings';
 import { apiBase } from '@/lib/api-proxy';
 import { t, lp } from '@/lib/i18n';
+import { localeFromParams } from '@/lib/locale-server';
 
-export const metadata: Metadata = { title: t('account.title'), robots: { index: false, follow: false } };
+export async function generateMetadata({ params }: { params?: Promise<{ locale?: string }> }): Promise<Metadata> {
+  await localeFromParams(params);
+  return { title: t('account.title'), robots: { index: false, follow: false } };
+}
 
 /** The signed-in customer's bookings, read with their session; null when signed out or the API is not answering. */
 async function load(): Promise<{ items: AccountBookingItem[] } | null> {
