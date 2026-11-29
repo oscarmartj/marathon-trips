@@ -2264,6 +2264,7 @@
     },
     "crm": {
       "errors": {
+        "payment_attempt_in_progress": "The customer is paying for this request right now. Try again once the payment has finished (usually within the hour).",
         "version_conflict": "Someone else changed this. Reload the page and try again.",
         "transition_not_allowed": "That is not possible in the current state.",
         "customer_exists": "A customer with this email address already exists.",
