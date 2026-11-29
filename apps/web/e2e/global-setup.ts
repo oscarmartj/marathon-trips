@@ -49,4 +49,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_30 = create();
   // Supplier payments, recorded and voided in the panel (supplier-payments.spec.ts, task 6.2): an owner.
   process.env.E2E_STAFF_31 = create();
+  // Two-step verification and session lists (two-factor.spec.ts, task 10.3): an owner.
+  process.env.E2E_STAFF_32 = create();
 }
