@@ -91,7 +91,7 @@ export class PaymentAttemptsService {
   async planView(reference: string): Promise<PaymentPlanView> {
     const b = await readBookingForPayments(this.prisma, { reference });
     if (!b) throw notFound();
-    if (b.status === 'requested') {
+    if (b.status === 'requested' && b.instantBooking) {
       const view = await this.instantPlanView(b);
       if (view) return view;
     }
@@ -269,7 +269,7 @@ export class PaymentAttemptsService {
         const [{ at }] = await tx.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at` as [{ at: Date }];
         // Task 10.4: a booking request of an instant package takes a payment through a method that can confirm it on its
         // own; the booking does not change here (it is approved when the gateway confirms the money, plan 10.4, D1).
-        const instant = b.status === 'requested' && !viaLink ? await this.instantItems(tx, b, true) : null;
+        const instant = b.status === 'requested' && b.instantBooking && !viaLink ? await this.instantItems(tx, b, true) : null;
         if (!instant) this.assertPayable(b, at);
         // A booking under review after money went out takes no new payment until Oscar closes the task (plan 3.3, 12.3).
         if (await bookingUnderPaymentReview(tx, b.id, this.gateway.mode)) throw underReview();

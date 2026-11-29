@@ -1,0 +1,526 @@
+// Task 10.4: instant booking through HTTP, the simulator and a real PostgreSQL (plan docs/plans/10.4-instant-booking.md).
+// A request of an instant package stays a request until a payment the gateway confirms covers the deposit; then, in the
+// transaction that records it, instant_approve → deposit_covered → auto_confirm. Failure paths first.
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BookingInstantApproval } from '../../../src/modules/bookings';
+import { BookingExpiryService } from '../../../src/modules/bookings/expiry.service';
+import { CrmEmails } from '../../../src/modules/crm/emails';
+import { STATE_HEADERS, TestApp, createStaff, makeApp, signInStaff } from '../../support/auth';
+import { cleanBookingEvents, requestBody } from '../../support/bookings';
+import { CATALOGUE_AND_PRICING, closeCatalogue, staffClient } from '../../support/catalogue';
+import type { Client } from '../../support/catalogue';
+import { pricedWorld } from '../../support/pricing';
+import type { PricedWorld } from '../../support/pricing';
+import {
+  PayingCustomer, SimAccount, acceptCurrentTerms, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, paymentsStaff, resetGatewayHealth, sendWebhook, sim,
+  simulatorAccount,
+} from '../../support/payments';
+
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
+
+let t: TestApp;
+let admin: Client;
+let owner: Client & { userId: string };
+let acc: SimAccount;
+
+beforeAll(async () => {
+  t = await makeApp();
+  admin = await paymentsStaff(t);
+  const o = await createStaff(t, { owner: true });
+  const cookie = await signInStaff(t, o);
+  owner = {
+    userId: o.id,
+    get: (path: string) => t.http().get(path).set('Cookie', cookie),
+    post: (path: string, body: object = {}) => t.http().post(path).set(STATE_HEADERS).set('Cookie', cookie).send(body),
+    patch: (path: string, body: object) => t.http().patch(path).set(STATE_HEADERS).set('Cookie', cookie).send(body),
+    put: (path: string, body: object) => t.http().put(path).set(STATE_HEADERS).set('Cookie', cookie).send(body),
+    delete: (path: string) => t.http().delete(path).set(STATE_HEADERS).set('Cookie', cookie),
+  };
+  acc = await simulatorAccount(t);
+  await onlyAccount(t, acc.id);
+});
+beforeEach(async () => {
+  await resetGatewayHealth(t);
+});
+afterAll(async () => {
+  await cleanPayments(t);
+  await cleanBookingEvents(t);
+  await closeCatalogue(t);
+});
+
+const toggleUrl = (packageId: string) => `/admin/catalogue/packages/${packageId}/instant-booking`;
+
+/** The owner switches instant booking on or off through its route (step-up: signed in with TOTP just now). */
+async function setInstant(packageId: string, enabled: boolean): Promise<void> {
+  const cur = await owner.get(toggleUrl(packageId));
+  const res = await owner.put(toggleUrl(packageId), { enabled, version: cur.body.version });
+  if (res.status !== 200) throw new Error(`toggle failed: ${res.status} ${JSON.stringify(res.body)}`);
+}
+
+async function instantWorld(): Promise<PricedWorld> {
+  const w = await pricedWorld(admin);
+  await setInstant(w.pkg.id, true);
+  return w;
+}
+
+interface Req {
+  c: PayingCustomer;
+  reference: string;
+  bookingId: string;
+}
+
+/** A fresh customer's request on `w`, with the terms accepted. */
+async function request(w: PricedWorld, opts: { acceptTerms?: boolean } = {}): Promise<Req> {
+  const c = await payingCustomer(t);
+  const res = await c.request(requestBody(w));
+  if (res.status !== 201) throw new Error(`request failed: ${res.status} ${JSON.stringify(res.body)}`);
+  const reference = res.body.reference as string;
+  if (opts.acceptTerms !== false) await acceptCurrentTerms(t, c, reference);
+  const b = await t.prisma.booking.findUniqueOrThrow({ where: { reference } });
+  return { c, reference, bookingId: b.id };
+}
+
+const booking = (id: string) => t.prisma.booking.findUniqueOrThrow({ where: { id } });
+const paymentsOf = (bookingId: string) => t.prisma.payment.findMany({ where: { bookingId }, orderBy: { attemptNumber: 'asc' } });
+const lastPayment = async (bookingId: string) => (await paymentsOf(bookingId)).at(-1)!;
+const held = async (bookingId: string) => (await t.prisma.inventoryClaim.findMany({ where: { bookingId }, select: { status: true, quantity: true, poolId: true } })).map((c) => `${c.poolId}:${c.status}:${c.quantity}`).sort();
+const consumed = async (poolId: string) => (await t.prisma.inventoryPool.findUniqueOrThrow({ where: { id: poolId } })).consumed;
+const outboxTypes = async (bookingId: string) => (await t.prisma.outboxEvent.findMany({ where: { aggregateId: bookingId, type: { startsWith: 'bookings.booking.' } }, orderBy: [{ occurredAt: 'asc' }, { aggregateVersion: 'asc' }], select: { type: true } })).map((e) => e.type);
+const tasksOf = (sourcePrefix: string) => t.prisma.task.findMany({ where: { sourceRef: { startsWith: sourcePrefix } }, select: { title: true, sourceRef: true, status: true } });
+
+/** Starts the deposit payment by card and collects it at the simulator; returns the payment row. */
+async function payDeposit(r: Req, body: object = { method: 'card' }) {
+  const res = await r.c.pay(r.reference, body);
+  if (res.status !== 201) throw new Error(`pay failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return lastPayment(r.bookingId);
+}
+async function collect(paymentId: string, status: 'succeeded' | 'failed' = 'succeeded') {
+  const p = await t.prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
+  sim.settle(acc.id, p.providerPaymentRef!, status);
+  return deliver(t, acc, await eventFor(t, acc, paymentId, { status }));
+}
+
+describe('starting to pay a request (plan 10.4, section 5, steps 2 to 4)', () => {
+  it('instant_plan_view: an instant request is payable with the plan approval would make; a plain one is not', async () => {
+    const w = await instantWorld();
+    const r = await request(w);
+    const plan = await r.c.plan(r.reference);
+    expect(plan.status).toBe(200);
+    const b = await booking(r.bookingId);
+    expect(plan.body).toMatchObject({ payable: true, instant: true, depositDueBy: null, manualIntent: null, liveAttempt: null, collectedMinor: '0' });
+    expect(plan.body.items.map((i: { kind: string; amountMinor: string }) => [i.kind, i.amountMinor])).toEqual([['deposit', b.depositMinor.toString()], ['balance', (b.totalMinor - b.depositMinor).toString()]]);
+    expect(plan.body.nextPayable).toEqual({ sequence: 1, amountMinor: b.depositMinor.toString() });
+    expect(plan.body.methods.length).toBeGreaterThan(0);
+    for (const m of plan.body.methods as string[]) expect(['card', 'apple_pay', 'google_pay']).toContain(m);
+
+    const plain = await request(await pricedWorld(admin), { acceptTerms: false });
+    expect((await plain.c.plan(plain.reference)).body).toMatchObject({ payable: false, notPayableReason: 'booking_not_payable', items: [] });
+  });
+
+  it('instant_plan_view_not_eligible_is_not_payable: with no method that can confirm on its own, the request just waits', async () => {
+    const w = await instantWorld();
+    const r = await request(w);
+    await onlyAccount(t, null);
+    try {
+      expect((await r.c.plan(r.reference)).body).toMatchObject({ payable: false, notPayableReason: 'booking_not_payable' });
+      const res = await r.c.pay(r.reference, { method: 'card' });
+      expect([res.status, res.body.code]).toEqual([409, 'no_payment_method_available']);
+      expect(await paymentsOf(r.bookingId)).toHaveLength(0);
+    } finally {
+      await t.prisma.providerAccount.update({ where: { id: acc.id }, data: { status: 'active' } });
+    }
+  });
+
+  it('instant_start_requires_terms', async () => {
+    const r = await request(await instantWorld(), { acceptTerms: false });
+    const res = await r.c.pay(r.reference, { method: 'card' });
+    expect([res.status, res.body.code]).toEqual([409, 'terms_not_accepted']);
+    expect(await paymentsOf(r.bookingId)).toHaveLength(0);
+  });
+
+  it('instant_start_rejected_leaves_request_untouched: instant booking off is a 409 with its reason and nothing written', async () => {
+    const w = await instantWorld();
+    const r = await request(w);
+    await setInstant(w.pkg.id, false);
+    const before = await booking(r.bookingId);
+    const res = await r.c.pay(r.reference, { method: 'card' });
+    expect([res.status, res.body.code]).toEqual([409, 'booking_not_payable']);
+    const after = await booking(r.bookingId);
+    expect([after.status, after.version]).toEqual(['requested', before.version]);
+    expect(await paymentsOf(r.bookingId)).toHaveLength(0);
+  });
+
+  it('instant_booking_unavailable carries the reason: an expired request cannot be paid', async () => {
+    const r = await request(await instantWorld());
+    await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = "requestedAt" + interval '1 millisecond' WHERE id = $1::uuid`, r.bookingId);
+    const res = await r.c.pay(r.reference, { method: 'card' });
+    expect([res.status, res.body.code, res.body.details?.reason ?? res.body.reason]).toEqual([409, 'instant_booking_unavailable', 'request_expired']);
+    expect(await paymentsOf(r.bookingId)).toHaveLength(0);
+  });
+
+  it('instant_start_rejects_client_amount and instant_manual_method_never_starts', async () => {
+    const r = await request(await instantWorld());
+    expect((await r.c.pay(r.reference, { method: 'card', amountMinor: '1' })).status).toBe(422);
+    const manual = await r.c.pay(r.reference, { method: 'payid_transfer' });
+    expect([manual.status, manual.body.code]).toEqual([409, 'no_payment_method_available']);
+    expect(await paymentsOf(r.bookingId)).toHaveLength(0);
+  });
+
+  it('instant_attempt_amount_equals_snapshot_deposit: an attempt on the request, with no plan and the booking unchanged', async () => {
+    const r = await request(await instantWorld());
+    const p = await payDeposit(r);
+    const b = await booking(r.bookingId);
+    expect([b.status, p.instantRequest, p.targetScheduleItemId, p.amountMinor, p.origin]).toEqual(['requested', true, null, b.depositMinor, 'collection']);
+    expect(await t.prisma.paymentSchedule.count({ where: { bookingId: r.bookingId } })).toBe(0);
+    // Paying again resumes the same attempt.
+    const again = await r.c.pay(r.reference, { method: 'card' });
+    expect(again.status).toBe(201);
+    expect(await paymentsOf(r.bookingId)).toHaveLength(1);
+  });
+
+  it('payment_link_on_requested_refused: staff cannot send a payment link for a request', async () => {
+    const r = await request(await instantWorld());
+    const res = await admin.post(`/admin/payments/bookings/${r.bookingId}/payment-links`, {});
+    expect(res.status).toBe(409);
+    expect(await t.prisma.paymentLink.count({ where: { bookingId: r.bookingId } })).toBe(0);
+  });
+});
+
+describe('the money confirms the request (plan 10.4, section 5, step 6)', () => {
+  it('instant_happy_path_confirms_on_signed_webhook: requested → approved → deposit_paid → confirmed in one transaction; stock untouched', async () => {
+    const w = await instantWorld();
+    const r = await request(w);
+    const claimsBefore = await held(r.bookingId);
+    const pool = await consumed(w.roomPoolId);
+    const p = await payDeposit(r);
+    expect((await collect(p.id)).outcome).toBe('processed');
+    const b = await booking(r.bookingId);
+    expect([b.status, b.approvedInstantly, b.approvedAt !== null]).toEqual(['confirmed', true, true]);
+    expect(await outboxTypes(r.bookingId)).toEqual(['bookings.booking.requested', 'bookings.booking.approved_instantly', 'bookings.booking.deposit_paid', 'bookings.booking.confirmed']);
+    const plan = await t.prisma.paymentSchedule.findUniqueOrThrow({ where: { bookingId: r.bookingId }, include: { items: { where: { state: 'active' }, orderBy: { sequence: 'asc' } } } });
+    expect([plan.version, plan.items[0]!.kind, plan.items[0]!.amountMinor]).toEqual([1, 'deposit', b.depositMinor]);
+    // The money is the customer's funds, not an overpayment, and no task asks Oscar anything.
+    expect((await r.c.plan(r.reference)).body).toMatchObject({ overpaidMinor: '0', collectedMinor: b.depositMinor.toString() });
+    expect(await tasksOf(`payments:instant_review:${p.id}`)).toEqual([]);
+    expect(await tasksOf(`payments:overpaid:${p.id}`)).toEqual([]);
+    expect(await held(r.bookingId)).toEqual(claimsBefore);
+    expect(await consumed(w.roomPoolId)).toBe(pool);
+    const audit = await t.prisma.auditLog.findMany({ where: { entityId: r.bookingId, action: 'bookings.booking.status_changed' }, orderBy: { occurredAt: 'asc' } });
+    expect(audit.map((a) => (a.changes as { _context: { event: string } })._context.event)).toEqual(['instant_approve', 'deposit_covered', 'auto_confirm']);
+  });
+
+  it('instant_approve_event_not_plain_approved_for_automations: no "approved" event, and the booking emails send nothing for it', async () => {
+    const r = await request(await instantWorld());
+    await collect((await payDeposit(r)).id);
+    expect(await t.prisma.outboxEvent.count({ where: { aggregateId: r.bookingId, type: 'bookings.booking.approved' } })).toBe(0);
+    const ev = await t.prisma.outboxEvent.findFirstOrThrow({ where: { aggregateId: r.bookingId, type: 'bookings.booking.approved_instantly' } });
+    const before = await t.prisma.outboundEmail.count({ where: { dedupeKey: { startsWith: `booking:${r.bookingId}:` } } });
+    await t.prisma.$transaction((tx) => t.app.get(CrmEmails).onBookingEvent({ id: ev.id, type: ev.type, payload: ev.payload, occurredAt: ev.occurredAt } as never, { tx } as never));
+    expect(await t.prisma.outboundEmail.count({ where: { dedupeKey: { startsWith: `booking:${r.bookingId}:` } } })).toBe(before);
+    expect(await t.prisma.outboundEmail.count({ where: { dedupeKey: `booking:${r.bookingId}:approved` } })).toBe(0);
+  });
+
+  it('instant_refresh_read_confirms: the return page refresh reads the gateway from the server and confirms', async () => {
+    const r = await request(await instantWorld());
+    const p = await payDeposit(r);
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    const res = await t.http().post(`/booking-requests/${r.reference}/payments/refresh`).set(STATE_HEADERS).set('Cookie', r.c.cookie).send({});
+    expect([res.status, res.body.bookingStatus]).toEqual([200, 'confirmed']);
+  });
+
+  it('instant_pay_in_full_reaches_balance_paid', async () => {
+    const r = await request(await instantWorld());
+    const p = await payDeposit(r, { method: 'card', upToSequence: 2 });
+    const b0 = await booking(r.bookingId);
+    expect(p.amountMinor).toBe(b0.totalMinor);
+    await collect(p.id);
+    expect((await booking(r.bookingId)).status).toBe('balance_paid');
+  });
+
+  it('instant_duplicate_webhook_confirms_once: the same signed event twice approves and confirms once', async () => {
+    const r = await request(await instantWorld());
+    const p = await payDeposit(r);
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    const ev = await eventFor(t, acc, p.id);
+    expect((await deliver(t, acc, ev)).outcome).toBe('processed');
+    const second = await deliver(t, acc, ev);
+    expect(second.status).toBe(200);
+    // A second event of the same success (another id) changes nothing either.
+    await deliver(t, acc, await eventFor(t, acc, p.id));
+    expect(await outboxTypes(r.bookingId)).toEqual(['bookings.booking.requested', 'bookings.booking.approved_instantly', 'bookings.booking.deposit_paid', 'bookings.booking.confirmed']);
+    expect(await t.prisma.ledgerTransaction.count({ where: { paymentId: p.id } })).toBe(1);
+    expect(await t.prisma.paymentSchedule.count({ where: { bookingId: r.bookingId } })).toBe(1);
+  });
+
+  it('instant_duplicate_webhooks_concurrent_once: two events of the same success at once', async () => {
+    const r = await request(await instantWorld());
+    const p = await payDeposit(r);
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    const [a, b] = [await eventFor(t, acc, p.id), await eventFor(t, acc, p.id)];
+    expect(a.eventId).not.toBe(b.eventId);
+    await Promise.all([deliver(t, acc, a), deliver(t, acc, b)]);
+    expect((await booking(r.bookingId)).status).toBe('confirmed');
+    expect((await outboxTypes(r.bookingId)).filter((x) => x === 'bookings.booking.confirmed')).toHaveLength(1);
+    expect(await t.prisma.paymentSchedule.count({ where: { bookingId: r.bookingId } })).toBe(1);
+  });
+
+  it('instant_out_of_order_failed_after_succeeded_ignored', async () => {
+    const r = await request(await instantWorld());
+    const p = await payDeposit(r);
+    await collect(p.id);
+    await deliver(t, acc, await eventFor(t, acc, p.id, { status: 'failed' }));
+    expect([(await booking(r.bookingId)).status, (await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).status]).toEqual(['confirmed', 'succeeded']);
+  });
+
+  it('instant_unsigned_webhook_never_confirms: a forged event is refused and nothing changes', async () => {
+    const r = await request(await instantWorld());
+    const p = await payDeposit(r);
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    const forged = sim.paymentEvent('not-the-secret', { ref: p.providerPaymentRef!, status: 'succeeded', amountMinor: p.amountMinor, currency: p.currency, paymentId: p.id });
+    const res = await sendWebhook(t, acc, forged);
+    expect(res.status).not.toBe(200);
+    expect((await booking(r.bookingId)).status).toBe('requested');
+  });
+
+  it('instant_return_params_never_confirm: what the browser says on its way back changes nothing', async () => {
+    const r = await request(await instantWorld());
+    await payDeposit(r);
+    const page = await t.http().get(`/booking-requests/${r.reference}/payment-plan?status=succeeded&paid=true`).set('Cookie', r.c.cookie);
+    expect(page.status).toBe(200);
+    expect((await booking(r.bookingId)).status).toBe('requested');
+  });
+
+  it('instant_amount_mismatch_not_recorded: a gateway amount that is not ours approves nothing', async () => {
+    const r = await request(await instantWorld());
+    const p = await payDeposit(r);
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    await deliver(t, acc, await eventFor(t, acc, p.id, { amountMinor: p.amountMinor - 1n }));
+    expect((await booking(r.bookingId)).status).toBe('requested');
+    expect((await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).status).not.toBe('succeeded');
+  });
+
+  it('instant_coverage_failure_rolls_back_and_tasks: a failing approval undoes the recording and opens a task', async () => {
+    const r = await request(await instantWorld());
+    const p = await payDeposit(r);
+    const spy = vi.spyOn(t.app.get(BookingInstantApproval), 'approve').mockRejectedValueOnce(new Error('boom'));
+    try {
+      await expect(collect(p.id)).rejects.toMatchObject({ code: 'coverage_failed' });
+    } finally {
+      spy.mockRestore();
+    }
+    const b = await booking(r.bookingId);
+    expect([b.status, b.approvedInstantly]).toEqual(['requested', false]);
+    expect((await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).status).not.toBe('succeeded');
+    expect(await t.prisma.ledgerTransaction.count({ where: { paymentId: p.id } })).toBe(0);
+    expect(await tasksOf(`payments:coverage_failed:${p.id}`)).toHaveLength(1);
+  });
+});
+
+describe('when the request cannot be confirmed on its own (plan 10.4, D4, D5, D6 and A10)', () => {
+  it('instant_failed_payment_stays_requested: a declined card leaves the request with Oscar, its stock held', async () => {
+    const w = await instantWorld();
+    const r = await request(w);
+    const claims = await held(r.bookingId);
+    const p = await payDeposit(r);
+    await collect(p.id, 'failed');
+    const b = await booking(r.bookingId);
+    expect([b.status, b.approvedInstantly]).toEqual(['requested', false]);
+    expect(await held(r.bookingId)).toEqual(claims);
+    expect((await r.c.plan(r.reference)).body).toMatchObject({ payable: true, instant: true, liveAttempt: null });
+    // Oscar can now decline it as usual, or approve it.
+    const ok = await admin.post(`/admin/bookings/${r.bookingId}/decline`, { version: b.version, reason: 'No rooms' });
+    expect(ok.status).toBe(200);
+  });
+
+  it('instant_live_attempt_blocks_decline_and_cancel, and instant_live_attempt_blocks_request_expiry', async () => {
+    const w = await instantWorld();
+    const r = await request(w);
+    await payDeposit(r);
+    const b = await booking(r.bookingId);
+    const declined = await admin.post(`/admin/bookings/${r.bookingId}/decline`, { version: b.version, reason: 'No rooms' });
+    expect([declined.status, declined.body.code]).toEqual([409, 'payment_attempt_in_progress']);
+    const cancelled = await admin.post(`/admin/bookings/${r.bookingId}/cancel`, { version: b.version, reason: 'x', quoteDigest: '0'.repeat(64) });
+    expect(cancelled.status).toBe(409);
+    await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = "requestedAt" + interval '1 millisecond' WHERE id = $1::uuid`, r.bookingId);
+    await t.app.get(BookingExpiryService).run();
+    expect((await booking(r.bookingId)).status).toBe('requested');
+    expect((await held(r.bookingId)).every((c) => c.includes(':held:'))).toBe(true);
+  });
+
+  it('instant_success_not_eligible_tasks_oscar: switched off while paying, the money waits for Oscar; his approval then confirms', async () => {
+    const w = await instantWorld();
+    const r = await request(w);
+    const p = await payDeposit(r);
+    await setInstant(w.pkg.id, false);
+    expect((await collect(p.id)).outcome).toBe('processed');
+    const b = await booking(r.bookingId);
+    expect([b.status, b.approvedInstantly]).toEqual(['requested', false]);
+    expect((await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).status).toBe('succeeded');
+    const tasks = await tasksOf(`payments:instant_review:${p.id}`);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]!.title).toBe(`Payment received for request ${r.reference}: review it`);
+    expect(await outboxTypes(r.bookingId)).toEqual(['bookings.booking.requested']);
+    const ok = await admin.post(`/admin/bookings/${r.bookingId}/approve`, { version: b.version });
+    expect(ok.status).toBe(200);
+    const after = await booking(r.bookingId);
+    expect([after.status, after.approvedInstantly]).toEqual(['confirmed', false]);
+    expect((await r.c.plan(r.reference)).body).toMatchObject({ overpaidMinor: '0' });
+  });
+
+  it('instant_after_toggle_off_and_autoconfirm_off_waits_for_oscar: with auto-confirmation off too, it stops at deposit paid', async () => {
+    const w = await instantWorld();
+    const r = await request(w);
+    const p = await payDeposit(r);
+    await setInstant(w.pkg.id, false);
+    const pkg = (await admin.get(`/admin/catalogue/packages/${w.pkg.id}`)).body;
+    expect((await admin.patch(`/admin/catalogue/packages/${w.pkg.id}`, { autoConfirmOnDeposit: false, version: pkg.version })).status).toBe(200);
+    await collect(p.id);
+    const b = await booking(r.bookingId);
+    expect(b.status).toBe('requested');
+    expect(await admin.post(`/admin/bookings/${r.bookingId}/approve`, { version: b.version }).then((x) => x.status)).toBe(200);
+    expect((await booking(r.bookingId)).status).toBe('deposit_paid');
+  });
+
+  it('instant_late_success_after_release_never_confirms: money after Oscar declined stays an overpayment, stock untouched', async () => {
+    const w = await instantWorld();
+    const r = await request(w);
+    const p = await payDeposit(r);
+    await collect(p.id, 'failed');
+    const b = await booking(r.bookingId);
+    expect((await admin.post(`/admin/bookings/${r.bookingId}/decline`, { version: b.version, reason: 'No rooms' })).status).toBe(200);
+    const pool = await consumed(w.roomPoolId);
+    const claims = await held(r.bookingId);
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    await deliver(t, acc, await eventFor(t, acc, p.id, { status: 'succeeded' }));
+    const after = await booking(r.bookingId);
+    expect([after.status, after.approvedInstantly]).toEqual(['declined', false]);
+    expect((await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).status).toBe('succeeded');
+    expect(await consumed(w.roomPoolId)).toBe(pool);
+    expect(await held(r.bookingId)).toEqual(claims);
+    expect((await tasksOf(`payments:late_success:${p.id}`)).length + (await tasksOf(`payments:overpaid:${p.id}`)).length).toBeGreaterThan(0);
+  });
+
+  it('instant_attempt_after_staff_approval_confirms_normally (and instant_success_vs_staff_approve_one_plan)', async () => {
+    const r = await request(await instantWorld());
+    const p = await payDeposit(r);
+    const b = await booking(r.bookingId);
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    const ev = await eventFor(t, acc, p.id);
+    const [approved] = await Promise.all([admin.post(`/admin/bookings/${r.bookingId}/approve`, { version: b.version }), deliver(t, acc, ev)]);
+    // Whoever won, one plan, one approval, and the booking is confirmed.
+    expect(await t.prisma.paymentSchedule.count({ where: { bookingId: r.bookingId } })).toBe(1);
+    const after = await booking(r.bookingId);
+    if (approved.status !== 200) await deliver(t, acc, ev);
+    const final = await booking(r.bookingId);
+    expect(['confirmed']).toContain(final.status);
+    expect((await outboxTypes(r.bookingId)).filter((x) => x === 'bookings.booking.approved' || x === 'bookings.booking.approved_instantly')).toHaveLength(1);
+    expect(after.approvedInstantly).toBe(approved.status !== 200);
+  });
+});
+
+describe('instant booking in the panel (plan 10.4, section 10)', () => {
+  it('instant_toggle_owner_step_up_only: no permission, a non-owner with the permission, or an owner without a recent TOTP are refused', async () => {
+    const w = await pricedWorld(admin);
+    const v = (await admin.get(toggleUrl(w.pkg.id))).body;
+    expect(v).toMatchObject({ enabled: false, changedAt: null, autoConfirmOnDeposit: true, depositConfigured: true });
+    const nobody = await staffClient(t, CATALOGUE_AND_PRICING.filter((k) => k !== 'catalogue.package.setInstantBooking'));
+    expect((await nobody.put(toggleUrl(w.pkg.id), { enabled: true, version: v.version })).status).toBe(403);
+    const withPermission = await staffClient(t, CATALOGUE_AND_PRICING);
+    expect(CATALOGUE_AND_PRICING).toContain('catalogue.package.setInstantBooking');
+    const r1 = await withPermission.put(toggleUrl(w.pkg.id), { enabled: true, version: v.version });
+    expect([r1.status, r1.body.code]).toEqual([403, 'owner_only']);
+    const o = await createStaff(t, { owner: true });
+    const cookie = await signInStaff(t, o);
+    await t.prisma.session.updateMany({ where: { userId: o.id, revokedAt: null }, data: { mfaVerifiedAt: new Date(Date.now() - 6 * 60_000) } });
+    const r2 = await t.http().put(toggleUrl(w.pkg.id)).set(STATE_HEADERS).set('Cookie', cookie).send({ enabled: true, version: v.version });
+    expect([r2.status, r2.body.code]).toEqual([403, 'step_up_required']);
+    expect((await t.prisma.package.findUniqueOrThrow({ where: { id: w.pkg.id } })).instantBooking).toBe(false);
+  });
+
+  it('instant_toggle_audited and instant_toggle_version_conflict_409', async () => {
+    const w = await pricedWorld(admin);
+    const v = (await owner.get(toggleUrl(w.pkg.id))).body.version as number;
+    expect((await owner.put(toggleUrl(w.pkg.id), { enabled: true, version: v - 1 })).body.code).toBe('version_conflict');
+    const on = await owner.put(toggleUrl(w.pkg.id), { enabled: true, version: v, reason: 'Card payments verified' });
+    expect(on.status).toBe(200);
+    expect(on.body.enabled).toBe(true);
+    expect(on.body.changedAt).toBeTruthy();
+    const row = await t.prisma.package.findUniqueOrThrow({ where: { id: w.pkg.id } });
+    expect(row.instantBookingChangedById).toBe(owner.userId);
+    const logs = await t.prisma.auditLog.findMany({ where: { entityId: w.pkg.id, action: 'catalogue.package.instant_booking_changed' } });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]!.changes).toMatchObject({ instantBooking: { before: false, after: true } });
+    expect(await t.prisma.outboxEvent.count({ where: { aggregateId: w.pkg.id, type: 'catalogue.package.instant_booking_changed' } })).toBe(1);
+  });
+
+  it('instant_toggle_requires_auto_confirm and auto_confirm_off_blocked_while_instant (with the CHECK as a net)', async () => {
+    const w = await pricedWorld(admin);
+    let pkg = (await admin.get(`/admin/catalogue/packages/${w.pkg.id}`)).body;
+    expect((await admin.patch(`/admin/catalogue/packages/${w.pkg.id}`, { autoConfirmOnDeposit: false, version: pkg.version })).status).toBe(200);
+    let v = (await owner.get(toggleUrl(w.pkg.id))).body.version;
+    expect((await owner.put(toggleUrl(w.pkg.id), { enabled: true, version: v })).body.code).toBe('instant_booking_needs_auto_confirm');
+    pkg = (await admin.get(`/admin/catalogue/packages/${w.pkg.id}`)).body;
+    expect((await admin.patch(`/admin/catalogue/packages/${w.pkg.id}`, { autoConfirmOnDeposit: true, version: pkg.version })).status).toBe(200);
+    v = (await owner.get(toggleUrl(w.pkg.id))).body.version;
+    expect((await owner.put(toggleUrl(w.pkg.id), { enabled: true, version: v })).status).toBe(200);
+    pkg = (await admin.get(`/admin/catalogue/packages/${w.pkg.id}`)).body;
+    expect((await admin.patch(`/admin/catalogue/packages/${w.pkg.id}`, { autoConfirmOnDeposit: false, version: pkg.version })).body.code).toBe('instant_booking_needs_auto_confirm');
+    await expect(t.prisma.$executeRawUnsafe(`UPDATE packages SET "autoConfirmOnDeposit" = false WHERE id = $1::uuid`, w.pkg.id)).rejects.toThrow(/packages_instant_booking_owner/);
+    await expect(t.prisma.$executeRawUnsafe(`UPDATE packages SET "instantBookingChangedById" = NULL WHERE id = $1::uuid`, w.pkg.id)).rejects.toThrow(/packages_instant_booking_owner/);
+  });
+
+  it('package_create_rejects_instant_booking and package_update_rejects_instant_booking (422)', async () => {
+    const w = await pricedWorld(admin);
+    const pkg = (await admin.get(`/admin/catalogue/packages/${w.pkg.id}`)).body;
+    expect((await admin.patch(`/admin/catalogue/packages/${w.pkg.id}`, { instantBooking: true, version: pkg.version })).status).toBe(422);
+    const created = await admin.post(`/admin/catalogue/editions/${w.edition.id}/packages`, {
+      slug: `p-${randomUUID().slice(0, 8)}`, name: { 'en-AU': 'Weekend' }, checkInDate: '2028-06-16', checkOutDate: '2028-06-19', balanceDueDate: '2028-04-16', maxTravellers: 4, instantBooking: true,
+    });
+    expect(created.status).toBe(422);
+    expect((await t.prisma.package.findUniqueOrThrow({ where: { id: w.pkg.id } })).instantBooking).toBe(false);
+  });
+
+  it('duplicate_package_never_copies_instant', async () => {
+    const w = await instantWorld();
+    const res = await admin.post(`/admin/catalogue/packages/${w.pkg.id}/duplicate`, { targetEditionId: w.edition.id, slug: `copy-${randomUUID().slice(0, 8)}`, checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18' });
+    expect(res.status).toBeLessThan(300);
+    const copy = await t.prisma.package.findUniqueOrThrow({ where: { id: res.body.id } });
+    expect([copy.instantBooking, copy.instantBookingChangedAt]).toEqual([false, null]);
+  });
+
+  it('public_package_has_no_instant_booking', async () => {
+    const w = await instantWorld();
+    const res = await t.http().get(`/catalogue/races/${w.race.slug}/editions/${w.edition.year}/packages/${w.pkg.slug}`);
+    expect(res.status).toBe(200);
+    expect(res.body).not.toHaveProperty('instantBooking');
+    expect(JSON.stringify(res.body)).not.toContain('instantBooking');
+  });
+
+  it('instant_confirmation_warning: the panel lists the methods that can confirm on their own', async () => {
+    const res = await admin.get('/admin/payments/instant-confirmation');
+    expect(res.status).toBe(200);
+    expect(res.body.currency).toBe('AUD');
+    expect((res.body.methods as Array<{ method: string }>).map((m) => m.method)).toContain('card');
+  });
+});
+
+describe('database nets (plan 10.4, section 3)', () => {
+  it('approved_instantly_trigger_guard: only on requested → approved, and never cleared', async () => {
+    const r = await request(await instantWorld());
+    await expect(t.prisma.$executeRawUnsafe(`UPDATE bookings SET "approvedInstantly" = true WHERE id = $1::uuid`, r.bookingId)).rejects.toThrow(/approvedInstantly is set only/);
+    await collect((await payDeposit(r)).id);
+    await expect(t.prisma.$executeRawUnsafe(`UPDATE bookings SET "approvedInstantly" = false WHERE id = $1::uuid`, r.bookingId)).rejects.toThrow(/approvedInstantly is set only/);
+  });
+
+  it('instant_request_payment_guards: never changes, only on a request, never with a plan item', async () => {
+    const r = await request(await instantWorld());
+    const p = await payDeposit(r);
+    await expect(t.prisma.$executeRawUnsafe(`UPDATE payments SET "instantRequest" = false WHERE id = $1::uuid`, p.id)).rejects.toThrow(/instantRequest never changes/);
+    await collect(p.id);
+    await expect(t.prisma.$executeRawUnsafe(
+      `INSERT INTO payments (id, "bookingId", currency, origin, "attemptNumber", "payerCustomerId", "providerAccountId", mode, "adapterKey", method, "amountMinor", status, "idempotencyKey", "pendingExpiresAt", "instantRequest", "updatedAt")
+       SELECT gen_random_uuid(), b.id, b.currency, 'collection', 9, b."customerId", $2::uuid, 'test', 'simulator', 'card', 100, 'created', 'booking:' || b.id || ':attempt:9', now() + interval '1 hour', true, now() FROM bookings b WHERE b.id = $1::uuid`, r.bookingId, acc.id,
+    )).rejects.toThrow(/only started on a booking request/);
+  });
+});
