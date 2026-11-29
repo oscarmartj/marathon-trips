@@ -16,6 +16,8 @@ export interface RuleView {
   actions: AutomationAction[];
   enabled: boolean;
   testMode: boolean;
+  /** When whoever switched the rule on confirmed its customer notices are service messages (task 10.2); null if not. */
+  serviceNoticeAckAt?: string | null;
   version: number;
   permissions: string[];
   lastRun?: { status: string; startedAt: string; testMode: boolean } | null;
@@ -99,6 +101,18 @@ export const blankAction = (type: ActionRow['type']): ActionRow => {
     default: return { type: 'call_webhook', subscriptionId: '' };
   }
 };
+
+/** Whether the rule emails customers (anything but the notice to the owner). The API decides again; this only shows the box. */
+export const emailsCustomers = (actions: ReadonlyArray<{ type: string; template?: string }>): boolean =>
+  actions.some((a) => a.type === 'send_email' && a.template !== 'staff_notice');
+
+/** The box starts ticked only for a rule that is on and already acknowledged. Consent is always an explicit tick otherwise (task 10.2). */
+export const initialServiceAck = (r: Pick<RuleView, 'enabled' | 'serviceNoticeAckAt'>): boolean => r.enabled && !!r.serviceNoticeAckAt;
+
+/** The body of the enable request. `serviceMessageAck` goes out (true or false) only for a rule that emails customers; false removes it. */
+export function enableBody(r: Pick<RuleView, 'version' | 'actions'>, testMode: boolean, serviceAck: boolean): Record<string, unknown> {
+  return { version: r.version, testMode, ...(emailsCustomers(r.actions) ? { serviceMessageAck: serviceAck } : {}) };
+}
 
 export function emptyForm(): RuleForm {
   return { name: '', triggerType: 'event', eventType: EVENT_TYPES[0]!, frequency: 'daily', time: '08:00', weekdays: [], conditions: [], actions: [blankAction('create_task')] };

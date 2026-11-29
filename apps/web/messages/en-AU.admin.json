@@ -3105,6 +3105,10 @@
       "stateTitle": "On or off",
       "stateHint": "When it is on, it acts with your permissions, checked every time it runs. In test mode it only records what it would have done.",
       "needs": "Permissions it uses:",
+      "serviceAck": {
+        "label": "I confirm the customer notices in this automation are service messages about the customer's own booking or quote, not promotions",
+        "hint": "Leave this unticked if you are unsure. Then the notices go only to customers who agreed to marketing emails, carry an unsubscribe link and stop when someone unsubscribes. The confirmation is recorded with the time, and lapses if you change the automation or the wording of a notice."
+      },
       "enableTest": "Switch on in test mode",
       "enableReal": "Switch on for real",
       "disable": "Switch off",
