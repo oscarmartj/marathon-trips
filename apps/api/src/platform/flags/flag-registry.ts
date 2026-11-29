@@ -11,12 +11,15 @@ export interface FlagDef {
 
 export const FLAGS = {
   customerSignIn: 'auth.customer_sign_in',
+  /** Task 10.3: customers may turn on two-step verification. Off never removes it from those who have it (plan D2). */
+  customerTwoFactor: 'auth.customer_two_factor',
   maintenance: 'platform.maintenance',
 } as const;
 
 /** The platform's own flags. Business modules add `module.<key>` through the module registry. */
 export const PLATFORM_FLAGS: readonly FlagDef[] = [
   { key: FLAGS.customerSignIn, description: 'Customers can ask for a sign-in link and sign in', seedEnabled: true },
+  { key: FLAGS.customerTwoFactor, description: 'Customers can turn on two-step verification (an authenticator app); turning this off keeps it for those who have it', seedEnabled: true },
   {
     key: FLAGS.maintenance,
     description: 'Maintenance mode: everything except the health check, staff sign-in and the admin API answers 503',

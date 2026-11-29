@@ -12,11 +12,12 @@ import { UnknownAccountDelay, claimAccountAttempt, refundAccountAttempt } from '
 import { guessablePassword, hashPassword, verifyPassword } from './passwords';
 import type { RequestMeta } from './request-meta';
 import { SessionService } from './session.service';
+import { SECRET_BOX, SecondFactorVerifier, totpAad } from './second-factor';
 import { looksLikeToken, newRecoveryCode, newToken, recoveryCodeHash, tokenHash } from './tokens';
 import { newTotpSecret, totpUri, verifyTotp } from './totp';
 import { revokeOwnerApiKeys } from '../integrations/revoke-owner-keys';
 
-export const SECRET_BOX = Symbol('SECRET_BOX');
+export { SECRET_BOX } from './second-factor';
 export const MFA_STEP_MS = 5 * 60_000;
 export const ENROLMENT_MS = 24 * 3600_000;
 export const MAX_CODE_ATTEMPTS = 5;
@@ -27,8 +28,6 @@ const invalidCredentials = () => unauthorised('invalid_credentials', 'The email 
 const invalidCode = () => unauthorised('invalid_code', 'That code is not right');
 const mfaExpired = () => unauthorised('mfa_expired', 'Sign in again to continue');
 const enrolmentInvalid = () => new ApiError(400, 'enrolment_link_invalid', 'This set-up link is not valid any more. Ask an owner for a new one.');
-
-const totpAad = (userId: string) => `totp:${userId}`;
 
 /**
  * Staff sign-in (plan 4.2 and section 10 of the 0.3 plan): password, then TOTP or a recovery code, then a session.
@@ -45,6 +44,7 @@ export class StaffAuthService {
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
+    @Inject(SecondFactorVerifier) private readonly factors: SecondFactorVerifier,
   ) {
     this.unknown = new UnknownAccountDelay(100_000, config.AUTH_SIGN_IN_ATTEMPTS_PER_HOUR_PER_CLIENT);
   }
@@ -98,7 +98,7 @@ export class StaffAuthService {
     if (counted.length === 0) throw mfaExpired();
 
     const method = input.code ? 'totp' : 'recovery_code';
-    const ok = input.code ? await this.acceptTotp(userId, input.code, now) : await this.acceptRecoveryCode(userId, input.recoveryCode ?? '', now);
+    const ok = await this.factors.accept(userId, input, now);
     if (!ok) {
       await this.auditFailure(userId, 'auth.staff.secondFactorFailed', method, requestId);
       throw invalidCode();
@@ -124,7 +124,7 @@ export class StaffAuthService {
   async stepUp(userId: string, sessionId: string, code: string, requestId?: string): Promise<{ revoked: boolean; ok: boolean; session?: { token: string; maxAgeSeconds: number } }> {
     const now = new Date();
     await claimAccountAttempt(this.prisma, userId, now);
-    if (await this.acceptTotp(userId, code, now)) {
+    if (await this.factors.acceptTotp(userId, code, now)) {
       await refundAccountAttempt(this.prisma, userId);
       const session = await this.prisma.$transaction(async (tx) => {
         await tx.session.update({ where: { id: sessionId }, data: { mfaVerifiedAt: now, stepUpFailures: 0 } });
@@ -145,27 +145,6 @@ export class StaffAuthService {
       });
       return { revoked, ok: false };
     });
-  }
-
-  /** Checks a TOTP code and records its time step with a compare-and-set, so a code is accepted once (T4). */
-  private async acceptTotp(userId: string, code: string, now: Date): Promise<boolean> {
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { totpSecretCiphertext: true, totpKeyVersion: true, totpEnabledAt: true } });
-    if (!user?.totpSecretCiphertext || !user.totpKeyVersion || !user.totpEnabledAt) return false;
-    const secret = this.box.decrypt(user.totpSecretCiphertext, user.totpKeyVersion, totpAad(userId));
-    const step = verifyTotp(secret, code, now.getTime());
-    if (step === null) return false;
-    const set = await this.prisma.$executeRaw`
-      UPDATE users SET "totpLastUsedStep" = ${BigInt(step)}
-      WHERE id = ${userId}::uuid AND ("totpLastUsedStep" IS NULL OR "totpLastUsedStep" < ${BigInt(step)})`;
-    return set === 1;
-  }
-
-  private async acceptRecoveryCode(userId: string, code: string, now: Date): Promise<boolean> {
-    const used = await this.prisma.recoveryCode.updateMany({
-      where: { userId, codeHash: recoveryCodeHash(this.config.AUTH_HMAC_KEY, code), usedAt: null },
-      data: { usedAt: now },
-    });
-    return used.count === 1;
   }
 
   async signOut(auth: { userId: string; sessionId: string }, requestId?: string): Promise<void> {

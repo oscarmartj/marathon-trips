@@ -29,6 +29,11 @@ import { AppError } from './platform/errors/safe-error';
  *   pnpm api:cli payments:card-session-bind --ref cs_… --transaction <eWAY transaction id>
  *   pnpm api:cli privacy:erasures-list > erasures.json
  *   pnpm api:cli privacy:erasures-reapply erasures.json
+ *   pnpm api:cli customer:2fa-reset --email someone@example.com [--cancel]
+ *
+ * customer:2fa-reset (task 10.3) never removes anything at once: it schedules the removal of a customer's two-step
+ * verification in 7 days, emails the account, and a sign-in with the second factor cancels it. Nothing in the mailbox
+ * proves who someone is (plan section 7).
  *
  * The maintenance commands exist for the moment nobody can sign in to the panel (task 8.6); they are audited as "system".
  */
@@ -46,8 +51,9 @@ export async function runCli(argv: string[], print: (line: string) => void = con
   if (command === 'payments:card-session-bind') return runCardSessionBind(value('ref'), value('transaction'), print);
   if (command === 'privacy:erasures-list') return runErasuresList(print);
   if (command === 'privacy:erasures-reapply') return runErasuresReapply(rest[0], print);
+  if (command === 'customer:2fa-reset') return runCustomerTwoFactorReset(value('email'), flag('cancel'), print);
   if (command !== 'staff:create' && command !== 'staff:reset') {
-    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file>');
+    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel]');
     return 2;
   }
   const email = emailSchema.safeParse(value('email'));
@@ -230,6 +236,34 @@ if (require.main === module) {
  * erased since. Before a restore, list the completed erasures of the live database (ids only, no personal data); after
  * it, apply them again. A customer whose restored data has an open trip is listed, not erased: a person decides.
  */
+async function runCustomerTwoFactorReset(rawEmail: string | undefined, cancel: boolean, print: (line: string) => void): Promise<number> {
+  const email = emailSchema.safeParse(rawEmail);
+  if (!email.success) {
+    print('A valid --email is required');
+    return 2;
+  }
+  process.env.JOBS_WORKERS = 'off';
+  loadConfig();
+  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
+  try {
+    const { CustomerTwoFactorService } = await import('./platform/auth/customer-two-factor.service');
+    const service = app.get(CustomerTwoFactorService);
+    if (cancel) {
+      const r = await service.cancelResetByConsole(email.data);
+      print(r.cancelled ? `Cancelled the scheduled reset for user ${r.userId}` : `No reset was scheduled for user ${r.userId}`);
+      return 0;
+    }
+    const r = await service.scheduleReset(email.data);
+    print(`Two-step verification of user ${r.userId} will be removed at ${r.dueAt.toISOString()} unless they sign in with it first. The account has been emailed.`);
+    return 0;
+  } catch (e) {
+    print(e instanceof Error ? e.message : 'Failed');
+    return 1;
+  } finally {
+    await app.close();
+  }
+}
+
 async function runErasuresList(print: (line: string) => void): Promise<number> {
   process.env.JOBS_WORKERS = 'off';
   loadConfig();
