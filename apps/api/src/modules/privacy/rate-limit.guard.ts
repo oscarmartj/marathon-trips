@@ -15,9 +15,10 @@ export class CustomerExportRateLimitGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<ApiRequest>();
-    // Task 10.3 (D13): the step-up check comes first, so a request refused for it uses none of the hourly allowance.
-    await this.stepUp.requireIfTwoFactor(sessionOf(req), 'one_factor');
+    // Task 10.3 (D13, review round 2): the per-IP cap counts every request, refused or not (each one reads the session);
+    // the step-up check comes before the per-user cap, so a request refused for it uses none of the user's allowance.
     if (!this.perIp.allow(`privacy-export:ip:${req.ip ?? 'unknown'}`)) throw tooManyRequests(3600);
+    await this.stepUp.requireIfTwoFactor(sessionOf(req), 'one_factor');
     if (!this.perUser.allow(`privacy-export:user:${req.auth?.userId ?? 'none'}`)) throw tooManyRequests(3600);
     return true;
   }

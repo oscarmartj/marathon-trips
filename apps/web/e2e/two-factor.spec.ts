@@ -85,6 +85,35 @@ test('a customer turns on two-step verification, signs in with it, and signs ano
   await expect(second.page.getByRole('link', { name: 'Sign in to manage your security settings.' })).toBeVisible();
 });
 
+test('with two-step verification on, the privacy page asks for the code before the download and before deleting the account', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const c = await openLink(browser);
+  await c.page.goto('/account/security');
+  await c.page.getByRole('button', { name: 'Turn on two-step verification' }).click();
+  await emailStepUp(c.page, c.email);
+  const next = codes((await c.page.locator('code.secret').textContent())!.trim());
+  await c.page.getByLabel('6-digit code from the app').fill(await next());
+  await c.page.getByRole('button', { name: 'Turn on', exact: true }).click();
+  await c.page.getByRole('button', { name: "I've saved these codes" }).click();
+
+  // The download: refused for want of a fresh code, the page asks for it, runs the download again and saves the file.
+  await c.page.goto('/account/privacy');
+  await c.page.getByRole('button', { name: 'Download my data' }).click();
+  await expect(c.page.getByRole('heading', { name: "Confirm it's you" })).toBeFocused();
+  await c.page.getByLabel('6-digit code').fill(await next());
+  const download = c.page.waitForEvent('download');
+  await c.page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  expect((await download).suggestedFilename()).toMatch(/data-\d{4}-\d{2}-\d{2}\.json$/);
+
+  // The deletion goes through the same step-up once the last check is old.
+  script('e2e-step-up-code', ['--email', c.email, '--age-step-ups']);
+  await c.page.getByLabel('I understand that this deletes my sign-in account and cannot be undone').check();
+  await c.page.getByRole('button', { name: 'Delete my sign-in account' }).click();
+  await c.page.getByLabel('6-digit code').fill(await next());
+  await c.page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(c.page.getByText('Your sign-in account has been deleted.')).toBeVisible();
+});
+
 test('a staff member sees their own sessions in the panel', async ({ page }) => {
   const s = owner();
   const totp = codes(s.secret);

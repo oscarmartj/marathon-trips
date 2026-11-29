@@ -21,14 +21,17 @@ export async function fetchExport(fetchImpl: typeof fetch = fetch): Promise<ApiR
   return { status: res.status, body: {}, blob: await res.blob(), filename: name };
 }
 
-/** Saves a downloaded file in the browser. */
-export function saveBlob(blob: Blob, filename: string): void {
+/** How long the file's object URL lives after the click: revoking it at once can cancel the download in some browsers. */
+export const REVOKE_AFTER_MS = 1000;
+
+/** Saves a downloaded file in the browser. `doc` is the page's document (a stand-in in tests). */
+export function saveBlob(blob: Blob, filename: string, doc: Pick<Document, 'createElement' | 'body'> = document): void {
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
+  const a = doc.createElement('a');
   a.href = url;
   a.download = filename;
-  document.body.appendChild(a);
+  doc.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
 }
