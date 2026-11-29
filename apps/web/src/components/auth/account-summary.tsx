@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api-client';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 /** Placeholder for the customer area (task 5.1): who is signed in, and signing out. */
 export function AccountSummary() {
@@ -21,7 +21,7 @@ export function AccountSummary() {
   if (email === null) {
     return (
       <p>
-        {t('auth.customer.notSignedIn')} <a href="/account/sign-in">{t('auth.customer.signInLink')}</a>
+        {t('auth.customer.notSignedIn')} <a href={lp('/account/sign-in')}>{t('auth.customer.signInLink')}</a>
       </p>
     );
   }

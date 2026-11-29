@@ -1,5 +1,6 @@
 import type { QuoteRequest } from '@mt/shared';
 import type { PackageDetail, PackageExtra, PackageRoom } from './catalogue';
+import { DEFAULT_LOCALE, currentLocale } from './i18n';
 
 // The package builder's model. Nothing here adds, multiplies or rounds money: a quote request is a configuration
 // (choices, never an amount) and the answer is shown as the API sent it. The only thing done to an amount is
@@ -144,7 +145,7 @@ export function quoteErrorKey(status: number): string {
 
 const fractionDigits = (currency: string): number => {
   try {
-    return new Intl.NumberFormat('en-AU', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
+    return new Intl.NumberFormat(DEFAULT_LOCALE, { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
   } catch {
     return 2;
   }
@@ -162,6 +163,6 @@ export function formatMoney(minor: string, currency: string, sign: '' | '-' = ''
   const places = fractionDigits(currency);
   const padded = digits.padStart(places + 1, '0');
   const decimal = places > 0 ? `${padded.slice(0, -places)}.${padded.slice(-places)}` : padded;
-  const text = new Intl.NumberFormat('en-AU', { style: 'currency', currency }).format(decimal as Intl.StringNumericLiteral);
+  const text = new Intl.NumberFormat(currentLocale(), { style: 'currency', currency }).format(decimal as Intl.StringNumericLiteral);
   return negative && /[1-9]/.test(digits) ? `-${text}` : text;
 }

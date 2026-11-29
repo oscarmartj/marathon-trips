@@ -8,11 +8,15 @@ import { localisedText } from '@/lib/catalogue';
 import { apiBase } from '@/lib/api-proxy';
 import { isBookingReference } from '@/lib/checkout';
 import type { AccountReceipt } from '@/lib/account';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
+import { localeFromParams } from '@/lib/locale-server';
 
-type Props = { params: Promise<{ reference: string }> };
+type Props = { params: Promise<{ reference: string; locale?: string }> };
 
-export const metadata: Metadata = { title: t('account.detail.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+export async function generateMetadata({ params }: { params?: Promise<{ locale?: string }> }): Promise<Metadata> {
+  await localeFromParams(params);
+  return { title: t('account.detail.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+}
 
 /** One of the customer's bookings, read with their session; anything else (unknown, someone else's, signed out) is null. */
 async function load(reference: string): Promise<AccountBookingDetail | null> {
@@ -50,6 +54,7 @@ async function loadReceipts(reference: string): Promise<AccountReceipt[] | null>
 }
 
 export default async function Page({ params }: Props) {
+  await localeFromParams(params);
   const reference = (await params).reference;
   const view = await load(reference);
   if (view) {
@@ -67,7 +72,7 @@ export default async function Page({ params }: Props) {
       <PageHeader title={t('account.detail.notFoundTitle')} />
       <div className="container stack section">
         <p>{t('account.detail.notFoundBody')}</p>
-        <p><Link href="/account/sign-in">{t('account.signIn')}</Link></p>
+        <p><Link href={lp('/account/sign-in')}>{t('account.signIn')}</Link></p>
       </div>
     </>
   );

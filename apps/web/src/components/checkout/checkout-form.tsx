@@ -9,7 +9,7 @@ import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/builder';
 import { formatDate } from '@/lib/catalogue-format';
 import { acceptTermsBody, checkoutErrorKey, formatInstant, newIdempotencyKey, safeRedirect, startPaymentBody } from '@/lib/checkout';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 import { TransferInstructions } from './transfer-instructions';
 
 /** The terms in paragraphs: blank lines separate them, as in the content manager. */
@@ -74,7 +74,7 @@ export function CheckoutForm({ plan, initialTerms }: { plan: PaymentPlanView; in
         }
         // No page to go to (the payment is already settled or closed): the return page says where it stands.
         if (!r.body.nextAction) {
-          window.location.assign(`/payments/return?ref=${encodeURIComponent(plan.reference)}`);
+          window.location.assign(lp(`/payments/return?ref=${encodeURIComponent(plan.reference)}`));
           return;
         }
         fail('badRedirect');
@@ -144,7 +144,7 @@ export function CheckoutForm({ plan, initialTerms }: { plan: PaymentPlanView; in
           {terms.intro ? <p>{terms.intro}</p> : null}
           {paragraphs(terms.body).map((p, i) => <p key={i}>{p}</p>)}
         </div>
-        <p><Link href="/legal/terms" target="_blank" rel="noopener">{t('checkout.termsFull')}</Link></p>
+        <p><Link href={lp('/legal/terms')} target="_blank" rel="noopener">{t('checkout.termsFull')}</Link></p>
         {/* Task 6.4: the booking's own cancellation policy is part of what is accepted. */}
         <CancellationPolicyTerms policy={terms.cancellationPolicy ?? null} headingLevel={3} />
         <label className="choice">

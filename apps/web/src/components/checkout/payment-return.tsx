@@ -7,7 +7,7 @@ import { Status } from '@/components/auth/field';
 import { api } from '@/lib/api-client';
 import { REFRESH_EVERY_MS, REFRESH_MAX_TRIES, outcomeOf, refreshErrorOf } from '@/lib/checkout';
 import type { RefreshError } from '@/lib/checkout';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 type Answer = { view: PaymentRefreshView } | { error: RefreshError };
 
@@ -52,14 +52,14 @@ export function PaymentReturn({ reference }: { reference: string }) {
     };
   }, [outcome, tries, checking, check]);
 
-  const booking = `/account/bookings/${encodeURIComponent(reference)}`;
+  const booking = lp(`/account/bookings/${encodeURIComponent(reference)}`);
   if (!answer) return <p className="notice" role="status">{t('paymentReturn.checking')}</p>;
   if ('error' in answer) {
     return (
       <div className="stack">
         <Status message={t(answer.error === 'signedOut' ? 'paymentReturn.signedOut' : answer.error === 'delayed' ? 'paymentReturn.delayed' : answer.error === 'unavailable' ? 'paymentReturn.unavailable' : 'paymentReturn.network')} />
         {answer.error === 'unavailable' || answer.error === 'network' ? <p><button className="btn" type="button" disabled={checking} onClick={() => void check()}>{t('paymentReturn.checkAgain')}</button></p> : null}
-        <p><Link href={answer.error === 'signedOut' ? '/account/sign-in' : booking}>{t(answer.error === 'signedOut' ? 'paymentReturn.signIn' : 'paymentReturn.viewBooking')}</Link></p>
+        <p><Link href={answer.error === 'signedOut' ? lp('/account/sign-in') : booking}>{t(answer.error === 'signedOut' ? 'paymentReturn.signIn' : 'paymentReturn.viewBooking')}</Link></p>
       </div>
     );
   }
@@ -77,7 +77,7 @@ export function PaymentReturn({ reference }: { reference: string }) {
         </div>
       </dl>
       {outcome === 'processing' && tries >= REFRESH_MAX_TRIES ? <p><button className="btn" type="button" disabled={checking} onClick={() => { setTries(0); void check(); }}>{t('paymentReturn.checkAgain')}</button></p> : null}
-      {outcome === 'failed' || outcome === 'none' ? <p><Link className="btn" href={`/checkout/${encodeURIComponent(reference)}`}>{t('paymentReturn.tryAgain')}</Link></p> : null}
+      {outcome === 'failed' || outcome === 'none' ? <p><Link className="btn" href={lp(`/checkout/${encodeURIComponent(reference)}`)}>{t('paymentReturn.tryAgain')}</Link></p> : null}
       <p><Link href={booking}>{t('paymentReturn.viewBooking')}</Link></p>
     </div>
   );

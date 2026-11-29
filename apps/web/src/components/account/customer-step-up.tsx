@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AccountSecurityView } from '@mt/shared';
 import { api, type ApiResult } from '@/lib/api-client';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 import { Field, Status } from '../auth/field';
 
 interface Action {
@@ -68,7 +68,7 @@ export function useCustomerStepUp() {
 
   function failed(r: ApiResult) {
     if (r.body.code === 'session_revoked') {
-      window.location.assign('/account/sign-in');
+      window.location.assign(lp('/account/sign-in'));
       return;
     }
     setError(r.status === 429 ? t('account.security.stepUp.tooMany') : t('account.security.stepUp.invalid'));

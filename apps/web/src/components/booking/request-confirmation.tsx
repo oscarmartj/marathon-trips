@@ -2,7 +2,7 @@ import { PageHeader } from '@/components/page-header';
 import { formatMoney } from '@/lib/builder';
 import { localisedText } from '@/lib/catalogue';
 import { formatDate } from '@/lib/catalogue-format';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 /**
  * The last day the places are held: the Brisbane day of the instant just before the hold ends, so a hold that ends at
@@ -52,13 +52,13 @@ export function RequestConfirmation({ view, instant = false }: { view: RequestVi
         {requested && instant ? (
           <div className="stack">
             <p>{t('checkout.instant.notice')}</p>
-            <p><a className="btn" href={`/checkout/${encodeURIComponent(view.reference)}`}>{t('checkout.instant.payAndConfirm')}</a></p>
+            <p><a className="btn" href={lp(`/checkout/${encodeURIComponent(view.reference)}`)}>{t('checkout.instant.payAndConfirm')}</a></p>
           </div>
         ) : null}
         {view.status === 'approved' || view.status === 'deposit_paid' ? (
-          <p><a className="btn" href={`/checkout/${encodeURIComponent(view.reference)}`}>{t('bookingRequest.confirmation.continueToPayment')}</a></p>
+          <p><a className="btn" href={lp(`/checkout/${encodeURIComponent(view.reference)}`)}>{t('bookingRequest.confirmation.continueToPayment')}</a></p>
         ) : null}
-        <p><a href={`/account/bookings/${encodeURIComponent(view.reference)}`}>{t('bookingRequest.confirmation.inAccount')}</a></p>
+        <p><a href={lp(`/account/bookings/${encodeURIComponent(view.reference)}`)}>{t('bookingRequest.confirmation.inAccount')}</a></p>
         <dl>
           <dt>{t('bookingRequest.confirmation.reference')}</dt>
           <dd>{view.reference}</dd>

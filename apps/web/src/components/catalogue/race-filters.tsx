@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { countryName, monthName } from '@/lib/catalogue-format';
 import { DISTANCE_KINDS, RACE_TYPES, type RaceFilters } from '@/lib/catalogue';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 /**
  * The race finder form. A plain GET form: the filters live in the web address, work without JavaScript, are combined,
@@ -37,7 +37,7 @@ export function RaceFiltersForm({ filters, countries, years }: { filters: RaceFi
         <button className="btn" type="submit">
           {t('races.applyFilters')}
         </button>
-        <Link href="/races">{t('races.clearFilters')}</Link>
+        <Link href={lp('/races')}>{t('races.clearFilters')}</Link>
       </div>
     </form>
   );

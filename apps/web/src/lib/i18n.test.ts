@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { messageCatalogue, t } from './i18n';
+import { messageCatalogue, registerMessages, t } from './i18n';
 import { REGISTERED_LOCALES } from './locales';
 
 describe('t', () => {
@@ -25,10 +25,10 @@ const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) 
 describe('languages', () => {
   const english = new Map(leaves(messageCatalogue('en-AU')));
 
-  it.each(REGISTERED_LOCALES.filter((l) => l !== 'en-AU'))('%s only has keys that English has, with the same {placeholders} and no blanks', (locale) => {
+  it.each(REGISTERED_LOCALES.filter((l) => l !== 'en-AU'))('%s only has keys that English has, with the same {placeholders} and no blanks (unless English is blank too)', (locale) => {
     for (const [key, text] of leaves(messageCatalogue(locale))) {
       expect(english.has(key), `${locale} has a key English lacks: ${key}`).toBe(true);
-      expect(text.trim().length, `${locale} ${key} is blank`).toBeGreaterThan(0);
+      if (english.get(key)!.trim().length > 0) expect(text.trim().length, `${locale} ${key} is blank`).toBeGreaterThan(0);
       expect(placeholders(text), `${locale} ${key} placeholders`).toEqual(placeholders(english.get(key)!));
     }
   });
@@ -39,7 +39,9 @@ describe('languages', () => {
   });
 
   it('falls back to English for a key a translation lacks, never to a blank or an error', () => {
-    expect(t('nav.account', {}, 'es-ES')).toBe(t('nav.account', {}, 'en-AU'));
+    // Since task 10.5 es-ES has every key (src/lib/i18n-parity.test.ts), so the fallback is shown with a key only English has.
+    registerMessages('en-AU', { fallbackProbe: { onlyEnglish: 'Only in English' } });
+    expect(t('fallbackProbe.onlyEnglish', {}, 'es-ES')).toBe('Only in English');
   });
 
   it('still throws for a key that exists in no language', () => {

@@ -51,50 +51,82 @@
     "terms": "Condiciones de reserva",
     "privacy": "Política de privacidad",
     "complaints": "Reclamaciones",
-    "page": "Página"
+    "account": "Tu cuenta",
+    "signIn": "Iniciar sesión",
+    "verifySignIn": "Terminar de iniciar sesión",
+    "alertsConfirm": "Confirma tu aviso",
+    "alertsUnsubscribe": "Cancelar la suscripción a los avisos",
+    "page": "Página",
+    "bookingRequest": "Solicitar un viaje",
+    "bookingRequestSent": "Tu solicitud de reserva",
+    "quote": "Tu presupuesto",
+    "waitlistOffer": "Plaza de la lista de espera",
+    "checkoutBooking": "Paga tu reserva",
+    "paymentReturn": "Tu pago",
+    "accountBooking": "Tu reserva",
+    "accountTravellers": "Datos de los viajeros",
+    "payLink": "Paga con tu enlace",
+    "payLinkReturn": "Tu pago",
+    "payCard": "Pagar con tarjeta",
+    "accountPrivacy": "Privacidad y comunicaciones",
+    "mailUnsubscribe": "Darse de baja de los correos promocionales",
+    "accountChange": "Modifica tu reserva",
+    "accountCancel": "Cancelar la reserva",
+    "accountSecurity": "Seguridad e inicio de sesión"
   },
   "footer": {
     "rights": "{brand}. Todos los derechos reservados.",
     "note": "Pie de página provisional. Los datos de la empresa se añadirán antes del lanzamiento."
   },
-  "about": {
-    "title": "Sobre {brand}",
-    "intro": "Somos un pequeño equipo de corredores que organiza viajes de carreras para corredores."
-  },
-  "faqPage": {
-    "title": "Preguntas frecuentes",
-    "intro": "Respuestas a las dudas habituales sobre dorsales, paquetes y pagos.",
-    "empty": "Las preguntas y respuestas aparecerán aquí pronto.",
-    "generalHeading": "Preguntas generales"
-  },
-  "contact": {
-    "title": "Contacto",
-    "intro": "¿Dudas sobre una carrera o una reserva? Aquí aparecerán nuestros datos de contacto y el formulario."
-  },
-  "legalPages": {
-    "intro": "El texto completo se publicará aquí antes del lanzamiento.",
-    "terms": {
-      "title": "Condiciones de reserva"
-    },
-    "privacy": {
-      "title": "Política de privacidad"
-    },
-    "complaints": {
-      "title": "Reclamaciones"
-    }
-  },
-  "seo": {
-    "raceDescription": "Planifica tu viaje a {name} en {city}, {country}: datos de la carrera, ediciones y paquetes de viaje.",
-    "shareImageAlt": "{name}: viajes de carreras para corredores",
-    "shareImageTagline": "Viajes de carreras para corredores, desde Australia.",
-    "shareImageRaceLine": "{city}, {country}"
-  },
-  "pages": {
-    "notFoundTitle": "Página no encontrada"
-  },
   "races": {
     "title": "Encuentra una carrera",
     "intro": "Busca por distancia, tipo de carrera, mes, año y país. Los filtros se guardan en la dirección web, así que puedes compartir o guardar una búsqueda.",
+    "detail": {
+      "title": "{name}",
+      "sampleName": "Maratón de ejemplo",
+      "intro": "La guía de la carrera, las ediciones y los paquetes disponibles.",
+      "guideHeading": "Guía de la carrera",
+      "editionsHeading": "Ediciones y paquetes",
+      "buildCta": "Crear este paquete",
+      "imageAlt": "Imagen de marcador de posición de un recorrido de carrera",
+      "aboutHeading": "Sobre la carrera",
+      "whereHeading": "Dónde y cuándo",
+      "distancesHeading": "Distancias",
+      "typicalMonth": "Suele celebrarse en {month}",
+      "website": "Web de la carrera",
+      "entryHeading": "Cómo conseguir un dorsal",
+      "entryBody": "Las opciones de inscripción varían según el paquete. Cada paquete indica a continuación qué inscripciones incluye y si están disponibles.",
+      "travelHeading": "Consejos de viaje",
+      "travelBody": "Tu paquete cubre el hotel, las habitaciones y las noches. Añade noches extra antes o después de la carrera al crear tu paquete.",
+      "editionHeading": "Edición {year}",
+      "editionStatus": "Estado de la edición: {status}",
+      "packagesHeading": "Paquetes",
+      "noPackages": "Todavía no hay paquetes a la venta para esta edición. Vuelve pronto.",
+      "packageDates": "Entrada {checkIn}, salida {checkOut}",
+      "saleStatusLabel": "Disponibilidad",
+      "viewCta": "Ver paquete",
+      "notFoundTitle": "Carrera no encontrada",
+      "editionStatuses": {
+        "announced": "Anunciada",
+        "active": "Inscripciones abiertas",
+        "completed": "Finalizada",
+        "cancelled": "Cancelada"
+      },
+      "saleStatuses": {
+        "coming_soon": "Próximamente",
+        "open": "Abierto a reservas",
+        "waitlist": "Solo lista de espera",
+        "sold_out": "Agotado",
+        "closed": "Cerrado"
+      },
+      "courseHeading": "El recorrido",
+      "climateHeading": "Clima y condiciones",
+      "joinWaitlistCta": "Apuntarme a la lista de espera"
+    },
+    "build": {
+      "title": "Crea tu paquete",
+      "intro": "Elige hotel, ocupación de la habitación, noches, acompañantes y extras. El total, el depósito y el desglose que ves aquí proceden siempre de nuestro servicio de precios."
+    },
     "filtersHeading": "Filtros",
     "filterSearch": "Carrera o ciudad",
     "filterDistance": "Distancia",
@@ -116,7 +148,11 @@
     "unavailable": "No se pueden cargar las carreras ahora mismo. Inténtalo de nuevo en unos minutos.",
     "location": "{city}, {country}",
     "distancesLabel": "Distancias",
+    "claimsLabel": "Sobre esta carrera",
+    "nextEdition": "Edición {year}: {date}",
+    "usuallyIn": "Suele celebrarse en {month}",
     "dateNotSet": "Fecha por anunciar",
+    "dateRange": "{start} al {end}",
     "dateUnconfirmed": "Fecha aún sin confirmar. Puede cambiar, así que vuelve a comprobarla antes de reservar vuelos.",
     "months": {
       "january": "enero",
@@ -146,18 +182,952 @@
       "ultra": "Ultra",
       "other": "Otro"
     },
-    "detail": {
-      "intro": "La guía de la carrera, las ediciones y los paquetes disponibles.",
-      "guideHeading": "Guía de la carrera",
-      "editionsHeading": "Ediciones y paquetes",
-      "buildCta": "Crear este paquete",
-      "aboutHeading": "Sobre la carrera",
-      "whereHeading": "Dónde y cuándo",
-      "distancesHeading": "Distancias",
-      "website": "Web de la carrera",
-      "packagesHeading": "Paquetes",
-      "noPackages": "Todavía no hay paquetes a la venta para esta edición. Vuelve pronto.",
-      "notFoundTitle": "Carrera no encontrada"
+    "claims": {
+      "official_partner": "Socio oficial",
+      "accredited_agent": "Agente acreditado",
+      "other": "Reconocido por la organización"
+    },
+    "guaranteedEntry": "Entrada garantizada"
+  },
+  "checkout": {
+    "title": "Pago",
+    "intro": "Revisa tu reserva y acepta las condiciones de reserva antes de pagar. Solo se muestran los métodos de pago disponibles en tu país.",
+    "bookingTitle": "Paga tu reserva",
+    "reference": "Referencia",
+    "planHeading": "Tu plan de pagos",
+    "item": {
+      "deposit": "Depósito",
+      "balance": "Saldo pendiente",
+      "instalment": "Plazo",
+      "adjustment": "Ajuste",
+      "penalty": "Gastos de cancelación"
+    },
+    "itemLine": "{amount}, con vencimiento el {date}",
+    "itemPaid": "{amount} pagados",
+    "itemUnpaid": "Aún sin pagar",
+    "payNow": "Pagarás {amount} ahora.",
+    "payNowUntil": "El depósito debe pagarse antes del {when} (hora de Brisbane); si no, se liberarán las plazas que estamos reservando.",
+    "instant": {
+      "notice": "Puedes confirmar este viaje ahora: paga el depósito con tarjeta y tu reserva quedará confirmada en cuanto se procese el pago. O espera y revisaremos tu solicitud.",
+      "payAndConfirm": "Pagar el depósito y confirmar"
+    },
+    "hostedNote": "Introduces los datos de pago en la página segura del proveedor de pagos. Nosotros nunca los vemos ni los guardamos.",
+    "methodsHeading": "Método de pago",
+    "methodsNote": "Estos son los métodos que podemos aceptar para tu país.",
+    "methods": {
+      "card": "Tarjeta de crédito o débito",
+      "apple_pay": "Apple Pay",
+      "google_pay": "Google Pay",
+      "payto": "PayTo",
+      "becs": "Adeudo directo (BECS)",
+      "payid_transfer": "PayID o transferencia bancaria",
+      "bpay": "BPAY",
+      "bnpl": "Pagar más tarde",
+      "manual_other": "Otro método"
+    },
+    "transfer": {
+      "heading": "Pagar con PayID o transferencia bancaria",
+      "intro": "Envía {amount} por PayID o transferencia bancaria con los datos de abajo. Tu reserva no se considera pagada hasta que veamos llegar el dinero.",
+      "payee": "Titular de la cuenta",
+      "payIdType": {
+        "email": "PayID (correo electrónico)",
+        "phone": "PayID (móvil)",
+        "abn": "PayID (ABN)",
+        "org_id": "PayID (identificador de organización)"
+      },
+      "bsb": "BSB",
+      "accountNumber": "Número de cuenta",
+      "amount": "Importe a enviar",
+      "reference": "Referencia del pago",
+      "referenceNote": "Escribe esta referencia tal como aparece en el concepto de la transferencia. Sin ella no podemos asociar tu pago a tu reserva.",
+      "expires": "Estos datos se mantienen para ti hasta el {when} (hora de Brisbane).",
+      "afterwards": "Confirmamos las transferencias a mano, normalmente en un día laborable. Te escribiremos por correo cuando esté confirmada."
+    },
+    "termsHeading": "Condiciones de reserva",
+    "termsVersion": "Versión {version} de las condiciones",
+    "termsText": "Texto de las condiciones de reserva",
+    "termsFull": "Abrir las condiciones en su propia página",
+    "termsAccept": "He leído y acepto las condiciones de reserva (versión {version}).",
+    "termsAccepted": "Aceptaste estas condiciones el {when} (hora de Brisbane).",
+    "pay": "Pagar ahora",
+    "paying": "Te llevamos a la página de pago…",
+    "signedOutTitle": "Inicia sesión para pagar",
+    "signedOutBody": "No hemos podido mostrar esta reserva. Inicia sesión con el correo electrónico que usaste para enviar tu solicitud.",
+    "signIn": "Inicia sesión para continuar",
+    "viewBooking": "Ver tu reserva",
+    "noMethods": "Todavía no podemos aceptar pagos en línea para esta reserva. Tu solicitud sigue en pie y no se ha cobrado nada. Nos pondremos en contacto contigo para indicarte cómo pagar.",
+    "termsUnavailable": "Las condiciones de reserva no están disponibles en este momento, así que no podemos aceptar un pago. No se ha cobrado nada. Inténtalo más tarde o contacta con nosotros.",
+    "notPayable": {
+      "booking_not_payable": "Esta reserva no admite pagos en este momento.",
+      "approval_expired": "Ha terminado el plazo para pagar el depósito de esta reserva.",
+      "nothing_to_pay": "No hay nada que pagar en esta reserva en este momento.",
+      "no_payment_method_available": "Todavía no podemos aceptar pagos en línea para esta reserva. Tu solicitud sigue en pie y no se ha cobrado nada. Nos pondremos en contacto contigo para indicarte cómo pagar.",
+      "generic": "Esta reserva no admite pagos en este momento."
+    },
+    "attempt": {
+      "open": "Tienes un pago esperándote. Elige el mismo método y continúa a la página de pago para completarlo.",
+      "pending": "Se está procesando un pago de esta reserva. Si vuelves a pagar ahora, puede que se rechace; comprueba tu reserva dentro de un momento."
+    },
+    "errors": {
+      "acceptFirst": "Marca la casilla para aceptar las condiciones de reserva antes de pagar.",
+      "chooseMethod": "Elige un método de pago.",
+      "signedOut": "Tu sesión ha terminado. Inicia sesión de nuevo para pagar.",
+      "network": "No hemos podido conectar con nuestro servidor. Comprueba tu conexión e inténtalo de nuevo.",
+      "termsChanged": "Las condiciones de reserva han cambiado mientras tenías abierta esta página. Léelas de nuevo y marca la casilla para aceptarlas.",
+      "termsUnavailable": "Las condiciones de reserva no están disponibles en este momento, así que no podemos aceptar un pago. Inténtalo más tarde.",
+      "terms_not_accepted": "Marca la casilla para aceptar las condiciones de reserva antes de pagar.",
+      "no_payment_method_available": "Ese método de pago no está disponible para esta reserva en este momento. Elige otro.",
+      "approval_expired": "Ha terminado el plazo para pagar el depósito de esta reserva.",
+      "booking_not_payable": "Esta reserva no admite pagos en este momento.",
+      "nothing_to_pay": "No hay nada que pagar en esta reserva en este momento.",
+      "payment_attempt_in_progress": "Ya hay un pago en curso para esta reserva. Espera un momento e inténtalo de nuevo.",
+      "payment_already_recorded": "Se acaba de registrar un pago de esta reserva. Comprueba tu reserva antes de volver a pagar.",
+      "provider_unavailable": "El servicio de pago no responde. Inténtalo de nuevo dentro de un momento.",
+      "tooMany": "Demasiados intentos. Espera un poco e inténtalo de nuevo.",
+      "busy": "Hay mucha gente haciendo esto a la vez. Inténtalo de nuevo dentro de un momento.",
+      "badRedirect": "No hemos podido abrir la página de pago. No se ha cobrado nada. Inténtalo de nuevo en breve.",
+      "generic": "Algo ha ido mal. No se ha cobrado nada. Inténtalo de nuevo en breve."
     }
+  },
+  "about": {
+    "title": "Sobre {brand}",
+    "intro": "Somos un pequeño equipo de corredores que organiza viajes de carreras para corredores."
+  },
+  "faqPage": {
+    "title": "Preguntas frecuentes",
+    "intro": "Respuestas a las dudas habituales sobre dorsales, paquetes y pagos.",
+    "empty": "Las preguntas y respuestas aparecerán aquí pronto.",
+    "generalHeading": "Preguntas generales"
+  },
+  "contact": {
+    "title": "Contacto",
+    "intro": "¿Dudas sobre una carrera o una reserva? Aquí aparecerán nuestros datos de contacto y el formulario."
+  },
+  "legalPages": {
+    "intro": "El texto completo se publicará aquí antes del lanzamiento.",
+    "terms": {
+      "title": "Condiciones de reserva"
+    },
+    "privacy": {
+      "title": "Política de privacidad"
+    },
+    "complaints": {
+      "title": "Reclamaciones"
+    }
+  },
+  "auth": {
+    "staff": {
+      "rateLimited": "Demasiados intentos. Espera un momento e inténtalo de nuevo."
+    },
+    "customer": {
+      "signInTitle": "Iniciar sesión",
+      "signInIntro": "Introduce tu correo electrónico y te enviaremos un enlace para iniciar sesión. No necesitas contraseña.",
+      "email": "Correo electrónico",
+      "send": "Enviarme un enlace de acceso",
+      "sent": "Si esa dirección puede iniciar sesión, el enlace va de camino. Solo funciona una vez y caduca en 15 minutos.",
+      "verifyTitle": "Terminar de iniciar sesión",
+      "checking": "Comprobando tu enlace…",
+      "continueAs": "Continuar como {email}",
+      "invalidLink": "Este enlace de acceso ha caducado o ya se ha usado.",
+      "requestNew": "Pedir un enlace nuevo",
+      "accountTitle": "Tu cuenta",
+      "signedInAs": "Has iniciado sesión como {email}",
+      "notSignedIn": "No has iniciado sesión.",
+      "signInLink": "Iniciar sesión",
+      "signOut": "Cerrar sesión",
+      "error": "Algo ha ido mal. Inténtalo de nuevo.",
+      "secondFactor": {
+        "heading": "Verificación en dos pasos",
+        "help": "Introduce el código de 6 dígitos de tu aplicación de autenticación.",
+        "codeLabel": "Código de 6 dígitos",
+        "recoveryLabel": "Código de recuperación",
+        "useRecovery": "Usar un código de recuperación",
+        "useApp": "Usar la aplicación de autenticación",
+        "submit": "Iniciar sesión",
+        "invalid": "Ese código no es correcto.",
+        "expired": "Este inicio de sesión ha caducado. Pide un enlace nuevo.",
+        "rateLimited": "Demasiados intentos. Espera un momento e inténtalo de nuevo."
+      }
+    }
+  },
+  "alerts": {
+    "heading": "Sé el primero en saber cuándo se abren los paquetes",
+    "intro": "Dinos tu correo electrónico y te escribiremos una sola vez cuando se abra un paquete para esta carrera. Antes te pediremos que confirmes tu dirección, y podrás darte de baja con un clic desde cualquier correo.",
+    "email": "Correo electrónico",
+    "submit": "Avisadme",
+    "sending": "Enviando",
+    "sent": "Revisa tu bandeja de entrada. Te hemos enviado un enlace para confirmar tu aviso. Si no llega en unos minutos, mira en la carpeta de spam.",
+    "failed": "No hemos podido guardar tu aviso en este momento. Inténtalo de nuevo.",
+    "invalidEmail": "Introduce un correo electrónico válido.",
+    "tooMany": "Demasiadas solicitudes. Espera un minuto e inténtalo de nuevo.",
+    "confirm": {
+      "title": "Confirma tu aviso",
+      "intro": "Un paso más para comprobar que la dirección es tuya.",
+      "checking": "Comprobando tu enlace",
+      "button": "Confirmar mi aviso",
+      "done": "Gracias, tu aviso está confirmado. Te escribiremos cuando se abra un paquete.",
+      "invalid": "Este enlace ha caducado o ya se ha usado. Vuelve a suscribirte desde la página de la carrera para recibir uno nuevo.",
+      "browse": "Ver carreras"
+    },
+    "unsubscribe": {
+      "title": "Cancelar la suscripción a los avisos",
+      "working": "Cancelando la suscripción",
+      "done": "Te has dado de baja. No te enviaremos más avisos sobre esta carrera. Puedes volver a suscribirte desde la página de la carrera cuando quieras.",
+      "invalid": "Este enlace de baja no es válido. Usa el enlace del último correo que te enviamos.",
+      "browse": "Ver carreras"
+    }
+  },
+  "builder": {
+    "packageHeading": "{package}",
+    "datesLine": "Entrada {checkIn}, salida {checkOut} ({nights} noches)",
+    "notOpenTitle": "Este paquete no está abierto a reservas",
+    "notOpenBody": "Puedes mirar la página de la carrera para ver otros paquetes, o crear un aviso para saber cuándo se abre uno.",
+    "backToRace": "Volver a la página de la carrera",
+    "unavailableTitle": "Paquete no encontrado",
+    "needsScript": "El creador de paquetes necesita JavaScript para calcular tu precio. Actívalo o contacta con nosotros y te ayudaremos.",
+    "noRooms": "Este paquete todavía no tiene habitaciones para elegir, así que no se puede calcular el precio.",
+    "roomsHeading": "Habitaciones y viajeros",
+    "roomHeading": "Habitación {number}",
+    "roomChoice": "Tipo de habitación",
+    "occupancy": "Personas en esta habitación",
+    "travellerHeading": "Viajero {number}",
+    "participation": "Participa como",
+    "distance": "Distancia de la carrera",
+    "addRoom": "Añadir otra habitación",
+    "removeRoom": "Quitar la habitación {number}",
+    "roomLimit": "Aquí puedes añadir hasta {max} habitaciones. Para grupos más grandes, contacta con nosotros.",
+    "travellerLimits": "Este paquete admite de {min} a {max} viajeros en total.",
+    "availability": {
+      "low": "Disponibilidad limitada",
+      "none": "Agotado"
+    },
+    "participationTypes": {
+      "runner_with_entry": "Corredor con dorsal gestionado por nosotros",
+      "runner_own_entry": "Corredor con su propio dorsal",
+      "supporter": "Acompañante"
+    },
+    "nightsHeading": "Noches extra",
+    "nightsIntro": "Quédate más tiempo en el mismo tipo de habitación antes de la entrada o después de la salida.",
+    "nightsBefore": "Noches extra antes (hasta {max})",
+    "nightsAfter": "Noches extra después (hasta {max})",
+    "extrasHeading": "Extras",
+    "extrasIncluded": "Incluido en todas las reservas",
+    "extrasOptional": "Extras opcionales",
+    "extrasNone": "Este paquete no tiene extras opcionales.",
+    "extraForWho": "¿Quién usa {name}?",
+    "extraQuantity": "{name}: cuántos",
+    "extraQuantityMax": "Hasta {max}",
+    "audience": {
+      "runners": "Solo para corredores",
+      "supporters": "Solo para acompañantes"
+    },
+    "resultHeading": "Tu precio",
+    "updating": "Actualizando tu precio…",
+    "total": "Total",
+    "deposit": "Depósito para confirmar",
+    "balance": "Saldo pendiente",
+    "balanceDue": "Saldo pendiente a pagar antes del {date}",
+    "payInFull": "Este paquete se paga por completo al reservar.",
+    "currencyNote": "Todos los precios están en {currency}.",
+    "includesAll": "El total incluye todas las partes obligatorias del paquete.",
+    "breakdownHeading": "Desglose",
+    "subtotals": {
+      "accommodation": "Alojamiento",
+      "participation": "Dorsales y participación",
+      "extras": "Extras",
+      "subtotal": "Subtotal"
+    },
+    "perTravellerHeading": "Por viajero",
+    "travellerLabel": "Viajero {number}",
+    "line": {
+      "room": "{room}",
+      "extraNights": "Noches extra en {room} ({quantity})",
+      "participation": "{kind}",
+      "participationDistance": "{kind}, {distance}",
+      "extra": "{name}",
+      "extraQuantity": "{name} x {quantity}",
+      "discount": "Descuento",
+      "surcharge": "Suplemento",
+      "promo": "Promoción",
+      "capped": "Limitado para que los descuentos nunca superen el precio",
+      "forTraveller": "Viajero {number}"
+    },
+    "promo": {
+      "none": "",
+      "applied": "Se ha aplicado una promoción.",
+      "not_combinable": "Esa promoción no se puede combinar con las demás ofertas de esta reserva.",
+      "conditions_not_met": "Esa promoción no se aplica a esta reserva.",
+      "invalid": "Ese código no se puede aplicar a esta reserva."
+    },
+    "requestNote": "Mostrar un precio no reserva tus plazas. No se reserva nada hasta que lo confirmemos contigo.",
+    "errors": {
+      "network": "No hemos podido conectar con el servicio de precios. Comprueba tu conexión; lo intentaremos de nuevo cuando cambies una opción.",
+      "notOpen": "Este paquete ya no está abierto a reservas.",
+      "notReady": "Los precios de este paquete todavía no están listos. Vuelve a mirar pronto o contacta con nosotros.",
+      "unavailable": "Esa combinación no está disponible. Prueba a cambiar las habitaciones, los viajeros, las noches o los extras.",
+      "tooMany": "Estás cambiando opciones muy deprisa. Espera un momento e inténtalo de nuevo.",
+      "generic": "Algo ha ido mal al calcular tu precio. Inténtalo de nuevo."
+    },
+    "adjustments": "Suplementos y descuentos",
+    "waitlistIntro": "Este viaje está completo por ahora. Elige lo que te gustaría y apúntate a la lista de espera. No es una reserva y no se cobra nada."
+  },
+  "seo": {
+    "raceDescription": "Planifica tu viaje a {name} en {city}, {country}: datos de la carrera, ediciones y paquetes de viaje.",
+    "shareImageAlt": "{name}: viajes de carreras para corredores",
+    "shareImageTagline": "Viajes de carreras para corredores, desde Australia.",
+    "shareImageRaceLine": "{city}, {country}"
+  },
+  "pages": {
+    "notFoundTitle": "Página no encontrada"
+  },
+  "waitlist": {
+    "heading": "Estás en la lista de espera: esto no es una solicitud de reserva",
+    "notABooking": "Te hemos añadido a la lista de espera de {name}. Esto no es una solicitud de reserva ni una reserva.",
+    "nothingCharged": "No te hemos cobrado nada y no estamos reservando ninguna plaza para ti.",
+    "next": "Todavía no aceptamos reservas desde el lugar donde vives. Estás en la lista por si eso cambia.",
+    "soldOut": {
+      "heading": "Estás en la lista de espera de este viaje: esto no es una solicitud de reserva",
+      "next": "Si queda libre una plaza, te enviaremos una oferta por correo y te la reservaremos durante un tiempo breve. Entonces podrás aceptarla o rechazarla.",
+      "nothingCharged": "No te hemos cobrado nada y todavía no estamos reservando ninguna plaza para ti."
+    },
+    "offer": {
+      "title": "Tu plaza en la lista de espera",
+      "notFoundTitle": "No hemos podido mostrar esto",
+      "notFoundBody": "Inicia sesión con el correo electrónico que usaste para apuntarte a la lista. Si lo hiciste, es posible que esta oferta ya no exista.",
+      "signIn": "Inicia sesión para continuar",
+      "status": {
+        "waiting": "Estás en la lista de espera. Te escribiremos si queda libre una plaza.",
+        "offered": "Ha quedado libre una plaza y te la estamos reservando.",
+        "converted": "Aceptaste la oferta. Ahora es una solicitud de reserva que revisaremos.",
+        "expired": "La oferta terminó antes de que se aceptara.",
+        "withdrawn": "Has salido de la lista de espera."
+      },
+      "notABooking": "Al aceptar nos envías una solicitud de reserva. No es una reserva confirmada y no se te cobrará ahora.",
+      "holdUntil": "Te reservamos la plaza hasta el {when} (hora de Brisbane).",
+      "priceHeading": "Precio de hoy",
+      "total": "Total",
+      "deposit": "Depósito, con el saldo pendiente a pagar el {date}",
+      "accept": "Aceptar la oferta",
+      "accepting": "Aceptando…",
+      "decline": "Rechazar la oferta",
+      "leave": "Salir de la lista de espera",
+      "working": "Procesando…",
+      "viewRequest": "Ver tu solicitud de reserva",
+      "errors": {
+        "network": "No hemos podido conectar con nuestro servidor. Comprueba tu conexión e inténtalo de nuevo.",
+        "signedOut": "Tu sesión ha terminado. Inicia sesión de nuevo.",
+        "closed": "Esta oferta ha terminado, así que ya no se puede aceptar.",
+        "changed": "Este viaje ha cambiado desde que se hizo la oferta. Sal de la lista y vuelve a apuntarte.",
+        "notOpen": "Este viaje ya no está abierto a reservas.",
+        "busy": "Hay mucha gente reservando ahora mismo. Inténtalo de nuevo dentro de un momento.",
+        "generic": "Algo ha ido mal. Inténtalo de nuevo en breve.",
+        "policyChanged": "La política de cancelación de este viaje ha cambiado. Recarga la página y léela de nuevo."
+      }
+    }
+  },
+  "bookingRequest": {
+    "title": "Solicitar este viaje",
+    "requestThisTrip": "Solicitar este viaje",
+    "backToBuilder": "Volver a tu viaje",
+    "notABooking": "Esto envía una solicitud de reserva. No es una reserva confirmada y no se te cobrará ahora.",
+    "checking": "Comprobando si has iniciado sesión…",
+    "signInFirst": "Inicia sesión con tu correo electrónico para enviar una solicitud. Te traeremos de vuelta aquí.",
+    "signIn": "Inicia sesión para continuar",
+    "contactHeading": "Tus datos de contacto",
+    "givenName": "Nombre",
+    "familyName": "Apellidos",
+    "phone": "Número de móvil (opcional)",
+    "country": "País de residencia (código de dos letras, como AU)",
+    "countryHint": "Aceptamos solicitudes de reserva de residentes de los países en los que vendemos. Si el tuyo todavía no es uno de ellos, te apuntaremos a la lista de espera de este viaje.",
+    "whatHappensNext": "Comprobamos la disponibilidad con nuestros hoteles y con la carrera, y después te respondemos.",
+    "send": "Enviar solicitud de reserva",
+    "sending": "Enviando…",
+    "errors": {
+      "network": "No hemos podido conectar con nuestro servidor. Comprueba tu conexión e inténtalo de nuevo.",
+      "signIn": "Tu sesión ha terminado. Inicia sesión de nuevo para enviar tu solicitud.",
+      "notOpen": "Este viaje ya no admite solicitudes.",
+      "invalid": "Algunos datos no son válidos. Revísalos e inténtalo de nuevo.",
+      "tooMany": "Demasiados intentos. Espera un poco e inténtalo de nuevo.",
+      "soldOut": "Parte de lo que elegiste se acaba de agotar. Vuelve a tu viaje y modifícalo.",
+      "promo": "Ese código ya no se puede usar. Quítalo para continuar.",
+      "countryInvalid": "Ese no es un código de país válido. Usa el código de dos letras del país donde vives, como AU para Australia o NZ para Nueva Zelanda.",
+      "countrySuggest": "{code} no es un código de país válido. ¿Querías decir {suggestion}?",
+      "country": "Todavía no podemos aceptar solicitudes de reserva desde el lugar donde vives.",
+      "tooManyOpen": "Ya tienes solicitudes abiertas con nosotros. Primero nos pondremos en contacto contigo sobre ellas.",
+      "tooManyPlaces": "Esta solicitud reservaría más plazas de las que podemos mantener para una sola persona. Contacta con nosotros para una reserva de grupo.",
+      "changed": "Este viaje ha cambiado mientras reservabas. Comprueba el precio e inténtalo de nuevo.",
+      "busy": "Hay mucha gente reservando ahora mismo. Inténtalo de nuevo dentro de un momento.",
+      "notReady": "No hemos podido enviar tu solicitud. Inténtalo de nuevo en breve.",
+      "generic": "Algo ha ido mal. Inténtalo de nuevo en breve.",
+      "policyChanged": "La política de cancelación de este viaje ha cambiado mientras reservabas. Recarga la página y léela de nuevo."
+    },
+    "confirmation": {
+      "title": "Tu solicitud de reserva",
+      "heading": "Solicitud recibida: todavía no es una reserva confirmada",
+      "statusHeading": "Tu solicitud de reserva",
+      "notABooking": "Hemos recibido tu solicitud de reserva. Es una solicitud, no una reserva confirmada.",
+      "nothingCharged": "No te hemos cobrado nada.",
+      "next": "Comprobaremos la disponibilidad y nos pondremos en contacto contigo. Tus plazas se mantienen hasta el final del {date} (hora de Brisbane).",
+      "reference": "Referencia",
+      "dates": "Fechas",
+      "dateRange": "Del {from} al {to}",
+      "total": "Precio total",
+      "deposit": "Depósito si se aprueba",
+      "depositLine": "{amount}, con el saldo pendiente a pagar antes del {date}",
+      "notFoundTitle": "Solicitud de reserva",
+      "notFoundBody": "No hemos podido mostrar esta solicitud. Inicia sesión con el correo electrónico que usaste para enviarla.",
+      "continueToPayment": "Continuar al pago",
+      "inAccount": "Consulta esta reserva, sus pagos y sus documentos en tu cuenta"
+    },
+    "status": {
+      "approved": "Hemos aprobado tu solicitud. Nos pondremos en contacto contigo sobre el siguiente paso.",
+      "declined": "No hemos podido ofrecerte este viaje. Tu solicitud está cerrada.",
+      "expired": "Esta solicitud ha caducado.",
+      "cancelled": "Esta solicitud está cerrada.",
+      "deposit_paid": "Tu depósito está pagado.",
+      "confirmed": "Tu reserva está confirmada.",
+      "balance_paid": "Tu reserva está pagada por completo.",
+      "completed": "Este viaje ha terminado.",
+      "refunded": "Esta reserva se ha reembolsado.",
+      "requested": "Hemos recibido tu solicitud."
+    },
+    "joinWaitlist": "Apuntarme a la lista de espera",
+    "waitlistNotice": "Este viaje está completo por ahora. Con esto te apuntas a su lista de espera: no es una solicitud de reserva y no se cobra nada. Si queda libre una plaza, te escribiremos."
+  },
+  "quote": {
+    "title": "Tu presupuesto",
+    "notFoundTitle": "Tu presupuesto",
+    "notFoundBody": "No hemos podido mostrar este presupuesto. Inicia sesión con el correo electrónico al que lo enviamos y vuelve a abrir el enlace.",
+    "notABooking": "Al aceptar este presupuesto nos pides que te reservemos estas plazas. Todavía no es una reserva confirmada.",
+    "nothingCharged": "No se te cobrará nada ahora.",
+    "stands": "Este precio se mantiene hasta el {when} (hora de Brisbane).",
+    "reference": "Referencia",
+    "accept": "Aceptar este presupuesto",
+    "accepting": "Aceptando…",
+    "viewBooking": "Ver tu reserva",
+    "lines": {
+      "accommodation": "Alojamiento",
+      "participation": "Participación en la carrera",
+      "extras": "Extras",
+      "surcharges": "Suplementos",
+      "discounts": "Descuentos"
+    },
+    "status": {
+      "draft": "Este presupuesto no está disponible.",
+      "sent": "Este presupuesto ya no se puede aceptar.",
+      "accepted": "Has aceptado este presupuesto.",
+      "expired": "Este presupuesto ha caducado. Pídenos uno nuevo.",
+      "withdrawn": "Hemos retirado este presupuesto. Ponte en contacto con nosotros si quieres uno nuevo."
+    },
+    "errors": {
+      "generic": "No hemos podido aceptar este presupuesto. Inténtalo de nuevo.",
+      "signedOut": "Inicia sesión de nuevo para aceptar este presupuesto.",
+      "quote_expired": "Este presupuesto ha caducado. Pídenos uno nuevo.",
+      "quote_not_available": "Este presupuesto ya no se puede aceptar.",
+      "busy": "Tenemos mucha actividad. Inténtalo de nuevo dentro de un momento.",
+      "network": "No hemos podido conectar con el servidor. Inténtalo de nuevo.",
+      "policyChanged": "La política de cancelación de este viaje ha cambiado. Recarga la página y léela de nuevo."
+    }
+  },
+  "paymentReturn": {
+    "title": "Tu pago",
+    "checking": "Comprobando tu pago…",
+    "paidHeading": "Pago recibido",
+    "paid": "Gracias. Hemos recibido tu pago.",
+    "paidUnderReview": "Tu pago ha entrado. Estamos revisando tu solicitud y nos pondremos en contacto contigo en breve.",
+    "processingHeading": "Tu pago todavía se está procesando",
+    "processing": "Todavía no hemos recibido la respuesta final del proveedor de pagos. Esta página no confirma un pago hasta que lo haga el proveedor. Puedes volver a comprobarlo dentro de un momento.",
+    "checkAgain": "Volver a comprobar",
+    "failedHeading": "Tu pago no se ha completado",
+    "failed": "No se ha cobrado nada. Puedes volver a intentarlo con el mismo método u otro.",
+    "tryAgain": "Volver al pago",
+    "noneHeading": "No se ha encontrado ningún pago",
+    "none": "No hemos encontrado ningún pago de esta reserva. No se ha cobrado nada.",
+    "viewBooking": "Ver tu reserva",
+    "bookingStatus": "Estado de la reserva",
+    "invalidTitle": "No hemos podido mostrar este pago",
+    "invalidBody": "Abre tu reserva desde el enlace de tu correo, o inicia sesión y búscala en tu cuenta.",
+    "signedOut": "Tu sesión ha terminado. Inicia sesión para ver este pago.",
+    "signIn": "Inicia sesión para continuar",
+    "network": "No hemos podido conectar con nuestro servidor. Comprueba tu conexión e inténtalo de nuevo.",
+    "noscript": "Esta página necesita JavaScript para comprobar tu pago. Abre tu reserva para ver en qué estado está.",
+    "delayed": "Tu pago se está procesando. Vuelve a consultar tu reserva en breve.",
+    "unavailable": "El servicio de pago todavía no responde. No se ha perdido nada. Vuelve a comprobarlo dentro de un momento."
+  },
+  "account": {
+    "title": "Tu cuenta",
+    "intro": "Tus reservas, lo que has pagado y lo que queda por pagar, y los documentos de tu reserva.",
+    "signIn": "Inicia sesión en tu cuenta",
+    "reference": "Referencia",
+    "dates": "Fechas",
+    "dateRange": "Del {from} al {to}",
+    "statusLabel": "Estado",
+    "total": "Precio total",
+    "list": {
+      "heading": "Tus reservas",
+      "label": "Tus reservas",
+      "empty": "Todavía no tienes reservas. Cuando envíes una solicitud de reserva, aparecerá aquí.",
+      "trip": "{race} {year}: {pkg}",
+      "findRace": "Buscar una carrera"
+    },
+    "status": {
+      "requested": "Solicitud recibida. Es una solicitud, no una reserva confirmada, y no se ha cobrado nada. Comprobaremos la disponibilidad y nos pondremos en contacto contigo.",
+      "approved": "Solicitud aprobada. Te mantenemos las plazas hasta que se pague el depósito.",
+      "deposit_paid": "Depósito pagado. Confirmaremos tu reserva en breve; todavía no está confirmada.",
+      "confirmed": "Reserva confirmada.",
+      "balance_paid": "Reserva confirmada y pagada por completo.",
+      "completed": "Este viaje ha terminado.",
+      "declined": "No hemos podido ofrecerte este viaje. La solicitud está cerrada y no se ha cobrado nada.",
+      "expired": "Esta solicitud ha caducado y las plazas se han liberado.",
+      "cancelled": "Esta reserva está cerrada.",
+      "refunded": "Esta reserva está cerrada y reembolsada.",
+      "unknown": "Estamos revisando esta reserva."
+    },
+    "detail": {
+      "title": "Tu reserva",
+      "notFoundTitle": "Reserva",
+      "notFoundBody": "No hemos podido mostrar esta reserva. Inicia sesión con el correo electrónico que usaste para reservar.",
+      "tripHeading": "Tu viaje",
+      "trip": "Viaje",
+      "priceHeading": "Precio",
+      "subtotal": {
+        "accommodation": "Alojamiento",
+        "participation": "Dorsales y participación",
+        "extras": "Extras"
+      },
+      "priceNote": "Este es el precio que guardamos cuando enviaste tu solicitud. Los cambios de precio posteriores no le afectan.",
+      "planHeading": "Plan de pagos",
+      "planCaption": "Plan de pagos: cada pago, cuándo vence, su importe y lo que se ha pagado",
+      "planItem": "Pago",
+      "planDue": "Vencimiento",
+      "planAmount": "Importe",
+      "planPaid": "Pagado",
+      "noPlan": "Todavía no hay un plan de pagos. Se establece cuando aprobamos tu solicitud.",
+      "outstanding": "Pendiente de pago: {amount}",
+      "payNow": "Pagar {amount} ahora",
+      "paymentsHeading": "Pagos recibidos",
+      "noPayments": "Todavía no hay pagos.",
+      "paymentLine": "{amount} el {when} (hora de Brisbane), con {method}",
+      "receiptsNote": "Este es el registro de los pagos que hemos recibido. Cada pago tiene su propio recibo en Recibos.",
+      "documentsHeading": "Documentos",
+      "noDocuments": "Tus documentos aparecerán aquí cuando se confirme tu reserva.",
+      "back": "Volver a tus reservas"
+    },
+    "documents": {
+      "confirmation": "Confirmación de la reserva (PDF)",
+      "itinerary": "Itinerario (PDF)",
+      "voucher": "Bono (PDF)"
+    },
+    "travellers": {
+      "title": "Datos de los viajeros",
+      "intro": "Dinos quién viaja. Solo pedimos lo que necesitan la inscripción en la carrera y el viaje.",
+      "notAsked": "No pedimos números de pasaporte ni de documento de identidad, ni datos médicos ni sobre alimentación. Este formulario no tiene ningún campo para introducirlos.",
+      "until": "Puedes cambiar estos datos hasta el {date}.",
+      "noDeadline": "Puedes cambiar estos datos hasta que confirmemos la fecha límite de inscripción. Actualizaremos esta página cuando esté fijada.",
+      "reason": {
+        "booking_status": "Los datos de los viajeros solo se pueden cambiar después de pagar el depósito y hasta que termine el viaje.",
+        "deadline_passed": "El plazo para cambiar estos datos terminó el {date}. Ponte en contacto con nosotros si hay que cambiar algo."
+      },
+      "place": "Viajero {n}",
+      "placeLead": "Viajero {n} (tú)",
+      "type": {
+        "runner_with_entry": "Corredor, dorsal incluido",
+        "runner_own_entry": "Corredor, con dorsal propio",
+        "supporter": "Acompañante"
+      },
+      "complete": "Datos completos",
+      "incomplete": "Faltan datos",
+      "fields": {
+        "givenName": "Nombre (como figura en su documento de viaje)",
+        "familyName": "Apellidos (como figuran en su documento de viaje)",
+        "dateOfBirth": "Fecha de nacimiento",
+        "dateOfBirthHint": "La organización de la carrera la necesita para la inscripción y la categoría de edad.",
+        "finishHours": "Tiempo estimado de llegada: horas",
+        "finishMinutes": "Tiempo estimado de llegada: minutos",
+        "finishHint": "Opcional. Basta con una estimación aproximada.",
+        "emergencyContactName": "Nombre del contacto de emergencia",
+        "emergencyContactPhone": "Teléfono del contacto de emergencia",
+        "emergencyHint": "Opcional. Alguien a quien podamos llamar durante el viaje. Rellena los dos campos o ninguno.",
+        "required": "obligatorio"
+      },
+      "save": "Guardar datos",
+      "saving": "Guardando...",
+      "clear": "Eliminar estos datos",
+      "saved": "Datos guardados.",
+      "cleared": "Datos eliminados.",
+      "none": "Todavía no hay datos guardados.",
+      "summary": {
+        "heading": "Datos de los viajeros",
+        "progress": "{done} de {total} viajeros tienen los datos que necesitamos.",
+        "manage": "Añadir o cambiar los datos de los viajeros",
+        "view": "Ver los datos de los viajeros"
+      },
+      "back": "Volver a tu reserva",
+      "notFoundTitle": "Datos de los viajeros",
+      "notFoundBody": "No hemos podido mostrar estos datos. Inicia sesión con el correo electrónico que usaste para reservar.",
+      "errors": {
+        "givenName": "Introduce un nombre usando solo letras.",
+        "familyName": "Introduce unos apellidos usando solo letras.",
+        "dateOfBirth": "Introduce una fecha de nacimiento real que no sea futura.",
+        "estimatedFinish": "Introduce horas y minutos entre 10 minutos y 72 horas.",
+        "emergencyContactName": "Introduce el nombre del contacto de emergencia usando solo letras, o deja vacíos los dos campos de emergencia.",
+        "emergencyContactPhone": "Introduce un teléfono de entre 6 y 20 dígitos para el contacto de emergencia, o deja vacíos los dos campos de emergencia.",
+        "notEditable": "Estos datos ya no se pueden cambiar. Ponte en contacto con nosotros si hay que cambiar algo.",
+        "notFound": "No hemos podido guardar estos datos. Inicia sesión de nuevo con el correo electrónico que usaste para reservar.",
+        "rejected": "Algunos datos no se han aceptado. Revisa los campos e inténtalo de nuevo.",
+        "tooMany": "Demasiados intentos. Espera un poco e inténtalo de nuevo.",
+        "generic": "No hemos podido guardar estos datos. Inténtalo de nuevo dentro de un momento.",
+        "network": "No hemos podido conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo."
+      }
+    },
+    "privacy": {
+      "title": "Privacidad y comunicaciones",
+      "intro": "Elige si quieres que te escribamos sobre nuevos viajes, descarga una copia de tus datos o pídenos que los eliminemos.",
+      "link": "Opciones de privacidad y comunicaciones",
+      "loading": "Cargando tus opciones",
+      "signIn": "Inicia sesión para gestionar tus opciones de privacidad.",
+      "error": "Algo ha ido mal. Inténtalo de nuevo.",
+      "closed": "Esta cuenta está cerrada.",
+      "marketing": {
+        "heading": "Correos promocionales",
+        "wording": "Quiero recibir correos sobre nuevos viajes de carreras, ofertas y consejos de viaje. Puedes darte de baja en cualquier momento con el enlace de cada correo promocional. Esto es independiente de los correos de servicio sobre tus reservas y presupuestos.",
+        "label": "Sí, quiero recibir correos sobre nuevos viajes y ofertas",
+        "save": "Guardar mi elección",
+        "saved": "Tu elección se ha guardado.",
+        "outdated": "Esta página está desactualizada. Recárgala e inténtalo de nuevo.",
+        "since": "Tu elección actual se registró el {date}.",
+        "alertsNote": "Si dices que no, también dejarás de recibir los avisos de apertura de carreras, porque son correos promocionales."
+      },
+      "download": {
+        "heading": "Tus datos",
+        "body": "Descarga una copia de los datos personales que tenemos sobre ti, en un archivo que puedes abrir con cualquier editor de texto. La generamos cuando la pides y no la conservamos.",
+        "link": "Descargar mis datos",
+        "limit": "Puedes descargarla hasta cinco veces por hora."
+      },
+      "erase": {
+        "heading": "Elimina tus datos",
+        "body": "Pídenos que eliminemos tus datos personales. Borramos tu nombre, tus datos de contacto y tus mensajes. Conservamos los registros que exige la ley, como los pagos y las fechas de las reservas, sin tu nombre. No podemos eliminar tus datos mientras tengas un viaje o un pago sin terminar.",
+        "ask": "Pedir que eliminen mis datos",
+        "received": "Recibimos tu solicitud el {date}. Nos pondremos en contacto contigo cuando esté hecho.",
+        "accountBody": "No tienes reservas con nosotros, así que tu cuenta de acceso se puede eliminar de inmediato. Esto cierra tu sesión y no se puede deshacer.",
+        "confirmLabel": "Entiendo que esto elimina mi cuenta de acceso y no se puede deshacer",
+        "deleteAccount": "Eliminar mi cuenta de acceso",
+        "deleted": "Tu cuenta de acceso se ha eliminado."
+      },
+      "stepUpNote": "Si usas la verificación en dos pasos, te pediremos que confirmes que eres tú antes de descargar o eliminar tus datos."
+    },
+    "receipts": {
+      "heading": "Recibos",
+      "none": "Todavía no hay recibos. Recibes un recibo por cada pago que recibimos.",
+      "kinds": {
+        "receipt": "Recibo",
+        "refund": "Nota de reembolso",
+        "refund_reversal": "Nota de anulación de reembolso",
+        "chargeback": "Nota de devolución de cargo",
+        "chargeback_reinstatement": "Nota de anulación de devolución de cargo",
+        "void": "Recibo anulado"
+      },
+      "link": "{title} {number}, {amount} (PDF)"
+    },
+    "security": {
+      "title": "Seguridad e inicio de sesión",
+      "intro": "Activa la verificación en dos pasos y consulta dónde has iniciado sesión.",
+      "link": "Seguridad e inicio de sesión",
+      "loading": "Cargando tus ajustes de seguridad",
+      "signIn": "Inicia sesión para gestionar tus ajustes de seguridad.",
+      "error": "Algo ha ido mal. Inténtalo de nuevo.",
+      "twoFactor": {
+        "heading": "Verificación en dos pasos",
+        "offBody": "Cuando está activada, para iniciar sesión se pide un código de una aplicación de autenticación de tu móvil, además del enlace que recibes por correo. Es opcional.",
+        "onBody": "Activada desde el {date}. Para iniciar sesión se pide un código de tu aplicación de autenticación.",
+        "unavailable": "La verificación en dos pasos todavía no está disponible.",
+        "turnOn": "Activar la verificación en dos pasos",
+        "turnOff": "Desactivar la verificación en dos pasos",
+        "turnOffConfirm": "¿Desactivarla? Para iniciar sesión solo hará falta el enlace del correo y se cerrará la sesión en tus otros dispositivos.",
+        "scanHelp": "Añade esta clave a una aplicación de autenticación (por ejemplo, Google Authenticator, Microsoft Authenticator o 1Password), o abre el enlace en tu móvil.",
+        "secretLabel": "Clave",
+        "openInApp": "Abrir en una aplicación de autenticación",
+        "codeLabel": "Código de 6 dígitos de la aplicación",
+        "confirm": "Activar",
+        "invalidCode": "Ese código no es correcto. Comprueba la hora de tu móvil e inténtalo de nuevo.",
+        "codesHeading": "Tus códigos de recuperación",
+        "codesHelp": "Cada código sirve una sola vez si pierdes el móvil. Guárdalos en un lugar seguro, como un gestor de contraseñas. No volveremos a mostrarlos.",
+        "copy": "Copiar los códigos",
+        "copied": "Copiados.",
+        "saved": "He guardado estos códigos",
+        "codesLeft": "Códigos de recuperación restantes: {count}",
+        "codesLow": "Te quedan pocos códigos de recuperación. Desactiva la verificación en dos pasos y vuelve a activarla para obtener otros nuevos.",
+        "resetScheduled": "Nos pidieron quitar la verificación en dos pasos de esta cuenta el {date}. Si no lo pediste tú, inicia sesión de nuevo con tu aplicación de autenticación o un código de recuperación para cancelarlo.",
+        "enabled": "La verificación en dos pasos está activada. Hemos cerrado la sesión en tus otros dispositivos.",
+        "disabled": "La verificación en dos pasos está desactivada. Hemos cerrado la sesión en tus otros dispositivos."
+      },
+      "sessions": {
+        "heading": "Dónde has iniciado sesión",
+        "current": "Este dispositivo",
+        "device": "{browser} en {os}",
+        "signedIn": "Sesión iniciada el {date}",
+        "lastSeen": "Último uso: {date}",
+        "signOut": "Cerrar sesión",
+        "signOutOthers": "Cerrar la sesión en todos los demás dispositivos",
+        "none": "No has iniciado sesión en ningún otro sitio.",
+        "more": "Se muestran las {shown} más recientes de {total}.",
+        "done": "Sesiones cerradas en otros dispositivos: {count}.",
+        "oneDone": "Se ha cerrado la sesión en ese dispositivo."
+      },
+      "browsers": {
+        "edge": "Edge",
+        "chrome": "Chrome",
+        "firefox": "Firefox",
+        "safari": "Safari",
+        "samsung": "Samsung Internet",
+        "opera": "Opera",
+        "other": "Un navegador"
+      },
+      "systems": {
+        "windows": "Windows",
+        "macos": "macOS",
+        "ios": "iPhone o iPad",
+        "android": "Android",
+        "chromeos": "ChromeOS",
+        "linux": "Linux",
+        "other": "otro sistema"
+      },
+      "stepUp": {
+        "title": "Confirma que eres tú",
+        "emailHelp": "Te enviaremos por correo un código de 6 dígitos. Solo funciona en este navegador.",
+        "sendCode": "Enviarme un código por correo",
+        "sent": "Hemos enviado un código a tu correo. Caduca en 10 minutos.",
+        "emailCodeLabel": "Código del correo",
+        "secondFactorHelp": "Introduce el código de tu aplicación de autenticación.",
+        "codeLabel": "Código de 6 dígitos",
+        "useRecovery": "Usar un código de recuperación",
+        "useApp": "Usar la aplicación de autenticación",
+        "recoveryLabel": "Código de recuperación",
+        "confirm": "Confirmar",
+        "cancel": "Cancelar",
+        "invalid": "Ese código no es correcto.",
+        "tooMany": "Demasiados intentos o códigos. Espera unos minutos e inténtalo de nuevo.",
+        "signedOut": "Demasiados códigos incorrectos, así que hemos cerrado tu sesión. Inicia sesión de nuevo."
+      },
+      "confirm": {
+        "heading": "Confirma que eres tú",
+        "body": "Algunas acciones, como descargar tus datos, te piden antes que confirmes que eres tú. La confirmación dura 10 minutos en este navegador.",
+        "button": "Confirmar que soy yo",
+        "done": "Gracias, estás confirmado durante los próximos 10 minutos."
+      }
+    }
+  },
+  "payLink": {
+    "title": "Paga con tu enlace",
+    "intro": "Te enviamos este enlace por correo para realizar el siguiente pago de tu reserva. Solo funciona una vez.",
+    "loading": "Comprobando tu enlace…",
+    "noscript": "Esta página necesita JavaScript para leer tu enlace de pago.",
+    "noToken": "No hemos encontrado ningún enlace de pago en esta página. Vuelve a abrir el enlace de tu correo, o inicia sesión para pagar desde tu cuenta.",
+    "tripHeading": "Tu reserva",
+    "amountDue": "Importe a pagar ahora: {amount}",
+    "validUntil": "Este enlace funciona hasta el {when} (hora de Brisbane).",
+    "inProgress": "Ya hay un pago de esta reserva en curso. Si se inició desde tu cuenta o desde otro enlace, termínalo allí o espera a que acabe antes de pagar aquí.",
+    "termsFirst": "Antes del primer pago, la persona que hizo la reserva debe aceptar las condiciones de reserva. Inicia sesión en tu cuenta para leerlas y aceptarlas, y paga desde allí.",
+    "signIn": "Inicia sesión en tu cuenta",
+    "pay": "Pagar ahora",
+    "toAccount": "Ir a tu cuenta",
+    "returnNoToken": "No hemos podido saber desde esta página cómo ha ido tu pago. Inicia sesión en tu cuenta para ver tu reserva.",
+    "return": {
+      "paid": "Hemos recibido tu pago. Gracias. Tu reserva lo refleja en tu cuenta.",
+      "processing": "Tu pago todavía se está procesando. Puede tardar un momento.",
+      "failed": "El pago no se ha completado. No se ha cobrado nada. Puedes volver a intentarlo con el mismo enlace.",
+      "none": "Todavía no hemos recibido ningún pago a través de este enlace."
+    },
+    "errors": {
+      "notFound": "Este enlace de pago no es válido. Puede que ya se haya usado, que lo haya sustituido uno más reciente o que haya caducado, o que la reserva no admita pagos en este momento. Inicia sesión en tu cuenta para ver tu reserva.",
+      "tooMany": "Demasiados intentos. Espera un poco e inténtalo de nuevo.",
+      "network": "No hemos podido conectar con nuestro servidor. Comprueba tu conexión e inténtalo de nuevo.",
+      "chooseMethod": "Elige un método de pago.",
+      "terms_not_accepted": "Debes aceptar las condiciones de reserva en tu cuenta antes de poder pagar. Inicia sesión para aceptarlas.",
+      "terms_unavailable": "Las condiciones de reserva no están disponibles en este momento, así que no podemos aceptar un pago. Inténtalo más tarde.",
+      "payment_attempt_in_progress": "Ya hay un pago de esta reserva en curso. Espera a que termine, o complétalo donde se inició.",
+      "payment_already_recorded": "Se acaba de registrar un pago de esta reserva. Comprueba tu cuenta antes de volver a pagar.",
+      "no_payment_method_available": "Ese método de pago no está disponible para esta reserva en este momento.",
+      "provider_unavailable": "El servicio de pago no responde. Inténtalo de nuevo dentro de un momento.",
+      "nothing_to_pay": "No hay nada que pagar en esta reserva en este momento.",
+      "approval_expired": "Ha terminado el plazo para pagar el depósito de esta reserva.",
+      "booking_not_payable": "Esta reserva no admite pagos en este momento.",
+      "generic": "Algo ha ido mal. No se ha cobrado nada. Inténtalo de nuevo en breve."
+    }
+  },
+  "mailUnsubscribe": {
+    "title": "Darse de baja de los correos promocionales",
+    "body": "Deja de recibir todos nuestros correos promocionales en esta dirección, incluidos los avisos de apertura de carreras. Seguirás recibiendo los correos sobre tus reservas.",
+    "button": "Darme de baja",
+    "working": "Dándote de baja",
+    "done": "Te has dado de baja. No te enviaremos más correos promocionales. Puedes cambiar de idea en tu cuenta.",
+    "invalid": "Este enlace de baja no es válido. Usa el enlace del último correo que te enviamos.",
+    "noScript": "Esta página necesita JavaScript. También puedes darte de baja en tu cuenta, en Privacidad y comunicaciones."
+  },
+  "amendments": {
+    "changesHeading": "Cambios en esta reserva",
+    "noChanges": "Esta reserva no se ha modificado.",
+    "changeLine": "{when}: modificada por {by} ({what}). Total {from} → {to}, una diferencia de {difference}.",
+    "by": {
+      "customer": "ti",
+      "staff": "nuestro equipo"
+    },
+    "byStaffView": {
+      "customer": "el cliente",
+      "staff": "el personal"
+    },
+    "kinds": {
+      "room": "habitaciones",
+      "nights": "noches extra",
+      "travellers_added": "viajeros añadidos",
+      "travellers_removed": "viajeros eliminados",
+      "participation": "el dorsal de un viajero",
+      "extras": "extras"
+    },
+    "creditPending": "Te debemos {amount} tras un cambio. Los reembolsos todavía no están disponibles en línea: este crédito está pendiente y nuestro equipo se pondrá en contacto contigo para gestionarlo.",
+    "changeLink": "Modificar noches o extras",
+    "contactUs": "Para modificar esta reserva, contacta con nosotros.",
+    "pageTitle": "Modifica tu reserva",
+    "pageIntro": "Añade o quita noches extra y extras. Te mostramos el nuevo precio antes de cambiar nada; aquí solo puedes hacer cambios que no rebajen el precio.",
+    "nightsBefore": "Noches extra antes",
+    "nightsAfter": "Noches extra después",
+    "extrasLegend": "Extras",
+    "extraFor": "{extra} para la plaza {slot}",
+    "extraQuantity": "{extra}: cuántos",
+    "preview": "Mostrar el nuevo precio",
+    "previewHeading": "El nuevo precio",
+    "previousTotal": "Precio actual",
+    "newTotal": "Nuevo precio",
+    "difference": "Diferencia",
+    "outstandingAfter": "Pendiente de pago tras este cambio",
+    "creditAfter": "Pagado por encima del nuevo precio (crédito pendiente; los reembolsos todavía no están disponibles en línea)",
+    "dueNote": "Lo que añade este cambio vence en unos días. Lo pagas desde la página de tu reserva.",
+    "accept": "Acepto el nuevo precio y quiero hacer este cambio",
+    "confirm": "Hacer este cambio",
+    "done": "Tu reserva se ha modificado.",
+    "back": "Volver a tu reserva",
+    "acceptRequired": "Marca la casilla para aceptar el nuevo precio.",
+    "errors": {
+      "amendment_not_allowed": "Esta reserva no se puede modificar en su estado actual.",
+      "amendment_too_late": "Es demasiado tarde para modificar esta reserva aquí. Contacta con nosotros.",
+      "amendment_needs_staff": "Este cambio rebaja el precio. Contacta con nosotros para hacerlo.",
+      "amendment_price_changed": "El precio de este cambio ha variado. Vuelve a mostrar el nuevo precio.",
+      "amendment_price_basis_drifted": "Los precios en los que se basa esta reserva han cambiado desde que se vendió, así que este cambio no se puede calcular aquí. Se lo hemos comunicado al equipo.",
+      "amendment_price_basis_unavailable": "Ahora no se puede recalcular el precio de esta reserva. Se lo hemos comunicado al equipo.",
+      "amendment_blocked_by_payment": "Hay un pago de esta reserva en curso. Inténtalo de nuevo cuando haya terminado.",
+      "amendment_has_no_change": "No cambiaría nada.",
+      "amendments_unavailable": "Todavía no se pueden hacer cambios en línea. Contacta con nosotros para modificar tu reserva.",
+      "version_conflict": "Esta reserva acaba de cambiar. Recarga la página e inténtalo de nuevo.",
+      "inventory_unavailable": "No hay disponibilidad suficiente para este cambio.",
+      "lead_place_required": "La plaza del viajero principal solo se puede sustituir, no eliminar.",
+      "place_unknown": "Esa plaza no forma parte de esta reserva.",
+      "place_listed_twice": "Hay una plaza repetida.",
+      "place_missing": "Hay que mantener todas las plazas de la reserva.",
+      "amendment_limit_reached": "Esta reserva no admite más cambios de viajeros.",
+      "terms_not_accepted": "Acepta primero las condiciones de reserva vigentes, desde la página de pago.",
+      "generic": "No se ha podido hacer el cambio. Inténtalo de nuevo."
+    }
+  },
+  "cancellation": {
+    "policyHeading": "Política de cancelación",
+    "policyNote": "Los días se cuentan hasta tu fecha de salida, en hora de Brisbane. Si cancelas, nos quedamos con lo que indique el tramo, nunca más de lo que hayas pagado, y te reembolsamos el resto.",
+    "noPolicy": "Este viaje todavía no tiene política de cancelación en línea. Contacta con nosotros antes de reservar para saber qué se aplica.",
+    "tier": {
+      "atLeast": {
+        "percent": "{days} días o más antes de la salida: {amount} del total",
+        "perPerson": "{days} días o más antes de la salida: {amount} por viajero",
+        "perBooking": "{days} días o más antes de la salida: {amount} por reserva"
+      },
+      "lessThan": {
+        "percent": "Menos de {days} días antes de la salida, o después de ella: {amount} del total",
+        "perPerson": "Menos de {days} días antes de la salida, o después de ella: {amount} por viajero",
+        "perBooking": "Menos de {days} días antes de la salida, o después de ella: {amount} por reserva"
+      },
+      "any": {
+        "percent": "En cualquier momento: {amount} del total",
+        "perPerson": "En cualquier momento: {amount} por viajero",
+        "perBooking": "En cualquier momento: {amount} por reserva"
+      },
+      "between": {
+        "percent": "De {days} a {until} días antes de la salida: {amount} del total",
+        "perPerson": "De {days} a {until} días antes de la salida: {amount} por viajero",
+        "perBooking": "De {days} a {until} días antes de la salida: {amount} por reserva"
+      }
+    },
+    "page": {
+      "title": "Cancela tu reserva",
+      "intro": "Comprueba qué supone cancelar antes de confirmar. Los importes proceden de nuestro sistema y de tu política de cancelación.",
+      "reference": "Reserva {reference}",
+      "days": "Días antes de la salida",
+      "daysLine": "{days}, contados desde el {date}",
+      "tier": "Tramo que se aplica",
+      "paid": "Pagado hasta ahora",
+      "kept": "Nos quedamos con",
+      "notCharged": "No se cobra",
+      "refund": "Se te reembolsa",
+      "refundNote": "El reembolso vuelve por el mismo medio con el que pagaste. Nuestro equipo lo gestiona en cuanto se registre tu cancelación; puede tardar unos días laborables en llegar a ti.",
+      "confirm": "Cancelar mi reserva",
+      "working": "Cancelando…",
+      "done": "Tu cancelación está registrada. Hemos anotado lo que nos quedamos y lo que se te devuelve.",
+      "back": "Volver a mi reserva",
+      "cancelled": "Cancelación",
+      "link": "Cancelar esta reserva",
+      "blocked": {
+        "transition_not_allowed": "No es posible cancelar en línea en el estado actual de esta reserva.",
+        "customer_cancellation_disabled": "La cancelación en línea no está disponible. Contacta con nosotros y te ayudaremos.",
+        "customer_cancellation_needs_staff": "Esta reserva todavía no está confirmada. Contacta con nosotros para cancelarla.",
+        "customer_cancellation_rejected_until_policies_exist": "Esta reserva no tiene una política de cancelación que se pueda aplicar en línea. Contacta con nosotros para cancelarla.",
+        "customer_cannot_cancel_after_departure": "Tu viaje ya ha empezado. Contacta con nosotros.",
+        "cancellation_blocked_by_pending_payment": "Todavía se está procesando un pago. Hemos anotado tu solicitud y su fecha; vuelve a intentarlo cuando se haya completado.",
+        "cancellation_blocked_by_refund_in_progress": "Todavía se está procesando un reembolso. Hemos anotado tu solicitud y su fecha.",
+        "cancellation_blocked_by_dispute": "Un pago de esta reserva está en disputa. Hemos anotado tu solicitud y su fecha y nos pondremos en contacto contigo."
+      },
+      "errors": {
+        "cancellation_quote_changed": "Lo que supone cancelar ha cambiado desde que abriste esta página. Revisa los nuevos importes y confirma de nuevo.",
+        "generic": "No hemos podido cancelar tu reserva. Inténtalo de nuevo en breve o contacta con nosotros.",
+        "network": "No hemos podido conectar con nuestro servidor. Comprueba tu conexión e inténtalo de nuevo."
+      }
+    }
+  },
+  "cardPage": {
+    "title": "Pagar con tarjeta",
+    "intro": "Introduce a continuación los datos de tu tarjeta. Van directamente a nuestro proveedor de pagos con tarjeta, nunca a nosotros.",
+    "loading": "Preparando tu pago…",
+    "noscript": "Esta página necesita JavaScript para mostrar los campos seguros de la tarjeta.",
+    "amount": "Importe a pagar: {amount}",
+    "hostedNote": "Los campos de la tarjeta los gestiona nuestro proveedor de pagos con tarjeta. Es posible que tu banco te pida confirmar el pago.",
+    "fields": {
+      "name": "Nombre que figura en la tarjeta",
+      "number": "Número de tarjeta",
+      "expiry": "Fecha de caducidad",
+      "cvc": "Código de seguridad"
+    },
+    "pay": "Pagar {amount}",
+    "paying": "Enviando tu pago…",
+    "processing": "Estamos comprobando tu pago. Puede tardar unos minutos. Puedes cerrar esta página y consultar tu reserva más tarde.",
+    "finished": "Este pago ha terminado.",
+    "continue": "Continuar",
+    "unavailable": "Los pagos con tarjeta no están disponibles en este momento. Vuelve a tu reserva e inténtalo de nuevo más tarde.",
+    "toAccount": "Ir a tu cuenta",
+    "failed": {
+      "declined": "Tu tarjeta ha sido rechazada. Empieza de nuevo desde tu reserva para usar otra tarjeta.",
+      "notAuthenticated": "Tu banco no ha confirmado el pago. Empieza de nuevo desde tu reserva para intentarlo otra vez.",
+      "busy": "Se estaban haciendo demasiados pagos a la vez. Empieza de nuevo desde tu reserva dentro de unos minutos.",
+      "generic": "No se ha podido completar este pago. Empieza de nuevo desde tu reserva."
+    },
+    "errors": {
+      "notFound": "No hemos encontrado este pago. Empieza de nuevo desde tu reserva.",
+      "notOpen": "Este pago ya no está abierto. Empieza de nuevo desde tu reserva.",
+      "underReview": "Esta reserva está en revisión. Contacta con nosotros antes de pagar.",
+      "invalid": "Algún dato de la tarjeta no es correcto. Revísalos e inténtalo de nuevo.",
+      "tooMany": "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",
+      "checkCard": "Revisa los datos de tu tarjeta e inténtalo de nuevo.",
+      "fieldsUnavailable": "No se han podido cargar los campos seguros de la tarjeta. Recarga la página o inténtalo más tarde.",
+      "network": "No hemos podido conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.",
+      "generic": "Algo ha ido mal. Empieza de nuevo desde tu reserva.",
+      "phoneRequired": "Tu banco necesita tu nombre completo y un número de teléfono para confirmar los pagos con tarjeta. Añádelos a los datos de tu cuenta e inténtalo de nuevo.",
+      "challengeUnavailable": "No se ha podido mostrar la comprobación de tu banco. Recarga la página o inténtalo más tarde."
+    },
+    "secureFieldsNote": "Los campos de la tarjeta los gestiona nuestro proveedor de pagos con tarjeta. Tu banco te pedirá confirmar el pago antes de que se cobre nada."
   }
 }

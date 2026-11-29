@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, takeFragmentToken } from '@/lib/api-client';
 import { takeReturnTo } from '@/lib/booking-request';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 import { Field, Status } from './field';
 
 /**
@@ -32,7 +32,7 @@ export function MagicLinkVerify() {
     });
   }, []);
 
-  const done = () => window.location.assign(takeReturnTo(window.localStorage) ?? '/account');
+  const done = () => window.location.assign(takeReturnTo(window.localStorage) ?? lp('/account'));
 
   async function confirm() {
     const r = await api('/auth/customer/magic-link/verify', { method: 'POST', body: { token } });
@@ -57,7 +57,7 @@ export function MagicLinkVerify() {
     return (
       <div className="stack">
         <Status message={t('auth.customer.invalidLink')} />
-        <a href="/account/sign-in">{t('auth.customer.requestNew')}</a>
+        <a href={lp('/account/sign-in')}>{t('auth.customer.requestNew')}</a>
       </div>
     );
   }

@@ -8,7 +8,7 @@ import { amendmentErrorKey, customerBody } from '@/lib/amendments';
 import type { AmendmentPreview } from '@/lib/amendments';
 import { formatMoney } from '@/lib/builder';
 import { formatDate } from '@/lib/catalogue-format';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 export interface ChangeFormProps {
   reference: string;
@@ -65,7 +65,7 @@ export function ChangeForm(p: ChangeFormProps) {
       const r = await api(`/account/bookings/${encodeURIComponent(p.reference)}/amendments`, {
         method: 'POST', body: { ...body(), previewDigest: preview.previewDigest, acceptNewPrice: true }, headers: { 'Idempotency-Key': crypto.randomUUID() },
       });
-      if (r.status === 201 || r.status === 200) router.push(`/account/bookings/${encodeURIComponent(p.reference)}?changed=1`);
+      if (r.status === 201 || r.status === 200) router.push(lp(`/account/bookings/${encodeURIComponent(p.reference)}?changed=1`));
       else setError(t(amendmentErrorKey(r.body.code)));
     } finally {
       setBusy(false);
@@ -135,7 +135,7 @@ export function ChangeForm(p: ChangeFormProps) {
         </section>
       ) : null}
       {error ? <p className="notice notice--error" role="alert">{error}</p> : null}
-      <p><Link href={`/account/bookings/${encodeURIComponent(p.reference)}`}>{t('amendments.back')}</Link></p>
+      <p><Link href={lp(`/account/bookings/${encodeURIComponent(p.reference)}`)}>{t('amendments.back')}</Link></p>
     </div>
   );
 }

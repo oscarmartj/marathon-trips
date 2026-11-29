@@ -1,7 +1,7 @@
 import enAU from '../../messages/en-AU.json';
 import esES from '../../messages/es-ES.json';
 import { brand } from '@mt/shared/brand';
-import { DEFAULT_LOCALE, localePath, type Locale } from './locales';
+import { DEFAULT_LOCALE, isRegistered, localePath, type Locale } from './locales';
 
 // The translation layer: every user-facing string comes from messages/<locale>.json. A locale is added by adding a file,
 // registering the tag in `locales.ts` and listing the catalogue here (the type makes a missing entry a build error).
@@ -11,8 +11,15 @@ const catalogues: Record<Locale, Json> = { 'en-AU': enAU, 'es-ES': esES };
 export { DEFAULT_LOCALE };
 export type { Locale };
 
-// Server components set the language of the current request (see `locale-server.ts`); everything else uses the default.
-let requestLocale: () => Locale = () => DEFAULT_LOCALE;
+// Server components set the language of the current request (see `locale-server.ts`). In the browser there is no request: the
+// page's own `<html lang>` (written by the locale layout) is the language, so a client component reads the same language the
+// server rendered it in and hydration matches. Anywhere else (tests, scripts) the default language is used.
+const documentLocale = (): Locale => {
+  if (typeof document === 'undefined') return DEFAULT_LOCALE;
+  const lang = document.documentElement.lang;
+  return isRegistered(lang) ? lang : DEFAULT_LOCALE;
+};
+let requestLocale: () => Locale = documentLocale;
 /** Called once by `locale-server.ts`, in the server component layer only. */
 export function setLocaleResolver(resolver: () => Locale): void {
   requestLocale = resolver;

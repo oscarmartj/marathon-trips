@@ -8,7 +8,7 @@ import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/builder';
 import { CARD_FIELD_CONTAINERS, CARD_SESSION_REF, cardPageErrorKey, cardPageFailureKey, cardSubmitBody, loadScriptOnce } from '@/lib/card-page';
 import { safeRedirect } from '@/lib/checkout';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 /** What Pin's hosted fields script exposes (plan 4.4, section 2; its exact callback shape is unverified, A12). */
 interface HostedFieldsInstance {
@@ -108,7 +108,7 @@ export function CardPage({ sessionRef }: { sessionRef: string }) {
     return (
       <div className="stack">
         <Status message={t(`cardPage.errors.${state.key}`)} />
-        <p><Link className="link-block" href="/account">{t('cardPage.toAccount')}</Link></p>
+        <p><Link className="link-block" href={lp('/account')}>{t('cardPage.toAccount')}</Link></p>
       </div>
     );
   }

@@ -130,11 +130,11 @@ describe('opening alerts', () => {
     expect(await race()).toContain('Alert me');
   });
 
-  it('has confirm and unsubscribe pages that start in a neutral state and stay out of search results', () => {
-    const confirm = renderToStaticMarkup(ConfirmPage());
+  it('has confirm and unsubscribe pages that start in a neutral state and stay out of search results', async () => {
+    const confirm = renderToStaticMarkup(await ConfirmPage());
     expect(confirm).toContain('Confirm your alert');
     expect(confirm).not.toContain('Confirm my alert'); // the button appears only once a token is found in the link
-    expect(renderToStaticMarkup(UnsubscribePage())).toContain('Unsubscribing');
+    expect(renderToStaticMarkup(await UnsubscribePage())).toContain('Unsubscribing');
   });
 });
 

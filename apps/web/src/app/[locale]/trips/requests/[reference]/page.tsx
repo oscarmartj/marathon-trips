@@ -5,11 +5,15 @@ import type { PaymentPlanView } from '@mt/shared';
 import { PageHeader } from '@/components/page-header';
 import { RequestConfirmation, type RequestView } from '@/components/booking/request-confirmation';
 import { apiBase } from '@/lib/api-proxy';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
+import { localeFromParams } from '@/lib/locale-server';
 
-type Props = { params: Promise<{ reference: string }> };
+type Props = { params: Promise<{ reference: string; locale?: string }> };
 
-export const metadata: Metadata = { title: t('bookingRequest.confirmation.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+export async function generateMetadata({ params }: { params?: Promise<{ locale?: string }> }): Promise<Metadata> {
+  await localeFromParams(params);
+  return { title: t('bookingRequest.confirmation.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+}
 
 /**
  * The customer's own request, read with their session; anything else is a 404. Task 10.4: for a request, its payment
@@ -34,6 +38,7 @@ async function load(reference: string): Promise<{ view: RequestView; instant: bo
 }
 
 export default async function Page({ params }: Props) {
+  await localeFromParams(params);
   const loaded = await load((await params).reference);
   if (loaded) return <RequestConfirmation view={loaded.view} instant={loaded.instant} />;
   // Unknown, someone else's, or signed out: the same page, which says nothing about whether the reference exists.
@@ -43,7 +48,7 @@ export default async function Page({ params }: Props) {
       <div className="container stack section">
         <p>{t('bookingRequest.confirmation.notFoundBody')}</p>
         <p>
-          <Link href="/account/sign-in">{t('bookingRequest.signIn')}</Link>
+          <Link href={lp('/account/sign-in')}>{t('bookingRequest.signIn')}</Link>
         </p>
       </div>
     </>

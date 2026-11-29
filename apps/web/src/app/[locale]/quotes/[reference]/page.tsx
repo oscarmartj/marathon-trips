@@ -4,11 +4,15 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/page-header';
 import { QuoteDetailView, type QuoteView } from '@/components/booking/quote-view';
 import { apiBase } from '@/lib/api-proxy';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
+import { localeFromParams } from '@/lib/locale-server';
 
-type Props = { params: Promise<{ reference: string }> };
+type Props = { params: Promise<{ reference: string; locale?: string }> };
 
-export const metadata: Metadata = { title: t('quote.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+export async function generateMetadata({ params }: { params?: Promise<{ locale?: string }> }): Promise<Metadata> {
+  await localeFromParams(params);
+  return { title: t('quote.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+}
 
 /** The customer's own quote, read with their session; anything else is the same "could not show this" page. */
 async function load(reference: string): Promise<QuoteView | null> {
@@ -24,6 +28,7 @@ async function load(reference: string): Promise<QuoteView | null> {
 }
 
 export default async function Page({ params }: Props) {
+  await localeFromParams(params);
   const view = await load((await params).reference);
   if (view) return <QuoteDetailView view={view} />;
   return (
@@ -32,7 +37,7 @@ export default async function Page({ params }: Props) {
       <div className="container stack section">
         <p>{t('quote.notFoundBody')}</p>
         <p>
-          <Link href="/account/sign-in">{t('bookingRequest.signIn')}</Link>
+          <Link href={lp('/account/sign-in')}>{t('bookingRequest.signIn')}</Link>
         </p>
       </div>
     </>

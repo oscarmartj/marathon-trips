@@ -3,14 +3,19 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/page-header';
 import { PaymentReturn } from '@/components/checkout/payment-return';
 import { isBookingReference } from '@/lib/checkout';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
+import { localeFromParams } from '@/lib/locale-server';
 
-type Props = { searchParams: Promise<{ ref?: string | string[] }> };
+type Props = { params?: Promise<{ locale?: string }>; searchParams: Promise<{ ref?: string | string[] }> };
 
-export const metadata: Metadata = { title: t('paymentReturn.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+export async function generateMetadata({ params }: { params?: Promise<{ locale?: string }> }): Promise<Metadata> {
+  await localeFromParams(params);
+  return { title: t('paymentReturn.title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+}
 
 /** Where the payment provider sends the customer back to. `?ref=` only names the booking; the API says what happened. */
-export default async function Page({ searchParams }: Props) {
+export default async function Page({ params, searchParams }: Props) {
+  await localeFromParams(params);
   const ref = (await searchParams).ref;
   if (!isBookingReference(ref)) {
     return (
@@ -18,7 +23,7 @@ export default async function Page({ searchParams }: Props) {
         <PageHeader title={t('paymentReturn.invalidTitle')} />
         <div className="container stack section">
           <p>{t('paymentReturn.invalidBody')}</p>
-          <p><Link href="/account/sign-in">{t('paymentReturn.signIn')}</Link></p>
+          <p><Link href={lp('/account/sign-in')}>{t('paymentReturn.signIn')}</Link></p>
         </div>
       </>
     );
