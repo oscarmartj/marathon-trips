@@ -120,7 +120,7 @@ export async function erasePlatformRows(tx: Tx, who: { customerId: string | null
     await tx.$executeRaw`
       UPDATE users SET email = ${erasedAddress(who.userId)}, status = 'disabled', "anonymisedAt" = COALESCE("anonymisedAt", clock_timestamp()),
              "totpSecretCiphertext" = NULL, "totpKeyVersion" = NULL, "totpEnabledAt" = NULL, "totpLastUsedStep" = NULL,
-             "totpSecretSetAt" = NULL, "totpResetDueAt" = NULL,
+             "totpSetUpAt" = NULL, "totpResetDueAt" = NULL,
              version = version + 1, "updatedAt" = clock_timestamp()
        WHERE id = ${who.userId}::uuid AND kind = 'customer'`;
     // Task 10.3: a customer's second factor goes with the account.

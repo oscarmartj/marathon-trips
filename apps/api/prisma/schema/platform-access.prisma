@@ -50,7 +50,7 @@ model User {
   /// @nopii last accepted TOTP time step; a code is never accepted twice
   totpLastUsedStep     BigInt?
   /// @nopii task 10.3: when a customer's current (pending or active) TOTP secret was made; NULL for staff
-  totpSecretSetAt      DateTime?      @db.Timestamptz(3)
+  totpSetUpAt      DateTime?      @db.Timestamptz(3)
   /// @nopii task 10.3: a customer's second factor is removed at this instant unless they sign in with it first (console)
   totpResetDueAt       DateTime?      @db.Timestamptz(3)
   /// @nopii consecutive failed password, TOTP or step-up attempts
@@ -156,6 +156,7 @@ model LoginToken {
   attempts   Int               @default(0)
   /// task 10.3: the session a customer_step_up code was asked for (CHECK: set exactly for that purpose)
   sessionId  String?           @db.Uuid
+  /// @fkException step-up-code-dies-with-its-session: ended customer sessions are deleted daily, their codes with them
   session    Session?          @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   /// @nopii
   createdAt  DateTime          @default(now()) @db.Timestamptz(3)

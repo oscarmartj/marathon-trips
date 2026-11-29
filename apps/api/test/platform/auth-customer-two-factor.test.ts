@@ -55,10 +55,11 @@ describe('turning two-step verification on', () => {
     const setup = await post('/account/security/two-factor/setup', cookie);
     const secret = setup.body.secret as string;
     // Barrier: the user's row is held while a confirm and another setup start; both then race for it.
-    let racing: Promise<Array<{ status: number; headers: Record<string, unknown> }>> | null = null;
+    type R = { status: number; body: Record<string, unknown>; headers: Record<string, unknown> };
+    let racing: Promise<[R, R]> | null = null;
     await t.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${c.userId}::uuid FOR UPDATE`;
-      racing = Promise.all([post('/account/security/two-factor/confirm', cookie, { code: totpCode(secret) }).then((r) => r), post('/account/security/two-factor/setup', cookie).then((r) => r)]);
+      racing = Promise.all([post('/account/security/two-factor/confirm', cookie, { code: totpCode(secret) }).then((r) => r as R), post('/account/security/two-factor/setup', cookie).then((r) => r as R)]);
       await new Promise((r) => setTimeout(r, 300));
     });
     const [confirm, second] = await racing!;
@@ -207,7 +208,7 @@ describe('signing in with two-step verification', () => {
     const first2 = await t.http().post('/auth/customer/magic-link/verify').set(STATE_HEADERS).send({ token: token2 });
     const mfa2 = `mt_customer_mfa=${cookieFrom(first2, 'mt_customer_mfa')}`;
     await t.prisma.recoveryCode.deleteMany({ where: { userId: c.userId } });
-    await t.prisma.user.update({ where: { id: c.userId }, data: { totpEnabledAt: null, totpSecretCiphertext: null, totpKeyVersion: null, totpLastUsedStep: null, totpSecretSetAt: null } });
+    await t.prisma.user.update({ where: { id: c.userId }, data: { totpEnabledAt: null, totpSecretCiphertext: null, totpKeyVersion: null, totpLastUsedStep: null, totpSetUpAt: null } });
     const res = await post('/auth/customer/sign-in/second-factor', mfa2, { code: totpCode(c.secret) });
     expect(res.status).toBe(401);
     expect(customerCookie(res)).toBeUndefined();
@@ -218,12 +219,13 @@ describe('signing in with two-step verification', () => {
     const cookie = await emailStepUp(t, c.cookie, c.email);
     const setup = await post('/account/security/two-factor/setup', cookie);
     const token = await requestMagicToken(t, c.email);
-    let racing: Promise<Array<{ status: number; body: Record<string, unknown>; headers: Record<string, unknown> }>> | null = null;
+    type R = { status: number; body: Record<string, unknown>; headers: Record<string, unknown> };
+    let racing: Promise<[R, R]> | null = null;
     await t.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${c.userId}::uuid FOR UPDATE`;
       racing = Promise.all([
-        t.http().post('/auth/customer/magic-link/verify').set(STATE_HEADERS).send({ token }).then((r) => r),
-        post('/account/security/two-factor/confirm', cookie, { code: totpCode(setup.body.secret) }).then((r) => r),
+        t.http().post('/auth/customer/magic-link/verify').set(STATE_HEADERS).send({ token }).then((r) => r as R),
+        post('/account/security/two-factor/confirm', cookie, { code: totpCode(setup.body.secret) }).then((r) => r as R),
       ]);
       await new Promise((r) => setTimeout(r, 300));
     });

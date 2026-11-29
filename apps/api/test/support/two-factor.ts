@@ -3,6 +3,13 @@ import { FeatureFlagService } from '../../src/platform/flags/flags.service';
 import { FLAGS } from '../../src/platform/flags/flag-registry';
 import { STATE_HEADERS, TestApp, cookieFrom, requestMagicToken } from './auth';
 
+/** The parts of a supertest response these helpers hand back. */
+export interface Res {
+  status: number;
+  body: Record<string, unknown> & { code?: string };
+  headers: Record<string, unknown>;
+}
+
 /** Task 10.3 test helpers: customer step-up, two-step verification and extra sessions. */
 
 export const customerCookie = (res: { headers: Record<string, unknown> }): string | undefined => {
@@ -17,6 +24,8 @@ export async function setTwoFactorFlag(t: TestApp, on: boolean): Promise<void> {
 
 /** Another session for the same customer, through the magic link (no second factor). */
 export async function anotherSession(t: TestApp, email: string): Promise<{ cookie: string; sessionId: string }> {
+  // Tests sign the same person in many times: lift the 3-links-per-15-minutes cap for this address first.
+  await t.prisma.$executeRaw`UPDATE outbound_emails SET "createdAt" = now() - interval '1 hour' WHERE "to" = ${email} AND "templateKey" = 'auth.magic_link'`;
   const token = await requestMagicToken(t, email);
   const res = await t.http().post('/auth/customer/magic-link/verify').set(STATE_HEADERS).send({ token });
   if (res.status !== 200 || !res.body.signedIn) throw new Error(`verify failed: ${res.status} ${JSON.stringify(res.body)}`);
@@ -44,7 +53,7 @@ export async function emailCode(t: TestApp, cookie: string, email: string): Prom
 }
 
 /** Sends a step-up; returns the response and the rotated cookie (or the old one when none was set). */
-export async function stepUp(t: TestApp, cookie: string, body: Record<string, string>) {
+export async function stepUp(t: TestApp, cookie: string, body: Record<string, string>): Promise<{ res: Res; cookie: string }> {
   const res = await t.http().post('/auth/customer/step-up').set(STATE_HEADERS).set('Cookie', cookie).send(body);
   return { res, cookie: customerCookie(res) ?? cookie };
 }
@@ -81,7 +90,7 @@ export async function enableTwoFactor(t: TestApp, c: { cookie: string; email: st
 }
 
 /** Magic link, then the second step; returns the step response (and its session cookie on success). */
-export async function signInWithSecondFactor(t: TestApp, email: string, body: Record<string, string>) {
+export async function signInWithSecondFactor(t: TestApp, email: string, body: Record<string, string>): Promise<{ first: Res; mfa: string | undefined; second: Res; cookie: string | undefined }> {
   const token = await requestMagicToken(t, email);
   const first = await t.http().post('/auth/customer/magic-link/verify').set(STATE_HEADERS).send({ token });
   const mfa = cookieFrom(first, 'mt_customer_mfa');

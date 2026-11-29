@@ -79,7 +79,7 @@ export class CustomerTwoFactorService {
     const enc = this.box.encrypt(secret, totpAad(auth.userId));
     const set = await this.prisma.user.updateMany({
       where: { id: auth.userId, kind: 'customer', totpEnabledAt: null },
-      data: { totpSecretCiphertext: enc.ciphertext, totpKeyVersion: enc.keyVersion, totpSecretSetAt: new Date(), totpLastUsedStep: null },
+      data: { totpSecretCiphertext: enc.ciphertext, totpKeyVersion: enc.keyVersion, totpSetUpAt: new Date(), totpLastUsedStep: null },
     });
     if (set.count !== 1) throw conflict('two_factor_already_enabled', 'Two-step verification is already on');
     return { secret, uri: totpUri(secret, user.email) };
@@ -140,7 +140,7 @@ export class CustomerTwoFactorService {
     await tx.recoveryCode.deleteMany({ where: { userId } });
     await tx.user.update({
       where: { id: userId },
-      data: { totpSecretCiphertext: null, totpKeyVersion: null, totpEnabledAt: null, totpLastUsedStep: null, totpSecretSetAt: null, totpResetDueAt: null, version: { increment: 1 } },
+      data: { totpSecretCiphertext: null, totpKeyVersion: null, totpEnabledAt: null, totpLastUsedStep: null, totpSetUpAt: null, totpResetDueAt: null, version: { increment: 1 } },
     });
     await tx.loginToken.updateMany({ where: { userId, purpose: 'customer_mfa', consumedAt: null }, data: { consumedAt: now } });
   }
@@ -255,8 +255,8 @@ export class CustomerTwoFactorService {
   /** Daily maintenance: a customer's pending secret older than a day is removed (staff ones have no set-at and stay). */
   async clearAbandonedSecrets(now: Date = new Date()): Promise<number> {
     const r = await this.prisma.user.updateMany({
-      where: { kind: 'customer', totpEnabledAt: null, totpSecretSetAt: { lt: new Date(now.getTime() - DAY) } },
-      data: { totpSecretCiphertext: null, totpKeyVersion: null, totpSecretSetAt: null, totpLastUsedStep: null },
+      where: { kind: 'customer', totpEnabledAt: null, totpSetUpAt: { lt: new Date(now.getTime() - DAY) } },
+      data: { totpSecretCiphertext: null, totpKeyVersion: null, totpSetUpAt: null, totpLastUsedStep: null },
     });
     return r.count;
   }

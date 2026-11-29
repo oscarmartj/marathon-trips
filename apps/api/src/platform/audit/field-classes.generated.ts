@@ -1584,7 +1584,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     totpKeyVersion: 'nopii',
     totpEnabledAt: 'nopii',
     totpLastUsedStep: 'nopii',
-    totpSecretSetAt: 'nopii',
+    totpSetUpAt: 'nopii',
     totpResetDueAt: 'nopii',
     failedLoginCount: 'nopii',
     lastFailedLoginAt: 'nopii',
