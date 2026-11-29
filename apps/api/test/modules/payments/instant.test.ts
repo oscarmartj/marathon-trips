@@ -3,10 +3,11 @@
 // transaction that records it, instant_approve → deposit_covered → auto_confirm. Failure paths first.
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BookingInstantApproval } from '../../../src/modules/bookings';
+import { BookingInstantApproval, BookingStateMachine } from '../../../src/modules/bookings';
 import { BookingExpiryService } from '../../../src/modules/bookings/expiry.service';
 import { CrmEmails } from '../../../src/modules/crm/emails';
 import { PaymentStateMachine } from '../../../src/modules/payments/core/attempt-state';
+import { LedgerService } from '../../../src/modules/payments/core/ledger.service';
 import { STATE_HEADERS, TestApp, createStaff, makeApp, signInStaff } from '../../support/auth';
 import { cleanBookingEvents, makeBookingFor, requestBody, staffCancel } from '../../support/bookings';
 import { setCustomerCancellations } from '../../support/cancellations';
@@ -86,6 +87,7 @@ async function request(w: PricedWorld, opts: { acceptTerms?: boolean } = {}): Pr
 const booking = (id: string) => t.prisma.booking.findUniqueOrThrow({ where: { id } });
 const paymentsOf = (bookingId: string) => t.prisma.payment.findMany({ where: { bookingId }, orderBy: { attemptNumber: 'asc' } });
 const lastPayment = async (bookingId: string) => (await paymentsOf(bookingId)).at(-1)!;
+const held_ = (bookingId: string) => held(bookingId);
 const held = async (bookingId: string) => (await t.prisma.inventoryClaim.findMany({ where: { bookingId }, select: { status: true, quantity: true, poolId: true } })).map((c) => `${c.poolId}:${c.status}:${c.quantity}`).sort();
 const consumed = async (poolId: string) => (await t.prisma.inventoryPool.findUniqueOrThrow({ where: { id: poolId } })).consumed;
 const outboxTypes = async (bookingId: string) => (await t.prisma.outboxEvent.findMany({ where: { aggregateId: bookingId, type: { startsWith: 'bookings.booking.' } }, orderBy: [{ occurredAt: 'asc' }, { aggregateVersion: 'asc' }], select: { type: true } })).map((e) => e.type);
@@ -547,11 +549,12 @@ describe('races (plan 10.4, section 6)', () => {
       const ev = await settle(p.id);
       await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = now() + interval '50 milliseconds' WHERE id = $1::uuid`, r.bookingId);
       await new Promise((ok) => setTimeout(ok, 60));
-      const [, got] = await Promise.all([t.app.get(BookingExpiryService).run(), deliver(t, acc, ev)]);
+      const [swept, got] = await Promise.all([t.app.get(BookingExpiryService).run(), deliver(t, acc, ev)]);
       noServerError([got.status]);
+      expect(swept.failed).toBe(0);
       expect(await expectAllowedEnd(r, p.id)).toBe('review');
       // A later sweep does not expire it either: it holds money.
-      await t.app.get(BookingExpiryService).run();
+      expect((await t.app.get(BookingExpiryService).run()).failed).toBe(0);
       expect((await booking(r.bookingId)).status).toBe('requested');
       expect((await held(r.bookingId)).every((c) => c.includes(':held:'))).toBe(true);
     }
@@ -578,6 +581,98 @@ describe('races (plan 10.4, section 6)', () => {
     expect(await t.prisma.booking.count({ where: { id: { in: blocked }, status: 'requested' } })).toBe(101);
     // Tidy up: the blocked attempts end, so other suites see no live attempts of these requests.
     await t.prisma.$executeRawUnsafe(`UPDATE payments SET status = 'failed', "liveBookingId" = NULL, "failureCode" = 'test', version = version + 1 WHERE "bookingId" = ANY($1::uuid[])`, blocked);
+  });
+});
+
+describe('a request that holds money (plan 10.4, D13)', () => {
+  /** An instant payment that could not confirm the request (switched off while paying): the request holds the money. */
+  async function requestWithMoney() {
+    const w = await instantWorld();
+    const r = await request(w);
+    const p = await payDeposit(r);
+    await setInstant(w.pkg.id, false);
+    expect((await collect(p.id)).outcome).toBe('processed');
+    expect((await booking(r.bookingId)).status).toBe('requested');
+    return { w, r, p: await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } }) };
+  }
+  const expireNowSql = (id: string) => t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = "requestedAt" + interval '1 millisecond' WHERE id = $1::uuid`, id);
+  const openTask = (sourceRef: string) => t.prisma.task.findFirst({ where: { sourceRef, status: 'open' } });
+
+  it('expired_request_with_money_can_only_be_declined: the task says decline and refund; the decline releases the places and the money is refundable', async () => {
+    const { w, r, p } = await requestWithMoney();
+    expect((await openTask(`payments:instant_review:${p.id}`))?.description).toContain('Approve it');
+    await expireNowSql(r.bookingId);
+    const res = await t.app.get(BookingExpiryService).run();
+    expect(res.failed).toBe(0);
+    expect(res.requestsHeldWithPayment).toBeGreaterThanOrEqual(1);
+    expect((await booking(r.bookingId)).status).toBe('requested');
+    // The task that offered to approve it is closed; the one left says what can still be done.
+    expect(await openTask(`payments:instant_review:${p.id}`)).toBeNull();
+    const held = await openTask(`bookings:expired_request_payment:${r.bookingId}`);
+    expect(held?.title).toBe(`Expired request ${r.reference} holds a payment: decline and refund`);
+    expect(held?.description).not.toContain('Approve');
+    // Once per request: another sweep changes nothing.
+    await t.app.get(BookingExpiryService).run();
+    expect(await t.prisma.task.count({ where: { sourceRef: `bookings:expired_request_payment:${r.bookingId}` } })).toBe(1);
+    // It can no longer be approved, and the sweep's own transition is refused with its code.
+    const b = await booking(r.bookingId);
+    expect((await admin.post(`/admin/bookings/${r.bookingId}/approve`, { version: b.version })).body.code).toBe('request_expired');
+    await expect(t.prisma.$transaction((tx) => t.app.get(BookingStateMachine).transition(tx, r.bookingId, 'expire_request', { actor: { type: 'system', id: null } as never }))).rejects.toMatchObject({ code: 'request_holds_payment' });
+    // Oscar declines it: 200, the places come back, and the money is an overpayment to refund.
+    const pool = await consumed(w.roomPoolId);
+    const declined = await admin.post(`/admin/bookings/${r.bookingId}/decline`, { version: b.version, reason: 'Request expired' });
+    expect(declined.status).toBe(200);
+    expect((await booking(r.bookingId)).status).toBe('declined');
+    expect((await held_(r.bookingId)).every((c) => c.includes(':released:'))).toBe(true);
+    expect(await consumed(w.roomPoolId)).toBeLessThan(pool);
+    expect(await openTask(`bookings:expired_request_payment:${r.bookingId}`)).toBeNull();
+    expect((await openTask(`payments:overpaid:declined:${r.bookingId}`))?.title).toBe(`Overpayment on booking ${r.reference}`);
+    const refundable = (await admin.get(`/admin/payments/bookings/${r.bookingId}/refunds`)).body.refundable as Array<{ paymentId: string; refundableMinor: string; blockedReason: string | null }>;
+    expect(refundable.find((x) => x.paymentId === p.id)).toMatchObject({ refundableMinor: p.amountMinor.toString(), blockedReason: null });
+  });
+
+  it('request_holds_payment: the sweep leaves a request with money alone until the money is refunded, then it expires', async () => {
+    const { r, p } = await requestWithMoney();
+    await expireNowSql(r.bookingId);
+    expect((await t.app.get(BookingExpiryService).run()).failed).toBe(0);
+    expect((await booking(r.bookingId)).status).toBe('requested');
+    const refund = await admin.post(`/admin/payments/payments/${p.id}/refunds`, { paymentVersion: p.version, purpose: 'overpayment_return', reason: 'Request not confirmed' }).set('Idempotency-Key', randomUUID());
+    expect(refund.status).toBeLessThan(300);
+    expect((await t.prisma.refund.findFirstOrThrow({ where: { paymentId: p.id } })).status).toBe('succeeded');
+    const res = await t.app.get(BookingExpiryService).run();
+    expect(res.failed).toBe(0);
+    expect((await booking(r.bookingId)).status).toBe('expired');
+    expect((await held_(r.bookingId)).every((c) => c.includes(':released:'))).toBe(true);
+  });
+
+  it('request_expiry_batch_not_filled_by_requests_with_money: more than limit × 5 of them do not stop a due one from expiring', async () => {
+    const w = await pricedWorld(admin);
+    const withMoney: string[] = [];
+    for (let i = 0; i < 11; i++) withMoney.push((await makeBookingFor(t, w, undefined, new Date(Date.now() - 3 * 86_400_000))).bookingId);
+    await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = "requestedAt" + interval '1 millisecond' WHERE id = ANY($1::uuid[])`, withMoney);
+    await t.prisma.$executeRawUnsafe(
+      `INSERT INTO payments (id, "bookingId", currency, origin, "attemptNumber", "payerCustomerId", "providerAccountId", mode, "adapterKey", method, "amountMinor", status, "liveBookingId", "idempotencyKey", "pendingExpiresAt", "instantRequest", "updatedAt")
+       SELECT gen_random_uuid(), b.id, b.currency, 'collection', 1, b."customerId", $2::uuid, 'test', 'simulator', 'card', 100, 'created', b.id, 'booking:' || b.id || ':attempt:1', now() + interval '1 hour', true, now()
+       FROM bookings b WHERE b.id = ANY($1::uuid[])`, withMoney, acc.id);
+    await t.prisma.$executeRawUnsafe(`UPDATE payments SET status = 'succeeded', "providerPaymentRef" = 'sim_' || id::text, "succeededAt" = now(), "liveBookingId" = NULL, version = version + 1 WHERE "bookingId" = ANY($1::uuid[])`, withMoney);
+    // Each payment posted to the ledger as a real one would be (an overpayment: a request has no plan), so the ledger
+    // stays balanced for the suites that check it.
+    const ledger = t.app.get(LedgerService);
+    for (const p of await t.prisma.payment.findMany({ where: { bookingId: { in: withMoney } } })) {
+      await t.prisma.$transaction((tx) => ledger.postPaymentSucceeded(tx, { id: p.bookingId, currency: p.currency }, { id: p.id, providerAccountId: p.providerAccountId, amountMinor: p.amountMinor, mode: p.mode }));
+    }
+    const { bookingId: due } = await makeBookingFor(t, w, undefined, new Date(Date.now() - 86_400_000));
+    await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = now() - interval '1 second' WHERE id = $1::uuid`, due);
+    const res = await t.app.get(BookingExpiryService).run(2);
+    expect(res.failed).toBe(0);
+    expect((await booking(due)).status).toBe('expired');
+    expect(res.requestsHeldWithPayment).toBe(2);
+    expect(await t.prisma.booking.count({ where: { id: { in: withMoney }, status: 'requested' } })).toBe(11);
+    // Out of every later batch: decline them as Oscar would (the money then waits for a refund).
+    for (const id of withMoney) {
+      const b = await booking(id);
+      expect((await admin.post(`/admin/bookings/${id}/decline`, { version: b.version, reason: 'Tidy up' })).status).toBe(200);
+    }
   });
 });
 

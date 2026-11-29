@@ -247,7 +247,11 @@ export class PaymentStateMachine {
     if (reason) {
       await this.tasks.createSystemIn(tx, {
         title: `Payment received for request ${booking.reference}: review it`,
-        description: `A payment the gateway confirmed came in for this booking request, but the request could not be confirmed on its own (${reason}). Approve it (the payment then counts towards it) or decline it and refund the payment.`,
+        // An expired request can no longer be approved (the state machine refuses it): the only way out is to decline it
+        // and refund the payment (plan 10.4, D13).
+        description: reason === 'request_expired'
+          ? `A payment the gateway confirmed came in for this booking request after its time to be reviewed ran out (${reason}). It can no longer be approved: decline it and refund the payment.`
+          : `A payment the gateway confirmed came in for this booking request, but the request could not be confirmed on its own (${reason}). Approve it (the payment then counts towards it) or decline it and refund the payment.`,
         entityType: 'Booking', entityId: booking.id, sourceRef: `payments:instant_review:${p.id}`,
       });
       await this.outbox.publish(tx, { type: PAYMENT_EVENTS.overpaid, aggregateType: 'Payment', aggregateId: p.id, aggregateVersion: p.version, payload: { paymentId: p.id, bookingId: p.bookingId }, actorType: 'system' });
