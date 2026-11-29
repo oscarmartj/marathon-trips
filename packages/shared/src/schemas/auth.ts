@@ -18,6 +18,18 @@ export const tokenBodySchema = z.strictObject({ token: oneTimeTokenSchema });
 export const enrolmentCompleteSchema = z.strictObject({ token: oneTimeTokenSchema, password: passwordSchema, code: totpCodeSchema });
 export const magicLinkRequestSchema = z.strictObject({ email: emailSchema });
 
+// Task 10.3: customers' optional second factor and step-up.
+export const emailStepUpCodeSchema = z.string().regex(/^\d{6}$/);
+/** A customer's second sign-in step: an authenticator code or a recovery code (same shape as staff). */
+export const customerMfaSchema = staffMfaSchema;
+/** Exactly one of an emailed code, an authenticator code or a recovery code. */
+export const customerStepUpSchema = z.union([
+  z.strictObject({ emailCode: emailStepUpCodeSchema }),
+  z.strictObject({ code: totpCodeSchema }),
+  z.strictObject({ recoveryCode: recoveryCodeSchema }),
+]);
+export const twoFactorConfirmSchema = z.strictObject({ code: totpCodeSchema });
+
 export const createStaffSchema = z.strictObject({ email: emailSchema, roleKeys: z.array(roleKeySchema).max(20).default([]), reason: reasonSchema });
 /** `scope` is accepted only to be refused with 422 until scoped access exists (plan 4.3). */
 export const setStaffRolesSchema = z.strictObject({ roleKeys: z.array(roleKeySchema).max(20), scope: z.unknown().optional(), reason: reasonSchema });
@@ -32,3 +44,42 @@ export const setSettingSchema = z.strictObject({ value: z.unknown(), version: z.
 export const auditQuerySchema = z.strictObject({ entityType: z.string().regex(/^[A-Za-z]{1,60}$/), entityId: z.uuid() });
 
 export type StaffSignIn = z.infer<typeof staffSignInSchema>;
+
+// ---- Task 10.3: what the security and session routes answer (the web shows these; it never works anything out). ----
+
+export const DEVICE_BROWSERS = ['edge', 'chrome', 'firefox', 'safari', 'samsung', 'opera', 'other'] as const;
+export const DEVICE_SYSTEMS = ['windows', 'macos', 'ios', 'android', 'chromeos', 'linux', 'other'] as const;
+export type DeviceBrowser = (typeof DEVICE_BROWSERS)[number];
+export type DeviceSystem = (typeof DEVICE_SYSTEMS)[number];
+
+export interface SessionListItem {
+  id: string;
+  current: boolean;
+  createdAt: string;
+  lastSeenAt: string;
+  browser: DeviceBrowser;
+  os: DeviceSystem;
+}
+
+export interface SessionList {
+  items: SessionListItem[];
+  total: number;
+}
+
+export interface AccountSecurityView {
+  twoFactor: {
+    /** The customer may turn it on (flag on), or already has it. */
+    available: boolean;
+    enabled: boolean;
+    enabledAt: string | null;
+    recoveryCodesLeft: number;
+    /** A console reset is scheduled for this instant; signing in with the second factor cancels it. */
+    resetScheduledFor: string | null;
+  };
+  stepUp: {
+    /** What a one-factor check asks for: the authenticator when two-step verification is on, otherwise an emailed code. */
+    needs: 'email_code' | 'second_factor';
+    emailValidUntil: string | null;
+    secondFactorValidUntil: string | null;
+  };
+}

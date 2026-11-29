@@ -80,6 +80,7 @@ Registro de la prueba hecha en la tarea 8.6 (en este repositorio, con PostgreSQL
 3. Cuando lo comprobado te convenza: renombra bases (`ALTER DATABASE marathon_trips RENAME TO marathon_trips_old; ALTER DATABASE marathon_trips_restored RENAME TO marathon_trips;` como `postgres`, con la API parada), copia `/restore/files` dentro del volumen `filedata` y `docker compose ... up -d`.
 4. Si la base destino es la viva, el script exige además `--replace --i-know-this-replaces-live-data`: úsalo solo si has comprobado el paquete en otra base antes.
 5. Cambia las claves o contraseñas que pudieran haberse filtrado si el motivo del desastre fue una intrusión, y anota lo ocurrido.
+6. **Cierra todas las sesiones** (tarea 10.3): la copia trae de vuelta sesiones que ya se habían cerrado, también las que un cliente o un empleado cerró desde su lista de sesiones o al cambiar su verificación en dos pasos. Con la API parada, como `mt_owner`: `UPDATE sessions SET "revokedAt" = now(), "revokeReason" = 'restore' WHERE "revokedAt" IS NULL; UPDATE login_tokens SET "consumedAt" = now() WHERE "consumedAt" IS NULL;`. Todos vuelven a entrar. Un cliente que quitó su verificación en dos pasos después de la copia la tendrá otra vez: puede quitarla de nuevo desde su página de seguridad o pedir `customer:2fa-reset`.
 
 **Borrados de datos personales (tarea 5.5).** Una copia anterior trae de vuelta a los clientes borrados después de hacerla. Por eso:
 

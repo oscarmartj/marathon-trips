@@ -4,8 +4,10 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { AccountPrivacyView } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { formatDate } from '@/lib/catalogue-format';
+import { fetchExport, saveBlob } from '@/lib/privacy-export';
 import { t } from '@/lib/i18n';
 import { Status } from '../auth/field';
+import { useCustomerStepUp } from '../account/customer-step-up';
 
 const day = (iso: string) => formatDate(iso.slice(0, 10));
 
@@ -18,6 +20,8 @@ export function PrivacySettings({ initial }: { initial?: AccountPrivacyView | nu
   const [message, setMessage] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
   const [confirmAccount, setConfirmAccount] = useState(false);
   const [deleted, setDeleted] = useState(false);
+  // Task 10.3 (D13): with two-step verification on, the download and the erasure ask for a fresh check here.
+  const { run, prompt } = useCustomerStepUp();
 
   async function load() {
     const r = await api<AccountPrivacyView>('/account/privacy');
@@ -39,10 +43,21 @@ export function PrivacySettings({ initial }: { initial?: AccountPrivacyView | nu
     } else setMessage({ text: r.status === 422 ? t('account.privacy.marketing.outdated') : t('account.privacy.error'), tone: 'error' });
   }
 
+  async function download() {
+    let file: { blob?: Blob; filename?: string } = {};
+    const r = await run(async () => {
+      const got = await fetchExport();
+      file = got;
+      return got;
+    });
+    if (r.status === 200 && file.blob) saveBlob(file.blob, file.filename ?? 'data.json');
+    else if (r.body.code !== 'step_up_required') setMessage({ text: r.status === 429 ? t('account.privacy.download.limit') : t('account.privacy.error'), tone: 'error' });
+  }
+
   async function askErasure(confirm: boolean) {
-    const r = await api<{ status: string }>('/account/privacy/erasure-request', { method: 'POST', body: confirm ? { confirm: true } : {} });
+    const r = await run(() => api('/account/privacy/erasure-request', { method: 'POST', body: confirm ? { confirm: true } : {} }));
     if (r.status !== 200) {
-      setMessage({ text: t('account.privacy.error'), tone: 'error' });
+      if (r.body.code !== 'step_up_required') setMessage({ text: t('account.privacy.error'), tone: 'error' });
       return;
     }
     if (r.body.status === 'completed') setDeleted(true);
@@ -64,6 +79,7 @@ export function PrivacySettings({ initial }: { initial?: AccountPrivacyView | nu
   return (
     <div className="stack">
       {message ? <Status tone={message.tone} message={message.text} /> : null}
+      {prompt}
       <section className="card stack" aria-labelledby="privacy-marketing">
         <h2 id="privacy-marketing">{t('account.privacy.marketing.heading')}</h2>
         <form className="stack form" onSubmit={saveConsent}>
@@ -82,10 +98,11 @@ export function PrivacySettings({ initial }: { initial?: AccountPrivacyView | nu
       <section className="card stack" aria-labelledby="privacy-download">
         <h2 id="privacy-download">{t('account.privacy.download.heading')}</h2>
         <p>{t('account.privacy.download.body')}</p>
-        <p>
-          <a className="btn" href="/api/account/privacy/export" download>{t('account.privacy.download.link')}</a>
-        </p>
+        <div className="actions">
+          <button className="btn" type="button" onClick={() => void download()}>{t('account.privacy.download.link')}</button>
+        </div>
         <p className="muted">{t('account.privacy.download.limit')}</p>
+        <p className="muted">{t('account.privacy.stepUpNote')}</p>
       </section>
       <section className="card stack" aria-labelledby="privacy-erase">
         <h2 id="privacy-erase">{t('account.privacy.erase.heading')}</h2>

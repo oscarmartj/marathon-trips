@@ -15,6 +15,9 @@ enum LoginTokenPurpose {
   magic_link
   staff_mfa
   staff_enrolment
+  // Task 10.3: a customer's second sign-in step, and a code emailed to re-check a customer session (step-up).
+  customer_mfa
+  customer_step_up
 }
 
 enum AuditActorType {
@@ -38,7 +41,7 @@ model User {
   status               UserStatus     @default(active)
   /// @secret argon2id hash; staff only (CHECK)
   passwordHash         String?
-  /// @secret AES-256-GCM ciphertext of the TOTP secret; pending while totpEnabledAt is NULL; staff only (CHECK)
+  /// @secret AES-256-GCM ciphertext of the TOTP secret; pending while totpEnabledAt is NULL (staff, and customers who opt in: task 10.3)
   totpSecretCiphertext String?
   /// @nopii version of APP_ENCRYPTION_KEY that encrypted the TOTP secret
   totpKeyVersion       Int?
@@ -46,6 +49,10 @@ model User {
   totpEnabledAt        DateTime?      @db.Timestamptz(3)
   /// @nopii last accepted TOTP time step; a code is never accepted twice
   totpLastUsedStep     BigInt?
+  /// @nopii task 10.3: when a customer's current (pending or active) TOTP secret was made; NULL for staff
+  totpSetUpAt      DateTime?      @db.Timestamptz(3)
+  /// @nopii task 10.3: a customer's second factor is removed at this instant unless they sign in with it first (console)
+  totpResetDueAt       DateTime?      @db.Timestamptz(3)
   /// @nopii consecutive failed password, TOTP or step-up attempts
   failedLoginCount     Int            @default(0)
   /// @nopii last counted attempt; the count starts again after an hour without attempts (same as unknown addresses)
@@ -110,8 +117,10 @@ model Session {
   idleExpiresAt  DateTime  @db.Timestamptz(3)
   /// @nopii
   lastSeenAt     DateTime  @default(now()) @db.Timestamptz(3)
-  /// @nopii last TOTP check (sign-in or step-up)
+  /// @nopii staff: last TOTP check (sign-in or step-up); customers: last TOTP or recovery code step-up (task 10.3)
   mfaVerifiedAt  DateTime? @db.Timestamptz(3)
+  /// @nopii customers only (CHECK): last emailed step-up code accepted in this session (task 10.3)
+  emailStepUpAt  DateTime? @db.Timestamptz(3)
   /// @nopii consecutive failed step-up codes; the fifth revokes the session
   stepUpFailures Int       @default(0)
   /// @pii browser user agent, truncated
@@ -120,8 +129,9 @@ model Session {
   ipPrefix       String?
   /// @nopii
   revokedAt      DateTime? @db.Timestamptz(3)
-  /// @nopii code such as sign_out, user_disabled, enrolment_reset, step_up_failures
+  /// @nopii code such as sign_out, user_disabled, enrolment_reset, step_up_failures, revoked_by_user, second_factor_changed
   revokeReason   String?
+  loginTokens    LoginToken[]
 
   @@index([userId])
   @@index([expiresAt])
@@ -130,7 +140,7 @@ model Session {
 
 model LoginToken {
   id         String            @id @default(uuid(7)) @db.Uuid
-  /// @nopii magic_link, staff_mfa or staff_enrolment
+  /// @nopii magic_link, staff_mfa, staff_enrolment, customer_mfa or customer_step_up
   purpose    LoginTokenPurpose
   /// @pii address the token was issued for
   email      String            @db.Citext
@@ -142,13 +152,18 @@ model LoginToken {
   expiresAt  DateTime          @db.Timestamptz(3)
   /// @nopii single use
   consumedAt DateTime?         @db.Timestamptz(3)
-  /// @nopii wrong codes entered against this token (staff_mfa, staff_enrolment); five at most
+  /// @nopii wrong codes entered against this token (staff_mfa, staff_enrolment, customer_mfa, customer_step_up); five at most
   attempts   Int               @default(0)
+  /// task 10.3: the session a customer_step_up code was asked for (CHECK: set exactly for that purpose)
+  sessionId  String?           @db.Uuid
+  /// @fkException step-up-code-dies-with-its-session: ended customer sessions are deleted daily, their codes with them
+  session    Session?          @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   /// @nopii
   createdAt  DateTime          @default(now()) @db.Timestamptz(3)
 
   @@index([userId, purpose])
   @@index([expiresAt])
+  @@index([sessionId])
   @@map("login_tokens")
 }
 

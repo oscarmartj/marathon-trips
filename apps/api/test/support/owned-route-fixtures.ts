@@ -19,6 +19,19 @@ export interface OwnedRouteFixture {
 
 /** Task 0.3 has only `self` routes; later tasks add one entry per customer-resource route. */
 export const OWNED_ROUTE_FIXTURES: Record<string, OwnedRouteFixture> = {
+  // Task 10.3: POST /account/sessions/:sessionId/revoke. A signs in twice more; the second of those, after an emailed
+  // step-up, signs out the third. B tries the same session (A's own cookie is left untouched for the other fixtures).
+  'customer-session': {
+    async create(t, a, b) {
+      const { anotherSession, emailStepUp } = await import('./two-factor');
+      const { email } = await t.prisma.user.findUniqueOrThrow({ where: { id: a.userId }, select: { email: true } });
+      const actor = await anotherSession(t, email);
+      const target = await anotherSession(t, email);
+      const cookie = await emailStepUp(t, actor.cookie, email);
+      const path = `/account/sessions/${target.sessionId}/revoke`;
+      return { asOwner: () => t.http().post(path).set(STATE_HEADERS).set('Cookie', cookie), asOther: () => t.http().post(path).set(STATE_HEADERS).set('Cookie', b.cookie) };
+    },
+  },
   // Task 2.4: GET /booking-requests/:reference. Customer A sends a request for an open package; B asks for it.
   'booking-request': {
     async create(t, a, b) {

@@ -712,6 +712,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     expiresAt: 'nopii',
     consumedAt: 'nopii',
     attempts: 'nopii',
+    sessionId: 'nopii',
     createdAt: 'nopii'
   },
   MediaAsset: {
@@ -1373,6 +1374,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     idleExpiresAt: 'nopii',
     lastSeenAt: 'nopii',
     mfaVerifiedAt: 'nopii',
+    emailStepUpAt: 'nopii',
     stepUpFailures: 'nopii',
     userAgent: 'pii',
     ipPrefix: 'pii',
@@ -1582,6 +1584,8 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     totpKeyVersion: 'nopii',
     totpEnabledAt: 'nopii',
     totpLastUsedStep: 'nopii',
+    totpSetUpAt: 'nopii',
+    totpResetDueAt: 'nopii',
     failedLoginCount: 'nopii',
     lastFailedLoginAt: 'nopii',
     nextLoginAllowedAt: 'nopii',
