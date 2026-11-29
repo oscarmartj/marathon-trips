@@ -13,6 +13,7 @@ export const CUSTOMER_MAIL = {
   disabled: { key: 'auth.customer_two_factor_disabled', version: 1 },
   resetScheduled: { key: 'auth.customer_two_factor_reset_scheduled', version: 1 },
   resetCancelled: { key: 'auth.customer_two_factor_reset_cancelled', version: 1 },
+  resetWithdrawn: { key: 'auth.customer_two_factor_reset_withdrawn', version: 1 },
   reset: { key: 'auth.customer_two_factor_reset', version: 1 },
   recoveryCodeUsed: { key: 'auth.customer_recovery_code_used', version: 1 },
   secondFactorFailures: { key: 'auth.customer_second_factor_failures', version: 1 },
@@ -74,6 +75,10 @@ export function registerCustomerSecurityTemplates(registry: MailTemplateRegistry
   add(CUSTOMER_MAIL.resetCancelled, async () => ({
     subject: `Two-step verification stays on for your ${name} account`,
     text: `Hi,\n\nSomeone signed in to your account with your second factor, so the request to remove two-step verification has been cancelled. It stays on.${signature(name)}`,
+  }));
+  add(CUSTOMER_MAIL.resetWithdrawn, async () => ({
+    subject: `Two-step verification stays on for your ${name} account`,
+    text: `Hi,\n\nWe have withdrawn the request to remove two-step verification from your account. It stays on, and nothing else has changed.${signature(name)}`,
   }));
   add(CUSTOMER_MAIL.reset, async () => ({
     subject: `Two-step verification was removed from your ${name} account`,

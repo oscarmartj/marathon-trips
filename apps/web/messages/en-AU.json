@@ -849,9 +849,7 @@
         "deleteAccount": "Delete my sign-in account",
         "deleted": "Your sign-in account has been deleted."
       },
-      "stepUpNote": "If you use two-step verification, confirm it's you on the security page before downloading or deleting your data.",
-      "stepUpNeeded": "Confirm it's you on the security page first, then try again.",
-      "stepUpLink": "Go to security and sign-in"
+      "stepUpNote": "If you use two-step verification, we'll ask you to confirm it's you before you download or delete your data."
     },
     "receipts": {
       "heading": "Receipts",
@@ -945,6 +943,12 @@
         "invalid": "That code is not right.",
         "tooMany": "Too many attempts or codes. Wait a few minutes and try again.",
         "signedOut": "Too many wrong codes, so we signed you out. Sign in again."
+      },
+      "confirm": {
+        "heading": "Confirm it's you",
+        "body": "Some actions, such as downloading your data, ask you to confirm it's you first. Confirming lasts 10 minutes in this browser.",
+        "button": "Confirm it's you",
+        "done": "Thanks, you're confirmed for the next 10 minutes."
       }
     }
   },

@@ -119,7 +119,8 @@ export class CustomerStepUpService {
       actor: auth ? { type: 'customer', id: auth.userId, sessionId: auth.sessionId, requestId: requestId ?? null } : { type: 'system', id: null, requestId: requestId ?? null },
       action: 'auth.customer.twoFactorResetCancelled', entityType: 'User', entityId: user.id, context: { by: auth ? 'second_factor' : 'console' },
     });
-    await queueNotice(this.mail, tx, user, 'resetCancelled', String(Date.now()));
+    // Review: the console's withdrawal is not a sign-in, so it gets its own wording.
+    await queueNotice(this.mail, tx, user, auth ? 'resetCancelled' : 'resetWithdrawn', String(Date.now()));
   }
 
   private actor(auth: Pick<SessionAuth, 'userId' | 'sessionId'>, requestId?: string) {

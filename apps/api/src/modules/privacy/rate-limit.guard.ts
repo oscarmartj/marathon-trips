@@ -1,4 +1,6 @@
-import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/common';
+import { sessionOf } from '../../platform/access/actor';
+import { CustomerStepUpPolicy } from '../../platform/auth/customer-step-up.policy';
 import { WindowLimiter } from '../../platform/auth/attempt-limiter';
 import { tooManyRequests } from '../../platform/http/api-error';
 import type { ApiRequest } from '../../platform/http/request-context';
@@ -9,8 +11,12 @@ export class CustomerExportRateLimitGuard implements CanActivate {
   private readonly perUser = new WindowLimiter(5, 3_600_000);
   private readonly perIp = new WindowLimiter(30, 3_600_000);
 
-  canActivate(context: ExecutionContext): boolean {
+  constructor(@Inject(CustomerStepUpPolicy) private readonly stepUp: CustomerStepUpPolicy) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<ApiRequest>();
+    // Task 10.3 (D13): the step-up check comes first, so a request refused for it uses none of the hourly allowance.
+    await this.stepUp.requireIfTwoFactor(sessionOf(req), 'one_factor');
     if (!this.perIp.allow(`privacy-export:ip:${req.ip ?? 'unknown'}`)) throw tooManyRequests(3600);
     if (!this.perUser.allow(`privacy-export:user:${req.auth?.userId ?? 'none'}`)) throw tooManyRequests(3600);
     return true;

@@ -254,7 +254,9 @@ async function runCustomerTwoFactorReset(rawEmail: string | undefined, cancel: b
       return 0;
     }
     const r = await service.scheduleReset(email.data);
-    print(`Two-step verification of user ${r.userId} will be removed at ${r.dueAt.toISOString()} unless they sign in with it first. The account has been emailed.`);
+    print(r.alreadyScheduled
+      ? `A reset was already scheduled for user ${r.userId}: two-step verification will be removed at ${r.dueAt.toISOString()} unless they sign in with it first. Nothing new was sent.`
+      : `Two-step verification of user ${r.userId} will be removed at ${r.dueAt.toISOString()} unless they sign in with it first. The account has been emailed.`);
     return 0;
   } catch (e) {
     print(e instanceof Error ? e.message : 'Failed');

@@ -48,7 +48,7 @@ export function AccountSecurity({ initial }: { initial?: { view: AccountSecurity
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
   const [copied, setCopied] = useState(false);
-  const { run, prompt } = useCustomerStepUp();
+  const { run, confirmNow, prompt } = useCustomerStepUp();
 
   async function load() {
     const [v, s] = await Promise.all([api<AccountSecurityView>('/account/security'), api<SessionList>('/account/sessions')]);
@@ -130,6 +130,15 @@ export function AccountSecurity({ initial }: { initial?: { view: AccountSecurity
     <div className="stack">
       {message ? <Status tone={message.tone} message={message.text} /> : null}
       {prompt}
+      <section className="card stack" aria-labelledby="security-confirm">
+        <h2 id="security-confirm">{t('account.security.confirm.heading')}</h2>
+        <p>{t('account.security.confirm.body')}</p>
+        <div className="actions">
+          <button className="btn" type="button" onClick={() => void confirmNow().then((r) => r.status === 200 && setMessage({ text: t('account.security.confirm.done'), tone: 'info' }))}>
+            {t('account.security.confirm.button')}
+          </button>
+        </div>
+      </section>
       <section className="card stack" aria-labelledby="security-two-factor">
         <h2 id="security-two-factor">{t('account.security.twoFactor.heading')}</h2>
         {tf.resetScheduledFor ? <Status tone="error" message={t('account.security.twoFactor.resetScheduled', { date: when(tf.resetScheduledFor) })} /> : null}

@@ -58,6 +58,11 @@ describe('account security page', () => {
     for (const browser of DEVICE_BROWSERS) for (const os of DEVICE_SYSTEMS) expect(deviceLabel({ browser, os })).not.toMatch(/\{|undefined/);
   });
 
+  it('offers "Confirm it\'s you" on its own, for actions such as the data download', () => {
+    const html = renderToStaticMarkup(<AccountSecurity initial={{ view: view({ enabled: true, enabledAt: '2026-11-01T00:00:00.000Z', recoveryCodesLeft: 10 }), sessions }} />);
+    expect(html).toMatch(/<button[^>]*>Confirm it&#x27;s you<\/button>/);
+  });
+
   it('asks the signed-out person to sign in', () => {
     expect(renderToStaticMarkup(<AccountSecurity initial={null} />)).toContain('href="/account/sign-in"');
   });

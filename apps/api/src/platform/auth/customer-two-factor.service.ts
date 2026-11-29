@@ -20,8 +20,8 @@ import { CustomerStepUpService } from './customer-step-up.service';
 import type { RequestMeta } from './request-meta';
 import { SECRET_BOX, SecondFactorVerifier, totpAad } from './second-factor';
 import { SessionService } from './session.service';
-import { MAX_CODE_ATTEMPTS, MFA_STEP_MS, RECOVERY_CODE_COUNT } from './staff-auth.service';
-import { looksLikeToken, newRecoveryCode, newToken, recoveryCodeHash, tokenHash } from './tokens';
+import { MAX_CODE_ATTEMPTS, RECOVERY_CODE_COUNT } from './staff-auth.service';
+import { looksLikeToken, newRecoveryCode, recoveryCodeHash, tokenHash } from './tokens';
 import { newTotpSecret, totpUri, verifyTotp } from './totp';
 
 const DAY = 24 * 3600_000;
@@ -147,13 +147,6 @@ export class CustomerTwoFactorService {
 
   // ---- Sign-in (plan 5.1) ----
 
-  /** Called by the magic-link verify, with the user's row already locked by its upsert: the second step, no session. */
-  async startSignInStep(tx: Prisma.TransactionClient, user: { id: string; email: string }): Promise<{ mfaToken: string; maxAgeSeconds: number }> {
-    const token = newToken();
-    await tx.loginToken.create({ data: { purpose: 'customer_mfa', email: user.email, userId: user.id, tokenHash: tokenHash(token), expiresAt: new Date(Date.now() + MFA_STEP_MS) } });
-    return { mfaToken: token, maxAgeSeconds: MFA_STEP_MS / 1000 };
-  }
-
   async verifySignInStep(mfaToken: string | undefined, input: { code?: string; recoveryCode?: string }, meta: RequestMeta, requestId?: string) {
     if (!looksLikeToken(mfaToken)) throw mfaExpired();
     const now = new Date();
@@ -207,18 +200,18 @@ export class CustomerTwoFactorService {
 
   // ---- Console reset (plan 5.5, 7) ----
 
-  async scheduleReset(email: string, now: Date = new Date()): Promise<{ userId: string; dueAt: Date }> {
+  async scheduleReset(email: string, now: Date = new Date()): Promise<{ userId: string; dueAt: Date; alreadyScheduled: boolean }> {
     return this.prisma.$transaction(async (tx) => {
       const found = await tx.user.findUnique({ where: { kind_email: { kind: 'customer', email } }, select: { id: true } });
       if (!found) throw new AppError('customer_not_found', 'No customer account has that address');
       const user = await lockUser(tx, found.id);
       if (!user?.totpEnabledAt) throw new AppError('two_factor_not_enabled', 'That account does not have two-step verification');
-      if (user.totpResetDueAt) return { userId: user.id, dueAt: user.totpResetDueAt };
+      if (user.totpResetDueAt) return { userId: user.id, dueAt: user.totpResetDueAt, alreadyScheduled: true };
       const dueAt = new Date(now.getTime() + RESET_WAIT_MS);
       await tx.user.update({ where: { id: user.id }, data: { totpResetDueAt: dueAt } });
       await this.audit.record(tx, { actor: { type: 'system', id: null, requestId: null }, action: 'auth.customer.twoFactorResetScheduled', entityType: 'User', entityId: user.id, context: { by: 'console' } });
       await queueNotice(this.mail, tx, user, 'resetScheduled', String(now.getTime()));
-      return { userId: user.id, dueAt };
+      return { userId: user.id, dueAt, alreadyScheduled: false };
     });
   }
 

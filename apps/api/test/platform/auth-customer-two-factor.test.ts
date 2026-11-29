@@ -128,6 +128,20 @@ describe('signing in with two-step verification', () => {
     expect(cookieFrom(res, 'mt_customer_mfa')).toBeUndefined();
   });
 
+  it('F22: asking for a link answers the same for an account with it, an account without it and no account', async () => {
+    const withIt = await customerWithTwoFactor();
+    const plain = await signInCustomer(t);
+    const nobody = uniqueEmail('customer');
+    const ask = (email: string) => t.http().post('/auth/customer/magic-link').set(STATE_HEADERS).send({ email });
+    await t.prisma.$executeRaw`UPDATE outbound_emails SET "createdAt" = now() - interval '1 hour' WHERE "to" IN (${withIt.email}, ${plain.email})`;
+    const answers = [await ask(withIt.email), await ask(plain.email), await ask(nobody)];
+    const shape = (r: { status: number; body: unknown; headers: Record<string, unknown> }) =>
+      [r.status, JSON.stringify(r.body), Object.keys(r.headers).filter((h) => !['x-request-id', 'date', 'etag'].includes(h)).sort().join(',')];
+    expect(shape(answers[0]!)).toEqual(shape(answers[2]!));
+    expect(shape(answers[1]!)).toEqual(shape(answers[2]!));
+    for (const email of [withIt.email, plain.email, nobody]) expect(await t.prisma.outboundEmail.count({ where: { to: email, templateKey: 'auth.magic_link', status: 'queued' } })).toBe(1);
+  });
+
   it('F8: with it, the link gives only the second-step cookie, which opens nothing', async () => {
     const c = await customerWithTwoFactor();
     const token = await requestMagicToken(t, c.email);
@@ -265,6 +279,16 @@ describe('signing in with two-step verification', () => {
     }
   });
 
+  it('F32: two wrong second-factor codes in a day send no notice', async () => {
+    const c = await customerWithTwoFactor();
+    for (let i = 0; i < 2; i++) {
+      await t.prisma.user.update({ where: { id: c.userId }, data: { nextLoginAllowedAt: null } });
+      await resetMagicCap(c.email);
+      await signInWithSecondFactor(t, c.email, { code: '000000' });
+    }
+    expect(await t.prisma.outboundEmail.count({ where: { to: c.email, templateKey: 'auth.customer_second_factor_failures' } })).toBe(0);
+  });
+
   it('F32: three wrong second-factor codes in a day email the account once', async () => {
     const c = await customerWithTwoFactor();
     for (let i = 0; i < 5; i++) {
@@ -374,6 +398,7 @@ describe('turning it off', () => {
     cookie = await emailStepUp(t, cookie, c.email);
     const off = await post('/account/security/two-factor/disable', cookie);
     expect(off.body).toEqual({ disabled: true });
+    expect((await t.http().get('/account/sessions').set('Cookie', cookie)).status).toBe(401); // F30: the cookie before the change
     const u = await t.prisma.user.findUniqueOrThrow({ where: { id: c.userId } });
     expect([u.totpEnabledAt, u.totpSecretCiphertext, u.totpLastUsedStep]).toEqual([null, null, null]);
     expect(await t.prisma.recoveryCode.count({ where: { userId: c.userId } })).toBe(0);
@@ -401,6 +426,13 @@ describe('privacy routes with two-step verification (D13)', () => {
     const c = await customerWithTwoFactor();
     expect((await t.http().get('/account/privacy/export').set('Cookie', c.cookie)).body.code).toBe('step_up_required');
     expect((await post('/account/privacy/erasure-request', c.cookie, { confirm: true })).body.code).toBe('step_up_required');
+    const cookie = await totpStepUp(t, c.cookie, c.userId, c.secret);
+    expect((await t.http().get('/account/privacy/export').set('Cookie', cookie)).status).toBe(200);
+  });
+
+  it('F33: an export refused for want of a step-up uses none of the hourly allowance', async () => {
+    const c = await customerWithTwoFactor();
+    for (let i = 0; i < 7; i++) expect((await t.http().get('/account/privacy/export').set('Cookie', c.cookie)).status).toBe(403);
     const cookie = await totpStepUp(t, c.cookie, c.userId, c.secret);
     expect((await t.http().get('/account/privacy/export').set('Cookie', cookie)).status).toBe(200);
   });
@@ -457,6 +489,34 @@ describe('console reset and maintenance', () => {
     await t.app.get(CustomerTwoFactorService).scheduleReset(d.email);
     expect(await runCli(['customer:2fa-reset', '--email', d.email, '--cancel'], (l) => lines.push(l))).toBe(0);
     expect((await t.prisma.user.findUniqueOrThrow({ where: { id: d.userId } })).totpResetDueAt).toBeNull();
+  }, 60_000);
+
+  it('F27: a recovery-code sign-in or a step-up with the second factor cancels a scheduled reset; the console withdrawal says so', async () => {
+    const svc = t.app.get(CustomerTwoFactorService);
+    const a = await customerWithTwoFactor();
+    await svc.scheduleReset(a.email);
+    await signInWithSecondFactor(t, a.email, { recoveryCode: a.recoveryCodes[1]! });
+    expect((await t.prisma.user.findUniqueOrThrow({ where: { id: a.userId } })).totpResetDueAt).toBeNull();
+
+    const b = await customerWithTwoFactor();
+    await svc.scheduleReset(b.email);
+    const emailOnly = await emailStepUp(t, b.cookie, b.email);
+    expect((await t.prisma.user.findUniqueOrThrow({ where: { id: b.userId } })).totpResetDueAt).not.toBeNull(); // the email alone does not cancel it
+    await totpStepUp(t, emailOnly, b.userId, b.secret);
+    expect((await t.prisma.user.findUniqueOrThrow({ where: { id: b.userId } })).totpResetDueAt).toBeNull();
+    expect(await t.prisma.outboundEmail.count({ where: { to: b.email, templateKey: 'auth.customer_two_factor_reset_cancelled' } })).toBe(1);
+
+    const { runCli } = await import('../../src/cli');
+    const lines: string[] = [];
+    const d = await customerWithTwoFactor();
+    expect(await runCli(['customer:2fa-reset', '--email', d.email], (l) => lines.push(l))).toBe(0);
+    expect(await runCli(['customer:2fa-reset', '--email', d.email], (l) => lines.push(l))).toBe(0);
+    expect(lines[0]).toContain('The account has been emailed.');
+    expect(lines[1]).toContain('Nothing new was sent.');
+    expect(await t.prisma.outboundEmail.count({ where: { to: d.email, templateKey: 'auth.customer_two_factor_reset_scheduled' } })).toBe(1);
+    expect(await runCli(['customer:2fa-reset', '--email', d.email, '--cancel'], (l) => lines.push(l))).toBe(0);
+    expect(await t.prisma.outboundEmail.count({ where: { to: d.email, templateKey: 'auth.customer_two_factor_reset_withdrawn' } })).toBe(1);
+    expect(await t.prisma.outboundEmail.count({ where: { to: d.email, templateKey: 'auth.customer_two_factor_reset_cancelled' } })).toBe(0);
   }, 60_000);
 
   it('F25: abandoned customer set-ups are cleared after a day; active factors and staff pending secrets stay', async () => {
