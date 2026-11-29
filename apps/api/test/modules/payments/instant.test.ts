@@ -179,6 +179,22 @@ describe('starting to pay a request (plan 10.4, section 5, steps 2 to 4)', () =>
     expect(await paymentsOf(r.bookingId)).toHaveLength(1);
   });
 
+  it('instant_gateway_timeout_resumes_same_attempt: the request stays a request and a retry reuses the gateway object', async () => {
+    const r = await request(await instantWorld());
+    sim.queue(acc.id, 'timeout_after_create');
+    const key = randomUUID();
+    const first = await r.c.pay(r.reference, { method: 'card' }, key);
+    expect([first.status, first.body.code]).toEqual([503, 'provider_unavailable']);
+    expect((await booking(r.bookingId)).status).toBe('requested');
+    const again = await r.c.pay(r.reference, { method: 'card' }, key);
+    expect(again.status).toBe(201);
+    const all = await paymentsOf(r.bookingId);
+    expect(all).toHaveLength(1);
+    expect(all[0]!.providerPaymentRef).toBe(sim.find(acc.id, { paymentId: all[0]!.id })!.ref);
+    expect((await collect(all[0]!.id)).outcome).toBe('processed');
+    expect((await booking(r.bookingId)).status).toBe('confirmed');
+  });
+
   it('payment_link_on_requested_refused: staff cannot send a payment link for a request', async () => {
     const r = await request(await instantWorld());
     const res = await admin.post(`/admin/payments/bookings/${r.bookingId}/payment-links`, {});
@@ -416,6 +432,26 @@ describe('when the request cannot be confirmed on its own (plan 10.4, D4, D5, D6
     expect(['confirmed']).toContain(final.status);
     expect((await outboxTypes(r.bookingId)).filter((x) => x === 'bookings.booking.approved' || x === 'bookings.booking.approved_instantly')).toHaveLength(1);
     expect(after.approvedInstantly).toBe(approved.status !== 200);
+  });
+});
+
+describe('stock (plan 10.4, section 7)', () => {
+  it('inventory_never_negative_with_instant: two requests for the last room, one gets it and confirms; the pool never goes past its capacity', async () => {
+    const w = await instantWorld();
+    await t.prisma.$executeRawUnsafe(`UPDATE inventory_pools SET capacity = consumed + 1 WHERE id = $1::uuid`, w.roomPoolId);
+    const [c1, c2] = [await payingCustomer(t), await payingCustomer(t)];
+    const [a, b] = await Promise.all([c1.request(requestBody(w)), c2.request(requestBody(w))]);
+    const won = [a, b].filter((x) => x.status === 201);
+    expect(won).toHaveLength(1);
+    expect([a, b].find((x) => x.status !== 201)!.status).toBe(409);
+    const winner = a.status === 201 ? c1 : c2;
+    const reference = won[0]!.body.reference as string;
+    await acceptCurrentTerms(t, winner, reference);
+    const bookingId = (await t.prisma.booking.findUniqueOrThrow({ where: { reference } })).id;
+    await collect((await payDeposit({ c: winner, reference, bookingId })).id);
+    expect((await booking(bookingId)).status).toBe('confirmed');
+    const pool = await t.prisma.inventoryPool.findUniqueOrThrow({ where: { id: w.roomPoolId } });
+    expect(pool.consumed).toBe(pool.capacity);
   });
 });
 
