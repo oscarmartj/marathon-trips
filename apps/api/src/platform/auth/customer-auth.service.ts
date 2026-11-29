@@ -13,6 +13,8 @@ import { SessionService } from './session.service';
 import { looksLikeToken, newToken, tokenHash } from './tokens';
 
 export const MAGIC_LINK_MS = 15 * 60_000;
+/** Task 10.3: the customer's second sign-in step, like staff (5 minutes, five codes). */
+export const CUSTOMER_MFA_STEP_MS = 5 * 60_000;
 export const MAGIC_LINK_TEMPLATE = { key: 'auth.magic_link', version: 1 } as const;
 /** Emails per address in 15 minutes; past it the request is accepted and nothing is sent (the answer never changes). */
 export const MAGIC_LINKS_PER_ADDRESS = 3;
@@ -93,8 +95,14 @@ export class CustomerAuthService implements OnModuleInit {
     return { email: (await this.liveToken(token)).email };
   }
 
-  /** Consumes the link with a compare-and-set and signs the customer in, creating their user on first sign-in. */
-  async verify(token: string, meta: RequestMeta, requestId?: string) {
+  /**
+   * Consumes the link with a compare-and-set and signs the customer in, creating their user on first sign-in. With
+   * two-step verification on (task 10.3), no session yet: a second-step token for the code instead. The upsert locks the
+   * user's row first, so an activation running at the same time is either seen here or revokes this session after.
+   */
+  async verify(token: string, meta: RequestMeta, requestId?: string): Promise<
+    { next: 'signed_in'; token: string; sessionId: string; maxAgeSeconds: number } | { next: 'second_factor'; mfaToken: string; maxAgeSeconds: number }
+  > {
     if (!looksLikeToken(token)) throw linkInvalid();
     const now = new Date();
     return this.prisma.$transaction(async (tx) => {
@@ -104,13 +112,18 @@ export class CustomerAuthService implements OnModuleInit {
         RETURNING id, email::text AS email`;
       if (!consumed) throw linkInvalid();
       // Two first sign-ins at once create one user (ON CONFLICT on kind + email).
-      const [user] = await tx.$queryRaw<Array<{ id: string; status: string; inserted: boolean }>>`
+      const [user] = await tx.$queryRaw<Array<{ id: string; status: string; inserted: boolean; totpEnabledAt: Date | null }>>`
         INSERT INTO users (id, kind, email, "emailVerifiedAt", "updatedAt")
         VALUES (gen_random_uuid(), 'customer', ${consumed.email}, ${now}::timestamptz, ${now}::timestamptz)
         ON CONFLICT (kind, email) DO UPDATE SET "emailVerifiedAt" = COALESCE(users."emailVerifiedAt", EXCLUDED."emailVerifiedAt")
-        RETURNING id, status::text AS status, (xmax = 0) AS inserted`;
+        RETURNING id, status::text AS status, (xmax = 0) AS inserted, "totpEnabledAt"`;
       if (!user || user.status !== 'active') throw linkInvalid();
       await tx.loginToken.update({ where: { id: consumed.id }, data: { userId: user.id } });
+      if (user.totpEnabledAt) {
+        const mfaToken = newToken();
+        await tx.loginToken.create({ data: { purpose: 'customer_mfa', email: consumed.email, userId: user.id, tokenHash: tokenHash(mfaToken), expiresAt: new Date(now.getTime() + CUSTOMER_MFA_STEP_MS) } });
+        return { next: 'second_factor' as const, mfaToken, maxAgeSeconds: CUSTOMER_MFA_STEP_MS / 1000 };
+      }
       const session = await this.sessions.create(tx, { userId: user.id, kind: 'customer', mfaVerifiedAt: null, meta, now });
       const actor = { type: 'customer' as const, id: user.id, sessionId: session.sessionId, requestId: requestId ?? null };
       if (user.inserted) {
@@ -118,7 +131,7 @@ export class CustomerAuthService implements OnModuleInit {
       }
       await this.audit.record(tx, { actor, action: 'auth.customer.signedIn', entityType: 'User', entityId: user.id, context: { method: 'magic_link' } });
       await this.outbox.publish(tx, { type: 'auth.user.logged_in', aggregateType: 'User', aggregateId: user.id, actorType: 'customer', actorId: user.id, payload: { userId: user.id, sessionId: session.sessionId } });
-      return session;
+      return { next: 'signed_in' as const, ...session };
     });
   }
 

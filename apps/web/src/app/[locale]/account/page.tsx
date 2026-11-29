@@ -36,6 +36,7 @@ export default async function Page() {
           </section>
         ) : null}
         <p><Link href="/account/privacy">{t('account.privacy.link')}</Link></p>
+        <p><Link href="/account/security">{t('account.security.link')}</Link></p>
         <AccountSummary />
       </div>
     </>
