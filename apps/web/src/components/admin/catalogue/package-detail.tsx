@@ -8,6 +8,7 @@ import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
 import { ActionButton, type ApiCall, EntityForm, type Outcome, Section, catalogueError, outcome, useLoad } from './kit';
+import { InstantBookingSection } from './instant-booking-section';
 import type { RaceView } from './race-detail';
 
 type Deposit = { mode: 'per_person' | 'per_booking'; amountMinor: string } | { mode: 'percent'; bps: number } | null;
@@ -27,7 +28,6 @@ interface PackageView {
   balanceDueDate: string;
   includes: unknown;
   excludes: unknown;
-  instantBooking: boolean;
   autoConfirmOnDeposit: boolean;
   deposit: Deposit;
   minTravellers: number;
@@ -114,7 +114,6 @@ export function PackageDetail({ id }: { id: string }) {
             { key: 'maxTravellers', label: t('admin.catalogue.packages.fields.maxTravellers'), type: 'number', required: true, min: 1, max: 50 },
             { key: 'maxExtraNightsBefore', label: t('admin.catalogue.packages.fields.maxExtraNightsBefore'), type: 'number', required: true, min: 0, max: 30 },
             { key: 'maxExtraNightsAfter', label: t('admin.catalogue.packages.fields.maxExtraNightsAfter'), type: 'number', required: true, min: 0, max: 30 },
-            { key: 'instantBooking', label: t('admin.catalogue.packages.fields.instantBooking'), type: 'checkbox', hint: t('admin.catalogue.packages.instantBookingHint') },
             { key: 'autoConfirmOnDeposit', label: t('admin.catalogue.packages.fields.autoConfirmOnDeposit'), type: 'checkbox' },
             { key: 'includes', label: t('admin.catalogue.packages.fields.includes'), type: 'textarea', maxLength: 5000 },
             { key: 'excludes', label: t('admin.catalogue.packages.fields.excludes'), type: 'textarea', maxLength: 5000 },
@@ -122,7 +121,7 @@ export function PackageDetail({ id }: { id: string }) {
           initial={{
             name: enAU(pkg.name), slug: pkg.slug, checkInDate: pkg.checkInDate, checkOutDate: pkg.checkOutDate, balanceDueDate: pkg.balanceDueDate,
             minTravellers: String(pkg.minTravellers), maxTravellers: String(pkg.maxTravellers), maxExtraNightsBefore: String(pkg.maxExtraNightsBefore), maxExtraNightsAfter: String(pkg.maxExtraNightsAfter),
-            instantBooking: pkg.instantBooking, autoConfirmOnDeposit: pkg.autoConfirmOnDeposit, includes: enAU(pkg.includes), excludes: enAU(pkg.excludes),
+            autoConfirmOnDeposit: pkg.autoConfirmOnDeposit, includes: enAU(pkg.includes), excludes: enAU(pkg.excludes),
           }}
           submit={t('admin.catalogue.common.save')}
           extra={cf.extra}
@@ -137,7 +136,7 @@ export function PackageDetail({ id }: { id: string }) {
                   name: withEnAU(pkg.name, String(v.name)), slug: String(v.slug).trim(), checkInDate: v.checkInDate, checkOutDate: v.checkOutDate, balanceDueDate: v.balanceDueDate,
                   minTravellers: wholeNumber(String(v.minTravellers)) ?? 0, maxTravellers: wholeNumber(String(v.maxTravellers)) ?? 0,
                   maxExtraNightsBefore: wholeNumber(String(v.maxExtraNightsBefore)) ?? -1, maxExtraNightsAfter: wholeNumber(String(v.maxExtraNightsAfter)) ?? -1,
-                  instantBooking: v.instantBooking === true, autoConfirmOnDeposit: v.autoConfirmOnDeposit === true,
+                  autoConfirmOnDeposit: v.autoConfirmOnDeposit === true,
                   includes: withOptionalEnAU(pkg.includes, String(v.includes)), excludes: withOptionalEnAU(pkg.excludes, String(v.excludes)), version: pkg.version,
                 },
               }),
@@ -145,6 +144,8 @@ export function PackageDetail({ id }: { id: string }) {
           }}
         />
       </Section>
+
+      <InstantBookingSection packageId={id} onChanged={done} />
 
       <DepositSection pkg={pkg} onSave={(deposit) => save(() => api(base, { method: 'PATCH', body: { deposit, version: pkg.version } }))} />
 

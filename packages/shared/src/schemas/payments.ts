@@ -86,6 +86,11 @@ export const paymentPlanViewSchema = z.object({
   liveAttempt: paymentAttemptViewSchema.omit({ nextAction: true, manual: true }).nullable(),
   /** The open request to pay by bank transfer, if any (task 3.4). */
   manualIntent: manualInstructionsViewSchema.nullable(),
+  /**
+   * Task 10.4: a booking request of an instant package that a payment the gateway confirms will confirm on its own.
+   * The items are the plan approval would make (computed by the server) and the methods only those that can confirm.
+   */
+  instant: z.boolean().optional(),
 });
 export type PaymentPlanView = z.infer<typeof paymentPlanViewSchema>;
 

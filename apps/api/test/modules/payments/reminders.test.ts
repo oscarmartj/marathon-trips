@@ -292,9 +292,16 @@ describe('the checks inside the lock (a line can change between the list and the
 describe('the start page list agrees with the reminders', () => {
   it('pending_collections_skip_paid_lines: a paid deposit is not listed, the balance is, with the plan\'s amount', async () => {
     const w = await depositPaid();
-    const list = await t.app.get(PaymentPendingService).collections(day(at(w.due, 3)), 1000);
+    // Narrowed to this booking: the full list keeps only the first 500 bookings by due date, and a database shared with
+    // the other suites can hold more than that before this one (seen in a full run: 812). Same selection otherwise.
+    const list = await t.app.get(PaymentPendingService).collections(day(at(w.due, 3)), 1000, { bookingIds: [w.bookingId] });
     const mine = list.items.filter((i) => i.bookingId === w.bookingId);
     expect(mine).toEqual([expect.objectContaining({ kind: 'balance', sequence: 2, amountDueMinor: w.balance.amountMinor.toString(), overdue: false })]);
+    // And the full list either shows it the same way or says it was cut short.
+    const all = await t.app.get(PaymentPendingService).collections(day(at(w.due, 3)), 1000);
+    const there = all.items.filter((i) => i.bookingId === w.bookingId);
+    if (!all.truncated) expect(there).toEqual(mine);
+    else expect(there.every((i) => i.kind === 'balance')).toBe(true);
   });
 });
 

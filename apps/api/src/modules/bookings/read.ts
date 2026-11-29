@@ -17,6 +17,9 @@ export interface BookingForPayments {
   approvalExpiresAt: Date | null;
   /** The package's setting, read now (plan 3.2, assumption 4): it is not part of the snapshot. */
   autoConfirmOnDeposit: boolean;
+  /** Task 10.4: the package's instant booking, read now, and whether the system approved this booking. */
+  instantBooking: boolean;
+  approvedInstantly: boolean;
 }
 
 declare const lockedBooking: unique symbol;
@@ -43,7 +46,7 @@ export async function readBookingForPayments(tx: Tx, where: { id: string } | { r
   const rows = await tx.$queryRawUnsafe<BookingForPayments[]>(
     `SELECT b.id::text AS id, b.reference, b."customerId"::text AS "customerId", b.status::text AS status, b.currency,
             s."totalMinor", s."depositMinor", b."balanceDueDate", b."departureDate", b."residenceCountry", b."approvalExpiresAt",
-            p."autoConfirmOnDeposit"
+            p."autoConfirmOnDeposit", p."instantBooking", b."approvedInstantly"
        FROM bookings b JOIN booking_snapshots s ON s."bookingId" = b.id AND s.version = b."currentSnapshotVersion"
        JOIN packages p ON p.id = b."packageId"
       WHERE ${byId ? 'b.id = $1::uuid' : 'b.reference = $1'}`,

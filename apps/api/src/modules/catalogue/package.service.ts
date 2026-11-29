@@ -2,15 +2,16 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type {
   SaleStatus, addPackageHotelSchema, createExtraSchema, createHotelSchema, createPackageSchema, depositSchema, duplicatePackageSchema, entryOptionSchema, roomOptionSchema,
-  setParticipationSchema, updateExtraSchema, updateHotelSchema, updatePackageSchema, updateRoomOptionSchema,
+  SetInstantBooking, setParticipationSchema, updateExtraSchema, updateHotelSchema, updatePackageSchema, updateRoomOptionSchema,
 } from '@mt/shared';
 import { Prisma } from '../../generated/prisma/client';
+import { AccessService } from '../../platform/access/access.service';
 import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor, AuditContext } from '../../platform/audit/audit.service';
 import { CustomFieldsService } from '../../platform/common/custom-fields/custom-fields.service';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { OutboxService } from '../../platform/events/outbox.service';
-import { conflict, notFound, unprocessable } from '../../platform/http/api-error';
+import { conflict, forbidden, notFound, unprocessable } from '../../platform/http/api-error';
 import { CatalogueChangeGuards, PackageOpenGates } from './open-gates';
 import { LIVE_SALE_STATUSES, SALE_TRANSITIONS, canMove } from './transitions';
 import { Tx, assertVersion, defined, fromDate, lockPackage, orConflict, orInUse, toDate, versionConflict, view } from './support';
@@ -47,6 +48,7 @@ export class PackageService {
     @Inject(PackageOpenGates) private readonly gates: PackageOpenGates,
     @Inject(CatalogueChangeGuards) private readonly changeGuards: CatalogueChangeGuards,
     @Inject(CustomFieldsService) private readonly customFields: CustomFieldsService,
+    @Inject(AccessService) private readonly access: AccessService,
   ) {}
 
   // ---- Packages ----
@@ -97,6 +99,8 @@ export class PackageService {
           maxTravellers: rest.maxTravellers ?? before.maxTravellers,
         });
         if (deposit === null && LIVE_SALE_STATUSES.includes(before.saleStatus as SaleStatus)) throw conflict('open_package_needs_deposit', 'A package on sale needs its deposit');
+        // Task 10.4 (plan 10.4, D3): instant booking confirms on the deposit, so it needs automatic confirmation on.
+        if (before.instantBooking && (rest.autoConfirmOnDeposit === false || deposit === null)) throw conflict('instant_booking_needs_auto_confirm', 'Switch instant booking off first: it confirms bookings when the deposit is paid');
         const customValues = await this.customFields.forWrite(tx, 'Package', customFields, before.customFields, false);
         const data: Prisma.PackageUpdateManyMutationInput = {
           ...(customValues ? { customFields: customValues } : {}),
@@ -149,6 +153,39 @@ export class PackageService {
       });
     });
     return this.get(id);
+  }
+
+  /** Task 10.4: the instant booking setting of a package, for the panel. */
+  async getInstantBooking(id: string) {
+    const p = await this.prisma.package.findFirst({ where: { id, deletedAt: null }, select: { instantBooking: true, instantBookingChangedAt: true, autoConfirmOnDeposit: true, depositMode: true, version: true } });
+    if (!p) throw notFound('package_not_found', 'Package not found');
+    return { enabled: p.instantBooking, changedAt: p.instantBookingChangedAt?.toISOString() ?? null, autoConfirmOnDeposit: p.autoConfirmOnDeposit, depositConfigured: p.depositMode !== null, version: p.version };
+  }
+
+  /**
+   * Task 10.4 (plan docs/plans/10.4-instant-booking.md, section 10): an owner switches instant booking on or off for one
+   * package. The route also needs the step-up permission; being an owner is checked here, so granting the permission to
+   * another role is not enough. On needs a deposit and automatic confirmation on the deposit (also a CHECK).
+   */
+  async setInstantBooking(actor: Actor, id: string, input: SetInstantBooking) {
+    if (actor.type !== 'staff' || !(await this.access.isOwner(this.prisma, actor.id))) throw forbidden('owner_only', 'Only an owner can do this');
+    await this.prisma.$transaction(async (tx) => {
+      await lockPackage(tx, id, 'update');
+      const before = await tx.package.findFirst({ where: { id, deletedAt: null, edition: { race: { deletedAt: null } } } });
+      assertVersion(before, input.version, 'Package not found');
+      if (input.enabled && before.depositMode === null) throw conflict('deposit_not_configured', 'Set the deposit before switching instant booking on');
+      if (input.enabled && !before.autoConfirmOnDeposit) throw conflict('instant_booking_needs_auto_confirm', 'Instant booking needs automatic confirmation when the deposit is paid');
+      if (before.instantBooking === input.enabled) return;
+      const at = new Date();
+      const res = await tx.package.updateMany({ where: { id, version: input.version }, data: { instantBooking: input.enabled, instantBookingChangedAt: at, instantBookingChangedById: actor.id, version: { increment: 1 } } });
+      if (res.count !== 1) throw versionConflict();
+      await this.audit.record(tx, { actor, action: 'catalogue.package.instant_booking_changed', entityType: 'Package', entityId: id, reason: input.reason, before: { instantBooking: before.instantBooking }, after: { instantBooking: input.enabled } });
+      await this.outbox.publish(tx, {
+        type: 'catalogue.package.instant_booking_changed', aggregateType: 'Package', aggregateId: id, aggregateVersion: input.version + 1,
+        payload: { packageId: id, editionId: before.editionId, enabled: input.enabled }, actorType: actor.type, actorId: actor.id,
+      });
+    });
+    return this.getInstantBooking(id);
   }
 
   /** Soft delete of a draft package. */
@@ -205,7 +242,8 @@ export class PackageService {
             editionId: target.id, slug, name: (name ?? src.name) as Prisma.InputJsonValue, saleStatus: 'draft',
             checkInDate: toDate(checkInDate), checkOutDate: toDate(checkOutDate), balanceDueDate: toDate(balanceDueDate),
             includes: src.includes as Prisma.InputJsonValue, excludes: src.excludes as Prisma.InputJsonValue,
-            instantBooking: src.instantBooking, autoConfirmOnDeposit: src.autoConfirmOnDeposit,
+            // Task 10.4: a copy never has instant booking; an owner switches it on for the new package if wanted.
+            instantBooking: false, autoConfirmOnDeposit: src.autoConfirmOnDeposit,
             depositMode: src.depositMode, depositAmountMinor: src.depositAmountMinor, depositBps: src.depositBps,
             minTravellers: src.minTravellers, maxTravellers: src.maxTravellers, maxExtraNightsBefore: src.maxExtraNightsBefore, maxExtraNightsAfter: src.maxExtraNightsAfter,
             currency: src.currency, seo: src.seo as Prisma.InputJsonValue, customFields: src.customFields as Prisma.InputJsonValue,

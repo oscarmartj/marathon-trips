@@ -131,7 +131,7 @@ const packageFields = {
   checkOutDate: isoDateSchema,
   includes: optionalLocalisedTextSchema(),
   excludes: optionalLocalisedTextSchema(),
-  instantBooking: z.boolean(),
+  // Task 10.4: instantBooking is not here: only an owner changes it, through its own route (setInstantBookingSchema).
   autoConfirmOnDeposit: z.boolean(),
   deposit: depositSchema.nullable(),
   balanceDueDate: isoDateSchema,
@@ -146,7 +146,6 @@ export const createPackageSchema = z.strictObject({
   ...packageFields,
   includes: packageFields.includes.default({}),
   excludes: packageFields.excludes.default({}),
-  instantBooking: packageFields.instantBooking.default(false),
   autoConfirmOnDeposit: packageFields.autoConfirmOnDeposit.default(true),
   deposit: packageFields.deposit.default(null),
   minTravellers: packageFields.minTravellers.default(1),
@@ -303,3 +302,7 @@ export const catalogueExportBodySchema = z.strictObject({});
 export type CreateRace = z.infer<typeof createRaceSchema>;
 export type CreatePackage = z.infer<typeof createPackageSchema>;
 export type PublicRaceQuery = z.infer<typeof publicRaceQuerySchema>;
+
+/** Task 10.4: switching instant booking on or off for a package (owner and step-up only, plan 10.4, section 10). */
+export const setInstantBookingSchema = z.strictObject({ enabled: z.boolean(), version: versionSchema, reason });
+export type SetInstantBooking = z.infer<typeof setInstantBookingSchema>;

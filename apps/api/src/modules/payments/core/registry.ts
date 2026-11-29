@@ -4,6 +4,7 @@ import { AppError } from '../../../platform/errors/safe-error';
 import { CONTRACT_CLAUSES } from './contract-clauses';
 import { CardSessionProvider } from './card-sessions/provider';
 import { EVENTLESS_ADAPTER_KEYS } from './provider';
+import { instantManifestProblems } from './instant';
 import type { AdapterManifest, PaymentProvider } from './provider';
 
 const HTTPS_ORIGIN = /^https:\/\/[a-z0-9.-]+$/;
@@ -50,6 +51,7 @@ export function manifestProblems(manifests: readonly AdapterManifest[], repoRoot
     if (m.amountRange && !(m.amountRange.minMinor > 0n && m.amountRange.minMinor <= m.amountRange.maxMinor)) problems.push(`${m.key}: amount range must be positive and not empty`);
     problems.push(...cardFieldsProblems(m));
     problems.push(...eventlessManifestProblems(m));
+    problems.push(...instantManifestProblems(m));
     if (m.status === 'verified') {
       if (m.testOnly) problems.push(`${m.key}: a test-only adapter cannot be verified`);
       if (!m.evidence || !/^docs\/done\/[\w.-]+\.md$/.test(m.evidence)) problems.push(`${m.key}: verified without sandbox evidence (docs/done/…)`);

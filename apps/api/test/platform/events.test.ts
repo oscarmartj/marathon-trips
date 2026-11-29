@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ConsumerRegistry } from '../../src/platform/events/consumers';
 import { moduleFlagKey } from '../../src/platform/flags/flags.service';
 import { Platform, cleanEvents, makePlatform, newId } from '../support/platform';
@@ -8,6 +8,13 @@ beforeAll(async () => {
   p = await makePlatform();
 });
 afterAll(async () => p.close());
+// Events other suites left undispatched (the files share one database) are older than this file's and would fill the
+// dispatcher's batch of 100 before them. Each test starts with none pending: with no consumer registered, dispatching
+// only marks them dispatched, as these tests' own dispatchPending calls already did (task 10.4, verifier finding).
+beforeEach(async () => {
+  (p.registry as unknown as { consumers: Map<string, unknown> }).consumers.clear();
+  while ((await p.events.dispatchPending(1000)) > 0) { /* drain */ }
+});
 afterEach(async () => {
   await cleanEvents(p);
   await p.prisma.featureFlag.deleteMany({ where: { key: { startsWith: 'module.testmod' } } });

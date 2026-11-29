@@ -301,7 +301,8 @@ describe('CSV: packages of an edition', () => {
     const w = await buildWorld(admin);
     const url = `${base}/editions/${w.edition.id}/packages`;
     const a = slug('pkg-csv');
-    const csv = [header, row(a), row(slug('pkg-csv'), { instant: 'true', after: '' })].join('\r\n');
+    // Task 10.4: an imported package never has instant booking (csv_import_rejects_instant_true below).
+    const csv = [header, row(a), row(slug('pkg-csv'), { instant: 'false', after: '' })].join('\r\n');
     expect((await admin.post(`${url}/import`, { csv, dryRun: true })).body).toEqual({ valid: true, committed: false, rows: 2, errors: [] });
     expect((await admin.get(`${base}/packages?editionId=${w.edition.id}`)).body.total).toBe(1);
     expect((await admin.post(`${url}/import`, { csv, dryRun: false })).body).toMatchObject({ committed: true, rows: 2 });
@@ -317,6 +318,27 @@ describe('CSV: packages of an edition', () => {
     // The exported file can be imported again except for the slugs it already holds.
     const again = await admin.post(`${url}/import`, { csv: exported.text, dryRun: true });
     expect(new Set((again.body.errors as Array<{ code: string }>).map((e) => e.code))).toEqual(new Set(['slug_taken']));
+  });
+
+  it('csv_import_rejects_instant_true: instantBooking true is a row error, never a package with it on (task 10.4)', async () => {
+    const w = await buildWorld(admin);
+    const url = `${base}/editions/${w.edition.id}/packages/import`;
+    const csv = [header, row(slug('pkg-csv')), row(slug('pkg-csv'), { instant: 'true' })].join('\r\n');
+    for (const dryRun of [true, false]) {
+      const res = await admin.post(url, { csv, dryRun });
+      expect([res.status, res.body.valid, res.body.committed]).toEqual([200, false, false]);
+      expect(res.body.errors).toEqual([{ row: 2, column: 'instantBooking', code: 'instant_booking_owner_only' }]);
+    }
+    expect(await t.prisma.package.count({ where: { editionId: w.edition.id, instantBooking: true } })).toBe(0);
+  });
+
+  it('csv_auto_confirm_off_on_instant_package_row_error: a row for a package with instant booking on is a row error, not a 500', async () => {
+    const w = await buildWorld(admin);
+    await t.prisma.$executeRawUnsafe(`UPDATE packages SET "instantBooking" = true, "instantBookingChangedAt" = now(), "instantBookingChangedById" = gen_random_uuid() WHERE id = $1::uuid`, w.pkg.id);
+    const res = await admin.post(`${base}/editions/${w.edition.id}/packages/import`, { csv: [header, row(w.pkg.slug, { auto: 'false' })].join('\r\n'), dryRun: false });
+    expect([res.status, res.body.committed]).toEqual([200, false]);
+    expect((res.body.errors as Array<{ code: string }>).map((e) => e.code)).toEqual(['slug_taken']);
+    expect((await t.prisma.package.findUniqueOrThrow({ where: { id: w.pkg.id } })).autoConfirmOnDeposit).toBe(true);
   });
 
   it('refuses bad dates, travellers, numbers and booleans, a deposit column, and a missing edition; writes nothing', async () => {

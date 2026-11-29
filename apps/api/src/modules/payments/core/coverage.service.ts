@@ -5,9 +5,10 @@ import type { AuditActor } from '../../../platform/audit/audit.service';
 import { AppError } from '../../../platform/errors/safe-error';
 import { conflict, notFound } from '../../../platform/http/api-error';
 import { BookingCoverage, BookingTransitionHooks, readBookingForPayments } from '../../bookings';
-import type { LockedBooking } from '../../bookings';
+import type { HookedBooking, LockedBooking } from '../../bookings';
 import { allocate, coverageFacts } from './allocation';
 import type { Allocation, CoverageFacts } from './allocation';
+import { TasksService } from '../../../platform/common/tasks/tasks.service';
 import { ProviderGateway } from './gateway';
 import { bookingCash } from './payable';
 import type { BookingCash } from './payable';
@@ -15,6 +16,7 @@ import type { BookingCash } from './payable';
 type Tx = Prisma.TransactionClient;
 
 export const COVERAGE_HOOK = 'payments.coverage';
+export const LIVE_ATTEMPT_HOOK = 'payments.live_attempt_guard';
 
 /**
  * The coverage rule could not be applied where money came in (plan 3.2, section 11, point 8). The transaction is undone
@@ -43,6 +45,7 @@ export class PaymentCoverageService {
   constructor(
     @Inject(BookingCoverage) private readonly coverage: BookingCoverage,
     @Inject(ProviderGateway) private readonly gateway: ProviderGateway,
+    @Inject(TasksService) private readonly tasks: TasksService,
   ) {}
 
   register(hooks: BookingTransitionHooks): void {
@@ -51,6 +54,38 @@ export class PaymentCoverageService {
     });
     hooks.register('approve', COVERAGE_HOOK, (tx, b, ctx) => this.applyById(tx, b.id, ctx.actor), 'after');
     hooks.register('confirm', COVERAGE_HOOK, (tx, b, ctx) => this.applyById(tx, b.id, ctx.actor), 'after');
+    // Task 10.4 (plan 10.4, D5): a request whose payment attempt is live keeps its stock until the attempt ends, so the
+    // money of an instant request never arrives for a released place. Oscar's approval is not held back: it releases nothing.
+    for (const event of ['decline', 'cancel', 'expire_request'] as const) hooks.register(event, LIVE_ATTEMPT_HOOK, (tx, b) => this.refuseWhileLive(tx, b, event));
+    hooks.register('decline', LIVE_ATTEMPT_HOOK, (tx, b) => this.afterDeclineWithMoney(tx, b), 'after');
+  }
+
+  /**
+   * Task 10.4 (plan 10.4, D13): Oscar declined a request that holds money (an instant payment that could not confirm
+   * it). Its stock is released by the decline; the money stays as an overpayment to refund from the panel (task 4.5):
+   * the review tasks are closed and one refund task is opened, in the decline's transaction.
+   */
+  private async afterDeclineWithMoney(tx: Tx, b: HookedBooking): Promise<void> {
+    if (b.from !== 'requested') return;
+    if ((await bookingCash(tx, b.id, this.gateway.mode)).collectedMinor <= 0n) return;
+    const paid = await tx.payment.findMany({ where: { bookingId: b.id, status: 'succeeded' }, select: { id: true } });
+    for (const p of paid) await this.tasks.closeSystemIn(tx, `payments:instant_review:${p.id}`);
+    await this.tasks.closeSystemIn(tx, `bookings:expired_request_payment:${b.id}`);
+    const ref = await tx.booking.findUnique({ where: { id: b.id }, select: { reference: true } });
+    await this.tasks.createSystemIn(tx, {
+      title: `Overpayment on booking ${ref?.reference ?? 'unknown'}`,
+      description: 'This booking request was declined after a payment came in. Refund the payment from the booking\'s payments.',
+      entityType: 'Booking', entityId: b.id, sourceRef: `payments:overpaid:declined:${b.id}`,
+    });
+  }
+
+  private async refuseWhileLive(tx: Tx, b: HookedBooking, event: 'decline' | 'cancel' | 'expire_request'): Promise<void> {
+    if (b.from !== 'requested') return;
+    const live = await tx.payment.findUnique({ where: { liveBookingId: b.id }, select: { id: true } });
+    if (live) throw conflict('payment_attempt_in_progress', 'A payment for this booking is in progress. Try again once it has finished.');
+    // A request that holds money (an instant payment that could not confirm it) waits for Oscar's decision: the sweep
+    // never expires it and releases its stock on its own.
+    if (event === 'expire_request' && (await bookingCash(tx, b.id, this.gateway.mode)).collectedMinor > 0n) throw conflict('request_holds_payment', 'A payment was received for this request: it waits for review.');
   }
 
   /** Active items, what was collected in this environment's mode, its split and the coverage facts. */

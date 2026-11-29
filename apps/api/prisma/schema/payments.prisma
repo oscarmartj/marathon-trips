@@ -241,8 +241,10 @@ model Payment {
   origin               PaymentOrigin
   /// @nopii 1, 2, … per booking
   attemptNumber        Int
-  /// null only for an inbound transfer when no plan item is left to pay
+  /// null for an inbound transfer when no plan item is left to pay, and for an instant request (task 10.4: no plan yet)
   targetScheduleItemId String?             @db.Uuid
+  /// @nopii task 10.4: started on a booking request of an instant package; its success may approve the request
+  instantRequest       Boolean             @default(false)
   targetScheduleItem   PaymentScheduleItem? @relation(fields: [targetScheduleItemId, bookingId, currency], references: [id, bookingId, currency], onDelete: Restrict, onUpdate: Restrict)
   payerCustomerId      String              @db.Uuid
   payerCustomer        Customer            @relation(fields: [payerCustomerId], references: [id], onDelete: Restrict, onUpdate: Restrict)

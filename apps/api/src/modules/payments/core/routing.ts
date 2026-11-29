@@ -5,6 +5,7 @@ import type { Prisma } from '../../../generated/prisma/client';
 import { MANUAL_KEY } from '../adapters/manual/manual';
 import { ACCOUNT_PUBLIC_SELECT, AccountForCall, ProviderGateway, callBlockReason } from './gateway';
 import { ManualMethodsService } from './manual-methods.service';
+import { instantCapable } from './instant';
 import {
   type ExclusionReason, type HealthState, type RouteChoice, type RouteContext, type RuleRow,
   PROBE_HOLD_MS, amountGaps, explain, healthState, route, routableMethods,
@@ -18,6 +19,11 @@ export interface RouteQuery {
   country: string;
   /** The server's due amount (never the request's); null or absent applies no limits. */
   amountMinor?: bigint | null;
+  /**
+   * Task 10.4: only accounts and methods that can confirm a booking request on their own (instantCapable). Rules that
+   * do not qualify are left out, backups included.
+   */
+  instantOnly?: boolean;
 }
 
 export const RULE_SELECT = {
@@ -43,7 +49,7 @@ export class PaymentRouting {
     @Inject(ManualMethodsService) private readonly manual: ManualMethodsService,
   ) {}
 
-  private async load(db: Db, q: { currency: string; country: string }, opts: { ignoreHealth?: boolean; excludeAccountIds?: readonly string[]; now?: Date; allCurrencies?: boolean } = {}): Promise<Loaded> {
+  private async load(db: Db, q: { currency: string; country: string; instantOnly?: boolean }, opts: { ignoreHealth?: boolean; excludeAccountIds?: readonly string[]; now?: Date; allCurrencies?: boolean } = {}): Promise<Loaded> {
     // A rule of another currency never matches; only the preview lists them, to say why.
     const rows = await db.routingRule.findMany({ where: opts.allCurrencies ? {} : { currency: q.currency }, select: RULE_SELECT });
     const ids = [...new Set(rows.map((r) => r.providerAccountId))];
@@ -59,7 +65,9 @@ export class PaymentRouting {
     if (accounts.some((a) => a.adapterKey === MANUAL_KEY)) {
       for (const m of MANUAL_PAYMENT_METHODS) if (await this.manual.offered(db, m, q.country)) manualOffered.add(m);
     }
-    const rules: RuleRow[] = rows.map((r) => ({ ...r, method: r.method as PaymentMethod }));
+    const byId = new Map(accounts.map((a) => [a.id, a]));
+    const rules: RuleRow[] = rows.map((r) => ({ ...r, method: r.method as PaymentMethod }))
+      .filter((r) => !q.instantOnly || instantCapable(this.gateway.registry.get(byId.get(r.providerAccountId)?.adapterKey ?? '')?.manifest, byId.get(r.providerAccountId) ?? { adapterKey: '', mode: 'test', status: 'archived' }, r.method, this.gateway.mode));
     return {
       rules,
       ctx: {
@@ -121,10 +129,10 @@ export class PaymentRouting {
    * Every (method, country) a customer can pay with, for the sales countries and a currency (task 4.1, plan section 5),
    * optionally as if some accounts were not active: `route` with no amount and health ignored (plan 4.2, 15.1).
    */
-  async coverage(db: Db, q: { countries: readonly string[]; currency: string }, excludeAccountIds: readonly string[] = []): Promise<Array<{ method: PaymentMethod; country: string }>> {
+  async coverage(db: Db, q: { countries: readonly string[]; currency: string; instantOnly?: boolean }, excludeAccountIds: readonly string[] = []): Promise<Array<{ method: PaymentMethod; country: string }>> {
     const out: Array<{ method: PaymentMethod; country: string }> = [];
     for (const country of [...q.countries].sort()) {
-      const { rules, ctx } = await this.load(db, { currency: q.currency, country }, { ignoreHealth: true, excludeAccountIds });
+      const { rules, ctx } = await this.load(db, { currency: q.currency, country, instantOnly: q.instantOnly }, { ignoreHealth: true, excludeAccountIds });
       for (const method of routableMethods(rules, ctx, { country, currency: q.currency, amountMinor: null })) out.push({ method, country });
     }
     return out;

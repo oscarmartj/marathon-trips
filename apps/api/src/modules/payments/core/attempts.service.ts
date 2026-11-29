@@ -14,7 +14,7 @@ import { IdempotencyInProgressError, IdempotencyKeyReuseError, IdempotencyServic
 import { JobsService } from '../../../platform/jobs/jobs.service';
 import { QUEUES } from '../../../platform/jobs/queues';
 import { SettingsService } from '../../../platform/flags/flags.service';
-import { readBookingForPayments } from '../../bookings';
+import { BookingInstantApproval, readBookingForPayments } from '../../bookings';
 import type { BookingForPayments, LockedBooking } from '../../bookings';
 import { LIVE_STATUSES, LockedPayment, PAYMENT_EVENTS, PaymentStateMachine, lockPayment } from './attempt-state';
 import { ACCOUNT_PUBLIC_SELECT, ProviderGateway } from './gateway';
@@ -30,6 +30,7 @@ import { ManualMethodsService, isManualMethod } from './manual-methods.service';
 import { PAYABLE_STATES, PAYMENT_TX_OPTIONS } from './payable-states';
 import { PAYMENT_SETTINGS } from './settings';
 import { bookingUnderPaymentReview, underReview } from './refunds.service';
+import { planItems } from './schedule';
 
 type Tx = Prisma.TransactionClient;
 
@@ -82,6 +83,7 @@ export class PaymentAttemptsService {
     @Inject(TermsService) private readonly terms: TermsService,
     @Inject(ManualMethodsService) private readonly manual: ManualMethodsService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(BookingInstantApproval) private readonly instant: BookingInstantApproval,
   ) {}
 
   // ---- Customer: the plan ----
@@ -89,6 +91,10 @@ export class PaymentAttemptsService {
   async planView(reference: string): Promise<PaymentPlanView> {
     const b = await readBookingForPayments(this.prisma, { reference });
     if (!b) throw notFound();
+    if (b.status === 'requested' && b.instantBooking) {
+      const view = await this.instantPlanView(b);
+      if (view) return view;
+    }
     const items = await this.prisma.paymentScheduleItem.findMany({ where: { bookingId: b.id, state: 'active' }, orderBy: { sequence: 'asc' }, select: { kind: true, sequence: true, amountMinor: true, dueDate: true } });
     const collected = await netCollectedSource.collected(this.prisma, b.id, this.gateway.mode);
     const p = payable(items, collected);
@@ -114,6 +120,53 @@ export class PaymentAttemptsService {
       liveAttempt: live ? { status: live.status, method: live.method, amountMinor: live.amountMinor.toString(), currency: live.currency } : null,
       manualIntent,
     };
+  }
+
+  /**
+   * Task 10.4 (plan 10.4, section 5.2): a booking request that a payment the gateway confirms would confirm on its own.
+   * The items are the plan approval would make, from the snapshot, computed here; the methods only those that can
+   * confirm it. Null when the request cannot be paid now (it then reads as before: not payable, no items).
+   */
+  private async instantPlanView(b: BookingForPayments): Promise<PaymentPlanView | null> {
+    const db = this.prisma as unknown as Tx;
+    const minutes = await this.settings.get(PAYMENT_SETTINGS.attemptExpiryMinutes.key, PAYMENT_SETTINGS.attemptExpiryMinutes.fallback);
+    const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: { status: true, method: true, amountMinor: true, currency: true } });
+    // With an attempt live, the plan stays visible (it may be resumed) whatever time is left.
+    const preview = await this.instantItems(db, b, false, live ? 0 : minutes);
+    if (!preview) return null;
+    const { items } = preview;
+    const collected = await netCollectedSource.collected(this.prisma, b.id, this.gateway.mode);
+    const p = payable(items, collected);
+    const methods = await this.routing.methods(this.prisma, { currency: b.currency, country: b.residenceCountry, amountMinor: p.next?.amountMinor ?? null, instantOnly: true });
+    if (!p.next || (methods.length === 0 && !live)) return null;
+    const split = allocate(items, collected);
+    const paid = new Map(split.items.map((i) => [i.sequence, i.paidMinor]));
+    return {
+      reference: b.reference, currency: b.currency, payable: true, instant: true,
+      items: items.map((i) => ({ kind: i.kind, sequence: i.sequence, amountMinor: i.amountMinor.toString(), dueDate: i.dueDate, paidMinor: (paid.get(i.sequence) ?? 0n).toString() })),
+      collectedMinor: p.collectedMinor.toString(), outstandingMinor: p.outstandingMinor.toString(), overpaidMinor: split.overpaidMinor.toString(),
+      depositDueBy: null, nextPayable: { sequence: p.next.sequence, amountMinor: p.next.amountMinor.toString() }, methods,
+      liveAttempt: live ? { status: live.status, method: live.method as PaymentMethod, amountMinor: live.amountMinor.toString(), currency: live.currency } : null,
+      manualIntent: null,
+    };
+  }
+
+  /**
+   * The plan an instant approval would make now (plan 10.4, section 3.1), or null when the request cannot be confirmed
+   * on its own; `strict` throws 409 instant_booking_unavailable with the reason instead. With `share`, the caller holds
+   * the booking's lock and the package is shared (transaction A).
+   */
+  private async instantItems(db: Tx, b: BookingForPayments, strict: boolean, attemptMinutes: number): Promise<{ items: Array<{ kind: 'deposit' | 'balance' | 'instalment' | 'adjustment' | 'penalty'; sequence: number; amountMinor: bigint; dueDate: string }> } | null> {
+    const check = await this.instant.check(db, b.id, strict);
+    // A new attempt must end before the request stops holding its stock: otherwise the money could arrive for places
+    // already released (plan 10.4, section 7).
+    const reason = check.reason ?? (check.requestExpiresAt.getTime() <= check.at.getTime() + attemptMinutes * 60_000 ? 'request_expired' : null);
+    if (reason) {
+      if (strict) throw conflict('instant_booking_unavailable', 'This booking cannot be confirmed straight away. We will review your request.', { reason });
+      return null;
+    }
+    const hours = await this.instant.approvalHours(db);
+    return { items: planItems({ totalMinor: b.totalMinor, depositMinor: b.depositMinor, balanceDueDate: b.balanceDueDate, approvalExpiresAt: new Date(check.at.getTime() + hours * 3_600_000) }) };
   }
 
   /**
@@ -160,7 +213,7 @@ export class PaymentAttemptsService {
         // The current booking terms must have been accepted (task 3.5). Inside the record, so a retry of a payment that
         // was already created replays it even if the terms changed since; a refusal deletes the record: nothing stored.
         // A booking that cannot take a payment at all keeps its own error (booking_not_payable and the like).
-        if (PAYABLE_STATES.includes(booking.status)) await this.terms.assertAccepted(booking.id);
+        if (PAYABLE_STATES.includes(booking.status) || (booking.status === 'requested' && booking.instantBooking)) await this.terms.assertAccepted(booking.id);
         const paymentId = await this.createOrReplace(booking.id, body, actor, viaLink);
         return { status: 201, resourceType: 'Payment', resourceId: paymentId };
       } catch (err) {
@@ -219,7 +272,11 @@ export class PaymentAttemptsService {
         const b = await readBookingForPayments(tx, { id: bookingId }, true);
         if (!b) throw notFound();
         const [{ at }] = await tx.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at` as [{ at: Date }];
-        this.assertPayable(b, at);
+        // Task 10.4: a booking request of an instant package takes a payment through a method that can confirm it on its
+        // own; the booking does not change here (it is approved when the gateway confirms the money, plan 10.4, D1).
+        const resumable = b.status === 'requested' && (await tx.payment.count({ where: { liveBookingId: b.id } })) > 0;
+        const instant = b.status === 'requested' && b.instantBooking && !viaLink ? await this.instantItems(tx, b, true, resumable ? 0 : expiryMinutes) : null;
+        if (!instant) this.assertPayable(b, at);
         // A booking under review after money went out takes no new payment until Oscar closes the task (plan 3.3, 12.3).
         if (await bookingUnderPaymentReview(tx, b.id, this.gateway.mode)) throw underReview();
         // Through a link: the link must still be active and in date, checked with the booking locked (Booking → PaymentLink).
@@ -232,7 +289,9 @@ export class PaymentAttemptsService {
             WHERE l.id = ${viaLink}::uuid AND l."bookingId" = ${b.id}::uuid FOR UPDATE OF l`;
           if (!link[0]?.ok) throw notFound('payment_link_not_found', 'This payment link is not valid');
         }
-        const items = await tx.paymentScheduleItem.findMany({ where: { bookingId: b.id, state: 'active' }, select: { id: true, sequence: true, amountMinor: true } });
+        const items: Array<{ id: string | null; sequence: number; amountMinor: bigint }> = instant
+          ? instant.items.map((i) => ({ id: null, sequence: i.sequence, amountMinor: i.amountMinor }))
+          : await tx.paymentScheduleItem.findMany({ where: { bookingId: b.id, state: 'active' }, select: { id: true, sequence: true, amountMinor: true } });
         if (body.upToSequence !== undefined && !items.some((i) => i.sequence === body.upToSequence)) throw unprocessable('unknown_plan_item', 'There is no such item in the payment plan');
         const collected = await netCollectedSource.collected(tx, b.id, this.gateway.mode);
         if (again && collected !== again.expectCollected) throw alreadyRecorded();
@@ -262,7 +321,7 @@ export class PaymentAttemptsService {
 
         // A new attempt: the rules choose its account for the server's due amount (plan 4.2, section 2); a half-open
         // account is taken only with its probe claimed in this transaction (plan 4.2, 15.2).
-        const chosen = await this.routing.choose(tx, { method: body.method, currency: b.currency, country: b.residenceCountry, amountMinor: due.amountMinor });
+        const chosen = await this.routing.choose(tx, { method: body.method, currency: b.currency, country: b.residenceCountry, amountMinor: due.amountMinor, instantOnly: instant !== null });
         if (!chosen) throw conflict('no_payment_method_available', 'This payment method is not available for this booking right now');
         const account = chosen.account;
         const routed = { routingRuleId: chosen.choice.ruleId, ...(chosen.choice.backupFor ? { backupFor: chosen.choice.backupFor } : {}) };
@@ -281,6 +340,7 @@ export class PaymentAttemptsService {
         }
         const last = await tx.payment.aggregate({ where: { bookingId: b.id }, _max: { attemptNumber: true } });
         const n = (last._max.attemptNumber ?? 0) + 1;
+        if (wantsManual && instant) throw conflict('no_payment_method_available', 'This payment method is not available for this booking right now');
         if (wantsManual) {
           const days = await this.settings.get(PAYMENT_SETTINGS.manualIntentExpiryDays.key, PAYMENT_SETTINGS.manualIntentExpiryDays.fallback);
           const lapse = at.getTime() + days * 86_400_000;
@@ -302,7 +362,7 @@ export class PaymentAttemptsService {
         }
         const created = await tx.payment.create({
           data: {
-            bookingId: b.id, currency: b.currency, origin: 'collection', attemptNumber: n, targetScheduleItemId: target.id, payerCustomerId: b.customerId,
+            bookingId: b.id, currency: b.currency, origin: 'collection', attemptNumber: n, targetScheduleItemId: target.id, instantRequest: instant !== null, payerCustomerId: b.customerId,
             providerAccountId: account.id, mode: account.mode, adapterKey: account.adapterKey, method: body.method, amountMinor: due.amountMinor,
             status: 'created', liveBookingId: b.id, idempotencyKey: `booking:${b.id}:attempt:${n}`, paymentLinkId: viaLink,
             pendingExpiresAt: new Date(at.getTime() + expiryMinutes * 60_000),
@@ -312,7 +372,7 @@ export class PaymentAttemptsService {
         await this.audit.record(tx, {
           actor, action: 'payments.payment.created', entityType: 'Payment', entityId: created.id, model: 'Payment',
           after: { status: 'created', method: body.method, amountMinor: due.amountMinor.toString(), currency: b.currency, attemptNumber: n },
-          context: { bookingId: b.id, upToSequence: due.sequence, ...routed },
+          context: { bookingId: b.id, upToSequence: due.sequence, ...routed, ...(instant ? { instantRequest: true } : {}) },
         });
         await this.outbox.publish(tx, { type: PAYMENT_EVENTS.created, aggregateType: 'Payment', aggregateId: created.id, aggregateVersion: 0, payload: { paymentId: created.id, bookingId: b.id }, actorType: actor.type, actorId: actor.id ?? undefined });
         return created.id;
@@ -330,7 +390,9 @@ export class PaymentAttemptsService {
     return p.paymentLinkId ? `${this.config.WEB_ORIGIN}/pay/return` : `${this.config.WEB_ORIGIN}/payments/return?ref=${p.booking.reference}`;
   }
 
-  assertPayable(b: BookingForPayments, at: Date): void {
+  assertPayable(b: BookingForPayments, at: Date, instantRequest = false): void {
+    // Task 10.4: an instant request's attempt goes on while its booking is still a request.
+    if (instantRequest && b.status === 'requested') return;
     // Paid in full (plan 0.1, 6.2: "409, nothing outstanding"): say so rather than "not payable".
     if (b.status === 'balance_paid') throw conflict('nothing_to_pay', 'There is nothing to pay on this booking right now');
     if (!PAYABLE_STATES.includes(b.status)) throw conflict('booking_not_payable', 'This booking cannot take a payment in its current state');
@@ -399,7 +461,7 @@ export class PaymentAttemptsService {
    */
   async completeIfDue(paymentId: string, remote: ProviderPayment, source: 'api' | 'sweep'): Promise<ProviderPayment> {
     if (remote.status !== 'requires_action') return remote;
-    const p = await this.prisma.payment.findUnique({ where: { id: paymentId }, select: { status: true, bookingId: true, providerAccountId: true, providerPaymentRef: true, idempotencyKey: true, amountMinor: true, currency: true } });
+    const p = await this.prisma.payment.findUnique({ where: { id: paymentId }, select: { status: true, bookingId: true, providerAccountId: true, providerPaymentRef: true, idempotencyKey: true, amountMinor: true, currency: true, instantRequest: true } });
     if (!p || !LIVE_STATUSES.includes(p.status)) return remote;
     // Only an object whose reference we hold (or that the gateway just named for this attempt) is ever finished.
     if (p.providerPaymentRef !== null && p.providerPaymentRef !== remote.ref) return remote;
@@ -408,7 +470,7 @@ export class PaymentAttemptsService {
     const b = await readBookingForPayments(this.prisma, { id: p.bookingId });
     if (!b) return remote;
     try {
-      this.assertPayable(b, new Date());
+      this.assertPayable(b, new Date(), p.instantRequest);
     } catch {
       return remote;
     }
@@ -502,7 +564,7 @@ export class PaymentAttemptsService {
       }
       await this.machine.apply(tx, b, p, remote.status, { source, failureCode: remote.failureCode });
       const [{ at }] = await tx.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at` as [{ at: Date }];
-      const stillPayable = PAYABLE_STATES.includes(b.status) && !(b.status === 'approved' && (!b.approvalExpiresAt || b.approvalExpiresAt <= at));
+      const stillPayable = (PAYABLE_STATES.includes(b.status) && !(b.status === 'approved' && (!b.approvalExpiresAt || b.approvalExpiresAt <= at))) || (b.status === 'requested' && p.instantRequest);
       // No redirect to the hosted page of an account that no longer takes charges (review M3).
       const account = await tx.providerAccount.findUnique({ where: { id: p.providerAccountId }, select: { status: true } });
       return stillPayable && p.status === 'requires_action' && account?.status === 'active';

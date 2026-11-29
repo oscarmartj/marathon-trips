@@ -19,6 +19,7 @@ import { QuotedBookingService } from './quoted-booking.service';
 import { CustomerService } from './customer.service';
 import { BOOKING_ENTITIES } from './entities';
 import { BookingExpiryService } from './expiry.service';
+import { BookingInstantApproval } from './instant';
 import { BookingTransitionHooks } from './hooks';
 import { bookingsManifest } from './manifest';
 import { setOwnershipDb } from './ownership';
@@ -35,9 +36,9 @@ import { ReferenceGenerator } from './support';
   providers: [
     BookingRequestService, BookingStateMachine, BookingAdminService, BookingExpiryService, BookingTransitionHooks, CustomerService,
     ReferenceGenerator, BookingRequestRateLimitGuard, CustomerAdminService, QuotedBookingService, BookingCoverage, WaitlistOffersService,
-    BookingAmendmentHooks, BookingAmendmentService, BookingCancellationHooks, BookingCancellationService,
+    BookingAmendmentHooks, BookingAmendmentService, BookingCancellationHooks, BookingCancellationService, BookingInstantApproval,
   ],
-  exports: [BookingTransitionHooks, BookingStateMachine, QuotedBookingService, ReferenceGenerator, BookingCoverage, CustomerService, BookingAmendmentHooks, BookingAmendmentService, BookingCancellationHooks, BookingCancellationService],
+  exports: [BookingTransitionHooks, BookingStateMachine, QuotedBookingService, ReferenceGenerator, BookingCoverage, CustomerService, BookingAmendmentHooks, BookingAmendmentService, BookingCancellationHooks, BookingCancellationService, BookingInstantApproval],
 })
 export class BookingsModule implements OnModuleInit {
   constructor(

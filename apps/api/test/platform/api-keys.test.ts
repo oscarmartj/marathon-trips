@@ -9,7 +9,7 @@ import { apiKeySecretHash } from '../../src/platform/integrations/api-key-token'
 import { INTEGRATIONS_PERMISSIONS as IP } from '../../src/platform/integrations/permissions';
 import { CATALOGUE_PERMISSIONS } from '../../src/modules/catalogue/manifest';
 import { COMMON_PERMISSIONS_KEYS } from '../../src/platform/common/permissions';
-import { FLAGS } from '../../src/platform/flags/flag-registry';
+import { FLAGS, FlagRegistry } from '../../src/platform/flags/flag-registry';
 import { STATE_HEADERS, TestApp, createStaff, makeApp, signInStaff } from '../support/auth';
 import { raceBody } from '../support/catalogue';
 import { allRoutes } from '../support/routes';
@@ -144,6 +144,22 @@ describe('creating and listing keys (C2, C3)', () => {
   });
 });
 
+/**
+ * Runs `fn` with every module and sign-in flag on, then puts each back as it was. A route behind a flag that is off answers
+ * 404 before any credential is looked at, so these route sweeps depended on other suites having switched the suppliers
+ * module and customer two-step verification on first (task 10.4, verifier finding). Never the maintenance flag.
+ */
+async function withRouteFlagsOn(fn: () => Promise<void>): Promise<void> {
+  const keys = t.app.get(FlagRegistry).all().map((d) => d.key).filter((k) => k.startsWith('module.') || k.startsWith('auth.'));
+  const before = new Map((await t.prisma.featureFlag.findMany({ where: { key: { in: keys } } })).map((f) => [f.key, f.enabled]));
+  for (const key of keys) await t.prisma.featureFlag.upsert({ where: { key }, create: { key, enabled: true, description: '' }, update: { enabled: true } });
+  try {
+    await fn();
+  } finally {
+    for (const key of keys) await t.prisma.featureFlag.update({ where: { key }, data: { enabled: before.get(key) ?? false } });
+  }
+}
+
 describe('using a key (C1)', () => {
   it('api_key_grants_scoped_permission, without CSRF headers', async () => {
     const m = await manager();
@@ -234,12 +250,14 @@ describe('using a key (C1)', () => {
     const registry = t.app.get(PermissionRegistry);
     const routes = allRoutes(t.app).filter((r) => r.marks[0]?.type === 'permission' && registry.get((r.marks[0] as { key: string }).key)?.requiresStepUp);
     expect(routes.length).toBeGreaterThanOrEqual(8);
-    for (const r of routes) {
-      const path = r.path.replace(/:[A-Za-z]+/g, owner.id);
-      const res = await t.http()[r.method.toLowerCase() as 'post'](path).set(bearer(k.token)).send({});
-      expect(res.status, `${r.method} ${r.path}`).toBe(403);
-      expect(res.body.code, `${r.method} ${r.path}`).toBe('api_key_cannot_use_step_up_permission');
-    }
+    await withRouteFlagsOn(async () => {
+      for (const r of routes) {
+        const path = r.path.replace(/:[A-Za-z]+/g, owner.id);
+        const res = await t.http()[r.method.toLowerCase() as 'post'](path).set(bearer(k.token)).send({});
+        expect(res.status, `${r.method} ${r.path}`).toBe(403);
+        expect(res.body.code, `${r.method} ${r.path}`).toBe('api_key_cannot_use_step_up_permission');
+      }
+    });
   });
 
   it('api_key_rejected_on_owned_routes: every owned route refuses a key', async () => {
@@ -247,12 +265,14 @@ describe('using a key (C1)', () => {
     const k = await newKey(m.cookie, [C.raceRead]);
     const routes = allRoutes(t.app).filter((r) => r.marks[0]?.type === 'owned');
     expect(routes.length).toBeGreaterThanOrEqual(4);
-    for (const r of routes) {
-      const path = r.path.replace(/:[A-Za-z]+/g, m.staff.id);
-      const res = await t.http()[r.method.toLowerCase() as 'post'](path).set(bearer(k.token)).set(STATE_HEADERS).send({});
-      expect(res.status, `${r.method} ${r.path}`).toBe(401);
-      expect(res.body.code, `${r.method} ${r.path}`).toBe('api_key_not_allowed');
-    }
+    await withRouteFlagsOn(async () => {
+      for (const r of routes) {
+        const path = r.path.replace(/:[A-Za-z]+/g, m.staff.id);
+        const res = await t.http()[r.method.toLowerCase() as 'post'](path).set(bearer(k.token)).set(STATE_HEADERS).send({});
+        expect(res.status, `${r.method} ${r.path}`).toBe(401);
+        expect(res.body.code, `${r.method} ${r.path}`).toBe('api_key_not_allowed');
+      }
+    });
   });
 
   it('api_key_with_session_cookie_rejected, on POST and on GET', async () => {

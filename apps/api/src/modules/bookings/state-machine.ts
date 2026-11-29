@@ -32,7 +32,7 @@ export const BOOKING_STATUS_PAIRS: ReadonlyArray<readonly [BookingStatus, Bookin
  * The events of plan 0.1, 6.2. Task 2.4: the cells that move no money. Task 3.2: Oscar's confirmation, the approval
  * expiry and the coverage events, which only `applyCoverage` uses (no route takes them: plan 3.2, section 1.3).
  */
-export type BookingEvent = 'approve' | 'decline' | 'cancel' | 'expire_request' | 'confirm' | 'expire_approval' | CoverageEvent;
+export type BookingEvent = 'approve' | 'instant_approve' | 'decline' | 'cancel' | 'expire_request' | 'confirm' | 'expire_approval' | CoverageEvent;
 export type CoverageEvent = 'deposit_covered' | 'auto_confirm' | 'total_covered' | 'total_uncovered' | 'deposit_uncovered' | 'fully_refunded' | 'money_returned';
 /** The events the panel's routes may ask for. */
 export type StaffBookingEvent = 'approve' | 'decline' | 'cancel' | 'confirm';
@@ -40,6 +40,9 @@ export type StaffBookingEvent = 'approve' | 'decline' | 'cancel' | 'confirm';
 /** Where each event takes each state; a missing state is a 409 (or "no change" for the expiry events). */
 export const BOOKING_EVENT_TABLE: Readonly<Record<BookingEvent, Partial<Record<BookingStatus, BookingStatus>>>> = {
   approve: { requested: 'approved' },
+  // Task 10.4: the system approves a request of an instant package in the transaction that records a payment the gateway
+  // confirmed and that covers the deposit; the coverage rule then confirms it (plan docs/plans/10.4-instant-booking.md).
+  instant_approve: { requested: 'approved' },
   decline: { requested: 'declined' },
   // Task 6.4: paid bookings too, with the penalty of their policy (plan docs/plans/6.4-cancellation-policies.md).
   cancel: { requested: 'cancelled', approved: 'cancelled', deposit_paid: 'cancelled', confirmed: 'cancelled', balance_paid: 'cancelled' },
@@ -60,8 +63,16 @@ export const BOOKING_EVENT_TABLE: Readonly<Record<BookingEvent, Partial<Record<B
 
 /** Events that are "no change" instead of a 409 when they do not apply (the expiry sweeps). */
 const SWEEP_EVENTS: ReadonlySet<BookingEvent> = new Set(['expire_request', 'expire_approval']);
-/** Events other modules hook into (hooks.ts). */
-const HOOKED: ReadonlySet<BookingEvent> = new Set(['approve', 'cancel', 'confirm', 'expire_approval']);
+/**
+ * Events other modules hook into (hooks.ts), with the hook name each runs: an instant approval runs the approval's
+ * hooks (the payment plan and the coverage rule). Task 10.4: decline and request expiry are hooked too, so payments can
+ * refuse them while a payment attempt of the request is live (plan 10.4, D5).
+ */
+const HOOK_OF: Partial<Record<BookingEvent, HookedEvent>> = {
+  approve: 'approve', instant_approve: 'approve', decline: 'decline', cancel: 'cancel', confirm: 'confirm', expire_request: 'expire_request', expire_approval: 'expire_approval',
+};
+/** Events that need the approval's hours: an approval, and a voided transfer that reopens the deposit window. */
+const APPROVAL_HOURS: ReadonlySet<BookingEvent> = new Set(['approve', 'instant_approve', 'deposit_uncovered']);
 
 
 /** The event published for each status a transition can reach. */
@@ -78,6 +89,8 @@ const EVENT_TYPE: Partial<Record<BookingEvent, string>> = {
   total_uncovered: BOOKING_EVENTS.balanceReopened, deposit_uncovered: BOOKING_EVENTS.depositReopened,
   // Task 4.5: a refunded booking is not a new cancellation when money comes back to it.
   fully_refunded: BOOKING_EVENTS.refunded, money_returned: BOOKING_EVENTS.refundReversed,
+  // Task 10.4 (plan review, point 2): an instant approval is not Oscar's approval for automations and emails.
+  instant_approve: BOOKING_EVENTS.approvedInstantly,
 };
 /**
  * Task 4.5: `refunded → cancelled` is money coming back, not a cancellation: nothing is released again (it was released
@@ -131,7 +144,7 @@ export class BookingStateMachine {
   ) {}
 
   async transition(tx: Tx, bookingId: string, event: BookingEvent, input: TransitionInput): Promise<TransitionResult> {
-    const approvalHours = event === 'approve' || event === 'deposit_uncovered' ? (input.approvalHours ?? (await this.settings.get(BOOKING_SETTINGS.approvalExpiryHours.key, BOOKING_SETTINGS.approvalExpiryHours.fallback))) : 0;
+    const approvalHours = APPROVAL_HOURS.has(event) ? (input.approvalHours ?? (await this.settings.get(BOOKING_SETTINGS.approvalExpiryHours.key, BOOKING_SETTINGS.approvalExpiryHours.fallback))) : 0;
     const rows = await tx.$queryRaw<LockedBooking[]>`
       SELECT id, status::text AS status, version, "customerId", "packageId", "editionId", currency, "requestExpiresAt", "approvalExpiresAt"
       FROM bookings WHERE id = ${bookingId}::uuid FOR UPDATE`;
@@ -149,12 +162,12 @@ export class BookingStateMachine {
         throw conflict('transition_not_allowed', 'This booking cannot change that way in its current state');
       }
       if (input.version !== undefined && input.version !== b.version) throw conflict('version_conflict', 'Someone else changed this. Reload and try again.');
-      if (event === 'approve' && b.requestExpiresAt.getTime() <= at.getTime()) throw conflict('request_expired', 'This request has expired');
+      if ((event === 'approve' || event === 'instant_approve') && b.requestExpiresAt.getTime() <= at.getTime()) throw conflict('request_expired', 'This request has expired');
     }
 
     const approvalExpiresAt = to === 'approved' ? new Date(at.getTime() + approvalHours * 3_600_000) : null;
     const hooked = { id: b.id, customerId: b.customerId, packageId: b.packageId, currency: b.currency, from: b.status };
-    const hookedEvent = HOOKED.has(event) ? (event as HookedEvent) : null;
+    const hookedEvent = HOOK_OF[event] ?? null;
     const hookCtx = { actor: input.actor, at, approvalExpiresAt, ...(input.cancellation ? { cancellation: input.cancellation } : {}) };
     if (hookedEvent) await this.hooks.run(hookedEvent, tx, hooked, hookCtx);
 
@@ -165,9 +178,10 @@ export class BookingStateMachine {
     // The payment states have no time column of their own: the audit log and the event carry the time.
     const updated = await tx.$executeRawUnsafe(
       `UPDATE bookings SET status = $2::"BookingStatus", version = version + 1, "updatedAt" = $3,
-         ${column ? `"${column}" = $3,` : ''} "approvalExpiresAt" = COALESCE($4, "approvalExpiresAt"), "statusReason" = COALESCE($5, "statusReason")
+         ${column ? `"${column}" = $3,` : ''} "approvalExpiresAt" = COALESCE($4, "approvalExpiresAt"), "statusReason" = COALESCE($5, "statusReason"),
+         "approvedInstantly" = ("approvedInstantly" OR $8::boolean)
        WHERE id = $1::uuid AND status = $6::"BookingStatus" AND version = $7`,
-      b.id, to, at, approvalExpiresAt, RELEASING.has(to) && !NO_RELEASE.has(event) ? reason : null, b.status, b.version,
+      b.id, to, at, approvalExpiresAt, RELEASING.has(to) && !NO_RELEASE.has(event) ? reason : null, b.status, b.version, event === 'instant_approve',
     );
     if (updated !== 1) throw conflict('booking_state_changed', 'This booking changed. Reload and try again.');
 

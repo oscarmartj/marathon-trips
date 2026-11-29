@@ -40,7 +40,9 @@ export function simulatorManifest(webOrigin: string): AdapterManifest {
     checkoutOrigin: new URL(webOrigin).origin,
     // Task 4.1: nothing typed; the API key and the webhook secret are made by the server.
     account: { fields: [], generated: [{ key: 'apiKey', prefix: 'sim_test_' }], webhookSecret: { source: 'generated' } },
-    capabilities: { refunds: 'partial', deferredCapture: false, lookupByIdempotencyKey: true, declineOutcome: 'failed', disputes: 'events', reconciliation: { activity: true, settlements: true } },
+    capabilities: { refunds: 'partial', deferredCapture: false, lookupByIdempotencyKey: true, declineOutcome: 'failed', disputes: 'events', reconciliation: { activity: true, settlements: true },
+      // Task 10.4: signed events, captured at once; test only, so never in live mode.
+      instantConfirmation: ['card', 'apple_pay', 'google_pay'] },
   };
 }
 

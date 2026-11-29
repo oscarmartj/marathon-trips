@@ -34,3 +34,5 @@ export type { CancellationMoneyFacts, CancellationMoneyPort } from './cancellati
 export { BookingCancellationService, CANCELLATION_REQUEST_HOLD_DAYS } from './cancellation.service';
 export { CANCELLATION_SETTINGS } from './settings';
 export type { LockedCustomer } from './customer.service';
+export { BookingInstantApproval, instantEligibility, INSTANT_INELIGIBILITY } from './instant';
+export type { InstantCheck, InstantFacts, InstantIneligibility } from './instant';

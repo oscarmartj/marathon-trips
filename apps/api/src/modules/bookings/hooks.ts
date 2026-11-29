@@ -23,8 +23,11 @@ export interface BookingHookContext {
 
 export type BookingHook = (tx: Prisma.TransactionClient, booking: HookedBooking, ctx: BookingHookContext) => Promise<void>;
 
-/** Events other modules can hook into (tasks 3.1 and 3.2). The coverage events have no hooks: nothing recurses. */
-export type HookedEvent = 'approve' | 'cancel' | 'confirm' | 'expire_approval';
+/**
+ * Events other modules can hook into (tasks 3.1 and 3.2; decline and request expiry since 10.4). The coverage events
+ * have no hooks: nothing recurses. An instant approval runs the hooks of `approve`.
+ */
+export type HookedEvent = 'approve' | 'decline' | 'cancel' | 'confirm' | 'expire_request' | 'expire_approval';
 /** `before` runs with the booking locked before the status changes; `after` once the new status is written. */
 export type HookPhase = 'before' | 'after';
 

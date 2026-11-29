@@ -4,6 +4,7 @@
 // Every Stripe, Afterpay, Klarna and Zip fact behind the fake is UNVERIFIED until the sandbox run.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import type { AdapterManifest } from '../../../src/modules/payments/core/provider';
 import type { PaymentMethod } from '@mt/shared';
 import { createAdapters } from '../../../src/modules/payments/adapters';
 import { BNPL_METHODS, STRIPE_BNPL_KEY, StripeBnplProvider, bnplSessionToPayment, bnplTypesFor, stripeBnplManifest } from '../../../src/modules/payments/adapters/stripe/bnpl';
@@ -63,7 +64,7 @@ describe('manifest and registry (plan 9.3, 6.1 and 12)', () => {
     const adapters = createAdapters({ webOrigin: 'http://localhost:3000' });
     expect(adapters.map((a) => a.manifest.key)).toEqual(['simulator', 'stripe', 'paypal', 'pin_payments', 'eway', 'airwallex', 'stripe_bnpl']);
     const others = adapters.filter((a) => a.manifest.key !== STRIPE_BNPL_KEY);
-    const hash = createHash('sha256').update(JSON.stringify(others.map((a) => [a.manifest, [...a.signatureHeaders]]))).digest('hex');
+    const hash = createHash('sha256').update(JSON.stringify(others.map((a) => [withoutInstantConfirmation(a.manifest), [...a.signatureHeaders]]))).digest('hex');
     expect(hash).toBe(MANIFESTS_BEFORE_9_3);
     expect(adapters.find((a) => a.manifest.key === 'stripe')!.manifest).toEqual(stripeManifest());
     expect(others.some((a) => a.manifest.amountRange !== undefined)).toBe(false);
@@ -292,3 +293,17 @@ describe('routing never offers pay later outside the adapter range (plan 9.3, 19
     expect(amountGaps([rule], ctx, { method: 'bnpl', country: 'AU', currency: 'AUD' })).toEqual([{ fromMinor: 1n, toMinor: 99n }, { fromMinor: 500_001n, toMinor: MAX_LIMIT_MINOR }]);
   });
 });
+
+/**
+ * Task 10.4 added `instantConfirmation` to the simulator's capabilities, and only there (checked here): the manifests are
+ * otherwise exactly as they were, so the hash is taken without that one field.
+ */
+function withoutInstantConfirmation(manifest: AdapterManifest): AdapterManifest {
+  if (manifest.key !== 'simulator') {
+    expect(manifest.capabilities.instantConfirmation).toBeUndefined();
+    return manifest;
+  }
+  expect(manifest.capabilities.instantConfirmation).toEqual(['card', 'apple_pay', 'google_pay']);
+  const { instantConfirmation: _added, ...capabilities } = manifest.capabilities;
+  return { ...manifest, capabilities };
+}

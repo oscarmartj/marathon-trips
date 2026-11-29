@@ -31,6 +31,11 @@ export class RoutingRulesAdminController {
     return this.rules.warnings();
   }
 
+  @Get('instant-confirmation') @RequirePermission(P.accountRead)
+  instantConfirmation() {
+    return this.rules.instantConfirmation();
+  }
+
   @Get('routing/preview') @RequirePermission(P.accountRead)
   preview(@Query(new ZodPipe(routingPreviewSchema)) q: In<typeof routingPreviewSchema>) {
     return this.rules.preview(q);

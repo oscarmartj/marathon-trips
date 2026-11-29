@@ -51,4 +51,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_31 = create();
   // Two-step verification and session lists (two-factor.spec.ts, task 10.3): an owner.
   process.env.E2E_STAFF_32 = create();
+  // Instant booking confirmed on the simulator's payment (instant-booking.spec.ts, task 10.4): an owner.
+  process.env.E2E_STAFF_33 = create();
 }

@@ -25,7 +25,7 @@ export interface PackageDetail {
   race: { slug: string; name: Record<string, string>; claims: string[] };
   edition: { year: number; startDate: string | null; dateStatus: string; dateConfirmed: boolean };
   checkInDate: string; checkOutDate: string; nights: number; includes: Record<string, string>; excludes: Record<string, string>;
-  instantBooking: boolean; balanceDueDate: string | null; minTravellers: number; maxTravellers: number; maxExtraNightsBefore: number; maxExtraNightsAfter: number;
+  balanceDueDate: string | null; minTravellers: number; maxTravellers: number; maxExtraNightsBefore: number; maxExtraNightsAfter: number;
   participation: string[]; guaranteedEntry: boolean; entries: PackageEntry[]; hotels: PackageHotel[]; extras: PackageExtra[];
 }
 export interface RaceSearchResult { items: RaceSummary[]; page: number; pageSize: number; total: number }
