@@ -168,6 +168,11 @@ Una tarea puede empezar cuando todas las de "Depende de" están hechas. La tarea
 | 9.2 | 9.1 | Alto |
 | 9.3 | 9.2 | Alto |
 | 9.4 | 9.1 | Bajo |
+| 10.1 | — | Bajo |
+| 10.2 | 7.4 | Medio |
+| 10.3 | 0.3, 5.1 | Alto |
+| 10.4 | 3.5, 5.1 | Alto |
+| 10.5 | 8.2 | Medio |
 
 **Fase N cerrada** significa: todas las tareas de la fase N tienen su `docs/done/N.M.md` en `main` y el PR del hilo de cierre de esa fase está fusionado.
 
