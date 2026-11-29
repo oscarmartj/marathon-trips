@@ -47,7 +47,7 @@ async function emailStepUp(page: Page, email: string) {
   await page.getByRole('button', { name: 'Email me a code' }).click();
   await expect(page.getByText("We've sent a code to your email.")).toBeVisible();
   await page.getByLabel('Code from the email').fill(script('e2e-step-up-code', ['--email', email]).code!);
-  await page.getByRole('button', { name: 'Confirm' }).click();
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
 }
 
 test('a customer turns on two-step verification, signs in with it, and signs another device out', async ({ browser }) => {
@@ -77,7 +77,7 @@ test('a customer turns on two-step verification, signs in with it, and signs ano
   await expect(first.page.getByText('This device')).toBeVisible();
   await first.page.getByRole('button', { name: 'Sign out of all other devices' }).click();
   await first.page.getByLabel('6-digit code').fill(await next());
-  await first.page.getByRole('button', { name: 'Confirm' }).click();
+  await first.page.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(first.page.getByText('Other devices signed out: 1.')).toBeVisible();
   await second.page.goto('/account/security');
   await expect(second.page.getByRole('link', { name: 'Sign in to manage your security settings.' })).toBeVisible();
