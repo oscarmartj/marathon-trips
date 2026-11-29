@@ -3,7 +3,7 @@
 import { type FormEvent, useMemo, useState } from 'react';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { type RuleForm, type RuleView, type RunView, bodyFromForm, codeKey, formFromRule, reasonKey, stepKey } from '@/lib/automations-panel';
+import { type RuleForm, type RuleView, type RunView, bodyFromForm, codeKey, emailsCustomers, enableBody, formFromRule, initialServiceAck, reasonKey, stepKey } from '@/lib/automations-panel';
 import { Status } from '../../auth/field';
 import { Section, useLoad } from '../catalogue/kit';
 import { useStepUp } from '../step-up';
@@ -39,7 +39,9 @@ export function AutomationDetail({ id }: { id: string }) {
   const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
   const [result, setResult] = useState<TestResult | null>(null);
   const { run, prompt } = useStepUp();
+  const [ackChoice, setAckChoice] = useState<boolean | null>(null);
   const r = rule.data;
+  const ack = ackChoice ?? (r ? initialServiceAck(r) : false);
   const initial = useMemo(() => (r ? formFromRule(r) : null), [r]);
 
   async function after(res: { status: number; body: { code?: string } }, ok: string) {
@@ -47,6 +49,7 @@ export function AutomationDetail({ id }: { id: string }) {
       setMessage({ text: ok, tone: 'info' });
       await rule.reload();
       await runs.reload();
+      setAckChoice(null);
     } else setMessage({ text: automationError(res), tone: 'error' });
   }
 
@@ -57,7 +60,7 @@ export function AutomationDetail({ id }: { id: string }) {
 
   async function enable(testMode: boolean) {
     if (!r) return;
-    await after(await run(() => api(`/admin/automations/${id}/enable`, { method: 'POST', body: { version: r.version, testMode } })), t(testMode ? 'admin.automations.enabledTest' : 'admin.automations.enabledReal'));
+    await after(await run(() => api(`/admin/automations/${id}/enable`, { method: 'POST', body: enableBody(r, testMode, ack) })), t(testMode ? 'admin.automations.enabledTest' : 'admin.automations.enabledReal'));
   }
 
   async function disable() {
@@ -86,6 +89,14 @@ export function AutomationDetail({ id }: { id: string }) {
         <p className="field__hint">{t('admin.automations.stateHint')}</p>
         {r.permissions.length > 0 ? (
           <p>{t('admin.automations.needs')} {r.permissions.map((p) => <code key={p}>{p} </code>)}</p>
+        ) : null}
+        {emailsCustomers(r.actions) ? (
+          <div className="field">
+            <label htmlFor="service-message-ack">
+              <input id="service-message-ack" name="serviceMessageAck" type="checkbox" checked={ack} aria-describedby="service-message-ack-hint" onChange={(e) => setAckChoice(e.target.checked)} /> {t('admin.automations.serviceAck.label')}
+            </label>
+            <p id="service-message-ack-hint" className="field__hint">{t('admin.automations.serviceAck.hint')}</p>
+          </div>
         ) : null}
         <div className="actions">
           {!r.enabled || !r.testMode ? <button className="btn btn--secondary" type="button" onClick={() => void enable(true)}>{t('admin.automations.enableTest')}</button> : null}
