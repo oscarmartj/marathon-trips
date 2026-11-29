@@ -185,7 +185,7 @@ describe('SmtpMailSender', () => {
   it('delivers to an SMTP server and returns the message id', async () => {
     const smtp = await startFakeSmtp();
     const sender = new SmtpMailSender('127.0.0.1', smtp.port);
-    const out = await sender.send({ from: 'Marathon Trips <no-reply@example.test>', to: 'guest@example.test', subject: 'Hi', text: 'Body text' });
+    const out = await sender.send({ from: 'Tabiso Run <no-reply@example.test>', to: 'guest@example.test', subject: 'Hi', text: 'Body text' });
     sender.close();
     await smtp.close();
     expect(out.providerMessageId).toMatch(/^<.+>$/);

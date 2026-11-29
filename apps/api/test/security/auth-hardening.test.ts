@@ -19,7 +19,7 @@ const ctx = { email: 'jane.citizen@example.test', brandName: brand.name };
 describe('guessable passwords (S-01)', () => {
   it.each([
     'qwerty123456', 'QWERTY123456', '1q2w3e4r5t6y', 'iloveyou1234', 'aaaaaaaaaaaa', 'abcdefghijklmnop', '123456789012', '987654321098',
-    'MarathonTrips!', 'marathon-trips-2026', 'jane.citizen99', 'JaneCitizen!!',
+    'TabisoRun!', 'tabiso-run-2026', 'jane.citizen99', 'JaneCitizen!!',
     // The zxcvbn list: an entry that meets the length rule, and a common word padded with digits or symbols.
     '1qaz2wsx3edc4rfv', 'password1234', 'Password1234!', 'Sunshine2026!!', 'football!!!!',
   ])('refuses %s', (p) => expect(guessablePassword(p, ctx)).toBe(true));
