@@ -28,9 +28,10 @@ describe('the privacy page', () => {
     expect(text(on)).toContain('3 November 2026');
   });
 
-  it('the download is a plain link to the API; erasure is a request, or the account-only delete with a confirmation', () => {
+  it('the download is a button that fetches from the API (task 10.3: a step-up refusal must not save an error file); erasure is a request, or the account-only delete with a confirmation', () => {
     const html = renderToStaticMarkup(<PrivacySettings initial={view()} />);
-    expect(html).toContain('href="/api/account/privacy/export"');
+    expect(html).not.toContain('href="/api/account/privacy/export"');
+    expect(html).toMatch(/<button[^>]*type="button"[^>]*>Download my data<\/button>/);
     expect(text(html)).toContain('Ask us to delete my data');
     expect(text(renderToStaticMarkup(<PrivacySettings initial={view({ erasureRequest: { status: 'received', requestedAt: '2026-11-04T00:00:00.000Z' } })} />))).toContain('We received your request on 4 November 2026');
     const account = renderToStaticMarkup(<PrivacySettings initial={view({ hasCustomerRecord: false })} />);

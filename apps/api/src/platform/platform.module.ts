@@ -7,6 +7,7 @@ import { AccessService } from './access/access.service';
 import { PermissionRegistry } from './access/permissions';
 import { AuditService } from './audit/audit.service';
 import { SessionService } from './auth/session.service';
+import { CustomerStepUpPolicy } from './auth/customer-step-up.policy';
 import { ConsumerRegistry } from './events/consumers';
 import { EventsService } from './events/events.service';
 import { OutboxService } from './events/outbox.service';
@@ -77,7 +78,7 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
     { provide: JobsService, useFactory: (c: AppConfig, q: typeof QUEUE_LIST) => new JobsService(c, q), inject: [APP_CONFIG, QUEUE_DEFS] },
     ConsumerRegistry, OutboxService, EventsService, FeatureFlagService, SettingsService, RequiresModuleGuard,
     IdempotencyService, NumberSequenceService, EntityRegistry, MailTemplateRegistry, MailService, StoredFileService,
-    AuditService, PermissionRegistry, AccessService, SessionService, FlagRegistry,
+    AuditService, PermissionRegistry, AccessService, SessionService, CustomerStepUpPolicy, FlagRegistry,
     RequiresFlagGuard, CsrfGuard, AuthRateLimitGuard, AccessGuard, MaintenanceGuard, SystemMonitorService, ApiKeyAuthService, RawBodyRoutes,
     {
       provide: FILE_STORAGE,
@@ -91,7 +92,7 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
   exports: [
     APP_CONFIG, PrismaService, JobsService, ConsumerRegistry, OutboxService, EventsService, FeatureFlagService, SettingsService,
     RequiresModuleGuard, IdempotencyService, NumberSequenceService, EntityRegistry, MailTemplateRegistry, MailService, StoredFileService, FILE_STORAGE,
-    AuditService, PermissionRegistry, AccessService, SessionService, FlagRegistry, RequiresFlagGuard, CsrfGuard, AuthRateLimitGuard, AccessGuard, MaintenanceGuard, SystemMonitorService,
+    AuditService, PermissionRegistry, AccessService, SessionService, CustomerStepUpPolicy, FlagRegistry, RequiresFlagGuard, CsrfGuard, AuthRateLimitGuard, AccessGuard, MaintenanceGuard, SystemMonitorService,
     ApiKeyAuthService, RawBodyRoutes,
   ],
 })

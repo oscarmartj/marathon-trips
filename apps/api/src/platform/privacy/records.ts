@@ -119,8 +119,12 @@ export async function erasePlatformRows(tx: Tx, who: { customerId: string | null
   if (who.userId) {
     await tx.$executeRaw`
       UPDATE users SET email = ${erasedAddress(who.userId)}, status = 'disabled', "anonymisedAt" = COALESCE("anonymisedAt", clock_timestamp()),
+             "totpSecretCiphertext" = NULL, "totpKeyVersion" = NULL, "totpEnabledAt" = NULL, "totpLastUsedStep" = NULL,
+             "totpSetUpAt" = NULL, "totpResetDueAt" = NULL,
              version = version + 1, "updatedAt" = clock_timestamp()
        WHERE id = ${who.userId}::uuid AND kind = 'customer'`;
+    // Task 10.3: a customer's second factor goes with the account.
+    await tx.recoveryCode.deleteMany({ where: { userId: who.userId } });
     await tx.session.deleteMany({ where: { userId: who.userId } });
   }
   await tx.$executeRaw`DELETE FROM login_tokens WHERE ("userId" = ${who.userId}::uuid) OR lower(email::text) = ANY(${emails}::text[])`;
@@ -137,7 +141,7 @@ export async function erasePlatformRows(tx: Tx, who: { customerId: string | null
 
 /** What the export says about the sign-in account, the emails sent and the sign-ins (the executor's own tables). */
 export async function platformExport(tx: Tx, who: { customerId: string | null; userId: string | null; emails: readonly string[] }) {
-  const user = who.userId ? await tx.user.findUnique({ where: { id: who.userId }, select: { email: true, createdAt: true, lastLoginAt: true } }) : null;
+  const user = who.userId ? await tx.user.findUnique({ where: { id: who.userId }, select: { email: true, createdAt: true, lastLoginAt: true, totpEnabledAt: true } }) : null;
   const emails = await tx.$queryRaw<Array<{ subject: string; category: string; status: string; sentAt: Date | null; createdAt: Date }>>`
     SELECT subject, category::text AS category, status::text AS status, "sentAt", "createdAt" FROM outbound_emails
      WHERE "customerId" = ${who.customerId}::uuid OR lower("to") = ANY(${[...who.emails]}::text[])
@@ -145,5 +149,6 @@ export async function platformExport(tx: Tx, who: { customerId: string | null; u
   const signIns = who.userId
     ? await tx.session.findMany({ where: { userId: who.userId }, select: { createdAt: true, lastSeenAt: true, userAgent: true }, orderBy: { createdAt: 'asc' } })
     : [];
-  return { account: user, emails, signIns };
+  const account = user ? { email: user.email, createdAt: user.createdAt, lastLoginAt: user.lastLoginAt, twoFactorEnabledAt: user.totpEnabledAt } : null;
+  return { account, emails, signIns };
 }

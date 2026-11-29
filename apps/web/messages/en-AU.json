@@ -71,7 +71,8 @@
     "accountPrivacy": "Privacy and marketing",
     "mailUnsubscribe": "Unsubscribe from marketing emails",
     "accountChange": "Change your booking",
-    "accountCancel": "Cancel booking"
+    "accountCancel": "Cancel booking",
+    "accountSecurity": "Security and sign-in"
   },
   "footer": {
     "rights": "{brand}. All rights reserved.",
@@ -370,7 +371,19 @@
       "notSignedIn": "You're not signed in.",
       "signInLink": "Sign in",
       "signOut": "Sign out",
-      "error": "Something went wrong. Try again."
+      "error": "Something went wrong. Try again.",
+      "secondFactor": {
+        "heading": "Two-step verification",
+        "help": "Enter the 6-digit code from your authenticator app.",
+        "codeLabel": "6-digit code",
+        "recoveryLabel": "Recovery code",
+        "useRecovery": "Use a recovery code instead",
+        "useApp": "Use the authenticator app instead",
+        "submit": "Sign in",
+        "invalid": "That code is not right.",
+        "expired": "This sign-in has expired. Ask for a new link.",
+        "rateLimited": "Too many attempts. Wait a moment and try again."
+      }
     }
   },
   "alerts": {
@@ -835,7 +848,8 @@
         "confirmLabel": "I understand that this deletes my sign-in account and cannot be undone",
         "deleteAccount": "Delete my sign-in account",
         "deleted": "Your sign-in account has been deleted."
-      }
+      },
+      "stepUpNote": "If you use two-step verification, we'll ask you to confirm it's you before you download or delete your data."
     },
     "receipts": {
       "heading": "Receipts",
@@ -849,6 +863,93 @@
         "void": "Receipt voided"
       },
       "link": "{title} {number}, {amount} (PDF)"
+    },
+    "security": {
+      "title": "Security and sign-in",
+      "intro": "Turn on two-step verification and see where you're signed in.",
+      "link": "Security and sign-in",
+      "loading": "Loading your security settings",
+      "signIn": "Sign in to manage your security settings.",
+      "error": "Something went wrong. Please try again.",
+      "twoFactor": {
+        "heading": "Two-step verification",
+        "offBody": "When it's on, signing in asks for a code from an authenticator app on your phone as well as the emailed link. It's optional.",
+        "onBody": "On since {date}. Signing in asks for a code from your authenticator app.",
+        "unavailable": "Two-step verification isn't available yet.",
+        "turnOn": "Turn on two-step verification",
+        "turnOff": "Turn off two-step verification",
+        "turnOffConfirm": "Turn it off? Signing in will need only the emailed link, and your other devices will be signed out.",
+        "scanHelp": "Add this key to an authenticator app (for example Google Authenticator, Microsoft Authenticator or 1Password), or open the link on your phone.",
+        "secretLabel": "Key",
+        "openInApp": "Open in authenticator app",
+        "codeLabel": "6-digit code from the app",
+        "confirm": "Turn on",
+        "invalidCode": "That code is not right. Check the time on your phone and try again.",
+        "codesHeading": "Your recovery codes",
+        "codesHelp": "Each code works once if you lose your phone. Save them somewhere safe, such as a password manager. We won't show them again.",
+        "copy": "Copy codes",
+        "copied": "Copied.",
+        "saved": "I've saved these codes",
+        "codesLeft": "Recovery codes left: {count}",
+        "codesLow": "You have only a few recovery codes left. Turn two-step verification off and on again to get new ones.",
+        "resetScheduled": "We were asked to remove two-step verification from this account on {date}. If you didn't ask, sign in again with your authenticator app or a recovery code to cancel it.",
+        "enabled": "Two-step verification is on. We signed you out of your other devices.",
+        "disabled": "Two-step verification is off. We signed you out of your other devices."
+      },
+      "sessions": {
+        "heading": "Where you're signed in",
+        "current": "This device",
+        "device": "{browser} on {os}",
+        "signedIn": "Signed in {date}",
+        "lastSeen": "Last used {date}",
+        "signOut": "Sign out",
+        "signOutOthers": "Sign out of all other devices",
+        "none": "You're not signed in anywhere else.",
+        "more": "Showing the {shown} most recent of {total}.",
+        "done": "Other devices signed out: {count}.",
+        "oneDone": "That device is signed out."
+      },
+      "browsers": {
+        "edge": "Edge",
+        "chrome": "Chrome",
+        "firefox": "Firefox",
+        "safari": "Safari",
+        "samsung": "Samsung Internet",
+        "opera": "Opera",
+        "other": "A browser"
+      },
+      "systems": {
+        "windows": "Windows",
+        "macos": "macOS",
+        "ios": "iPhone or iPad",
+        "android": "Android",
+        "chromeos": "ChromeOS",
+        "linux": "Linux",
+        "other": "another system"
+      },
+      "stepUp": {
+        "title": "Confirm it's you",
+        "emailHelp": "We'll email you a 6-digit code. It works only in this browser.",
+        "sendCode": "Email me a code",
+        "sent": "We've sent a code to your email. It expires in 10 minutes.",
+        "emailCodeLabel": "Code from the email",
+        "secondFactorHelp": "Enter the code from your authenticator app.",
+        "codeLabel": "6-digit code",
+        "useRecovery": "Use a recovery code instead",
+        "useApp": "Use the authenticator app instead",
+        "recoveryLabel": "Recovery code",
+        "confirm": "Confirm",
+        "cancel": "Cancel",
+        "invalid": "That code is not right.",
+        "tooMany": "Too many attempts or codes. Wait a few minutes and try again.",
+        "signedOut": "Too many wrong codes, so we signed you out. Sign in again."
+      },
+      "confirm": {
+        "heading": "Confirm it's you",
+        "body": "Some actions, such as downloading your data, ask you to confirm it's you first. Confirming lasts 10 minutes in this browser.",
+        "button": "Confirm it's you",
+        "done": "Thanks, you're confirmed for the next 10 minutes."
+      }
     }
   },
   "payLink": {

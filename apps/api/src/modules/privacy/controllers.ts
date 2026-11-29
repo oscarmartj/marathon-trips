@@ -3,7 +3,8 @@ import type { Response } from 'express';
 import { erasureRequestSchema, exportAudienceSchema, marketingConsentSchema } from '@mt/shared';
 import type { z } from 'zod';
 import { OwnedBy, Public, RequirePermission } from '../../platform/access/access.decorators';
-import { actorOf } from '../../platform/access/actor';
+import { actorOf, sessionOf } from '../../platform/access/actor';
+import { CustomerStepUpPolicy } from '../../platform/auth/customer-step-up.policy';
 import { clearCookie } from '../../platform/auth/cookies';
 import { SessionService } from '../../platform/auth/session.service';
 import { WindowLimiter } from '../../platform/auth/attempt-limiter';
@@ -43,6 +44,7 @@ export class AccountPrivacyController {
     @Inject(AccountPrivacyService) private readonly account: AccountPrivacyService,
     @Inject(ExportService) private readonly exports: ExportService,
     @Inject(SessionService) private readonly sessions: SessionService,
+    @Inject(CustomerStepUpPolicy) private readonly stepUp: CustomerStepUpPolicy,
   ) {}
 
   @Get()
@@ -61,8 +63,10 @@ export class AccountPrivacyController {
 
   @Post('erasure-request') @HttpCode(200)
   @OwnedBy({ kind: 'customer', resource: 'self' })
-  erasure(@Body(new ZodPipe(erasureRequestSchema)) b: In<typeof erasureRequestSchema>, @Req() req: ApiRequest, @Res({ passthrough: true }) res: Response) {
+  async erasure(@Body(new ZodPipe(erasureRequestSchema)) b: In<typeof erasureRequestSchema>, @Req() req: ApiRequest, @Res({ passthrough: true }) res: Response) {
     const actor = actorOf(req);
+    // Task 10.3 (plan D13): with two-step verification on, the email alone no longer reaches the data.
+    await this.stepUp.requireIfTwoFactor(sessionOf(req), 'one_factor');
     return this.account.requestErasure(actor.id, b.confirm === true, actor).then((r) => {
       // The account is gone: its session cookie goes with it.
       if (r.status === 'completed') clearCookie(res, 'customer', this.sessions.secureCookies);
@@ -75,6 +79,7 @@ export class AccountPrivacyController {
   @UseGuards(CustomerExportRateLimitGuard)
   async export(@Req() req: ApiRequest, @Res() res: Response) {
     const actor = actorOf(req);
+    await this.stepUp.requireIfTwoFactor(sessionOf(req), 'one_factor');
     const who = await this.account.exportSubject(actor.id, actor);
     const data = await this.exports.build(who, 'subject');
     await this.exports.record(who, 'customer', actor, 'subject');

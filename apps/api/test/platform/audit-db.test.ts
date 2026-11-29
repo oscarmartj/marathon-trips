@@ -149,7 +149,7 @@ describe('append-only tables (plan 4.9)', () => {
     expect(await failure(() => app.query(`INSERT INTO user_roles ("userId", "roleId", scope) VALUES ($1, $2, '{"editionIds":[]}')`, [staffId, roleId]))).toMatch(/user_roles_scope_null_check/);
     expect(await failure(() => app.query(`INSERT INTO user_roles ("userId", "userKind", "roleId") VALUES ($1, 'customer', $2)`, [customerId, roleId]))).toMatch(/user_roles_staff_only_check/);
     expect(await failure(() => app.query(`INSERT INTO user_roles ("userId", "roleId") VALUES ($1, $2)`, [customerId, roleId]))).toMatch(/user_roles_userId_userKind_fkey/);
-    expect(await failure(() => app.query(`UPDATE users SET "passwordHash" = 'x' WHERE id = $1`, [customerId]))).toMatch(/users_staff_only_credentials_check/);
+    expect(await failure(() => app.query(`UPDATE users SET "passwordHash" = 'x' WHERE id = $1`, [customerId]))).toMatch(/users_staff_only_password_check/); // task 10.3: customers may hold TOTP, never a password
     await app.query(`DELETE FROM users WHERE id = ANY($1)`, [[staffId, customerId]]);
     await app.query(`DELETE FROM roles WHERE id = $1`, [roleId]);
   });

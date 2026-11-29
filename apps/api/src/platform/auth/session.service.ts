@@ -16,7 +16,10 @@ export const SESSION_LIFETIME: Record<UserKind, { absoluteMs: number; idleMs: nu
 };
 const TOUCH_EVERY_MS = 60_000;
 
-export type RevokeReason = 'sign_out' | 'user_disabled' | 'enrolment_reset' | 'step_up_failures';
+export type RevokeReason =
+  | 'sign_out' | 'user_disabled' | 'enrolment_reset' | 'step_up_failures'
+  // Task 10.3: the person signed a session out from their list; their second factor was turned on or off; it was reset.
+  | 'revoked_by_user' | 'second_factor_changed' | 'second_factor_reset';
 
 @Injectable()
 export class SessionService {
@@ -77,6 +80,12 @@ export class SessionService {
 
   async revoke(db: Prisma.TransactionClient | PrismaService, sessionId: string, reason: RevokeReason): Promise<void> {
     await db.session.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: reason } });
+  }
+
+  /** Every live session of the user except `keepSessionId` (task 10.3). */
+  async revokeOthers(db: Prisma.TransactionClient | PrismaService, userId: string, keepSessionId: string, reason: RevokeReason): Promise<number> {
+    const r = await db.session.updateMany({ where: { userId, id: { not: keepSessionId }, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: reason } });
+    return r.count;
   }
 
   async revokeAllForUser(db: Prisma.TransactionClient | PrismaService, userId: string, reason: RevokeReason): Promise<number> {
