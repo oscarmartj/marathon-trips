@@ -10,7 +10,7 @@ import { formatMoney } from '@/lib/builder';
 import { localisedText } from '@/lib/catalogue';
 import { formatDate } from '@/lib/catalogue-format';
 import { formatInstant, newIdempotencyKey, safeRedirect } from '@/lib/checkout';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 type Loaded = { kind: 'loading' } | { kind: 'noToken' } | { kind: 'error'; key: string } | { kind: 'ok'; token: string; view: PaymentLinkView };
 
@@ -67,7 +67,7 @@ export function PayByLink() {
       if (r.status === 201) {
         const target = safeRedirect(r.body.nextAction?.url);
         if (target) return window.location.assign(target);
-        if (!r.body.nextAction) return window.location.assign('/pay/return');
+        if (!r.body.nextAction) return window.location.assign(lp('/pay/return'));
         return setError(t('payLink.errors.generic'));
       }
       setError(t(`payLink.errors.${payLinkErrorKey(r.status, r.body.code)}`));
@@ -83,7 +83,7 @@ export function PayByLink() {
     return (
       <div className="stack">
         <Status message={t(state.kind === 'noToken' ? 'payLink.noToken' : `payLink.errors.${state.key}`)} />
-        <p><Link className="link-block" href="/account/sign-in">{t('payLink.signIn')}</Link></p>
+        <p><Link className="link-block" href={lp('/account/sign-in')}>{t('payLink.signIn')}</Link></p>
       </div>
     );
   }
@@ -104,7 +104,7 @@ export function PayByLink() {
       {!v.termsAccepted ? (
         <div className="stack">
           <p className="notice" role="status">{t('payLink.termsFirst')}</p>
-          <p><Link className="btn" href="/account/sign-in">{t('payLink.signIn')}</Link></p>
+          <p><Link className="btn" href={lp('/account/sign-in')}>{t('payLink.signIn')}</Link></p>
         </div>
       ) : !v.payable ? (
         <p className="notice" role="status">{t('checkout.notPayable.no_payment_method_available')}</p>

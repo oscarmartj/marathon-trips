@@ -6,7 +6,7 @@ import { PageHeader } from '@/components/page-header';
 import { CheckoutForm } from '@/components/checkout/checkout-form';
 import { apiBase } from '@/lib/api-proxy';
 import { isBookingReference, notPayableKey } from '@/lib/checkout';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 type Props = { params: Promise<{ reference: string }> };
 
@@ -48,7 +48,7 @@ export default async function Page({ params }: Props) {
       </>
     );
   }
-  const booking = `/trips/requests/${encodeURIComponent(reference)}`;
+  const booking = lp(`/trips/requests/${encodeURIComponent(reference)}`);
   return (
     <>
       <PageHeader title={loaded.kind === 'signedOut' ? t('checkout.signedOutTitle') : t('checkout.bookingTitle')} />
@@ -56,7 +56,7 @@ export default async function Page({ params }: Props) {
         {loaded.kind === 'signedOut' ? (
           <>
             <p>{t('checkout.signedOutBody')}</p>
-            <p><Link href="/account/sign-in">{t('checkout.signIn')}</Link></p>
+            <p><Link href={lp('/account/sign-in')}>{t('checkout.signIn')}</Link></p>
           </>
         ) : (
           <>

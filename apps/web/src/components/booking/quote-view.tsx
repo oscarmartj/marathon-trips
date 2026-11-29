@@ -7,14 +7,14 @@ import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/builder';
 import { localisedText } from '@/lib/catalogue';
 import { formatDate } from '@/lib/catalogue-format';
-import { t } from '@/lib/i18n';
+import { currentLocale, t, lp } from '@/lib/i18n';
 import type { CancellationPolicyPublicView } from '@mt/shared';
 import { CancellationPolicyTerms } from '@/components/cancellation/policy-terms';
 import { policyRef } from '@/lib/cancellation';
 
 /** The instant the price stops standing, in Brisbane time (the API holds an instant, not a day). */
 export const formatStands = (iso: string): string =>
-  new Intl.DateTimeFormat('en-AU', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Australia/Brisbane' }).format(new Date(iso));
+  new Intl.DateTimeFormat(currentLocale(), { dateStyle: 'long', timeStyle: 'short', timeZone: 'Australia/Brisbane' }).format(new Date(iso));
 
 export interface QuoteView {
   reference: string;
@@ -49,7 +49,7 @@ export function QuoteDetailView({ view }: { view: QuoteView }) {
     try {
       const r = await api<{ bookingReference: string }>(`/quotes/${encodeURIComponent(view.reference)}/accept`, { method: 'POST', body: { cancellationPolicy: policyRef(view.cancellationPolicy) } });
       if (r.status === 200 && typeof r.body.bookingReference === 'string') {
-        window.location.assign(`/trips/requests/${encodeURIComponent(r.body.bookingReference)}`);
+        window.location.assign(lp(`/trips/requests/${encodeURIComponent(r.body.bookingReference)}`));
         return;
       }
       let key = 'quote.errors.generic';
@@ -112,7 +112,7 @@ export function QuoteDetailView({ view }: { view: QuoteView }) {
         ) : null}
         {view.bookingReference ? (
           <p>
-            <a href={`/trips/requests/${encodeURIComponent(view.bookingReference)}`}>{t('quote.viewBooking')}</a>
+            <a href={lp(`/trips/requests/${encodeURIComponent(view.bookingReference)}`)}>{t('quote.viewBooking')}</a>
           </p>
         ) : null}
       </div>

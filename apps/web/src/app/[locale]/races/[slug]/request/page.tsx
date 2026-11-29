@@ -5,7 +5,7 @@ import { BookingRequestForm } from '@/components/booking/request-form';
 import { PageHeader } from '@/components/page-header';
 import { builderToSearch, parseBuilderParams } from '@/lib/builder';
 import { getPackage, localisedText } from '@/lib/catalogue';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -25,7 +25,7 @@ export default async function RequestPage({ params, searchParams }: Props) {
   const query = `edition=${year}&package=${encodeURIComponent(packageSlug)}&${builderToSearch(state)}`;
   const back = (
     <p>
-      <Link href={`/races/${slug}/build?${query}`}>{t('bookingRequest.backToBuilder')}</Link>
+      <Link href={lp(`/races/${slug}/build?${query}`)}>{t('bookingRequest.backToBuilder')}</Link>
     </p>
   );
   return (

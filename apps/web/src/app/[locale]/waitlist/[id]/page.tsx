@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/page-header';
 import { WaitlistOfferView, type WaitlistEntryView } from '@/components/booking/waitlist-offer-view';
 import { apiBase } from '@/lib/api-proxy';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -34,7 +34,7 @@ export default async function Page({ params }: Props) {
       <div className="container stack section">
         <p>{t('waitlist.offer.notFoundBody')}</p>
         <p>
-          <Link href="/account/sign-in">{t('waitlist.offer.signIn')}</Link>
+          <Link href={lp('/account/sign-in')}>{t('waitlist.offer.signIn')}</Link>
         </p>
       </div>
     </>

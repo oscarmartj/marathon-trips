@@ -9,7 +9,7 @@ import { api } from '@/lib/api-client';
 import { toQuoteRequest, type BuilderState } from '@/lib/builder';
 import { IdempotencyKeys, countryProblem, parseWaitlistJoined, rememberReturnTo, requestErrorKey, toBookingRequest, type WaitlistJoined } from '@/lib/booking-request';
 import type { PackageDetail } from '@/lib/catalogue';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 import { isBreakdown } from '@/lib/quote-loader';
 import type { CancellationPolicyPublicView } from '@mt/shared';
 import { CancellationPolicyTerms } from '@/components/cancellation/policy-terms';
@@ -73,7 +73,7 @@ export function BookingRequestForm({ pkg, state, here }: { pkg: PackageDetail; s
         return;
       }
       if (r.status === 201 && typeof r.body.reference === 'string') {
-        window.location.assign(`/trips/requests/${encodeURIComponent(r.body.reference)}`);
+        window.location.assign(lp(`/trips/requests/${encodeURIComponent(r.body.reference)}`));
         return;
       }
       if (r.status === 401) setSession('signed-out');
@@ -96,7 +96,7 @@ export function BookingRequestForm({ pkg, state, here }: { pkg: PackageDetail; s
       {session === 'signed-out' ? (
         <div className="stack">
           <p>{t('bookingRequest.signInFirst')}</p>
-          <a className="btn" href="/account/sign-in" onClick={() => rememberReturnTo(window.localStorage, here)}>
+          <a className="btn" href={lp('/account/sign-in')} onClick={() => rememberReturnTo(window.localStorage, here)}>
             {t('bookingRequest.signIn')}
           </a>
         </div>

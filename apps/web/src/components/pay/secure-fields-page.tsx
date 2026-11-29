@@ -8,7 +8,7 @@ import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/builder';
 import { CARD_SESSION_REF, cardPageErrorKey, cardPageFailureKey, loadScriptOnce } from '@/lib/card-page';
 import { safeRedirect } from '@/lib/checkout';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 import { ACCESS_CODE, SECURE_FIELD_CODE, SECURE_FIELD_CONTAINERS, secureAuthoriseBody, secureFieldsErrorKey, secureSubmitBody } from '@/lib/secure-fields-page';
 
 /** What eWAY's script exposes (plan 9.1, section 2; UNVERIFIED until the sandbox run). */
@@ -120,7 +120,7 @@ export function SecureFieldsPage({ sessionRef }: { sessionRef: string }) {
     return (
       <div className="stack">
         <Status message={t(`cardPage.errors.${state.key}`)} />
-        <p><Link className="link-block" href="/account">{t('cardPage.toAccount')}</Link></p>
+        <p><Link className="link-block" href={lp('/account')}>{t('cardPage.toAccount')}</Link></p>
       </div>
     );
   }

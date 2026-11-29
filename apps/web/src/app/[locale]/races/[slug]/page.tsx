@@ -135,11 +135,11 @@ export default async function RacePage({ params }: Props) {
                       {p.guaranteedEntry ? <li>{t('races.guaranteedEntry')}</li> : null}
                     </ul>
                     {p.saleStatus === 'open' ? (
-                      <Link className="btn" href={`/races/${race.slug}/build?edition=${e.year}&package=${encodeURIComponent(p.slug)}`}>
+                      <Link className="btn" href={lp(`/races/${race.slug}/build?edition=${e.year}&package=${encodeURIComponent(p.slug)}`)}>
                         {t('races.detail.buildCta')}
                       </Link>
                     ) : p.saleStatus === 'waitlist' || p.saleStatus === 'sold_out' ? (
-                      <Link className="btn" href={`/races/${race.slug}/build?edition=${e.year}&package=${encodeURIComponent(p.slug)}`}>
+                      <Link className="btn" href={lp(`/races/${race.slug}/build?edition=${e.year}&package=${encodeURIComponent(p.slug)}`)}>
                         {t('races.detail.joinWaitlistCta')}
                       </Link>
                     ) : null}

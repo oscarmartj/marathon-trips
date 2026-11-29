@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { AccountSecurityView, SessionList, SessionListItem } from '@mt/shared';
 import { api } from '@/lib/api-client';
-import { currentLocale, t } from '@/lib/i18n';
+import { currentLocale, t, lp } from '@/lib/i18n';
 import { Field, Status } from '../auth/field';
 import { useCustomerStepUp } from './customer-step-up';
 
@@ -119,7 +119,7 @@ export function AccountSecurity({ initial }: { initial?: { view: AccountSecurity
   if (data === null) {
     return (
       <p>
-        <a href="/account/sign-in">{t('account.security.signIn')}</a>
+        <a href={lp('/account/sign-in')}>{t('account.security.signIn')}</a>
       </p>
     );
   }

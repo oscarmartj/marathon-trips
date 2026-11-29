@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/page-header';
 import { QuoteDetailView, type QuoteView } from '@/components/booking/quote-view';
 import { apiBase } from '@/lib/api-proxy';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 type Props = { params: Promise<{ reference: string }> };
 
@@ -32,7 +32,7 @@ export default async function Page({ params }: Props) {
       <div className="container stack section">
         <p>{t('quote.notFoundBody')}</p>
         <p>
-          <Link href="/account/sign-in">{t('bookingRequest.signIn')}</Link>
+          <Link href={lp('/account/sign-in')}>{t('bookingRequest.signIn')}</Link>
         </p>
       </div>
     </>

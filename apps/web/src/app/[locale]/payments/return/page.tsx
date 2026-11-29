@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/page-header';
 import { PaymentReturn } from '@/components/checkout/payment-return';
 import { isBookingReference } from '@/lib/checkout';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 type Props = { searchParams: Promise<{ ref?: string | string[] }> };
 
@@ -18,7 +18,7 @@ export default async function Page({ searchParams }: Props) {
         <PageHeader title={t('paymentReturn.invalidTitle')} />
         <div className="container stack section">
           <p>{t('paymentReturn.invalidBody')}</p>
-          <p><Link href="/account/sign-in">{t('paymentReturn.signIn')}</Link></p>
+          <p><Link href={lp('/account/sign-in')}>{t('paymentReturn.signIn')}</Link></p>
         </div>
       </>
     );

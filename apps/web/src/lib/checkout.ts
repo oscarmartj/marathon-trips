@@ -1,3 +1,4 @@
+import { currentLocale } from './i18n';
 import type { CheckoutTermsView, PaymentMethod, PaymentRefreshView } from '@mt/shared';
 import { PAYMENT_METHODS_LIST } from './account';
 
@@ -81,7 +82,7 @@ export const REFRESH_MAX_TRIES = 6;
 
 /** An instant as the customer reads it, in Brisbane time (the business time zone). */
 export const formatInstant = (iso: string): string =>
-  new Intl.DateTimeFormat('en-AU', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Australia/Brisbane' }).format(new Date(iso));
+  new Intl.DateTimeFormat(currentLocale(), { dateStyle: 'long', timeStyle: 'short', timeZone: 'Australia/Brisbane' }).format(new Date(iso));
 
 /** A fresh idempotency key: 36 characters of hex and hyphens, inside the API's 16 to 64 rule. */
 export const newIdempotencyKey = (): string => globalThis.crypto.randomUUID();

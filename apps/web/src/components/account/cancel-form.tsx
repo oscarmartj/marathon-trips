@@ -10,7 +10,7 @@ import { formatMoney } from '@/lib/builder';
 import { formatDate } from '@/lib/catalogue-format';
 import { tierLineIn } from '@/lib/cancellation';
 import { newIdempotencyKey } from '@/lib/checkout';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 const errorKey = (code: string | undefined): string => {
   if (code === 'cancellation_quote_changed') return 'cancellation.page.errors.cancellation_quote_changed';
@@ -55,7 +55,7 @@ export function CancelForm({ reference, initial }: { reference: string; initial:
     }
   }
 
-  const back = <p><Link href={`/account/bookings/${encodeURIComponent(reference)}`}>{t('cancellation.page.back')}</Link></p>;
+  const back = <p><Link href={lp(`/account/bookings/${encodeURIComponent(reference)}`)}>{t('cancellation.page.back')}</Link></p>;
   if (done) return <div className="stack"><p className="notice" role="status">{t('cancellation.page.done')}</p>{back}</div>;
   return (
     <div className="stack">

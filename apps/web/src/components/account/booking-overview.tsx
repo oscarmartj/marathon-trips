@@ -6,7 +6,7 @@ import { formatDate } from '@/lib/catalogue-format';
 import { formatInstant, notPayableKey } from '@/lib/checkout';
 import { documentHref, documentKinds, knownReceipts, receiptHref, statusKey } from '@/lib/account';
 import type { AccountReceipt } from '@/lib/account';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 import type { CancellationView } from '@mt/shared';
 import { progress, showTravellerSection, travellerHref } from '@/lib/travellers';
 import { DeadlineNote } from '@/components/account/traveller-forms';
@@ -108,7 +108,7 @@ export function BookingOverview({ view, travellers = null, receipts = null }: { 
         {plan.depositDueBy ? <p>{t('checkout.payNowUntil', { when: formatInstant(plan.depositDueBy) })}</p> : null}
         {plan.instant ? <p className="notice" role="status">{t('checkout.instant.notice')}</p> : null}
         {plan.payable && plan.nextPayable ? (
-          <p><Link className="btn" href={`/checkout/${encodeURIComponent(b.reference)}`}>{t('account.detail.payNow', { amount: formatMoney(plan.nextPayable.amountMinor, plan.currency) })}</Link></p>
+          <p><Link className="btn" href={lp(`/checkout/${encodeURIComponent(b.reference)}`)}>{t('account.detail.payNow', { amount: formatMoney(plan.nextPayable.amountMinor, plan.currency) })}</Link></p>
         ) : plan.items.length > 0 && plan.notPayableReason && plan.notPayableReason !== 'nothing_to_pay' && plan.notPayableReason !== 'booking_not_payable' ? (
           <p>{t(`checkout.notPayable.${notPayableKey(plan.notPayableReason)}`)}</p>
         ) : null}
@@ -145,7 +145,7 @@ export function BookingOverview({ view, travellers = null, receipts = null }: { 
 
       {receipts ? <ReceiptsSection reference={b.reference} receipts={receipts} /> : null}
 
-      <p><Link href="/account">{t('account.detail.back')}</Link></p>
+      <p><Link href={lp('/account')}>{t('account.detail.back')}</Link></p>
     </div>
   );
 }
@@ -206,7 +206,7 @@ function ChangesSection({ view }: { view: AccountBookingDetail }) {
       )}
       {credit && credit !== '0' ? <p className="notice" role="status">{t('amendments.creditPending', { amount: formatMoney(credit, view.plan.currency) })}</p> : null}
       {changes.customerChangesEnabled ? (
-        <p><Link href={`/account/bookings/${encodeURIComponent(view.booking.reference)}/change`}>{t('amendments.changeLink')}</Link></p>
+        <p><Link href={lp(`/account/bookings/${encodeURIComponent(view.booking.reference)}/change`)}>{t('amendments.changeLink')}</Link></p>
       ) : <p>{t('amendments.contactUs')}</p>}
     </section>
   );
@@ -240,7 +240,7 @@ function CancellationSection({ view }: { view: AccountBookingDetail }) {
     );
   }
   if (!c.customerCancellationsEnabled) return null;
-  return <p><Link href={`/account/bookings/${encodeURIComponent(view.booking.reference)}/cancel`}>{t('cancellation.page.link')}</Link></p>;
+  return <p><Link href={lp(`/account/bookings/${encodeURIComponent(view.booking.reference)}/cancel`)}>{t('cancellation.page.link')}</Link></p>;
 }
 
 /** Formats the API's amounts in one currency (formatting only: nothing is added up). */

@@ -7,7 +7,7 @@ import { PageHeader } from '@/components/page-header';
 import { parseBuilderParams } from '@/lib/builder';
 import { getPackage, localisedText } from '@/lib/catalogue';
 import { formatDate } from '@/lib/catalogue-format';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -36,7 +36,7 @@ export default async function Build(props: Props) {
   const name = localisedText(pkg.name);
   const back = (
     <p>
-      <Link className="link-block" href={`/races/${slug}`}>{t('builder.backToRace')}</Link>
+      <Link className="link-block" href={lp(`/races/${slug}`)}>{t('builder.backToRace')}</Link>
     </p>
   );
   const joinable = pkg.saleStatus === 'waitlist' || pkg.saleStatus === 'sold_out';

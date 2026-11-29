@@ -5,7 +5,7 @@ import type { PaymentPlanView } from '@mt/shared';
 import { PageHeader } from '@/components/page-header';
 import { RequestConfirmation, type RequestView } from '@/components/booking/request-confirmation';
 import { apiBase } from '@/lib/api-proxy';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 type Props = { params: Promise<{ reference: string }> };
 
@@ -43,7 +43,7 @@ export default async function Page({ params }: Props) {
       <div className="container stack section">
         <p>{t('bookingRequest.confirmation.notFoundBody')}</p>
         <p>
-          <Link href="/account/sign-in">{t('bookingRequest.signIn')}</Link>
+          <Link href={lp('/account/sign-in')}>{t('bookingRequest.signIn')}</Link>
         </p>
       </div>
     </>

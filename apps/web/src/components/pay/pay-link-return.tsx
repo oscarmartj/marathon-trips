@@ -7,7 +7,7 @@ import { Status } from '@/components/auth/field';
 import { api } from '@/lib/api-client';
 import { PAY_LINK_STORAGE_KEY, linkOutcome, payLinkErrorKey } from '@/lib/account';
 import { REFRESH_EVERY_MS, REFRESH_MAX_TRIES } from '@/lib/checkout';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 type Answer = { view: PaymentLinkRefreshView } | { error: string } | { noToken: true };
 
@@ -69,7 +69,7 @@ export function PayLinkReturn() {
     return (
       <div className="stack">
         <Status message={t('noToken' in answer ? 'payLink.returnNoToken' : `payLink.errors.${answer.error}`)} />
-        <p><Link href="/account">{t('payLink.toAccount')}</Link></p>
+        <p><Link href={lp('/account')}>{t('payLink.toAccount')}</Link></p>
       </div>
     );
   }
@@ -79,8 +79,8 @@ export function PayLinkReturn() {
       <h2>{t(`paymentReturn.${key}Heading`)}</h2>
       <p className={outcome === 'paid' ? 'notice' : undefined} role="status">{t(`payLink.return.${key}`)}</p>
       {outcome === 'processing' && tries >= REFRESH_MAX_TRIES ? <p><button className="btn" type="button" disabled={checking} onClick={() => { setTries(0); void check(); }}>{t('paymentReturn.checkAgain')}</button></p> : null}
-      {outcome === 'failed' || outcome === 'none' ? <p><Link className="btn" href="/pay">{t('paymentReturn.tryAgain')}</Link></p> : null}
-      <p><Link href="/account">{t('payLink.toAccount')}</Link></p>
+      {outcome === 'failed' || outcome === 'none' ? <p><Link className="btn" href={lp('/pay')}>{t('paymentReturn.tryAgain')}</Link></p> : null}
+      <p><Link href={lp('/account')}>{t('payLink.toAccount')}</Link></p>
     </div>
   );
 }

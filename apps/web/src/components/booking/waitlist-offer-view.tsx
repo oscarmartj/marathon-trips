@@ -8,7 +8,7 @@ import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/builder';
 import { localisedText } from '@/lib/catalogue';
 import { formatDate } from '@/lib/catalogue-format';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 import type { CancellationPolicyPublicView } from '@mt/shared';
 import { CancellationPolicyTerms } from '@/components/cancellation/policy-terms';
 import { policyRef } from '@/lib/cancellation';
@@ -54,7 +54,7 @@ export function WaitlistOfferView({ view }: { view: WaitlistEntryView }) {
     try {
       const r = await api<{ bookingReference?: string }>(`/waitlist/entries/${encodeURIComponent(view.id)}/${what}`, { method: 'POST', body: what === 'accept' ? { cancellationPolicy: policyRef(view.cancellationPolicy) } : {} });
       if (r.status === 200 && what === 'accept' && typeof r.body.bookingReference === 'string') {
-        window.location.assign(`/trips/requests/${encodeURIComponent(r.body.bookingReference)}`);
+        window.location.assign(lp(`/trips/requests/${encodeURIComponent(r.body.bookingReference)}`));
         return;
       }
       if (r.status === 200) {
@@ -120,7 +120,7 @@ export function WaitlistOfferView({ view }: { view: WaitlistEntryView }) {
         ) : null}
         {status === 'converted' && view.bookingReference ? (
           <p>
-            <Link href={`/trips/requests/${encodeURIComponent(view.bookingReference)}`}>{t('waitlist.offer.viewRequest')}</Link>
+            <Link href={lp(`/trips/requests/${encodeURIComponent(view.bookingReference)}`)}>{t('waitlist.offer.viewRequest')}</Link>
           </p>
         ) : null}
       </div>

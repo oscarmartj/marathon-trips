@@ -5,7 +5,7 @@ import type { AccountPrivacyView } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { formatDate } from '@/lib/catalogue-format';
 import { fetchExport, saveBlob } from '@/lib/privacy-export';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 import { Status } from '../auth/field';
 import { useCustomerStepUp } from '../account/customer-step-up';
 
@@ -71,7 +71,7 @@ export function PrivacySettings({ initial }: { initial?: AccountPrivacyView | nu
       <div className="stack">
         {message ? <Status tone={message.tone} message={message.text} /> : null}
         <p>
-          <a href="/account/sign-in">{t('account.privacy.signIn')}</a>
+          <a href={lp('/account/sign-in')}>{t('account.privacy.signIn')}</a>
         </p>
       </div>
     );

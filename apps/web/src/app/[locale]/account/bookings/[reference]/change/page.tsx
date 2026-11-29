@@ -8,7 +8,7 @@ import { localisedText } from '@/lib/catalogue';
 import { apiBase } from '@/lib/api-proxy';
 import { isBookingReference } from '@/lib/checkout';
 import { changeFormProps, packageFor } from '@/lib/account-changes';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 type Props = { params: Promise<{ reference: string }> };
 
@@ -52,7 +52,7 @@ export default async function Page({ params }: Props) {
         ) : (
           <>
             <p>{t('amendments.contactUs')}</p>
-            <p><Link href={`/account/bookings/${encodeURIComponent(reference)}`}>{t('amendments.back')}</Link></p>
+            <p><Link href={lp(`/account/bookings/${encodeURIComponent(reference)}`)}>{t('amendments.back')}</Link></p>
           </>
         )}
       </div>

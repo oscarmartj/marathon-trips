@@ -54,3 +54,32 @@ test('languages_unknown_is_404_the_sitemap_lists_both_and_the_panel_stays_englis
   await expect(page.locator('html')).toHaveAttribute('lang', 'en-AU');
   await expect(page.getByRole('navigation', { name: 'Idioma' })).toHaveCount(0);
 });
+
+// Task 10.5: es-ES is the same site, not a part of it. Switching language with the selector changes the document language and
+// the page's own title; a page that is mostly a client component (customer sign-in) is Spanish after it loads too, and a
+// link inside it keeps the language.
+test('languages_switcher_changes_language_and_titles_follow_on_a_server_page_and_a_client_page', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-AU');
+  await expect(page.getByRole('heading', { level: 1, name: 'Run the world. We sort the travel.' })).toBeVisible();
+
+  const switcher = page.getByRole('navigation', { name: 'Language' });
+  await switcher.getByRole('link', { name: 'Español (España)' }).click();
+  await expect(page).toHaveURL(/\/es-ES$/);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es-ES');
+  await expect(page.getByRole('heading', { level: 1, name: 'Corre el mundo. Nosotros organizamos el viaje.' })).toBeVisible();
+  // The selector names its current language and marks it; the other one is a link in its own language.
+  await expect(page.getByRole('navigation', { name: 'Idioma' }).locator('[aria-current="true"]')).toHaveText('Español (España)');
+  await expect(page.getByRole('navigation', { name: 'Idioma' }).getByRole('link', { name: 'English (Australia)' })).toHaveAttribute('lang', 'en-AU');
+
+  // A customer page whose form is a client component: Spanish after hydration.
+  await page.goto('/es-ES/account/sign-in');
+  await expect(page.getByRole('heading', { level: 1, name: 'Iniciar sesión' })).toBeVisible();
+  await expect(page.getByLabel('Correo electrónico')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Enviarme un enlace de acceso' })).toBeVisible();
+
+  // And back: the same page in English.
+  await page.getByRole('navigation', { name: 'Idioma' }).getByRole('link', { name: 'English (Australia)' }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-AU');
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+});

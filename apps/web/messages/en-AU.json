@@ -152,6 +152,7 @@
     "nextEdition": "{year} edition: {date}",
     "usuallyIn": "Usually held in {month}",
     "dateNotSet": "Date to be announced",
+    "dateRange": "{start} to {end}",
     "dateUnconfirmed": "Date not yet confirmed. It may change, so check back before you book flights.",
     "months": {
       "january": "January",

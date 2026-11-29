@@ -8,7 +8,7 @@ import { localisedText } from '@/lib/catalogue';
 import { apiBase } from '@/lib/api-proxy';
 import { isBookingReference } from '@/lib/checkout';
 import type { AccountReceipt } from '@/lib/account';
-import { t } from '@/lib/i18n';
+import { t, lp } from '@/lib/i18n';
 
 type Props = { params: Promise<{ reference: string }> };
 
@@ -67,7 +67,7 @@ export default async function Page({ params }: Props) {
       <PageHeader title={t('account.detail.notFoundTitle')} />
       <div className="container stack section">
         <p>{t('account.detail.notFoundBody')}</p>
-        <p><Link href="/account/sign-in">{t('account.signIn')}</Link></p>
+        <p><Link href={lp('/account/sign-in')}>{t('account.signIn')}</Link></p>
       </div>
     </>
   );
