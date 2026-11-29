@@ -1,4 +1,4 @@
-# Marathon Trips (nombre provisional)
+# Tabiso Run
 
 Agencia de viajes para corredores, con base en Australia. Monorepo: `apps/web` (Next.js), `apps/api` (NestJS + Prisma + PostgreSQL), `packages/shared` (tipos y cliente de API).
 

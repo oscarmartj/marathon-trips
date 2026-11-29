@@ -73,7 +73,7 @@ Puede que el navegador de pruebas no se pueda descargar en el entorno del hilo. 
 Nunca te quedes esperando a Oscar. Según el caso:
 
 - **Falta una decisión.** Elige la opción más conservadora y fácil de deshacer, y anótala en "Decisiones tomadas sin Oscar" de tu `docs/done/N.M.md`. Decisiones ya previstas:
-  - Nombre de marca: sigue siendo "Marathon Trips", en el archivo único de marca.
+  - Nombre de marca: "Tabiso Run" (decisión de Oscar, 2026-11-29; antes "Marathon Trips"), en el archivo único de marca.
   - Solo tarjeta o también transferencia: se construyen las dos, cada una con su interruptor.
   - Orquestador de pagos o adaptadores propios: lo decide el plan de la tarea 3.1 con la investigación de 0.7; a igualdad, adaptadores propios tras la interfaz `PaymentProvider`.
   - Alojamiento: la tarea 8.7 documenta la opción que recomiende la investigación.
