@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../platform/database/prisma.service';
 import { ProviderGateway } from './gateway';
 import { payable } from './payable';
@@ -45,7 +46,11 @@ export class PaymentPendingService {
     @Inject(ProviderGateway) private readonly gateway: ProviderGateway,
   ) {}
 
-  async collections(today: string, limit: number): Promise<PendingCollections> {
+  /**
+   * `bookingIds` narrows the list to those bookings (tests, as the ledger check's): the same selection, without the
+   * 500-booking window that a database shared with other suites can fill before a test's own booking.
+   */
+  async collections(today: string, limit: number, opts: { bookingIds?: string[] } = {}): Promise<PendingCollections> {
     const horizon = addDays(today, PENDING_HORIZON_DAYS);
     // Only lines the money collected does not cover yet count (a paid deposit must not crowd out the balance), so the
     // limit applies to work that is still owed.
@@ -59,6 +64,7 @@ export class PaymentPendingService {
       SELECT b.id::text AS id FROM bookings b
       JOIN lines l ON l."bookingId" = b.id LEFT JOIN collected c ON c."bookingId" = b.id
       WHERE b.status::text = ANY(${[...PAYABLE_STATES]}::text[]) AND l."dueDate" <= ${horizon}::date AND l.cumulative > COALESCE(c.paid, 0)
+        ${opts.bookingIds ? Prisma.sql`AND b.id = ANY(${opts.bookingIds}::uuid[])` : Prisma.empty}
       GROUP BY b.id ORDER BY min(l."dueDate"), b.id LIMIT ${CANDIDATES + 1}`;
     const truncated = candidates.length > CANDIDATES;
     const ids = candidates.slice(0, CANDIDATES).map((c) => c.id);
