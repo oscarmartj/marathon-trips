@@ -156,6 +156,8 @@ model Booking {
   approvedAt             DateTime?            @db.Timestamptz(3)
   /// @nopii timestamp (swept by 3.2)
   approvalExpiresAt      DateTime?            @db.Timestamptz(3)
+  /// @nopii task 10.4: approved by the system when a payment the gateway confirmed covered the deposit
+  approvedInstantly      Boolean              @default(false)
   /// @nopii timestamp
   declinedAt             DateTime?            @db.Timestamptz(3)
   /// @nopii timestamp

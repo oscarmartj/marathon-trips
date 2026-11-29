@@ -263,8 +263,11 @@ model Package {
   includes             Json
   /// @nopii LocalizedText
   excludes             Json
-  /// @nopii catalogue data
+  /// @nopii task 10.4: confirm a request on a payment the gateway confirms; only an owner changes it (its own route)
   instantBooking       Boolean                      @default(false)
+  /// @nopii timestamp of the last change of instantBooking
+  instantBookingChangedAt DateTime?                 @db.Timestamptz(3)
+  instantBookingChangedById String?                 @db.Uuid
   /// @nopii catalogue data
   autoConfirmOnDeposit Boolean                      @default(true)
   /// @nopii unset until the deposit is configured
