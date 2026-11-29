@@ -26,7 +26,7 @@ let ref = 0;
 const uniq = (p = 'TX') => `${p}-${Date.now().toString(36).toUpperCase()}-${(ref += 1)}`;
 
 const CONFIG = {
-  enabled: true, countries: ['AU'], displayOrder: 0, instructions: { 'en-AU': 'Pay with your banking app.' }, payeeName: 'Marathon Trips Pty Ltd',
+  enabled: true, countries: ['AU'], displayOrder: 0, instructions: { 'en-AU': 'Pay with your banking app.' }, payeeName: 'Tabiso Run Pty Ltd',
   payId: { type: 'email', value: 'payments@example.com' }, bank: null,
 };
 
@@ -147,7 +147,7 @@ describe('the customer asks to pay by transfer (section 2)', () => {
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ status: 'created', method: 'payid_transfer', amountMinor: b.depositMinor.toString(), currency: 'AUD' });
     expect(r.body.nextAction).toBeUndefined();
-    expect(r.body.manual).toMatchObject({ reference: b.reference, payeeName: 'Marathon Trips Pty Ltd', payId: { type: 'email', value: 'payments@example.com' }, bank: null, note: 'Pay with your banking app.', amountMinor: b.depositMinor.toString() });
+    expect(r.body.manual).toMatchObject({ reference: b.reference, payeeName: 'Tabiso Run Pty Ltd', payId: { type: 'email', value: 'payments@example.com' }, bank: null, note: 'Pay with your banking app.', amountMinor: b.depositMinor.toString() });
     const [p] = await paymentsOf(b.bookingId);
     expect(p).toMatchObject({ origin: 'manual_intent', status: 'created', liveBookingId: null, providerPaymentRef: null, adapterKey: 'manual', providerAccountId: manualId });
     expect(p!.idempotencyKey).toBe(`booking:${b.bookingId}:attempt:1`);

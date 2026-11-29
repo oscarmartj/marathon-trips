@@ -26,7 +26,7 @@ export interface TemplateDefinition {
 
 const v = (name: string, description: string, sample: string): TemplateVariable => ({ name, description, sample });
 
-const BRAND = v('brandName', 'The business name', 'Marathon Trips');
+const BRAND = v('brandName', 'The business name', 'Tabiso Run');
 const GIVEN = v('givenName', 'The customer’s given name', 'Alex');
 const REFERENCE = v('reference', 'The booking or quote reference', 'BK-7QX4MD');
 const TRIP = v('trip', 'Race, year and package', 'Sample City Marathon 2027: Marathon weekend');

@@ -130,7 +130,7 @@ describe('documents and settlements', () => {
   });
 
   it('unregistered_receipt_has_no_gst_or_tax_invoice_words: titles, layout and footer', () => {
-    const c: DocumentContent = { title: DOCUMENT_TITLES.receipt, number: 'MT-T-1', issuedOn: '2026-11-20', issuer: 'Marathon Trips', bookingReference: 'MT-ABCDEF', trip: 'Race 2027: Package', description: 'Payment received for booking MT-ABCDEF', method: 'card', amount: formatAmount(123456n, 'AUD'), amountMinor: '123456', currency: 'AUD', footer: 'A record of money received or returned for the booking above.' };
+    const c: DocumentContent = { title: DOCUMENT_TITLES.receipt, number: 'MT-T-1', issuedOn: '2026-11-20', issuer: 'Tabiso Run', bookingReference: 'MT-ABCDEF', trip: 'Race 2027: Package', description: 'Payment received for booking MT-ABCDEF', method: 'card', amount: formatAmount(123456n, 'AUD'), amountMinor: '123456', currency: 'AUD', footer: 'A record of money received or returned for the booking above.' };
     const text = [...Object.values(DOCUMENT_TITLES), ...Object.values(c)].join(' ');
     expect(/gst|tax invoice/i.test(text)).toBe(false);
     expect(c.amount).toBe('A$1,234.56');

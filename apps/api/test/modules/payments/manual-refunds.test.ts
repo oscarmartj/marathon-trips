@@ -24,7 +24,7 @@ let c: PayingCustomer;
 let n = 0;
 const uniq = (p = 'RF') => `${p}-${Date.now().toString(36).toUpperCase()}-${(n += 1)}`;
 const CONFIG = {
-  enabled: true, countries: ['AU'], displayOrder: 0, instructions: { 'en-AU': 'Pay with your banking app.' }, payeeName: 'Marathon Trips Pty Ltd',
+  enabled: true, countries: ['AU'], displayOrder: 0, instructions: { 'en-AU': 'Pay with your banking app.' }, payeeName: 'Tabiso Run Pty Ltd',
   payId: { type: 'email', value: 'payments@example.com' }, bank: null,
 };
 async function setConfig(over: Record<string, unknown> = {}) {

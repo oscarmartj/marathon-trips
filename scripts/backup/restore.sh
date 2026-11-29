@@ -51,7 +51,7 @@ case "$bundle" in
   *.enc) : "${BACKUP_PASSPHRASE_FILE:?this bundle is encrypted; set BACKUP_PASSPHRASE_FILE}"; decrypt_to "$bundle" "$work/bundle.tar" "$BACKUP_PASSPHRASE_FILE" ;;
   *) cp "$bundle" "$work/bundle.tar" ;;
 esac
-tar --extract --file="$work/bundle.tar" --directory="$work" db.dump files.tar MANIFEST 2>/dev/null || die "the bundle is not a Marathon Trips backup (or is damaged)"
+tar --extract --file="$work/bundle.tar" --directory="$work" db.dump files.tar MANIFEST 2>/dev/null || die "the bundle is not a Tabiso Run backup (or is damaged)"
 [ "$(manifest_value "$work/MANIFEST" format)" = 1 ] || die "unknown bundle format"
 
 # 2. The parts against the MANIFEST.

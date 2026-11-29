@@ -56,8 +56,8 @@ export interface BrandConfig {
 }
 
 export const brand: BrandConfig = {
-  name: 'Marathon Trips',
-  shortName: 'MT',
+  name: 'Tabiso Run',
+  shortName: 'TR',
   colours: {
     surface: '#ffffff',
     surfaceMuted: '#f2f4f8',
