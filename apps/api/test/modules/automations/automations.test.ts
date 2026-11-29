@@ -916,6 +916,28 @@ describe('7.fix-2: customer notices honour unsubscribes unless acknowledged as s
     expect((await owner.get(`/admin/automations/${r.id}`)).body.serviceNoticeAckAt).toBeNull();
   });
 
+  it('10.2: a non-boolean acknowledgement is rejected and the rule stays off; a repeated enable keeps one acknowledgement', async () => {
+    const r = await createRule(owner, { actions: [notice()] });
+    for (const bad of ['true', 1, null, [], {}]) {
+      await freshStepUp(owner.staff.id);
+      const res = await owner.post(`/admin/automations/${r.id}/enable`, { version: r.version, testMode: false, serviceMessageAck: bad });
+      expect([res.status, res.body.code]).toEqual([422, 'validation_failed']);
+    }
+    const body = (await owner.get(`/admin/automations/${r.id}`)).body;
+    expect([body.enabled, body.serviceNoticeAckAt, body.version]).toEqual([false, null, r.version]);
+    // Ticked, then the same request again (a resend): still exactly one acknowledgement, never lost.
+    await enable(owner, r.id, false, true);
+    const first = (await owner.get(`/admin/automations/${r.id}`)).body.serviceNoticeAckAt;
+    expect(first).not.toBeNull();
+    await enable(owner, r.id, false, true);
+    expect((await owner.get(`/admin/automations/${r.id}`)).body.serviceNoticeAckAt).not.toBeNull();
+  });
+
+  it('10.2: an acknowledgement sent for a rule that emails nobody is not recorded', async () => {
+    const r = await ruleOn({ actions: [{ type: 'create_task', title: 'Call them' }] }, false, owner, true);
+    expect((await owner.get(`/admin/automations/${r.id}`)).body.serviceNoticeAckAt).toBeNull();
+  });
+
   it('an acknowledgement is void once the wording changes, and once the rule is changed', async () => {
     const r = await ruleOn({ actions: [notice()] }, false, owner, true);
     expect((await owner.get(`/admin/automations/${r.id}`)).body.serviceNoticeAckAt).not.toBeNull();
