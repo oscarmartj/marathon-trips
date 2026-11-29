@@ -4,7 +4,7 @@ import { REGISTERED_LOCALES } from './locales';
 
 describe('t', () => {
   it('returns an en-AU message with the brand name filled in from the brand config', () => {
-    expect(t('home.title')).toBe('Marathon Trips');
+    expect(t('home.title')).toBe('Tabiso Run');
   });
   it('fills named parameters', () => {
     expect(t('races.detail.title', { name: 'Sample Marathon' })).toBe('Sample Marathon');
@@ -47,6 +47,6 @@ describe('languages', () => {
   });
 
   it('keeps the brand name out of the catalogues in every language', () => {
-    expect(t('footer.rights', {}, 'es-ES')).toBe('Marathon Trips. Todos los derechos reservados.');
+    expect(t('footer.rights', {}, 'es-ES')).toBe('Tabiso Run. Todos los derechos reservados.');
   });
 });

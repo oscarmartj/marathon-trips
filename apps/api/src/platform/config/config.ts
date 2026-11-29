@@ -14,7 +14,7 @@ const configSchema = z.object({
   // Mail (plan 4.6). MAIL_MODE=live only counts together with APP_ENV=production (see mail guard);
   // any other value, including a typo, is treated as "not live".
   MAIL_MODE: z.string().default('catch'),
-  MAIL_FROM: z.string().min(3).default('Marathon Trips <no-reply@example.test>'),
+  MAIL_FROM: z.string().min(3).default('Tabiso Run <no-reply@example.test>'),
   MAIL_DEV_ALLOWLIST: z.string().default('example.test,example.com'),
   SMTP_HOST: z.string().default('localhost'),
   SMTP_PORT: portSchema.default(1025),

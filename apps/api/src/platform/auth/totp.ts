@@ -1,7 +1,7 @@
 import { Secret, TOTP } from 'otpauth';
 
 export const TOTP_PERIOD = 30;
-const ISSUER = 'Marathon Trips';
+const ISSUER = 'Tabiso Run';
 
 const totp = (secretBase32: string, label = 'staff'): TOTP =>
   new TOTP({ issuer: ISSUER, label, algorithm: 'SHA1', digits: 6, period: TOTP_PERIOD, secret: Secret.fromBase32(secretBase32) });

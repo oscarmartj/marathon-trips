@@ -95,7 +95,7 @@ describe('pages in another language', () => {
     stubCatalogue({ content: { pages: { about: contentPage({ slug: 'about', title: 'Who we are' }) } } });
     const out = html(await AboutPage(params('es-ES')));
     expect(out).not.toContain('Who we are');
-    expect(out).toContain('Sobre Marathon Trips');
+    expect(out).toContain('Sobre Tabiso Run');
   });
 
   it('keeps the pending-legal-review notice in every language', async () => {
