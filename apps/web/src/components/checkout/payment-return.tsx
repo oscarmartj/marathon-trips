@@ -68,6 +68,8 @@ export function PaymentReturn({ reference }: { reference: string }) {
     <div className="stack" aria-live="polite">
       <h2>{t(`paymentReturn.${key}Heading`)}</h2>
       <p className={outcome === 'paid' ? 'notice' : undefined} role="status">{t(`paymentReturn.${key}`)}</p>
+      {/* Task 10.4: money in for a request that was not confirmed on its own (it waits for review); never "confirmed" here. */}
+      {outcome === 'paid' && answer.view.bookingStatus === 'requested' ? <p>{t('paymentReturn.paidUnderReview')}</p> : null}
       <dl>
         <div>
           <dt>{t('paymentReturn.bookingStatus')}</dt>

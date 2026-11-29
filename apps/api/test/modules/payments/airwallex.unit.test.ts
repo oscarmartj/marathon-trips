@@ -3,6 +3,7 @@
 // fake Airwallex. Every Airwallex fact behind the fake is UNVERIFIED until the sandbox run.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import type { AdapterManifest } from '../../../src/modules/payments/core/provider';
 import { createAdapters } from '../../../src/modules/payments/adapters';
 import { AIRWALLEX_CHECKOUT_ORIGIN, AirwallexProvider, CREATE_HORIZON_S, GET_RETURNS_ORDER_FIELDS, airwallexManifest } from '../../../src/modules/payments/adapters/airwallex/airwallex';
 import { AIRWALLEX_API_BASE, errorFor } from '../../../src/modules/payments/adapters/airwallex/http';
@@ -107,7 +108,7 @@ describe('references, manifest and catalogue (plan 4, 6.1, 12)', () => {
 
   it('existing_manifests_unchanged: the other adapters are as they were before task 9.2', () => {
     const adapters = createAdapters({ webOrigin: 'http://localhost:3000' }).filter((a) => a.manifest.key !== 'airwallex' && a.manifest.key !== 'stripe_bnpl');
-    const hash = createHash('sha256').update(JSON.stringify(adapters.map((a) => [a.manifest, [...a.signatureHeaders]]))).digest('hex');
+    const hash = createHash('sha256').update(JSON.stringify(adapters.map((a) => [withoutInstantConfirmation(a.manifest), [...a.signatureHeaders]]))).digest('hex');
     expect(hash).toBe(MANIFESTS_BEFORE_9_2);
   });
 });
@@ -537,3 +538,17 @@ describe('code review of 9.2 (points 1 to 5)', () => {
     expect([e.code, e.retryable]).toEqual(['provider_unavailable', true]);
   });
 });
+
+/**
+ * Task 10.4 added `instantConfirmation` to the simulator's capabilities, and only there (checked here): the manifests are
+ * otherwise exactly as they were, so the hash is taken without that one field.
+ */
+function withoutInstantConfirmation(manifest: AdapterManifest): AdapterManifest {
+  if (manifest.key !== 'simulator') {
+    expect(manifest.capabilities.instantConfirmation).toBeUndefined();
+    return manifest;
+  }
+  expect(manifest.capabilities.instantConfirmation).toEqual(['card', 'apple_pay', 'google_pay']);
+  const { instantConfirmation: _added, ...capabilities } = manifest.capabilities;
+  return { ...manifest, capabilities };
+}

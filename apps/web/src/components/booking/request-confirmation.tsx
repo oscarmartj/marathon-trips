@@ -31,8 +31,10 @@ export interface RequestView {
 /**
  * What the customer sees after sending a request (task 2.4): first and plainly, that it is a request and not a
  * confirmed booking, and that nothing has been charged; then the reference, the trip and the price the API stored.
+ * Task 10.4: when the API's payment plan says the request can be confirmed by paying the deposit (`instant`), the way to
+ * do it; the booking reads as confirmed only once the API says so.
  */
-export function RequestConfirmation({ view }: { view: RequestView }) {
+export function RequestConfirmation({ view, instant = false }: { view: RequestView; instant?: boolean }) {
   const requested = view.status === 'requested';
   return (
     <>
@@ -47,6 +49,12 @@ export function RequestConfirmation({ view }: { view: RequestView }) {
         ) : (
           <p className="notice" role="status">{t(`bookingRequest.status.${view.status}`)}</p>
         )}
+        {requested && instant ? (
+          <div className="stack">
+            <p>{t('checkout.instant.notice')}</p>
+            <p><a className="btn" href={`/checkout/${encodeURIComponent(view.reference)}`}>{t('checkout.instant.payAndConfirm')}</a></p>
+          </div>
+        ) : null}
         {view.status === 'approved' || view.status === 'deposit_paid' ? (
           <p><a className="btn" href={`/checkout/${encodeURIComponent(view.reference)}`}>{t('bookingRequest.confirmation.continueToPayment')}</a></p>
         ) : null}

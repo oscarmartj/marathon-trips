@@ -205,6 +205,10 @@
     "itemUnpaid": "Not paid yet",
     "payNow": "You will pay {amount} now.",
     "payNowUntil": "The deposit must be paid by {when} (Brisbane time), or the places we are holding are released.",
+    "instant": {
+      "notice": "You can confirm this trip now: pay the deposit by card and your booking is confirmed as soon as the payment goes through. Or wait and we'll review your request.",
+      "payAndConfirm": "Pay deposit and confirm"
+    },
     "hostedNote": "You enter your payment details on the payment provider's own secure page. We never see or store them.",
     "methodsHeading": "Payment method",
     "methodsNote": "These are the methods we can take for your country.",
@@ -657,6 +661,7 @@
     "checking": "Checking your payment…",
     "paidHeading": "Payment received",
     "paid": "Thank you. We have received your payment.",
+    "paidUnderReview": "Your payment is in. We are reviewing your request and will be in touch shortly.",
     "processingHeading": "Your payment is still being processed",
     "processing": "We have not had the final answer from the payment provider yet. This page does not confirm a payment until the provider does. You can check again in a moment.",
     "checkAgain": "Check again",

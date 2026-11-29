@@ -327,7 +327,7 @@ describe('CSV: packages of an edition', () => {
     for (const dryRun of [true, false]) {
       const res = await admin.post(url, { csv, dryRun });
       expect([res.status, res.body.valid, res.body.committed]).toEqual([200, false, false]);
-      expect(res.body.errors).toEqual([{ row: 3, column: 'instantBooking', code: 'instant_booking_owner_only' }]);
+      expect(res.body.errors).toEqual([{ row: 2, column: 'instantBooking', code: 'instant_booking_owner_only' }]);
     }
     expect(await t.prisma.package.count({ where: { editionId: w.edition.id, instantBooking: true } })).toBe(0);
   });

@@ -434,6 +434,9 @@
         "transition_not_allowed": "That status change is not allowed from the current status.",
         "demo_cannot_be_published": "Demo data cannot be published.",
         "deposit_not_configured": "Set the deposit before opening this package.",
+        "owner_only": "Only an owner can do this.",
+        "instant_booking_needs_auto_confirm": "Instant booking needs automatic confirmation when the deposit is paid. Switch instant booking off first to change it.",
+        "instant_booking_owner_only": "Instant booking cannot be imported: an owner switches it on, on the package.",
         "open_package_needs_deposit": "A package on sale needs its deposit.",
         "duplicate_other_race": "A package can only be copied to another edition of the same race.",
         "package_dates_invalid": "Check-out must be after check-in.",
@@ -768,13 +771,12 @@
           "maxTravellers": "Most travellers",
           "maxExtraNightsBefore": "Most extra nights before",
           "maxExtraNightsAfter": "Most extra nights after",
-          "instantBooking": "Instant booking",
           "autoConfirmOnDeposit": "Confirm automatically when the deposit is paid",
           "includes": "What is included (one per line)",
           "excludes": "What is not included (one per line)"
         },
         "csvTitle": "Import and export",
-        "csvHelp": "Export this edition's packages, or check and import a file of new ones. Imported packages are drafts with no deposit; set the deposit on the package. The instantBooking column has no effect yet: every request waits for approval.",
+        "csvHelp": "Export this edition's packages, or check and import a file of new ones. Imported packages are drafts with no deposit; set the deposit on the package. An imported package never has instant booking: an owner switches it on, on the package.",
         "detailTitle": "Package",
         "detailIntro": "Edit one package, then check how it will look.",
         "backToEdition": "Back to {race} {year}",
@@ -848,7 +850,18 @@
         "deleteHelp": "Only a draft package can be deleted.",
         "deleteButton": "Delete this package",
         "pricesLink": "Prices",
-        "instantBookingHint": "Not active yet: every booking request waits for your approval, whatever this says."
+        "instant": {
+          "title": "Instant booking",
+          "help": "With instant booking on, a booking request is confirmed without your review when the customer pays the deposit with a method that confirms the payment automatically (a card through a verified gateway). Bank transfers and any other method still wait for you, and so does a request whose payment does not go through.",
+          "on": "Instant booking is on for this package.",
+          "off": "Instant booking is off: every booking request waits for your approval.",
+          "changedAt": "Last changed {date} (Brisbane time).",
+          "noMethod": "No payment method can confirm a booking automatically yet, so requests keep waiting for you.",
+          "needsAutoConfirm": "Turn on automatic confirmation when the deposit is paid before switching instant booking on.",
+          "turnOn": "Switch instant booking on",
+          "turnOff": "Switch instant booking off",
+          "ownerOnly": "Only an owner can switch instant booking on or off."
+        }
       },
       "hotels": {
         "title": "Hotels",
@@ -2330,6 +2343,8 @@
       "booking": {
         "title": "Booking",
         "intro": "What was asked, what was priced, and what happens next.",
+        "approval": "Approval",
+        "approvedInstantly": "Approved automatically (instant booking): the gateway confirmed the deposit payment.",
         "summary": "Booking {reference}",
         "dates": "Dates",
         "dateRange": "{from} to {to}",

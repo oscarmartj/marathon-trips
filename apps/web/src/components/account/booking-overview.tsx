@@ -106,6 +106,7 @@ export function BookingOverview({ view, travellers = null, receipts = null }: { 
         )}
         {plan.items.length > 0 ? <p>{t('account.detail.outstanding', { amount: formatMoney(plan.outstandingMinor, plan.currency) })}</p> : null}
         {plan.depositDueBy ? <p>{t('checkout.payNowUntil', { when: formatInstant(plan.depositDueBy) })}</p> : null}
+        {plan.instant ? <p className="notice" role="status">{t('checkout.instant.notice')}</p> : null}
         {plan.payable && plan.nextPayable ? (
           <p><Link className="btn" href={`/checkout/${encodeURIComponent(b.reference)}`}>{t('account.detail.payNow', { amount: formatMoney(plan.nextPayable.amountMinor, plan.currency) })}</Link></p>
         ) : plan.items.length > 0 && plan.notPayableReason && plan.notPayableReason !== 'nothing_to_pay' && plan.notPayableReason !== 'booking_not_payable' ? (

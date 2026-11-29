@@ -122,6 +122,8 @@ interface BookingView {
   balanceDueDate: string;
   requestedAt: string;
   requestExpiresAt: string | null;
+  /** Task 10.4: approved by the system on a payment the gateway confirmed (instant booking). */
+  approvedInstantly?: boolean;
   customer: { id: string; email: string; givenName: string; familyName: string; phone: string | null; countryOfResidence: string };
   travellers: Array<{ id: string; slot: number; participationType: string; isLead: boolean; removedInVersion: number | null }>;
   rooms: Array<{ id: string; occupancy: number }>;
@@ -177,6 +179,12 @@ export function BookingDetail({ id }: { id: string }) {
           ) : null}
           <dt>{t('admin.crm.columns.requested')}</dt>
           <dd>{formatMoment(b.requestedAt)}</dd>
+          {b.approvedInstantly ? (
+            <>
+              <dt>{t('admin.crm.booking.approval')}</dt>
+              <dd>{t('admin.crm.booking.approvedInstantly')}</dd>
+            </>
+          ) : null}
           {b.requestExpiresAt ? (
             <>
               <dt>{t('admin.crm.booking.heldUntil')}</dt>

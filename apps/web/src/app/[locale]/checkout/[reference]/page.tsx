@@ -42,6 +42,7 @@ export default async function Page({ params }: Props) {
       <>
         <PageHeader title={t('checkout.bookingTitle')} intro={t('checkout.intro')} />
         <div className="container section">
+          {loaded.plan.instant ? <p className="notice" role="status">{t('checkout.instant.notice')}</p> : null}
           <CheckoutForm plan={loaded.plan} initialTerms={loaded.terms} />
         </div>
       </>
