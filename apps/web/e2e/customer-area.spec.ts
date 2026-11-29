@@ -36,6 +36,11 @@ async function signedInCustomer(browser: Browser): Promise<{ context: BrowserCon
   return { context, page };
 }
 
+// The traveller's name as typed in this spec. getByText with a plain string is a case-insensitive substring match on an
+// element's text with its children joined without spaces, so 'Ada' also matched "...mx1i3sba" + "Dates" ("aDa") whenever
+// the random run suffix ended in "a". A case-sensitive, whole-word pattern matches only the real name.
+const TRAVELLER_NAME = /\b(?:Ada|Runner)\b/;
+
 // Task 5.1, the customer area and payment links against the payment simulator: a customer sees her booking in her
 // account, pays the deposit from it, downloads the documents the booking now has, and the balance is paid through a
 // single-use payment link opened in a browser with no session. The spent link stops working; another customer sees
@@ -202,7 +207,7 @@ test('customer_area_and_payment_link', async ({ page, browser }) => {
   // The fragment is cleared from the address bar once read.
   await expect(pay).toHaveURL(/\/pay$/);
   await expect(pay.getByText(reference)).toBeVisible();
-  await expect(pay.getByText('Ada')).toHaveCount(0);
+  await expect(pay.getByText(TRAVELLER_NAME)).toHaveCount(0);
   await expect(pay.locator('input[type="text"], input[type="number"], input[type="tel"]')).toHaveCount(0);
   await expect(pay.getByRole('radio', { name: 'Credit or debit card' })).toBeChecked();
   await pay.getByRole('button', { name: 'Pay now' }).click();
@@ -236,7 +241,7 @@ test('customer_area_and_payment_link', async ({ page, browser }) => {
   // ...nor of her traveller details: the same neutral page, and the API answers 404 to read, save and remove.
   await b.page.goto(`/account/bookings/${reference}/travellers`);
   await expect(b.page.getByText('We could not show these details.', { exact: false })).toBeVisible();
-  await expect(b.page.getByText('Ada')).toHaveCount(0);
+  await expect(b.page.getByText(TRAVELLER_NAME)).toHaveCount(0);
   expect((await b.context.request.get(`/api/account/bookings/${reference}/travellers`)).status()).toBe(404);
   expect((await b.context.request.put(`/api/account/bookings/${reference}/travellers/1`, { headers: STATE, data: { givenName: 'Mallory', familyName: 'Intruder' } })).status()).toBe(404);
   expect((await b.context.request.delete(`/api/account/bookings/${reference}/travellers/1`, { headers: STATE })).status()).toBe(404);
