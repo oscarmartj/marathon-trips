@@ -1,5 +1,8 @@
-import { TRAVELLER_DETAIL_FIELDS, finishTimeToSeconds, secondsToFinishTime, travellerDetailsSchema } from '@mt/shared';
 import type { BookingTravellersView, TravellerDetailsInput, TravellerView } from '@mt/shared';
+
+// Task 11.4: the details body is checked here by hand (the same rules as the shared package's strict schema, travellerDetailsSchema), because
+// importing the schema would put the validation library in the browser bundle of every customer page that links here. travellers.test.ts
+// compares this check, and the two finish-time helpers below, with the shared ones.
 
 // Traveller details (task 5.2). Pure helpers, tested without a browser. The page shows what the API sends: whether a
 // form is shown comes from `editable`, the deadline from `editableUntil`; nothing here decides either.
@@ -31,8 +34,36 @@ export function formFrom(details: TravellerView['details']): DetailsForm {
 export type DetailsField = 'givenName' | 'familyName' | 'dateOfBirth' | 'emergencyContactName' | 'emergencyContactPhone' | 'estimatedFinish';
 export type FormResult = { ok: true; body: TravellerDetailsInput } | { ok: false; errors: Partial<Record<DetailsField, string>> };
 
-/** The schema's keys as the form's fields (the finish time is typed as hours and minutes). */
-const FIELD_OF_KEY: Record<string, DetailsField> = Object.fromEntries(TRAVELLER_DETAIL_FIELDS.map((k) => [k, k === 'estimatedFinishSeconds' ? 'estimatedFinish' : k]));
+// Mirrored from @mt/shared (schemas/travellers.ts).
+const FINISH_SECONDS_MIN = 600;
+const FINISH_SECONDS_MAX = 259_200;
+const NAME_PATTERN = /^[\p{L}\p{M}][\p{L}\p{M} '’.-]*$/u;
+const PHONE_PATTERN = /^\+?[0-9 ()-]{6,20}$/;
+
+const validName = (v: string): boolean => v.length >= 1 && v.length <= 100 && NAME_PATTERN.test(v);
+const validPhone = (v: string): boolean => PHONE_PATTERN.test(v) && v.replace(/\D/g, '').length >= 6;
+/** A real calendar date, YYYY-MM-DD, not before 1900. */
+const validDate = (v: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00.000Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v && v >= '1900-01-01';
+};
+
+/** Hours and minutes typed by a runner to seconds for the API. Returns null for an empty or out-of-range entry. */
+export function finishTimeToSeconds(hours: string, minutes: string): number | null {
+  if (hours.trim() === '' && minutes.trim() === '') return null;
+  if (!/^\d{1,2}$/.test(hours.trim() || '0') || !/^\d{1,2}$/.test(minutes.trim() || '0')) return null;
+  const h = Number(hours.trim() || '0');
+  const m = Number(minutes.trim() || '0');
+  if (m > 59) return null;
+  const seconds = h * 3600 + m * 60;
+  return seconds >= FINISH_SECONDS_MIN && seconds <= FINISH_SECONDS_MAX ? seconds : null;
+}
+
+/** Seconds to the hours and minutes a form shows. */
+export function secondsToFinishTime(seconds: number): { hours: string; minutes: string } {
+  return { hours: String(Math.floor(seconds / 3600)), minutes: String(Math.round((seconds % 3600) / 60) % 60) };
+}
 
 const blank = (v: string): string | undefined => (v.trim() === '' ? undefined : v.trim());
 
@@ -44,23 +75,21 @@ export function toDetailsBody(form: DetailsForm, runner: boolean): FormResult {
   const errors: Partial<Record<DetailsField, string>> = {};
   const seconds = runner ? finishTimeToSeconds(form.finishHours, form.finishMinutes) : null;
   if (runner && (form.finishHours.trim() !== '' || form.finishMinutes.trim() !== '') && seconds === null) errors.estimatedFinish = 'estimatedFinish';
-  const candidate = {
+  const candidate: TravellerDetailsInput = {
     givenName: form.givenName.trim(), familyName: form.familyName.trim(),
     ...(runner && blank(form.dateOfBirth) ? { dateOfBirth: form.dateOfBirth.trim() } : {}),
     ...(blank(form.emergencyContactName) ? { emergencyContactName: form.emergencyContactName.trim() } : {}),
     ...(blank(form.emergencyContactPhone) ? { emergencyContactPhone: form.emergencyContactPhone.trim() } : {}),
     ...(seconds !== null ? { estimatedFinishSeconds: seconds } : {}),
   };
-  const parsed = travellerDetailsSchema.safeParse(candidate);
-  if (!parsed.success) {
-    for (const issue of parsed.error.issues) {
-      const field = FIELD_OF_KEY[String(issue.path[0] ?? '')];
-      if (field) errors[field] ??= field;
-    }
-    // Both emergency fields or neither: the refinement has no field of its own, so it points at the phone.
-    if (Object.keys(errors).length === 0) errors.emergencyContactPhone = 'emergencyContactPhone';
-  }
-  return Object.keys(errors).length > 0 || !parsed.success ? { ok: false, errors } : { ok: true, body: parsed.data };
+  // The same checks as the schema, in its key order; the pair rule has no field of its own, so it points at the phone.
+  if (!validName(candidate.givenName)) errors.givenName ??= 'givenName';
+  if (!validName(candidate.familyName)) errors.familyName ??= 'familyName';
+  if (candidate.dateOfBirth != null && !validDate(candidate.dateOfBirth)) errors.dateOfBirth ??= 'dateOfBirth';
+  if (candidate.emergencyContactName != null && !validName(candidate.emergencyContactName)) errors.emergencyContactName ??= 'emergencyContactName';
+  if (candidate.emergencyContactPhone != null && !validPhone(candidate.emergencyContactPhone)) errors.emergencyContactPhone ??= 'emergencyContactPhone';
+  if ((candidate.emergencyContactName == null) !== (candidate.emergencyContactPhone == null)) errors.emergencyContactPhone ??= 'emergencyContactPhone';
+  return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, body: candidate };
 }
 
 /** Message key (under account.travellers.errors) for an answer of the save and remove routes. */

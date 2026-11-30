@@ -166,3 +166,10 @@ export function formatMoney(minor: string, currency: string, sign: '' | '-' = ''
   const text = new Intl.NumberFormat(currentLocale(), { style: 'currency', currency }).format(decimal as Intl.StringNumericLiteral);
   return negative && /[1-9]/.test(digits) ? `-${text}` : text;
 }
+
+/** Basis points as the text a person edits: 2500 to "25", 1250 to "12.5". */
+export function bpsToText(bps: number): string {
+  const s = String(bps).padStart(3, '0');
+  const frac = s.slice(-2).replace(/0+$/, '');
+  return frac === '' ? s.slice(0, -2) : `${s.slice(0, -2)}.${frac}`;
+}

@@ -1,4 +1,5 @@
 import { MAX_FIXED_PER_PERSON_MINOR, MAX_LINE_MINOR, MAX_QUOTE_TRAVELLERS, PARTICIPATION_TYPES } from '@mt/shared';
+import { bpsToText } from './builder';
 import { minorToDollars, wholeNumber } from './catalogue-panel';
 import { isoToLocal, localToIso, resolveOffset, sameInstant, type Offset } from './panel-time';
 
@@ -53,12 +54,8 @@ export function parsePercent(input: string, maxBps: number): number | null {
   return bps >= 1 && bps <= maxBps ? bps : null;
 }
 
-/** Basis points as the text a person edits: 2500 to "25", 1250 to "12.5". */
-export function bpsToText(bps: number): string {
-  const s = String(bps).padStart(3, '0');
-  const frac = s.slice(-2).replace(/0+$/, '');
-  return frac === '' ? s.slice(0, -2) : `${s.slice(0, -2)}.${frac}`;
-}
+// Task 11.4: bpsToText lives in builder.ts (customer pages use it too); this module imports the shared package's values, which customer pages must not.
+export { bpsToText };
 
 // ---- The rate editor ----
 

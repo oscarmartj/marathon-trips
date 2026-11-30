@@ -1,8 +1,7 @@
 // Cancellation policies on the web (task 6.4, plan docs/plans/6.4-cancellation-policies.md). Everything shown comes from
 // the API: the tiers as configured and, for a booking, the penalty and refund it worked out. Nothing here computes money.
 import type { CancellationPolicyPublicView, CancellationTierView } from '@mt/shared';
-import { formatMoney } from './builder';
-import { bpsToText } from './pricing-panel';
+import { bpsToText, formatMoney } from './builder';
 
 export type PolicyRef = { id: string; digest: string } | null;
 
