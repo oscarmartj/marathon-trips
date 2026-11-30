@@ -59,13 +59,15 @@ services:
 
   web:
     # WEB_ORIGIN at build time (static pages bake canonical and Open Graph addresses) and at run time.
-    build: { context: .., dockerfile: docker/Dockerfile, target: web, args: { WEB_ORIGIN: "${WEB_ORIGIN:?set the public https:// address}" } }
+    build: { context: .., dockerfile: docker/Dockerfile, target: web, args: { WEB_ORIGIN: "${WEB_ORIGIN:?set the public https:// address}", ENABLED_LOCALES: "${ENABLED_LOCALES:-en-AU}" } }
     restart: unless-stopped
     depends_on:
       api: { condition: service_healthy }
     environment:
       API_BASE_URL: http://api:4000
       WEB_ORIGIN: ${WEB_ORIGIN:?set the public https:// address}
+      # Languages served; en-AU only until the native-speaker review of es-ES is done. Also a build arg: rebuild the web image to change it.
+      ENABLED_LOCALES: "${ENABLED_LOCALES:-en-AU}"
       # Caddy is one proxy in front of the web app and sets X-Forwarded-For to the client address: one hop.
       WEB_TRUSTED_PROXY_HOPS: "1"
     # No "ports": only Caddy reaches the web app.
