@@ -1,8 +1,52 @@
 // Changes to a booking after its deposit (task 6.3). The browser only describes the new configuration: which places stay,
 // which are new, nights and extras. It never computes or sends a price; totals, the difference and what is owed are the
 // API's preview, shown as sent.
-import { customerAmendmentPreviewSchema, staffAmendmentPreviewSchema } from '@mt/shared';
+//
+// Task 11.4: the two request bodies are checked here by hand (the same rules as the shared package's strict schemas), because
+// importing the schemas would put the validation library in the browser bundle of every customer page that links here.
+// amendments.test.ts compares both checks with the schemas.
 import type { CustomerAmendmentPreview, StaffAmendmentPreview } from '@mt/shared';
+
+// Limits mirrored from @mt/shared (schemas/amendments.ts, schemas/pricing.ts and schemas/catalogue.ts); amendments.test.ts compares them.
+const MAX_ROOMS = 20;
+const MAX_TRAVELLERS = 4 * MAX_ROOMS;
+const MAX_EXTRAS = 50;
+const MAX_QUANTITY = 100;
+const REASONS: readonly string[] = ['customer_request', 'correction', 'supplier_change', 'other'];
+const PARTICIPATIONS: readonly string[] = ['runner_with_entry', 'runner_own_entry', 'supporter'];
+const UUID = /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/;
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** An object with these keys and no others (the strict schemas refuse any other key, even one set to undefined). */
+const exactly = (o: Obj, keys: readonly string[]): boolean => Object.keys(o).every((k) => keys.includes(k));
+const int = (v: unknown, min: number, max: number): boolean => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+const uuid = (v: unknown): boolean => typeof v === 'string' && UUID.test(v);
+const list = (v: unknown, min: number, max: number, each: (x: unknown) => boolean): boolean => Array.isArray(v) && v.length >= min && v.length <= max && v.every(each);
+const absent = (v: unknown): boolean => v === undefined;
+
+const keptTraveller = (v: unknown): boolean => isObj(v) && exactly(v, ['keepSlot']) && int(v.keepSlot, 1, 80);
+const newTraveller = (v: unknown): boolean =>
+  isObj(v) && exactly(v, ['participationType', 'raceDistanceId', 'replacesSlot']) && typeof v.participationType === 'string' && PARTICIPATIONS.includes(v.participationType) &&
+  (absent(v.raceDistanceId) || uuid(v.raceDistanceId)) && (absent(v.replacesSlot) || int(v.replacesSlot, 1, 80));
+
+/** Whether a value is a staff change request: the same rules as the shared strict schema (choices only, no amount). */
+export function isStaffBody(v: unknown): v is StaffAmendmentPreview {
+  return isObj(v) && exactly(v, ['expectedSnapshotVersion', 'rooms', 'extraNightsBefore', 'extraNightsAfter', 'extras', 'reasonCode']) &&
+    int(v.expectedSnapshotVersion, 1, 1000) && int(v.extraNightsBefore, 0, 30) && int(v.extraNightsAfter, 0, 30) &&
+    typeof v.reasonCode === 'string' && REASONS.includes(v.reasonCode) &&
+    list(v.rooms, 1, MAX_ROOMS, (r) => isObj(r) && exactly(r, ['roomOptionId', 'travellers']) && uuid(r.roomOptionId) && list(r.travellers, 1, 4, (x) => keptTraveller(x) || newTraveller(x))) &&
+    list(v.extras, 0, MAX_EXTRAS, (e) => isObj(e) && exactly(e, ['extraId', 'travellerSlots', 'quantity']) && uuid(e.extraId) &&
+      (absent(e.travellerSlots) || list(e.travellerSlots, 0, MAX_TRAVELLERS, (n) => int(n, 1, MAX_TRAVELLERS))) && (absent(e.quantity) || int(e.quantity, 1, MAX_QUANTITY)));
+}
+
+/** Whether a value is a customer change request: nights and extras only, the same rules as the shared strict schema. */
+export function isCustomerBody(v: unknown): v is CustomerAmendmentPreview {
+  return isObj(v) && exactly(v, ['expectedSnapshotVersion', 'extraNightsBefore', 'extraNightsAfter', 'extras']) &&
+    int(v.expectedSnapshotVersion, 1, 1000) && int(v.extraNightsBefore, 0, 30) && int(v.extraNightsAfter, 0, 30) &&
+    list(v.extras, 0, MAX_EXTRAS, (e) => isObj(e) && exactly(e, ['extraId', 'travellerSlots', 'quantity']) && uuid(e.extraId) &&
+      (absent(e.travellerSlots) || list(e.travellerSlots, 0, MAX_TRAVELLERS, (n) => int(n, 1, 80))) && (absent(e.quantity) || int(e.quantity, 1, MAX_QUANTITY)));
+}
 
 export type Participation = 'runner_with_entry' | 'runner_own_entry' | 'supporter';
 
@@ -57,7 +101,7 @@ export function formFrom(conf: ConfigurationView, version: number, perPersonExtr
 
 /**
  * The staff request body: positions for per-person extras are the travellers' order in the new rooms (as in a quote).
- * Checked against the shared strict schema, so it can never carry an amount.
+ * Checked by hand against the same rules as the shared strict schema, so it can never carry an amount.
  */
 export function staffBody(form: StaffForm): StaffAmendmentPreview {
   const position = new Map<string, number>();
@@ -70,7 +114,7 @@ export function staffBody(form: StaffForm): StaffAmendmentPreview {
     }),
     ...Object.entries(form.perBooking).filter(([, q]) => q > 0).map(([extraId, quantity]) => ({ extraId, quantity })),
   ];
-  return staffAmendmentPreviewSchema.parse({
+  const body = {
     expectedSnapshotVersion: form.expectedSnapshotVersion,
     rooms: form.rooms.filter((r) => r.travellers.length > 0).map((r) => ({
       roomOptionId: r.roomOptionId,
@@ -84,12 +128,14 @@ export function staffBody(form: StaffForm): StaffAmendmentPreview {
     extraNightsAfter: form.extraNightsAfter,
     extras,
     reasonCode: form.reasonCode,
-  });
+  };
+  if (!isStaffBody(body)) throw new Error('Not a valid change request');
+  return body;
 }
 
 /** The customer's request body: nights and the optional extras they want, with the booking's place numbers. */
 export function customerBody(input: { version: number; extraNightsBefore: number; extraNightsAfter: number; perPerson: Record<string, number[]>; perBooking: Record<string, number> }): CustomerAmendmentPreview {
-  return customerAmendmentPreviewSchema.parse({
+  const body = {
     expectedSnapshotVersion: input.version,
     extraNightsBefore: input.extraNightsBefore,
     extraNightsAfter: input.extraNightsAfter,
@@ -97,7 +143,9 @@ export function customerBody(input: { version: number; extraNightsBefore: number
       ...Object.entries(input.perPerson).filter(([, s]) => s.length > 0).map(([extraId, s]) => ({ extraId, travellerSlots: [...s].sort((a, b) => a - b) })),
       ...Object.entries(input.perBooking).filter(([, q]) => q > 0).map(([extraId, quantity]) => ({ extraId, quantity })),
     ],
-  });
+  };
+  if (!isCustomerBody(body)) throw new Error('Not a valid change request');
+  return body;
 }
 
 /** What the API answers to a preview (amounts as strings of digits, signed where they can be negative). */
