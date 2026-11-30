@@ -92,7 +92,7 @@ describe('append-only tables (plan 4.9)', () => {
     // The owner has the privileges but the trigger refuses.
     expect(await failure(() => owner.query(`UPDATE audit_logs SET action = 'x' WHERE id = $1`, [logId]))).toMatch(/append-only/);
     expect(await failure(() => owner.query(`DELETE FROM audit_logs WHERE id = $1`, [logId]))).toMatch(/append-only/);
-    expect(await failure(() => owner.query(`TRUNCATE audit_logs, audit_pii_values`))).toMatch(/append-only/);
+    expect(await failure(() => owner.query(`TRUNCATE audit_logs, audit_pii_values, organiser_export_places`))).toMatch(/append-only/);
     // mt_privacy neither.
     expect(await asPrivacy((c) => failure(() => c.query(`DELETE FROM audit_logs WHERE id = $1`, [logId])))).toMatch(/permission denied|append-only/);
     expect(await asPrivacy((c) => failure(() => c.query(`UPDATE audit_logs SET action = 'x' WHERE id = $1`, [logId])))).toMatch(/permission denied|append-only/);
