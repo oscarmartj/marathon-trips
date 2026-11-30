@@ -1,6 +1,7 @@
 // Organiser exports (task 7.2, plan docs/plans/7.2-organiser-exports.md, section 3): access, leakage between races,
 // validation before export, erased travellers, the response and the audit entry.
 import { readdirSync, existsSync } from 'node:fs';
+import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookingStatus } from '@mt/shared';
 import { ExportCheckRateLimitGuard, ExportFileRateLimitGuard } from '../../../src/modules/organiser-exports/rate-limit.guard';
@@ -578,6 +579,14 @@ describe('11.3: the audit row of a large export stays small and still says who w
     await expect(t.prisma.organiserExportPlace.deleteMany({ where: { auditLogId: id } })).rejects.toThrow();
     await expect(t.prisma.$executeRawUnsafe('TRUNCATE "organiser_export_places"')).rejects.toThrow();
     expect(await t.prisma.organiserExportPlace.count({ where: { auditLogId: id } })).toBe(1);
+    // The API role fails on privilege; the owner has the privileges, so it is the trigger that refuses (every role, plan 4.9).
+    const ownerPool = new Pool({ connectionString: process.env.MIGRATION_DATABASE_URL });
+    try {
+      await expect(ownerPool.query('UPDATE organiser_export_places SET slot = 3 WHERE "auditLogId" = $1', [id])).rejects.toThrow(/append-only/);
+      await expect(ownerPool.query('DELETE FROM organiser_export_places WHERE "auditLogId" = $1', [id])).rejects.toThrow(/append-only/);
+      await expect(ownerPool.query('TRUNCATE organiser_export_places')).rejects.toThrow(/append-only/);
+    } finally { await ownerPool.end(); }
+    expect(await t.prisma.organiserExportPlace.count({ where: { auditLogId: id } })).toBe(1);
   });
 
   it('no audit row and no places when the export is refused: nothing is written for a file that was not made', async () => {
@@ -594,7 +603,7 @@ describe('11.3: the audit row of a large export stays small and still says who w
     const svc = t.app.get(OrganiserExportService);
     override.rows = (loaded) => ({ ...loaded, rows: [...loaded.rows, ...loaded.rows] }); // the same place twice: the unique key rejects it
     try {
-      await expect(svc.generate({ type: 'staff', id: owner.staff.id }, body(e) as never)).rejects.toThrow();
+      await expect(svc.generate({ type: 'staff', id: owner.staff.id }, body(e) as never)).rejects.toMatchObject({ code: 'P2002' });
     } finally { override.rows = null; }
     expect(await audits(e.edition.id)).toHaveLength(0);
   });

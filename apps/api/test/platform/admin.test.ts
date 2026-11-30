@@ -384,7 +384,7 @@ describe('11.3: the history route pages by cursor', () => {
     expect(p.nextCursor).toBeTruthy();
     expect((await page(reader, q(id, `&limit=3&cursor=${p.nextCursor}`))).items.map((r) => r.changes.n.after)).toEqual([3, 2, 1]);
     expect((await page(reader, q(id, '&limit=50'))).items).toHaveLength(7);
-    for (const bad of ['&limit=51', '&limit=0', '&limit=-1', '&limit=abc', '&limit=2.5', '&limit=1000', '&cursor=not%20a%20cursor', `&cursor=${Buffer.from('nope').toString('base64url')}`, `&cursor=${Buffer.from(`2020-01-01T00:00:00.000Z|${'z'.repeat(36)}`).toString('base64url')}`]) {
+    for (const bad of ['&limit=51', '&limit=0', '&limit=-1', '&limit=abc', '&limit=2.5', '&limit=1000', '&cursor=not%20a%20cursor', `&cursor=${Buffer.from('nope').toString('base64url')}`, `&cursor=${Buffer.from(`2020-01-01T00:00:00.000Z|${'z'.repeat(36)}`).toString('base64url')}`, `&cursor=${Buffer.from(`2020-01-01T00:00:00.000Z|${'-'.repeat(36)}`).toString('base64url')}`, `&cursor=${Buffer.from(`2020-01-01T00:00:00.000Z|${'a'.repeat(36)}`).toString('base64url')}`]) {
       const res = await reader.get(q(id, bad));
       expect([bad, res.status]).toEqual([bad, 422]);
     }

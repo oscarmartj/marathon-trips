@@ -1,32 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { AUDIT_PAGE_MAX } from '@mt/shared';
+import { AUDIT_PAGE_MAX, type AuditHistoryPage } from '@mt/shared';
 import { unprocessable } from '../http/api-error';
 import { PrismaService } from '../database/prisma.service';
 
 /** A page stops growing at about this many bytes of JSON (task 11.3): fifty rows of rows from before 11.3 can be large. */
 export const AUDIT_PAGE_BYTE_BUDGET = 1_048_576;
 
-export interface AuditHistoryRow {
-  id: string;
-  occurredAt: string;
-  actorType: string;
-  actorId: string | null;
-  action: string;
-  changes: unknown;
-}
-
-export interface AuditHistoryPage {
-  items: AuditHistoryRow[];
-  /** Pass it back as `cursor` for the next page; null on the last page. */
-  nextCursor: string | null;
-}
+export type { AuditHistoryPage } from '@mt/shared';
 
 const encodeCursor = (at: string, id: string): string => Buffer.from(`${at}|${id}`, 'utf8').toString('base64url');
 
 function decodeCursor(cursor: string): { at: Date; id: string } {
   const [at, id, ...rest] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
   const date = at ? new Date(at) : null;
-  if (rest.length > 0 || !date || Number.isNaN(date.getTime()) || date.toISOString() !== at || !id || !/^[0-9a-f-]{36}$/i.test(id)) {
+  if (rest.length > 0 || !date || Number.isNaN(date.getTime()) || date.toISOString() !== at || !id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
     throw unprocessable('invalid_cursor', 'The cursor is not valid');
   }
   return { at: date, id };
@@ -53,7 +40,7 @@ export class AuditReadService {
       take: limit + 1,
       select: { id: true, occurredAt: true, actorType: true, actorId: true, action: true, changes: true },
     });
-    const items: AuditHistoryRow[] = [];
+    const items: AuditHistoryPage['items'] = [];
     let bytes = 0;
     let more = rows.length > limit;
     for (const r of rows.slice(0, limit)) {

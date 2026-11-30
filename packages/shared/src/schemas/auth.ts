@@ -51,6 +51,12 @@ export const auditQuerySchema = z.strictObject({
   cursor: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/).optional(),
 });
 
+/** One page of `GET /admin/audit` (task 11.3). `nextCursor` is null on the last page. */
+export interface AuditHistoryPage {
+  items: Array<{ id: string; occurredAt: string; actorType: string; actorId: string | null; action: string; changes: unknown }>;
+  nextCursor: string | null;
+}
+
 export type StaffSignIn = z.infer<typeof staffSignInSchema>;
 
 // ---- Task 10.3: what the security and session routes answer (the web shows these; it never works anything out). ----

@@ -60,7 +60,7 @@ export class AutomationEngine {
   /** Test seam: called before each action runs (index), inside the run's transaction (after every lock is taken). */
   beforeAction: ((index: number, tx: Tx) => Promise<void> | void) | null = null;
   /** Test seam (task 11.3): called with how many older pending runs the hourly-cap check read for one run. */
-  onOlderRead: ((rows: number) => void) | null = null;
+  onOlderRead: ((rows: number, tx: Tx) => Promise<void> | void) | null = null;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -336,18 +336,25 @@ export class AutomationEngine {
         AND (COALESCE(o."eventOccurredAt", o."scheduledFor", o."startedAt"), o.id) < (${orderKey}::timestamptz, ${runId}::uuid)`;
     if (conditions.length === 0) {
       const [row] = await tx.$queryRaw<Array<{ n: number }>>(Prisma.sql`SELECT count(*)::int AS n FROM (SELECT 1 ${older} LIMIT ${needed}) x`);
-      this.onOlderRead?.(row?.n ?? 0);
+      await this.onOlderRead?.(row?.n ?? 0, tx);
       return row?.n ?? 0;
     }
+    // Keyset paging (oldest first), not OFFSET: runs of this rule leave `pending` between rounds (conditions not met,
+    // rule changed, stale...), and an OFFSET would then skip older runs that do act and break "oldest first".
+    const orderOf = Prisma.sql`COALESCE(o."eventOccurredAt", o."scheduledFor", o."startedAt")`;
     let acting = 0;
-    for (let offset = 0; acting < needed; offset += OLDER_BATCH) {
-      const batch = await tx.$queryRaw<Array<{ facts: unknown }>>(Prisma.sql`SELECT o.facts ${older} ORDER BY COALESCE(o."eventOccurredAt", o."scheduledFor", o."startedAt"), o.id LIMIT ${OLDER_BATCH} OFFSET ${offset}`);
-      this.onOlderRead?.(batch.length);
+    let last: { k: Date; id: string } | null = null;
+    while (acting < needed) {
+      const after = last ? Prisma.sql`AND (${orderOf}, o.id) > (${last.k}::timestamptz, ${last.id}::uuid)` : Prisma.empty;
+      const batch: Array<{ facts: unknown; k: Date; id: string }> = await tx.$queryRaw(Prisma.sql`SELECT o.facts, ${orderOf} AS k, o.id ${older} ${after} ORDER BY ${orderOf}, o.id LIMIT ${OLDER_BATCH}`);
+      await this.onOlderRead?.(batch.length, tx);
       for (const o of batch) {
         const f = automationFactsSchema.safeParse(o.facts ?? {});
         if (!f.success || evaluateConditions(conditions, f.data).every(Boolean)) acting += 1;
       }
-      if (batch.length < OLDER_BATCH) break;
+      const tail = batch[batch.length - 1];
+      if (batch.length < OLDER_BATCH || !tail) break;
+      last = { k: tail.k, id: tail.id };
     }
     return acting;
   }
