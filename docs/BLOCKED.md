@@ -2,7 +2,7 @@
 
 Lo que no se puede terminar sin Oscar o sin un tercero. No detiene el resto del trabajo. Lo actualiza el hilo de cierre de cada fase a partir de `docs/done/`.
 
-Actualizado en el cierre de la fase 10 (2026-11-29); lo de las fases 4, 6, 8 y 9 sigue vigente salvo lo marcado como cerrado. Las filas nuevas de la fase 10 van al final. Dinero retomado por decisión de Oscar el 2026-11-19: 3.3, 3.4, fase 4, 6.2, 6.4, 6.6 y fase 9 se arrancan contra el simulador, sin modo real ni claves reales.
+Actualizado en el cierre de la fase 10 (2026-11-29); lo de las fases 4, 6, 8 y 9 sigue vigente salvo lo marcado como cerrado. Las filas nuevas de la fase 10 van al final. Dinero retomado por decisión de Oscar el 2026-11-19: 3.3, 3.4, fase 4, 6.2, 6.4, 6.6 y fase 9 se arrancan contra el simulador, sin modo real ni claves reales. Dinero retomado por decisión de Oscar el 2026-11-19: 3.3, 3.4, fase 4, 6.2, 6.4, 6.6 y fase 9 se arrancan contra el simulador, sin modo real ni claves reales.
 
 | Qué falta | Quién lo desbloquea | Qué se hizo mientras tanto | Tarea |
 |---|---|---|---|
