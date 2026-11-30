@@ -13,6 +13,9 @@ RUN pnpm --filter @mt/shared build && pnpm --filter @mt/api exec prisma generate
 # WEB_ORIGIN is public (not a secret). Static pages bake canonical, Open Graph, hreflang and JSON-LD addresses at build
 # time, so the production build must receive it (build.args in deploy/docker-compose.prod.yml).
 ARG WEB_ORIGIN
+# ENABLED_LOCALES decides which languages the web build prerenders (apps/web/src/lib/locales.ts); the default is en-AU only.
+ARG ENABLED_LOCALES=en-AU
+ENV ENABLED_LOCALES=${ENABLED_LOCALES}
 RUN pnpm --filter @mt/api exec tsc -p tsconfig.build.json && pnpm --filter @mt/web build
 
 FROM base AS api

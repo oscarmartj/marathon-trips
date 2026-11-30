@@ -5,10 +5,11 @@ import { checkDeployConfig } from './check-deploy-config.mjs';
 
 const compose = readFileSync(new URL('../deploy/docker-compose.prod.yml', import.meta.url), 'utf8');
 const caddy = readFileSync(new URL('../deploy/Caddyfile', import.meta.url), 'utf8');
-const problems = (c, f = caddy) => checkDeployConfig(c, f).join('|');
+const dockerfile = readFileSync(new URL('../docker/Dockerfile', import.meta.url), 'utf8');
+const problems = (c, f = caddy, d = dockerfile) => checkDeployConfig(c, f, d).join('|');
 
 test('the shipped production configuration passes', () => {
-  assert.deepEqual(checkDeployConfig(compose, caddy), []);
+  assert.deepEqual(checkDeployConfig(compose, caddy, dockerfile), []);
 });
 
 test('publishing the API port fails', () => {
@@ -60,4 +61,17 @@ test('task 1.fix-1: WEB_ORIGIN must reach the web build and the web container, a
 
 test('Caddyfile without a request body limit fails (task 8.5)', () => {
   assert.match(problems(compose, caddy.replace(/request_body\s*\{[^}]*\}/, '')), /request_body max_size/);
+});
+
+test('task 11.1: ENABLED_LOCALES must reach the web build and container, default to en-AU and be declared in the Dockerfile', () => {
+  const buildArg = ', ENABLED_LOCALES: "${ENABLED_LOCALES:-en-AU}"';
+  const runEnv = '      ENABLED_LOCALES: "${ENABLED_LOCALES:-en-AU}"\n';
+  assert.ok(compose.includes(buildArg) && compose.includes(runEnv));
+  assert.match(problems(compose.replace(buildArg, '')), /build must pass ENABLED_LOCALES/);
+  assert.match(problems(compose.replace(runEnv, '')), /run time/);
+  assert.match(problems(compose.replace(buildArg, ', ENABLED_LOCALES: "${ENABLED_LOCALES:-en-AU,es-ES}"')), /must not default to es-ES/);
+  assert.match(problems(compose.replace(runEnv, '      ENABLED_LOCALES: "${ENABLED_LOCALES:-es-ES}"\n')), /must not default to es-ES/);
+  assert.match(problems(compose, caddy, dockerfile.replace(/^ARG ENABLED_LOCALES.*\n/m, '')), /ARG ENABLED_LOCALES/);
+  const late = dockerfile.replace(/^ARG ENABLED_LOCALES.*\n/m, '') + 'ARG ENABLED_LOCALES\n';
+  assert.match(problems(compose, caddy, late), /before the web build/);
 });
