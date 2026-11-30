@@ -1,2 +1,18 @@
-// Organiser exports (task 7.2, plan docs/plans/7.2-organiser-exports.md). No tables: formats are code and the audit log
-// holds the only record of a file. This file exists because every module folder has one schema file.
+// Organiser exports (task 7.2, plan docs/plans/7.2-organiser-exports.md; places table: task 11.3, plan docs/plans/11.3-volume-limits.md).
+// Formats are code and the audit log holds the record of a file. Who was in a file (booking reference and place) is one
+// row per place here, because 5000 runners in the audit row's JSON made it ~175 KB; the audit row keeps the count and a digest.
+
+/// @appendOnly
+model OrganiserExportPlace {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  auditLogId String   @db.Uuid
+  auditLog   AuditLog @relation(fields: [auditLogId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// @nopii booking reference (random), never a name
+  reference  String
+  /// @nopii traveller slot on the booking
+  slot       Int
+
+  @@unique([auditLogId, reference, slot])
+  @@index([reference])
+  @@map("organiser_export_places")
+}

@@ -41,7 +41,15 @@ export const setRolePermissionsSchema = z.strictObject({ permissionKeys: z.array
 export const setFlagSchema = z.strictObject({ enabled: z.boolean(), reason: reasonSchema });
 export const setSettingSchema = z.strictObject({ value: z.unknown(), version: z.number().int().min(0), reason: reasonSchema });
 
-export const auditQuerySchema = z.strictObject({ entityType: z.string().regex(/^[A-Za-z]{1,60}$/), entityId: z.uuid() });
+/** Most rows one page of the history route returns (task 11.3); asking for more is a 422, never a silent clamp. */
+export const AUDIT_PAGE_MAX = 50;
+export const auditQuerySchema = z.strictObject({
+  entityType: z.string().regex(/^[A-Za-z]{1,60}$/),
+  entityId: z.uuid(),
+  limit: z.coerce.number().int().min(1).max(AUDIT_PAGE_MAX).default(AUDIT_PAGE_MAX),
+  /** Opaque: the `nextCursor` of the previous page. */
+  cursor: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/).optional(),
+});
 
 export type StaffSignIn = z.infer<typeof staffSignInSchema>;
 

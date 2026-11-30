@@ -762,6 +762,12 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     nextValue: 'pii',
     updatedAt: 'pii'
   },
+  OrganiserExportPlace: {
+    id: 'nopii',
+    auditLogId: 'nopii',
+    reference: 'nopii',
+    slot: 'nopii'
+  },
   OutboundEmail: {
     id: 'nopii',
     to: 'pii',

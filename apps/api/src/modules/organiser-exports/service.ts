@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ExportIssue, OrganiserExportBody } from '@mt/shared';
 import type { Prisma } from '../../generated/prisma/client';
@@ -30,6 +31,20 @@ export interface CheckResult {
 export type GenerateResult =
   | { kind: 'file'; filename: string; body: string; rowCount: number; excluded: number }
   | { kind: 'issues'; issues: ExportIssue[] };
+
+export interface ExportPlace { reference: string; slot: number }
+
+/** Rows written to organiser_export_places in one statement. */
+const PLACES_CHUNK = 1000;
+
+/**
+ * Fingerprint of who was in a file (task 11.3): SHA-256 over `reference:slot` lines, sorted by reference then slot with
+ * a plain code-unit comparison (never the database collation), so it can be recomputed from the places table.
+ */
+export function placesDigest(places: readonly ExportPlace[]): string {
+  const lines = places.map((p) => `${p.reference}:${p.slot}`).sort();
+  return createHash('sha256').update(lines.join('\n')).digest('hex');
+}
 
 const today = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Brisbane', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
@@ -110,14 +125,40 @@ export class OrganiserExportService {
       if (loaded.rows.length === 0) throw unprocessable('no_runners', 'No runners are ready to export for this edition');
       if (issues.length > 0) return { kind: 'issues', issues } as const;
       const csv = renderCsv(format, loaded.rows.map((r) => r.runner));
-      await this.audit.record(tx, {
+      const places: ExportPlace[] = loaded.rows.map((r) => ({ reference: r.reference, slot: r.slot }));
+      const auditLogId = await this.audit.record(tx, {
         actor, action: 'exports.runnerData.generated', entityType: 'RaceEdition', entityId: ed.id,
         // Who was in the file, for a breach notice or a runner asking who got their data: the booking reference (random,
-        // @nopii) and the place, never a name or a value from the file (7.fix-3).
-        after: { formatId: format.id, raceDistanceId: body.raceDistanceId ?? null, rowCount: loaded.rows.length, places: loaded.rows.map((r) => ({ reference: r.reference, slot: r.slot })) },
-        fieldClasses: { formatId: 'nopii', raceDistanceId: 'nopii', rowCount: 'nopii', places: 'nopii' },
+        // @nopii) and the place, never a name or a value from the file (7.fix-3). The audit row holds the count and a
+        // digest of the list (task 11.3: 5000 runners were ~175 KB inline); the list itself is one row per place in
+        // organiser_export_places, written in this same transaction (no audit row, no file).
+        after: { formatId: format.id, raceDistanceId: body.raceDistanceId ?? null, rowCount: loaded.rows.length, placesDigest: placesDigest(places) },
+        fieldClasses: { formatId: 'nopii', raceDistanceId: 'nopii', rowCount: 'nopii', placesDigest: 'nopii' },
       });
+      for (let i = 0; i < places.length; i += PLACES_CHUNK) {
+        await tx.organiserExportPlace.createMany({ data: places.slice(i, i + PLACES_CHUNK).map((p) => ({ auditLogId, reference: p.reference, slot: p.slot })) });
+      }
       return { kind: 'file', filename: safeFilename(ed.raceSlug, ed.year, format.id, today()), body: csv, rowCount: loaded.rows.length, excluded: loaded.erased } as const;
     });
+  }
+
+  /**
+   * Who was in the file of an audit row: the places, sorted, and whether they still match the digest in the row (a
+   * breach notice relies on this). Null for an entry that is not an export; entries from before 11.3 hold their list
+   * inline in `changes.places`, which is read from there.
+   */
+  async placesOf(auditLogId: string): Promise<{ places: ExportPlace[]; rowCount: number; digestMatches: boolean } | null> {
+    const row = await this.prisma.auditLog.findFirst({ where: { id: auditLogId, action: 'exports.runnerData.generated' }, select: { changes: true } });
+    if (!row) return null;
+    const changes = row.changes as Record<string, { after?: unknown }>;
+    const rowCount = Number(changes.rowCount?.after ?? 0);
+    const inline = changes.places?.after;
+    const places: ExportPlace[] = Array.isArray(inline)
+      ? (inline as ExportPlace[])
+      : await this.prisma.organiserExportPlace.findMany({ where: { auditLogId }, select: { reference: true, slot: true } });
+    places.sort((a, b) => (a.reference === b.reference ? a.slot - b.slot : a.reference < b.reference ? -1 : 1));
+    // Entries from before 11.3 have no digest: their list is the row itself.
+    const digest = changes.placesDigest?.after;
+    return { places, rowCount, digestMatches: typeof digest === 'string' ? digest === placesDigest(places) && places.length === rowCount : places.length === rowCount };
   }
 }
