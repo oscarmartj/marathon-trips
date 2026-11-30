@@ -2,6 +2,21 @@
 
 Todo lo que en modo autónomo se decidió, se dejó sin verificar o necesita tus ojos. Lo actualiza el hilo de cierre de cada fase. Nada de esta lista detuvo el trabajo, pero **nada se abre al público ni cobra dinero real hasta haberla repasado.**
 
+## Prioridad al cerrar la fase 10 (2026-11-29)
+
+Fase 10 = respuestas de Oscar del 2026-11-29 convertidas en tareas (10.1 a 10.5 y `10.fix-1`), todas fusionadas en `main` con CI en verde; detalle en `docs/done/10.*.md` y `docs/done/10.close.md`. Por importancia:
+
+1. **Marca «Tabiso Run»:** comprobar disponibilidad del nombre y del dominio (ASIC, ABN Lookup, IP Australia, registro del dominio) antes de publicar nada (10.1).
+2. **Reserva inmediata (10.4):** nada es inmediato en producción hasta que una pasarela sea `verified` y declare `instantConfirmation`; entonces se activa por paquete (owner con step-up). Decidir reembolso automático del cobro tardío y correo «confirmed». Leer el informe del revisor de 10.4 (plan y código, «aprobar con cambios», todo aplicado).
+3. **2FA de cliente y sesiones (10.3):** aprobar el procedimiento de reinicio por consola (§7 del plan) y encender `auth.customer_two_factor` cuando quiera. S-13 queda parcial (el personal no cierra sesiones una a una). Probar con una aplicación de autenticación real (sin verificar).
+4. **Casilla `serviceMessageAck` (10.2):** confirmar que era la casilla del panel y no una del formulario de reserva.
+5. **es-ES (10.5):** revisión por hablante nativo (traducciones de Claude), `ENABLED_LOCALES=es-ES` para publicar y decidir si se traducen correos, recibos y PDF. Presupuesto de JavaScript (+14 kB comprimidos en el acceso de cliente) lo valida CI.
+6. **Resuelto:** S-14 y S-13 (parcial), casilla de aviso de servicio, regla «cancelled», `instantBooking` sin dueño, `stackable` y precio de modificaciones confirmados, e2e `customer-area` intermitente (10.fix-1; causa `getByText('Ada')` contra «sbaDates»).
+7. **Pruebas hechas deterministas por 10.4:** `reminders.test.ts`, `events.test.ts` y `api-keys.test.ts` dependían del estado compartido de la base; mismas aserciones.
+8. **Proceso:** 10.2 y 10.5 sin revisor (riesgo medio); 10.4 y 10.3 con revisor Opus. e2e de 10.3 y 10.5 solo vistas en CI. `test/ops/backup.test.ts` pide superusuario de PostgreSQL (hueco de entorno).
+
+Lo anterior (sandbox, contable, permisos owner, servidor, repositorio público) sigue vigente en la sección siguiente.
+
 ## Orden de importancia (cierre final, 2026-11-26)
 
 Estado: fases 0 a 9 en `main`, incluida `9.fix-1` (#89). **Ninguna pasarela es `verified`**: eWAY, Airwallex, Stripe pay later (Afterpay, Klarna, Zip), Stripe, PayPal y Pin son `experimental` contra falsos, y todo lo de eWAY, Airwallex, Stripe BNPL, Afterpay, Klarna y Zip está SIN VERIFICAR contra documentación o sandbox real. Orden: lo que bloquea salir a producción primero.
@@ -12,7 +27,7 @@ Estado: fases 0 a 9 en `main`, incluida `9.fix-1` (#89). **Ninguna pasarela es `
 - [ ] **Peticiones por escrito a proveedores** antes de activar nada: Airwallex (viajes es actividad restringida); Stripe y Afterpay (Afterpay prohíbe "Pre-orders" y el MCC 5962; comisiones del 4,99 % al 11 % sin poder repercutirlas; reembolsos a 120 y 180 días); eWAY (viajes, SAQ, recibos); Pin; Stripe y PayPal (viajes prepagados, sole trader con ABN).
 - [ ] **Preguntas al contable:** GST (principal o agente, caja o devengo, Div 99, tax invoices en otra moneda, ajustes), cuenta fiduciaria y normas estatales, y el cambio D7 de 6.2 en "dinero a apartar". `gstRegistered: true` da error hasta validarlo.
 - [ ] **Permisos solo owner** por asignar en el panel de roles (lista completa en `docs/BLOCKED.md`; la fase 9 no añade permisos).
-- [ ] **Decisiones de copy y producto:** sustituir las páginas legales provisionales y publicar `terms` (sin ella no se inicia ningún pago); `copy.test.ts` y "cancelled"; avisos de servicio (`serviceMessageAck`); S-13, S-14 y S-24; `ENABLED_LOCALES` para `es-ES`.
+- [ ] **Decisiones de copy y producto:** sustituir las páginas legales provisionales y publicar `terms` (sin ella no se inicia ningún pago); ~~`copy.test.ts` y "cancelled"~~ (resuelto, 10.1); ~~avisos de servicio (`serviceMessageAck`)~~ (casilla hecha, 10.2; confirmar); ~~S-13, S-14~~ (hechos, 10.3; queda S-24); `ENABLED_LOCALES` para `es-ES` tras revisión nativa (10.5).
 - [ ] **Servidor:** seguir `docs/deploy/guide.md` en un entorno de pruebas, S-04 (IP real tras Caddy), copia externa con `rclone`, AWS, dominio y SMTP; repetir `verify-restore.sh`.
 - [ ] **Repositorio público:** revisar el historial por datos sensibles y decidir si vuelve a privado.
 - [ ] Leer los informes del revisor de pagos, libro y precios; comprobar a mano tres casos del motor de precios; cumplir los 8 hallazgos vinculantes del plan 0.1 (`docs/BLOCKED.md`).
@@ -67,12 +82,12 @@ Todo lo abierto, por importancia: seguridad y legal, luego corrección y por úl
 
 1. **Repositorio público** desde el 2026-11-19 (para que Actions volviera a correr tras un bloqueo de facturación). Revisar el historial por claves, correos o datos personales en `docs/`, fixtures y `deploy/`, y decidir si vuelve a privado. Fuente: `docs/decisions.md`; 8.5 no halló secretos en `git log --all -p`.
 2. **IP real tras Caddy (S-04):** el paso de Docker de la guía es obligatorio antes de abrir; comprobarlo con dos conexiones y el monitor (`clientIp.privateAddressRequests` en 0). Si no, el límite por IP cuenta todo el sitio junto. Fuente: `docs/done/8.5.md`, `docs/BLOCKED.md`.
-3. **S-13 (pantalla de sesiones) y S-14 (segundo factor para clientes)** abiertos: decisión de producto de Oscar. Fuente: `docs/security/asvs-review.md`.
+3. ~~**S-13 (pantalla de sesiones) y S-14 (segundo factor para clientes)** abiertos~~: resueltos por 10.3 (S-13 parcial). Fuente: `docs/security/asvs-review.md`.
 4. **Publicar la página `terms`** antes de ningún pago: sin ella 3.5 se niega a iniciar pagos (`terms_unavailable`). Fuente: `docs/done/3.5.md`.
 5. **Páginas legales provisionales:** sustituirlas y quitar el aviso de revisión pendiente. Fuente: `docs/done/8.1.md`.
 6. **Asignar los permisos nuevos** (hoy solo owner; ninguno es alcance de clave de API, varios piden step-up): lista completa en `docs/BLOCKED.md`, incluidos los de 7.x y 8.x. Fuente: `docs/done/7.close.md`, `docs/done/8.4.md`.
 7. **Consentimiento de avisos (7.fix-2):** un aviso sin acuse exige consentimiento `marketing_email.v2`; quien dio el v1 debe retirarlo y volver a darlo para recibirlos (no hay datos reales aún). Fuente: `docs/done/7.fix-2.md`.
-8. **Casilla de `serviceMessageAck` en el panel: no existe**, así que todos los avisos al cliente salen como marketing. Decidir si se quiere avisos de servicio. Fuente: `docs/done/7.fix-2.md`.
+8. ~~**Casilla de `serviceMessageAck` en el panel: no existe**~~ (resuelta por 10.2), así que todos los avisos al cliente salen como marketing. Decidir si se quiere avisos de servicio. Fuente: `docs/done/7.fix-2.md`.
 9. **Datos personales:** riesgo residual aceptado en la fase 0; 5.5 ya borra, pero restaurar una copia antigua resucita a los clientes borrados (`privacy:erasures-reapply`) y `?audience=full` lleva notas del personal. Fuente: `docs/done/5.5.md`.
 10. **Pendientes de 8.5:** ZAP y SSL Labs contra el entorno de pruebas, `includeSubDomains` en HSTS (S-24), y para 9.x S-19 y ampliar la CSP y `Permissions-Policy: payment`. Fuente: `docs/done/8.5.md`.
 11. **Antes de dinero real:** lista de arriba (3.3, 3.4, 4.x, 6.2, 6.4, 6.6 y 9.x están hechas contra simuladores y falsos; dinero retomado el 2026-11-19).
@@ -82,8 +97,8 @@ Todo lo abierto, por importancia: seguridad y legal, luego corrección y por úl
 12. **Prueba inestable `pending_collections_skip_paid_lines`** (y `payments/flow.test.ts` «drive against expiry»): fallan por datos acumulados o carreras ajenas y pasan al repetir. Aislarlas con su propio estado. Fuente: `docs/done/7.fix-2.md`.
 13. **Consulta de atrasos de automatizaciones O(n^2)** con una cola grande; vale con el volumen actual. Fuente: `docs/done/7.fix-2.md`.
 14. **Base de precio de 6.3 con las reglas actuales:** una regla posterior se aplica en silencio a lo añadido; confirmar o exigir congelar la base. Fuente: `docs/done/6.3.md`.
-15. **`stackable` por defecto `false`** en reglas y códigos: confirmar o cambiar. Fuente: `docs/done/2.2.md`.
-16. **`instantBooking`** es una función del brief sin dueño (2.4, 3.1, 3.2, 3.5, 5.1): decidir si se crea una tarea de riesgo alto. Fuente: `docs/done/5.close.md`.
+15. ~~**`stackable` por defecto `false`**~~ (confirmado el 2026-11-29) en reglas y códigos: confirmar o cambiar. Fuente: `docs/done/2.2.md`.
+16. ~~**`instantBooking`** es una función del brief sin dueño~~ (resuelta por 10.4) (2.4, 3.1, 3.2, 3.5, 5.1): decidir si se crea una tarea de riesgo alto. Fuente: `docs/done/5.close.md`.
 17. **Límites conocidos:** 5.5 (copias antiguas, `audience=full`, archivados sin usuario), 5.6 (desfase consumido con pago en curso, sin recordatorios de vencidos, sin pantalla de desfases), 6.3 (recordatorio `failed` si llega un cambio, crédito manual), 6.5 (solo al liberarse plazas, «el primero al que le cabe», sin prueba del reintento por interbloqueo) y 7.2 (dos formatos de ejemplo, sin pantalla). Fuente: `docs/done/5.5.md`, `5.6.md`, `6.3.md`, `6.5.md`, `7.2.md`.
 18. **Informes (7.fix-1):** índice sobre `bookings."requestedAt"` aplazado (pide migración); el fallo de un informe no deja ejecución. Fuente: `docs/done/7.fix-1.md`.
 19. **CI:** `ci.yml` fijado a `ubuntu-24.04` (PR #48) por `pg_restore` y `transaction_timeout`; quitar el pin al subir PostgreSQL y comprobar `backup.test.ts`. Fuente: `docs/done/fix-ci-runner-pin.md`.

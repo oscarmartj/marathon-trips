@@ -116,3 +116,22 @@ Una línea por decisión, con fecha. Si una decisión cambia, se añade otra lí
 - Seguimientos de dinero sin tarea dueña: reembolso de cortesía (4.5), registro de reembolsos externos, sacar `admin.*` del JavaScript público y verificación por sandbox de cada pasarela cuando Oscar aporte cuentas.
 - Permisos de 6.6 (`payments.report.tripResult`, `payments.report.cashForecast`, `payments.export.accountant`): asignarlos en el panel de roles.
 - Fase 9: qué pasarelas pedir por escrito y cuáles ofrecer (Airwallex, Stripe pay later, eWAY, Pin) y si activar la regla `bnpl`; `9.fix-1` pendiente; seguimientos 9.1-F1/F2, 9.2-F1 a F6 y 9.3-F1 a F8 sin tarea dueña (`docs/BLOCKED.md`).
+
+## 2026-11-29 (fase 10: respuestas de Oscar a la guía)
+
+Decisiones de Oscar de la tabla «Tu respuesta» de la guía, convertidas en tareas 10.1 a 10.5. No reabren las anteriores salvo donde se dice.
+
+| Fecha | Decisión | Motivo |
+|---|---|---|
+| 2026-11-29 | Marca: «Tabiso Run» sustituye a «Marathon Trips» (nombre visible; paquetes `@mt/*`, repositorio y nombres técnicos no cambian). Ortografía australiana: se permite «cancelled» y se prohíbe «canceled» en textos de usuario | 10.1 (#91). Sustituye la fila de marca de 2026-11-10 y el «Nombre de marca» de `docs/autonomous.md`; enmienda la regla de `copy.test.ts` (6.4) por decisión explícita, no es un debilitamiento |
+| 2026-11-29 | `serviceMessageAck` es la casilla del panel al activar una automatización que envía correo al cliente (sin marcar por defecto); no se añade casilla al formulario de reserva | 10.2 (#94). Oscar confirma que su «Sí, hazlo» era esa casilla |
+| 2026-11-29 | Sesiones abiertas (S-13) y segundo factor opcional para clientes (S-14), detrás del flag `auth.customer_two_factor`; la baja del 2FA por consola se programa a 7 días | 10.3 (#92, migración 0042); personal sin cierre individual de sesiones, S-13 queda parcial |
+| 2026-11-29 | Reserva inmediata: la aprobación ocurre solo cuando una pasarela confirma el cobro por aviso firmado; cobro fallido deja la solicitud en `requested`; solo el simulador declara la capacidad (nada inmediato en producción hasta que una pasarela sea `verified`); una solicitud con dinero no caduca sola; sin reembolso automático; se activa por paquete (owner con step-up) | 10.4 (#93, migración 0043); cierra `instantBooking` sin dueño |
+| 2026-11-29 | es-ES completo para la web pública y la zona de cliente (915 claves, prueba de paridad, páginas `[locale]` con idioma fijado); el panel y el acceso del personal quedan SOLO en inglés; correos, recibos y PDF no se traducen (plantillas de la API) | 10.5 (#96). Decisión de Oscar 21:15; `ENABLED_LOCALES` sigue apagado hasta revisar |
+| 2026-11-29 | Descuentos no acumulables: `stackable = false` por defecto en reglas y códigos | Confirma la decisión de 2.2 (2026-11-13) |
+| 2026-11-29 | Precio en modificaciones con «reglas de hoy» (6.3) | Confirma el comportamiento de 6.3; cierra la duda sobre la base de precio |
+| 2026-11-29 | Sin tarjetas sin 3-D Secure | Decisión de Oscar; aplica a toda pasarela de tarjeta que se active |
+| 2026-11-29 | Cambios y cancelación en línea desactivados al inicio | Decisión de Oscar; confirma 6.3 y 6.4 |
+| 2026-11-29 | Un solo servidor de API | Confirma el servidor único de 8.7; los límites en memoria siguen siendo válidos |
+| 2026-11-29 | Auditoría de accesibilidad propia, sin `axe-core` | Confirma 8.3 (licencia MPL-2.0 no aceptada) |
+| 2026-11-29 | Métodos de pago deseados: Stripe, PayID, transferencia, Zip, Link y tarjetas. Link es una función de Stripe; Zip exige el adaptador `stripe_bnpl`, una segunda cuenta de Stripe y confirmación por escrito; ninguna pasarela es `verified` | Orienta qué sandbox y confirmaciones pedir primero (`docs/BLOCKED.md`) |

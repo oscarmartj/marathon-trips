@@ -6,11 +6,12 @@ En modo autónomo (`docs/autonomous.md`) lo actualiza solo el hilo de cierre de 
 
 ## Ahora
 
-Cierre final (2026-11-26). Migraciones en `main`: 0001 a 0041 (la 0042 sigue libre).
+Cierre de la fase 10 (2026-11-29). Migraciones en `main`: 0001 a 0043 (la 0044 sigue libre).
 
-- **Proyecto completo hasta la fase 9, incluida `9.fix-1` (#89); no hay siguiente tarea automática.** Ninguna pasarela es `verified`: eWAY, Airwallex y Stripe pay later son `experimental` contra falsos y todo lo de ellas (y de Afterpay, Klarna y Zip) está SIN VERIFICAR. Sin modo real, claves reales ni cuentas externas.
-- **Espera a Oscar (por orden):** cuentas y claves de sandbox y sus secretos de repositorio; peticiones escritas a proveedores; preguntas al contable (GST, cuenta fiduciaria); permisos solo owner; decisiones de copy; despliegue. Orden y detalle en `docs/FINAL-REVIEW.md` y `docs/BLOCKED.md`.
-- **Criterio 4 de la fase 9 PARCIAL** (núcleo tocado en 13 archivos, incluida la tarea ante fallo de reembolso para todas las pasarelas); la prueba semanal (9.4) cumple solo tras `9.fix-1`. Seguimientos abiertos: 9.1-F1/F2, 9.2-F1 a F6, 9.3-F1 a F8.
+- **Fases 0 a 10 completas; no hay siguiente tarea automática.** La 10 recoge las decisiones de Oscar del 2026-11-29: marca «Tabiso Run» (10.1), casilla `serviceMessageAck` (10.2), sesiones y 2FA de cliente (10.3), reserva inmediata (10.4), es-ES completo (10.5) y `10.fix-1`.
+- **Ninguna pasarela es `verified`:** nada es inmediato ni real; sin modo real, claves reales ni cuentas externas. Pasarelas deseadas: Stripe, PayID, transferencia, Zip, Link y tarjetas.
+- **Espera a Oscar (por orden):** disponibilidad de nombre y dominio; sandbox y confirmaciones escritas; contable; permisos owner; 2FA (procedimiento y flag), reserva inmediata y revisión nativa de es-ES. Detalle en `docs/FINAL-REVIEW.md` y `docs/BLOCKED.md`.
+- **Sigue abierto de la fase 9:** criterio 4 PARCIAL (núcleo tocado en 13 archivos); seguimientos 9.1-F1/F2, 9.2-F1 a F6, 9.3-F1 a F8. `test/ops/backup.test.ts` pide superusuario de PostgreSQL (hueco de entorno).
 
 ## Pendiente de Oscar
 
@@ -18,7 +19,7 @@ Cierre final (2026-11-26). Migraciones en `main`: 0001 a 0041 (la 0042 sigue lib
 
 ## Hecho
 
-Fases 0 a 9 completas (con `9.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
+Fases 0 a 10 completas (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
 
 ## Sin verificar
 

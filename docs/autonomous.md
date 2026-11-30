@@ -73,7 +73,7 @@ Puede que el navegador de pruebas no se pueda descargar en el entorno del hilo. 
 Nunca te quedes esperando a Oscar. Según el caso:
 
 - **Falta una decisión.** Elige la opción más conservadora y fácil de deshacer, y anótala en "Decisiones tomadas sin Oscar" de tu `docs/done/N.M.md`. Decisiones ya previstas:
-  - Nombre de marca: sigue siendo "Marathon Trips", en el archivo único de marca.
+  - Nombre de marca: "Tabiso Run" (decisión de Oscar, 2026-11-29; antes "Marathon Trips"), en el archivo único de marca.
   - Solo tarjeta o también transferencia: se construyen las dos, cada una con su interruptor.
   - Orquestador de pagos o adaptadores propios: lo decide el plan de la tarea 3.1 con la investigación de 0.7; a igualdad, adaptadores propios tras la interfaz `PaymentProvider`.
   - Alojamiento: la tarea 8.7 documenta la opción que recomiende la investigación.
@@ -168,6 +168,11 @@ Una tarea puede empezar cuando todas las de "Depende de" están hechas. La tarea
 | 9.2 | 9.1 | Alto |
 | 9.3 | 9.2 | Alto |
 | 9.4 | 9.1 | Bajo |
+| 10.1 | — | Bajo |
+| 10.2 | 7.4 | Medio |
+| 10.3 | 0.3, 5.1 | Alto |
+| 10.4 | 3.5, 5.1 | Alto |
+| 10.5 | 8.2 | Medio |
 
 **Fase N cerrada** significa: todas las tareas de la fase N tienen su `docs/done/N.M.md` en `main` y el PR del hilo de cierre de esa fase está fusionado.
 

@@ -1,4 +1,4 @@
-# Marathon Trips: paquete de arranque para Claude Code
+# Tabiso Run: paquete de arranque para Claude Code
 
 Este paquete convierte la especificación en una estructura que Claude Code puede ejecutar de dos maneras: en **modo autónomo**, con un coordinador y varios hilos en paralelo que se revisan y fusionan solos, o en **modo manual**, tarea a tarea contigo delante.
 
