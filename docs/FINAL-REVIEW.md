@@ -2,6 +2,19 @@
 
 Todo lo que en modo autónomo se decidió, se dejó sin verificar o necesita tus ojos. Lo actualiza el hilo de cierre de cada fase. Nada de esta lista detuvo el trabajo, pero **nada se abre al público ni cobra dinero real hasta haberla repasado.**
 
+## Prioridad al cerrar la fase 11 (2026-11-30)
+
+Fase 11 = endurecimiento de bajo riesgo (11.1 a 11.5), todas fusionadas en `main`; detalle en `docs/done/11.*.md` y `docs/done/11.close.md`. Por importancia:
+
+1. **Leer las seis plantillas de correo (11.5)** en Plantillas antes de activar reglas con correo o recordatorios de saldo (`balanceReminderOffsetsDays` por defecto `[14, 3]`). Los tres avisos al cliente son genéricos a propósito; el personal los adapta a cada regla.
+2. **«Cargar más» de la auditoría en la web: no se hizo** (11.3). `GET /admin/audit` ya pagina por cursor (`{ items, nextCursor }`, máximo 50), pero `apps/web` no tiene pantalla de auditoría; hace falta una tarea en una fase futura.
+3. **es-ES:** sigue apagado; 11.1 deja `ENABLED_LOCALES` en build y contenedor web (por defecto `en-AU`). Para publicarlo: revisión nativa y `ENABLED_LOCALES=es-ES` en `deploy/production.env`, y `up -d --build`. Correos, recibos, PDF y panel quedan solo en inglés (decisión del 2026-11-30).
+4. **Migración 0044 (`organiser_export_places`)** y el presupuesto de JavaScript del e2e (11.4): solo los valida CI (`prisma migrate deploy`, Playwright). Las filas de auditoría anteriores a 11.3 conservan su lista de plazas.
+5. **Resuelto:** puntos 12, 13, 18 (índice), 21 (API), 25 (`customer-area`), 26 (compose), 27, 29, 30 y 32, y la carrera de `flow.test.ts` del punto 6 de la sección de la fase 9.
+6. **Proceso:** 11.1, 11.2, 11.4 y 11.5 sin revisor (riesgo bajo o medio); 11.3 con una ronda de revisor («cambios necesarios», corregidos). Batería completa del cierre en `docs/done/11.close.md`; `test/ops/backup.test.ts` sigue pidiendo superusuario de PostgreSQL (hueco de entorno, 12 omitidas).
+
+Lo anterior sigue vigente en las secciones siguientes.
+
 ## Prioridad al cerrar la fase 10 (2026-11-29)
 
 Fase 10 = respuestas de Oscar del 2026-11-29 convertidas en tareas (10.1 a 10.5 y `10.fix-1`), todas fusionadas en `main` con CI en verde; detalle en `docs/done/10.*.md` y `docs/done/10.close.md`. Por importancia:
@@ -39,7 +52,7 @@ Estado: fases 0 a 9 en `main`, incluida `9.fix-1` (#89). **Ninguna pasarela es `
 3. **eWAY no puede ser `verified` hoy** (`gatewayEvents: 'none'`; P5 no se cumple hasta 9.1-F2): reembolsar solo desde el panel. Su 3-D Secure muestra "no se pudo mostrar" hasta el sandbox.
 4. **Stripe pay later:** sin ruta para registrar un reembolso por transferencia de un pago de pasarela (9.3-F7); capacidades de pago aplazado en `testConnection` sin hacer (9.3-F8); la idempotencia por ejecución de `cancelPayment` no está demostrada hasta el sandbox (A15).
 5. **Proceso:** rondas de revisión por encima del tope de 3 por tu instrucción permanente (4.4, 4.6, 6.4, 9.1, 9.2, 9.3). **La fusión final de 9.3 se hizo sin segunda pasada del revisor Opus:** su última corrección (una condición en `refunds.service.ts`) la revisó el coordinador leyendo el diff. 9.4 y las tareas de cierre no llevan revisor (riesgo bajo).
-6. **Observaciones de bajo riesgo:** `metadata: {}` en listas de reembolsos de Airwallex (`REFUND_GET_RETURNS_METADATA`); reembolsos hechos en el panel de Airwallex sin metadata quedan como tarea manual; carrera conocida de `flow.test.ts` "drive against expiry"; `backup.test.ts` pide superusuario.
+6. **Observaciones de bajo riesgo:** `metadata: {}` en listas de reembolsos de Airwallex (`REFUND_GET_RETURNS_METADATA`); reembolsos hechos en el panel de Airwallex sin metadata quedan como tarea manual; ~~carrera conocida de `flow.test.ts` "drive against expiry"~~ (resuelta, 11.2); `backup.test.ts` pide superusuario.
 7. **Seguimientos sin tarea dueña:** 9.1-F1 y F2; 9.2-F1 a F6; 9.3-F1 a F8 (detalle en `docs/BLOCKED.md`).
 
 ### 3. Antes de aceptar dinero real (lista completa)
@@ -94,30 +107,30 @@ Todo lo abierto, por importancia: seguridad y legal, luego corrección y por úl
 
 ### Corrección
 
-12. **Prueba inestable `pending_collections_skip_paid_lines`** (y `payments/flow.test.ts` «drive against expiry»): fallan por datos acumulados o carreras ajenas y pasan al repetir. Aislarlas con su propio estado. Fuente: `docs/done/7.fix-2.md`.
-13. **Consulta de atrasos de automatizaciones O(n^2)** con una cola grande; vale con el volumen actual. Fuente: `docs/done/7.fix-2.md`.
+12. ~~**Prueba inestable `pending_collections_skip_paid_lines`** (y `payments/flow.test.ts` «drive against expiry»): fallan por datos acumulados o carreras ajenas y pasan al repetir. Aislarlas con su propio estado.~~ **Resuelta** (10.4 y 11.2: orden fijado por barrera, `bookingIds` en `dashboard.test.ts`, 20 de 20 seguidas). Fuente: `docs/done/7.fix-2.md`, `11.2.md`.
+13. ~~**Consulta de atrasos de automatizaciones O(n^2)** con una cola grande.~~ **Resuelta** (11.3: 1000 pendientes dentro del tiempo marcado, mismas decisiones). Fuente: `docs/done/7.fix-2.md`, `11.3.md`.
 14. **Base de precio de 6.3 con las reglas actuales:** una regla posterior se aplica en silencio a lo añadido; confirmar o exigir congelar la base. Fuente: `docs/done/6.3.md`.
 15. ~~**`stackable` por defecto `false`**~~ (confirmado el 2026-11-29) en reglas y códigos: confirmar o cambiar. Fuente: `docs/done/2.2.md`.
 16. ~~**`instantBooking`** es una función del brief sin dueño~~ (resuelta por 10.4) (2.4, 3.1, 3.2, 3.5, 5.1): decidir si se crea una tarea de riesgo alto. Fuente: `docs/done/5.close.md`.
 17. **Límites conocidos:** 5.5 (copias antiguas, `audience=full`, archivados sin usuario), 5.6 (desfase consumido con pago en curso, sin recordatorios de vencidos, sin pantalla de desfases), 6.3 (recordatorio `failed` si llega un cambio, crédito manual), 6.5 (solo al liberarse plazas, «el primero al que le cabe», sin prueba del reintento por interbloqueo) y 7.2 (dos formatos de ejemplo, sin pantalla). Fuente: `docs/done/5.5.md`, `5.6.md`, `6.3.md`, `6.5.md`, `7.2.md`.
-18. **Informes (7.fix-1):** índice sobre `bookings."requestedAt"` aplazado (pide migración); el fallo de un informe no deja ejecución. Fuente: `docs/done/7.fix-1.md`.
+18. **Informes (7.fix-1):** ~~índice sobre `bookings."requestedAt"` aplazado (pide migración)~~ (hecho, 0044, justificado con EXPLAIN en 11.3); sigue abierto: el fallo de un informe no deja ejecución. Fuente: `docs/done/7.fix-1.md`, `11.3.md`.
 19. **CI:** `ci.yml` fijado a `ubuntu-24.04` (PR #48) por `pg_restore` y `transaction_timeout`; quitar el pin al subir PostgreSQL y comprobar `backup.test.ts`. Fuente: `docs/done/fix-ci-runner-pin.md`.
 20. **Sin verificar:** Docker, Caddy, TLS y `rclone` reales; correo real; lector de pantalla, móvil real y Lighthouse sobre un sitio desplegado. Fuente: `docs/done/8.5.md`, `8.6.md`, `8.3.md`.
-21. **Filas de auditoría de exportaciones grandes (7.fix-3):** unos 175 KB por exportación de 5000 corredores y `GET /admin/audit` devuelve hasta 200 filas sin paginar (unos 35 MB en el peor caso): paginar o acotar. Fuente: `docs/done/7.fix-3.md`.
+21. ~~**Filas de auditoría de exportaciones grandes (7.fix-3):** unos 175 KB por exportación de 5000 corredores y `GET /admin/audit` devuelve hasta 200 filas sin paginar.~~ **Resuelta en la API** (11.3: fila de ~300 bytes con las plazas en `organiser_export_places`; `/admin/audit` pagina por cursor, máximo 50). **Pendiente de Oscar:** el «cargar más» de la auditoría en la web no se hizo (no hay pantalla de auditoría en `apps/web`; fase futura). Fuente: `docs/done/7.fix-3.md`, `11.3.md`.
 22. **Límites de exportación para organizadores en memoria (7.2):** se pierden al reiniciar y se multiplican por instancia; el límite por IP es de 100 archivos/hora (no 10), por usuario 10 y comprobaciones 60. Fuente: `docs/done/7.fix-3.md`.
 23. **Informes semanales con un periodo distinto de 7 días** ahora envían 7 días; los días de un envío con el calendario cambiado (`MAIL_NOT_SENDABLE`) no los cubre el siguiente y solo avisa el monitor `mail_failed`. Fuente: `docs/done/7.fix-4.md`.
 24. **`appliesTo.years` se quitó** de los formatos de exportación: solo queda `raceSlugs`. Fuente: `docs/done/7.fix-3.md`.
-25. **Pruebas inestables vistas en CI:** `apps/web/e2e/customer-area.spec.ts:205` (`getByText('Ada')`, otra vez) y `apps/api/test/ops/backup.test.ts` (una vez, la frase de contraseña errónea dio «not a Marathon Trips backup» en lugar de «cannot decrypt»; pasó al repetir). Fuente: CI de las PR #66 a #68.
+25. **Pruebas inestables vistas en CI:** ~~`apps/web/e2e/customer-area.spec.ts:205` (`getByText('Ada')`, otra vez)~~ (resuelta, 10.fix-1) y `apps/api/test/ops/backup.test.ts` (una vez, la frase de contraseña errónea dio «not a Marathon Trips backup» en lugar de «cannot decrypt»; pasó al repetir; sigue pidiendo superusuario de PostgreSQL en los hilos). Fuente: CI de las PR #66 a #68.
 
 ### Pulido
 
-26. **Idiomas (8.2):** `es-ES` parcial y apagado; el compose de producción no pasa `ENABLED_LOCALES` (hay que ponerlo en la construcción y en el contenedor web); cliente y panel siguen en inglés. Fuente: `docs/done/8.2.md`.
-27. **`apps/web/src/lib/amendments.ts`** mete zod en el navegador de cuenta y admin; hacer como con `checkout.ts`. Fuente: `docs/done/8.3.md`.
+26. **Idiomas (8.2):** `es-ES` ~~parcial~~ completo desde 10.5 pero sin revisión nativa, y apagado; ~~el compose de producción no pasa `ENABLED_LOCALES`~~ (resuelto, 11.1: build y contenedor web, por defecto `en-AU`; reconstruir con `up -d --build` al cambiarlo); panel, correos, recibos y PDF solo en inglés por decisión de Oscar (2026-11-30). Sigue abierto: revisión nativa y `ENABLED_LOCALES=es-ES`. Fuente: `docs/done/8.2.md`, `11.1.md`.
+27. ~~**`apps/web/src/lib/amendments.ts`** mete zod en el navegador de cuenta y admin; hacer como con `checkout.ts`.~~ **Resuelta** (11.4: también `travellers.ts`, `bpsToText` y `cancellation.ts`; páginas de cliente de ~1180 a ~595 kB). El presupuesto de JavaScript del e2e solo lo confirma CI. Fuente: `docs/done/8.3.md`, `11.4.md`.
 28. **E2E frágil:** `getByText('Ada')` en `apps/web/e2e/customer-area.spec.ts` (~línea 182, y `:205`) es una subcadena sin distinguir mayúsculas y falló una vez contra texto aleatorio. Apretarla en una decisión aparte. Fuente: `docs/done/5.7.md`.
-29. **Prueba del limitador (nit):** falta el caso espejo del desempate por id en `apps/api/test/modules/automations/automations.test.ts`. Fuente: `docs/done/7.fix-2.md`.
-30. **Plantillas por redactar** antes de activar: `payments.balance_reminder` (y `balanceReminderOffsetsDays`), `automations.customer_notice_1..3` y `automations.staff_notice`. Fuente: `docs/done/7.close.md`, `5.6.md`.
+29. ~~**Prueba del limitador (nit):** falta el caso espejo del desempate por id en `apps/api/test/modules/automations/automations.test.ts`.~~ **Resuelta** (11.2: caso espejo y caso del limitador por hora). Fuente: `docs/done/7.fix-2.md`, `11.2.md`.
+30. ~~**Plantillas por redactar** antes de activar: `payments.balance_reminder` (y `balanceReminderOffsetsDays`), `automations.customer_notice_1..3` y `automations.staff_notice`.~~ **Redactadas** en inglés australiano (11.5, con pruebas); **Oscar debe leer los seis textos en Plantillas antes de activar reglas con correo y recordatorios de saldo.** Fuente: `docs/done/7.close.md`, `5.6.md`, `11.5.md`.
 31. **Auditoría de accesibilidad propia** en lugar de `axe-core` (MPL-2.0): cambiar si Oscar acepta la licencia. Fuente: `docs/done/8.3.md`.
-32. **Prueba `organiser-exports/exports.test.ts:470`** desestructura `audits()` sin `orderBy` (riesgo bajo de inestabilidad). Fuente: `apps/api/test/modules/organiser-exports/exports.test.ts`.
+32. ~~**Prueba `organiser-exports/exports.test.ts:470`** desestructura `audits()` sin `orderBy`.~~ **Resuelta** (11.2: orden por `occurredAt` e `id`, elección por `raceDistanceId`). Fuente: `docs/done/11.2.md`.
 33. **Caracteres de fórmula de ancho completo** no se guardan en CSV (se cree inocuo en Excel y LibreOffice; sin verificar). Fuente: `docs/done/7.fix-5.md`.
 34. **Borde teórico de CSV:** un valor que acaba en `;` en la última columna, abierto con un lector con `;`. Fuente: `docs/done/7.fix-5.md`.
 

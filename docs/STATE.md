@@ -6,12 +6,12 @@ En modo autónomo (`docs/autonomous.md`) lo actualiza solo el hilo de cierre de 
 
 ## Ahora
 
-Cierre de la fase 10 (2026-11-29). Migraciones en `main`: 0001 a 0043 (la 0044 sigue libre).
+Cierre de la fase 11 (2026-11-30). Migraciones en `main`: 0001 a 0044 (la 0045 sigue libre).
 
-- **Fases 0 a 10 completas; no hay siguiente tarea automática.** La 10 recoge las decisiones de Oscar del 2026-11-29: marca «Tabiso Run» (10.1), casilla `serviceMessageAck` (10.2), sesiones y 2FA de cliente (10.3), reserva inmediata (10.4), es-ES completo (10.5) y `10.fix-1`.
-- **Ninguna pasarela es `verified`:** nada es inmediato ni real; sin modo real, claves reales ni cuentas externas. Pasarelas deseadas: Stripe, PayID, transferencia, Zip, Link y tarjetas.
-- **Espera a Oscar (por orden):** disponibilidad de nombre y dominio; sandbox y confirmaciones escritas; contable; permisos owner; 2FA (procedimiento y flag), reserva inmediata y revisión nativa de es-ES. Detalle en `docs/FINAL-REVIEW.md` y `docs/BLOCKED.md`.
-- **Sigue abierto de la fase 9:** criterio 4 PARCIAL (núcleo tocado en 13 archivos); seguimientos 9.1-F1/F2, 9.2-F1 a F6, 9.3-F1 a F8. `test/ops/backup.test.ts` pide superusuario de PostgreSQL (hueco de entorno).
+- **Fases 0 a 11 completas; no hay siguiente tarea automática.** La 11 (endurecimiento): `ENABLED_LOCALES` en producción (11.1), pruebas deterministas (11.2), límites de volumen y migración 0044 (11.3), sin zod en el navegador del cliente (11.4) y seis plantillas de correo (11.5).
+- **Ninguna pasarela es `verified`:** nada es inmediato ni real; sin modo real, claves reales ni cuentas externas.
+- **Espera a Oscar (por orden):** leer las plantillas de 11.5; «cargar más» de la auditoría en la web (no hecho, sin pantalla); disponibilidad de nombre y dominio; sandbox y confirmaciones escritas; contable; permisos owner; 2FA, reserva inmediata y revisión nativa de es-ES. Detalle en `docs/FINAL-REVIEW.md` y `docs/BLOCKED.md`.
+- **Sigue abierto de la fase 9:** criterio 4 PARCIAL; seguimientos 9.1-F1/F2, 9.2-F1 a F6, 9.3-F1 a F8. `test/ops/backup.test.ts` pide superusuario de PostgreSQL (hueco de entorno).
 
 ## Pendiente de Oscar
 
@@ -19,7 +19,7 @@ Cierre de la fase 10 (2026-11-29). Migraciones en `main`: 0001 a 0043 (la 0044 s
 
 ## Hecho
 
-Fases 0 a 10 completas (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
+Fases 0 a 11 completas (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
 
 ## Sin verificar
 
