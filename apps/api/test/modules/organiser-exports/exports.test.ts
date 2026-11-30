@@ -567,6 +567,16 @@ describe('11.3: the audit row of a large export stays small and still says who w
     expect(placesDigest(list)).not.toBe(placesDigest([list[0]!]));
     expect(placesDigest(list)).not.toBe(placesDigest([{ reference: 'AAAA1', slot: 1 }, { reference: 'AAAA2', slot: 2 }]));
     expect(await t.app.get(OrganiserExportService).placesOf('00000000-0000-4000-8000-000000000000')).toBeNull();
+    // A real export matches its digest; one extra place in the table (the owner may INSERT) makes the service say it no longer does.
+    const e = await pricedWorld(catalogueAdmin);
+    await seed(e);
+    expect((await file(owner, body(e))).status).toBe(200);
+    const [a] = await audits(e.edition.id);
+    const svc = t.app.get(OrganiserExportService);
+    expect(await svc.placesOf(a!.id)).toMatchObject({ rowCount: 1, digestMatches: true });
+    const ownerPool = new Pool({ connectionString: process.env.MIGRATION_DATABASE_URL });
+    try { await ownerPool.query('INSERT INTO organiser_export_places (id, "auditLogId", reference, slot) VALUES (gen_random_uuid(), $1, $2, 1)', [a!.id, 'MT-ZZZZZZ']); } finally { await ownerPool.end(); }
+    expect(await svc.placesOf(a!.id)).toMatchObject({ rowCount: 1, digestMatches: false });
   });
 
   it('the places table is append-only for the API role: no update, no delete, no truncate', async () => {

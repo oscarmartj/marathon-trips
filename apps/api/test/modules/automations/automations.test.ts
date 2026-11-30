@@ -1188,7 +1188,7 @@ describe('11.3: runs that close between rounds do not shift the backlog check', 
     try { expect(await engine.processRun(newest.id)).toBe('skipped'); } finally { engine.onOlderRead = null; }
     expect(rounds).toBeGreaterThanOrEqual(2);
     const done = await t.prisma.automationRun.findUniqueOrThrow({ where: { id: newest.id } });
-    // 120 older runs still act and 100 places are all that is left: with OFFSET paging the closed rows shifted the page and hid 50 of them.
+    // 120 older runs still act and 100 places are all that is left: with OFFSET paging the closed rows shifted the page and hid 49 of them.
     expect([done.status, done.reasonCode]).toEqual(['skipped', 'rate_limited']);
   }, 120_000);
 });
