@@ -53,6 +53,15 @@ const documentStarter = (title: string, intro: string): { subject: string; body:
   body: [intro, '', 'Booking reference: {{reference}}', 'Traveller: {{customerName}}', 'Trip: {{trip}}', 'Dates: {{departureDate}} to {{returnDate}}', '', '{{brandName}}'].join('\n'),
 });
 
+// Starter wording of the three customer notices (task 11.5). A notice is a service message about the customer's own
+// booking or quote: it states nothing the booking does not have (no price, no promise, no accreditation) and points to
+// the page that shows the live details. Staff adapt the wording to what the rule is for before switching it on.
+const NOTICE_WORDING = [
+  { n: 1, subject: 'An update about your booking {{reference}}', lines: ['We are writing about your booking {{reference}} for {{trip}}.', 'There is an update on your booking page. If anything there looks wrong to you, please get in touch and we will look into it.'] },
+  { n: 2, subject: 'A reminder about your booking {{reference}}', lines: ['This is a reminder about your booking {{reference}} for {{trip}}.', 'Please check the details on your booking page, and let us know if anything needs to change.'] },
+  { n: 3, subject: 'Following up on your booking {{reference}}', lines: ['We are following up on your booking {{reference}} for {{trip}}.', 'If your plans have changed, please tell us. If you have already cancelled this booking, you can ignore this email.'] },
+] as const;
+
 export const TEMPLATE_DEFINITIONS: readonly TemplateDefinition[] = [
   bookingMail('crm.booking_requested', 'Booking request received', 'We have your booking request {{reference}}', [
     'Thanks for your request for {{trip}}.',
@@ -82,11 +91,11 @@ export const TEMPLATE_DEFINITIONS: readonly TemplateDefinition[] = [
   // Task 7.4: emails an automation may send. Customer notices are service messages about the customer's own booking or
   // quote, never promotions, and are not sent to an address on the suppression list. The staff notice goes to the
   // rule's owner and carries no customer name, address or amount.
-  ...[1, 2, 3].map((n): TemplateDefinition => ({
+  ...NOTICE_WORDING.map(({ n, subject, lines }): TemplateDefinition => ({
     channel: 'email', key: `automations.customer_notice_${n}`,
     label: `Automation customer notice ${n} (service message about their booking or quote, no promotions)`,
     variables: [GIVEN, REFERENCE, TRIP, v('link', 'Link to the customer’s booking or quote page', 'https://example.test/trips/requests/BK-7QX4MD'), BRAND],
-    starter: { subject: 'About your booking {{reference}}', body: ['Hi {{givenName}},', '', 'A note about {{trip}}.', '', 'Details: {{link}}', '', '{{brandName}}'].join('\n') },
+    starter: { subject, body: ['Hi {{givenName}},', '', ...lines.flatMap((l) => [l, '']), 'Your details and the latest status: {{link}}', '', 'Kind regards,', '{{brandName}}'].join('\n') },
   })),
   {
     channel: 'email', key: 'automations.staff_notice', label: 'Automation notice to staff (the rule’s owner)',
@@ -94,7 +103,10 @@ export const TEMPLATE_DEFINITIONS: readonly TemplateDefinition[] = [
       v('ruleName', 'The automation’s name', 'New request follow-up'), v('reference', 'The booking or quote reference, if the rule is about one', 'BK-7QX4MD'),
       v('adminLink', 'Link to the record in the panel', 'https://example.test/admin/bookings/0190a1b2-0000-7000-8000-000000000000'), BRAND,
     ],
-    starter: { subject: 'Automation: {{ruleName}}', body: ['The automation “{{ruleName}}” ran.', '', 'Record: {{reference}} {{adminLink}}', '', '{{brandName}}'].join('\n') },
+    starter: {
+      subject: 'Automation “{{ruleName}}” needs your attention ({{reference}})',
+      body: ['The automation “{{ruleName}}” ran for the record below and asked for a person to look at it.', '', 'Reference: {{reference}}', 'Open it in the panel: {{adminLink}}', '', 'This is an internal message. It does not include the customer’s name, email address or any amounts: open the record to see them.', '', '{{brandName}}'].join('\n'),
+    },
   },
   // Task 5.1: the payment link staff send. No amount (the page shows the live one); the link is the token, minted when
   // the email is sent, and must stay in the body.
@@ -120,7 +132,7 @@ export const TEMPLATE_DEFINITIONS: readonly TemplateDefinition[] = [
     ],
     starter: {
       subject: 'A payment for booking {{reference}} is due on {{dueDate}}',
-      body: ['Hi {{givenName}},', '', 'A friendly reminder that the next payment for your booking {{reference}} ({{trip}}) of {{amountDue}} is due on {{dueDate}}.', '', 'You can pay with this link, which works once and until {{expiresAt}} (Brisbane time). The page shows the amount due.', '', '{{link}}', '', 'If you have already paid, thank you, and you can ignore this email. Please do not forward it: anyone with the link can make this payment.', '', '{{brandName}}'].join('\n'),
+      body: ['Hi {{givenName}},', '', 'This is a friendly reminder that the next payment for your booking {{reference}} ({{trip}}) is due on {{dueDate}}. The amount due is {{amountDue}}.', '', 'You can pay with the link below. It works once, until {{expiresAt}} (Brisbane time), and the payment page shows the amount due.', '', '{{link}}', '', 'If you have already paid, thank you, and you can ignore this email. If you would like to talk about your payment plan, please get in touch before the due date.', '', 'Please do not forward this email: anyone with the link can make this payment.', '', 'Kind regards,', '{{brandName}}'].join('\n'),
     },
   },
   { channel: 'document', key: 'confirmation', label: 'Booking confirmation', variables: documentVars, starter: documentStarter('Booking confirmation', 'This confirms the booking below.') },
