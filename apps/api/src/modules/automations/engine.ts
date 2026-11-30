@@ -3,7 +3,7 @@ import {
   AUTOMATION_STEP_CODES, MAX_REAL_RUNS_PER_HOUR, automationFactsSchema, automationRuleDefinitionSchema, automationScheduleSchema, triggerOf,
 } from '@mt/shared';
 import type { AutomationFacts, AutomationReasonCode, AutomationRuleDefinition, AutomationStep, AutomationStepCode } from '@mt/shared';
-import type { Prisma } from '../../generated/prisma/client';
+import { Prisma } from '../../generated/prisma/client';
 import { AccessService } from '../../platform/access/access.service';
 import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor } from '../../platform/audit/audit.service';
@@ -36,6 +36,8 @@ export const MAX_RUN_ATTEMPTS = 3;
 /** A run still pending after this long is marked failed by the maintenance job. */
 export const STALE_AFTER_MS = 6 * 3_600_000;
 export const RUN_RETENTION_DAYS = 90;
+/** Older pending runs read per round when a rule has conditions (task 11.3). */
+const OLDER_BATCH = 200;
 const STEP_CODES: ReadonlySet<string> = new Set(AUTOMATION_STEP_CODES);
 
 export interface Outcome {
@@ -57,6 +59,8 @@ export class AutomationEngine {
   private readonly logger = new Logger('Automations');
   /** Test seam: called before each action runs (index), inside the run's transaction (after every lock is taken). */
   beforeAction: ((index: number, tx: Tx) => Promise<void> | void) | null = null;
+  /** Test seam (task 11.3): called with how many older pending runs the hourly-cap check read for one run. */
+  onOlderRead: ((rows: number, tx: Tx) => Promise<void> | void) | null = null;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -292,16 +296,7 @@ export class AutomationEngine {
       // oldest events that act do so and the newest are held back. Order: when the event happened (or the schedule
       // time), then id. Checked after the conditions, so a run that would not act is never held back.
       const orderKey = run.eventOccurredAt ?? run.scheduledFor ?? run.startedAt;
-      const olderRuns = await tx.$queryRaw<Array<{ facts: unknown }>>`
-        SELECT o.facts FROM automation_runs o
-        WHERE o."ruleId" = ${rule.id}::uuid AND o.status = 'pending' AND NOT o."testMode" AND o.source <> 'manual' AND o.id <> ${run.id}::uuid
-          AND (COALESCE(o."eventOccurredAt", o."scheduledFor", o."startedAt"), o.id) < (${orderKey}::timestamptz, ${run.id}::uuid)`;
-      // Only older runs that will act reserve a place: their facts were snapshotted at dispatch, so whether they meet
-      // the conditions is already known (review round 1). One whose record is gone still reserves one (conservative).
-      const older = olderRuns.filter((o) => {
-        const f = automationFactsSchema.safeParse(o.facts ?? {});
-        return !f.success || evaluateConditions(def.conditions, f.data).every(Boolean);
-      }).length;
+      const older = await this.olderActing(tx, rule.id, run.id, orderKey, def.conditions, MAX_REAL_RUNS_PER_HOUR - recent);
       if (recent + older >= MAX_REAL_RUNS_PER_HOUR) {
         await this.notify(tx, rule, 'rate_limited', 'An automation ran too often in the last hour and was held back');
         return stop('skipped', 'rate_limited', rule.version, testMode);
@@ -325,6 +320,43 @@ export class AutomationEngine {
       }
     }
     return { status: 'succeeded', reasonCode: null, steps: [...steps], testMode, ruleVersion: rule.version, conditions };
+  }
+
+  /**
+   * How many older pending real runs of the rule will act, counting only up to `needed` (task 11.3). Only older runs that
+   * will act reserve a place: their facts were snapshotted at dispatch, so whether they meet the conditions is already
+   * known (review round 1). One whose facts do not parse still reserves one (conservative). The caller only asks whether
+   * the count reaches `needed`, so it stops there: with a backlog of n, a run reads at most about `needed` acting rows
+   * (plus the ones that do not act) instead of every older row, and with no conditions it is a bounded count in SQL.
+   */
+  private async olderActing(tx: Tx, ruleId: string, runId: string, orderKey: Date, conditions: AutomationRuleDefinition['conditions'], needed: number): Promise<number> {
+    if (needed <= 0) return 0;
+    const older = Prisma.sql`FROM automation_runs o
+      WHERE o."ruleId" = ${ruleId}::uuid AND o.status = 'pending' AND NOT o."testMode" AND o.source <> 'manual' AND o.id <> ${runId}::uuid
+        AND (COALESCE(o."eventOccurredAt", o."scheduledFor", o."startedAt"), o.id) < (${orderKey}::timestamptz, ${runId}::uuid)`;
+    if (conditions.length === 0) {
+      const [row] = await tx.$queryRaw<Array<{ n: number }>>(Prisma.sql`SELECT count(*)::int AS n FROM (SELECT 1 ${older} LIMIT ${needed}) x`);
+      await this.onOlderRead?.(row?.n ?? 0, tx);
+      return row?.n ?? 0;
+    }
+    // Keyset paging (oldest first), not OFFSET: runs of this rule leave `pending` between rounds (conditions not met,
+    // rule changed, stale...), and an OFFSET would then skip older runs that do act and break "oldest first".
+    const orderOf = Prisma.sql`COALESCE(o."eventOccurredAt", o."scheduledFor", o."startedAt")`;
+    let acting = 0;
+    let last: { k: Date; id: string } | null = null;
+    while (acting < needed) {
+      const after = last ? Prisma.sql`AND (${orderOf}, o.id) > (${last.k}::timestamptz, ${last.id}::uuid)` : Prisma.empty;
+      const batch: Array<{ facts: unknown; k: Date; id: string }> = await tx.$queryRaw(Prisma.sql`SELECT o.facts, ${orderOf} AS k, o.id ${older} ${after} ORDER BY ${orderOf}, o.id LIMIT ${OLDER_BATCH}`);
+      await this.onOlderRead?.(batch.length, tx);
+      for (const o of batch) {
+        const f = automationFactsSchema.safeParse(o.facts ?? {});
+        if (!f.success || evaluateConditions(conditions, f.data).every(Boolean)) acting += 1;
+      }
+      const tail = batch[batch.length - 1];
+      if (batch.length < OLDER_BATCH || !tail) break;
+      last = { k: tail.k, id: tail.id };
+    }
+    return acting;
   }
 
   private sameTrigger(run: RunRow, def: AutomationRuleDefinition): boolean {

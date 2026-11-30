@@ -1,10 +1,12 @@
 // Organiser exports (task 7.2, plan docs/plans/7.2-organiser-exports.md, section 3): access, leakage between races,
 // validation before export, erased travellers, the response and the audit entry.
 import { readdirSync, existsSync } from 'node:fs';
+import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookingStatus } from '@mt/shared';
 import { ExportCheckRateLimitGuard, ExportFileRateLimitGuard } from '../../../src/modules/organiser-exports/rate-limit.guard';
-import { ORGANISER_EXPORT_PERMISSIONS as X, organiserExportsManifest } from '../../../src/modules/organiser-exports';
+import { ORGANISER_EXPORT_PERMISSIONS as X, OrganiserExportService, organiserExportsManifest, placesDigest } from '../../../src/modules/organiser-exports';
+import type { LoadedRunners } from '../../../src/modules/organiser-exports/reader';
 import { TRAVELLER_ENTITIES } from '../../../src/modules/customer-portal';
 import { PermissionRegistry } from '../../../src/platform/access/permissions';
 import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
@@ -15,6 +17,14 @@ import { cleanPayments, paymentsStaff } from '../../support/payments';
 import { pricedWorld, type PricedWorld } from '../../support/pricing';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
+
+// Task 11.3: the volume test needs 5000 runners without seeding 5000 bookings. `override.rows` swaps what the reader returns for
+// one export; everything after the reader (rendering, the audit row, the places table) is the real code.
+const override: { rows: ((real: LoadedRunners) => LoadedRunners) | null } = { rows: null };
+vi.mock('../../../src/modules/organiser-exports/reader', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/modules/organiser-exports/reader')>();
+  return { ...real, loadRunners: async (...args: Parameters<typeof real.loadRunners>) => { const loaded = await real.loadRunners(...args); return override.rows ? override.rows(loaded) : loaded; } };
+});
 
 let t: TestApp;
 let catalogueAdmin: Awaited<ReturnType<typeof paymentsStaff>>;
@@ -80,6 +90,9 @@ const file = (who: { post: (p: string, b?: object) => ReturnType<typeof owner.po
 const check = (b: object) => owner.post('/admin/organiser-exports/check', b);
 const rows = (csv: string) => csv.split('\r\n').filter(Boolean);
 const audits = (editionId: string) => t.prisma.auditLog.findMany({ where: { action: 'exports.runnerData.generated', entityId: editionId }, include: { piiValues: true }, orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }] });
+/** Who was in a file, read from the places table (rows of one audit entry) and checked against the digest in the audit row. */
+const placesOf = async (auditLogId: string) => (await t.prisma.organiserExportPlace.findMany({ where: { auditLogId }, select: { reference: true, slot: true } }))
+  .sort((a, b) => (a.reference < b.reference ? -1 : a.reference > b.reference ? 1 : a.slot - b.slot));
 const stale = (userId: string) => t.prisma.session.updateMany({ where: { userId, revokedAt: null }, data: { mfaVerifiedAt: new Date(Date.now() - 6 * 60_000) } });
 
 describe('access', () => {
@@ -267,7 +280,7 @@ describe('demo data (7.fix-3)', () => {
     expect(res.text).toContain(real.given);
     for (const d of [demoBooking, demoCustomer]) expect([res.text.includes(d.given), res.text.includes(d.family)]).toEqual([false, false]);
     const [a] = await audits(e.edition.id);
-    expect((a!.changes as Record<string, { after: unknown }>).places!.after).toEqual([{ reference: real.reference, slot: 1 }]);
+    expect(await placesOf(a!.id)).toEqual([{ reference: real.reference, slot: 1 }]);
   });
 
   it('a demo race has nothing to export, even with a real-looking booking on it', async () => {
@@ -448,10 +461,13 @@ describe('the response and the audit entry', () => {
     expect(a).toHaveLength(2);
     expect(a.map((x) => x.entityType)).toEqual(['RaceEdition', 'RaceEdition']);
     expect(a.every((x) => x.actorType === 'staff' && x.actorId === owner.staff.id)).toBe(true);
+    // 11.3: the row holds the count and a digest; the places are rows of organiser_export_places (same list as before).
+    const digest = placesDigest(places);
     expect(a.map((x) => x.changes)).toEqual([
-      { formatId: { before: null, after: 'entry_list_basic' }, places: { before: null, after: places }, raceDistanceId: { before: null, after: null }, rowCount: { before: null, after: 2 } },
-      { formatId: { before: null, after: 'entry_list_international' }, places: { before: null, after: places }, raceDistanceId: { before: null, after: null }, rowCount: { before: null, after: 2 } },
+      { formatId: { before: null, after: 'entry_list_basic' }, placesDigest: { before: null, after: digest }, raceDistanceId: { before: null, after: null }, rowCount: { before: null, after: 2 } },
+      { formatId: { before: null, after: 'entry_list_international' }, placesDigest: { before: null, after: digest }, raceDistanceId: { before: null, after: null }, rowCount: { before: null, after: 2 } },
     ]);
+    for (const x of a) expect(await placesOf(x.id)).toEqual(places);
     expect(a.flatMap((x) => x.piiValues)).toEqual([]);
     expect(JSON.stringify(a)).not.toContain(r.given);
     expect(existsSync(dir) ? readdirSync(dir, { recursive: true }).length : 0).toBe(filesBefore);
@@ -474,11 +490,15 @@ describe('the response and the audit entry', () => {
     const onlyHalf = entries.find((x) => filterOf(x) === half.id);
     expect(entries).toHaveLength(2);
     if (!all || !onlyHalf) throw new Error('the two exports were not both audited');
-    const after = (x: typeof all) => (x!.changes as Record<string, { after: unknown }>).places!.after;
-    expect(after(all)).toEqual([kept, other].map((x) => ({ reference: x.reference, slot: 1 })).sort((a, b) => (a.reference < b.reference ? -1 : 1)));
-    expect(after(onlyHalf)).toEqual([{ reference: other.reference, slot: 1 }]);
-    for (const left of [erased, notPaid]) expect(JSON.stringify(after(all))).not.toContain(left.reference);
-    const text = JSON.stringify([all, onlyHalf]);
+    const allPlaces = await placesOf(all.id);
+    const halfPlaces = await placesOf(onlyHalf.id);
+    expect(allPlaces).toEqual([kept, other].map((x) => ({ reference: x.reference, slot: 1 })).sort((a, b) => (a.reference < b.reference ? -1 : 1)));
+    expect(halfPlaces).toEqual([{ reference: other.reference, slot: 1 }]);
+    for (const left of [erased, notPaid]) expect(JSON.stringify(allPlaces)).not.toContain(left.reference);
+    // The audit row's digest is the digest of exactly those places.
+    expect((all.changes as Record<string, { after: unknown }>).placesDigest!.after).toBe(placesDigest(allPlaces));
+    expect((onlyHalf.changes as Record<string, { after: unknown }>).placesDigest!.after).toBe(placesDigest(halfPlaces));
+    const text = JSON.stringify([all, onlyHalf, allPlaces, halfPlaces]);
     for (const personal of [kept.given, kept.family, other.given, other.family, kept.supporterGiven, 'Quilla', 'Brightwater', '987 654', '1979-11-02', '02/11/1979', 'Australia']) expect([personal, text.includes(personal)]).toEqual([personal, false]);
     expect([...all!.piiValues, ...onlyHalf!.piiValues]).toEqual([]);
   });
@@ -509,5 +529,92 @@ describe('the response and the audit entry', () => {
     expect(res.body.formats[1]).toMatchObject({ encoding: { charset: 'utf-8', bom: true, delimiter: ';' } });
     expect(res.body.formats[0].columns[0]).toEqual({ header: 'Given name', required: true });
     expect(Object.keys(res.body.edition).sort()).toEqual(['id', 'raceName', 'year']);
+  });
+});
+
+describe('11.3: the audit row of a large export stays small and still says who was in the file', () => {
+  const REFERENCES = 5000;
+  const fakeReference = (i: number) => `MT${(i * 2654435761 % 4294967296).toString(36).toUpperCase().padStart(7, '0')}${i.toString(36).toUpperCase().padStart(4, '0')}`;
+
+  it('5000 runners: the audit row is at most 20 KB, holds no name, date or contact, and the 5000 places are in the places table and match the digest', async () => {
+    const e = await pricedWorld(catalogueAdmin);
+    const real = await seed(e);
+    override.rows = (loaded) => ({ ...loaded, rows: Array.from({ length: REFERENCES }, (_, i) => ({ reference: i === 0 ? real.reference : fakeReference(i), slot: (i % 4) + 1, runner: loaded.rows[0]!.runner })) });
+    try {
+      const res = await file(owner, body(e, { formatId: 'entry_list_international' }));
+      expect([res.status, res.headers['x-row-count']]).toEqual([200, String(REFERENCES)]);
+    } finally { override.rows = null; }
+    const [a] = await audits(e.edition.id);
+    const rowBytes = Buffer.byteLength(JSON.stringify({ ...a, piiValues: undefined }));
+    expect(rowBytes).toBeLessThanOrEqual(20 * 1024);
+    expect(a!.piiValues).toEqual([]);
+    const text = JSON.stringify(a);
+    for (const personal of [real.given, real.family, 'Oneil', '400 123 456', '1988-03-14']) expect([personal, text.includes(personal)]).toEqual([personal, false]);
+    const places = await placesOf(a!.id);
+    expect(places).toHaveLength(REFERENCES);
+    expect(places[0]).toBeDefined();
+    expect(places.some((p) => p.reference === real.reference && p.slot === 1)).toBe(true);
+    const changes = a!.changes as Record<string, { after: unknown }>;
+    expect(changes.rowCount!.after).toBe(REFERENCES);
+    expect(changes.placesDigest!.after).toBe(placesDigest(places));
+    // Reconstructible through the service: the list, its count and the digest all agree.
+    expect(await t.app.get(OrganiserExportService).placesOf(a!.id)).toMatchObject({ rowCount: REFERENCES, digestMatches: true });
+  }, 180_000);
+
+  it('a different list gives a different digest, and the service reports a list that no longer matches its row', async () => {
+    const list = [{ reference: 'AAAA1', slot: 1 }, { reference: 'AAAA2', slot: 1 }];
+    expect(placesDigest(list)).toBe(placesDigest([...list].reverse()));
+    expect(placesDigest(list)).not.toBe(placesDigest([list[0]!]));
+    expect(placesDigest(list)).not.toBe(placesDigest([{ reference: 'AAAA1', slot: 1 }, { reference: 'AAAA2', slot: 2 }]));
+    expect(await t.app.get(OrganiserExportService).placesOf('00000000-0000-4000-8000-000000000000')).toBeNull();
+    // A real export matches its digest; one extra place in the table (the owner may INSERT) makes the service say it no longer does.
+    const e = await pricedWorld(catalogueAdmin);
+    await seed(e);
+    expect((await file(owner, body(e))).status).toBe(200);
+    const [a] = await audits(e.edition.id);
+    const svc = t.app.get(OrganiserExportService);
+    expect(await svc.placesOf(a!.id)).toMatchObject({ rowCount: 1, digestMatches: true });
+    const ownerPool = new Pool({ connectionString: process.env.MIGRATION_DATABASE_URL });
+    try { await ownerPool.query('INSERT INTO organiser_export_places (id, "auditLogId", reference, slot) VALUES (gen_random_uuid(), $1, $2, 1)', [a!.id, 'MT-ZZZZZZ']); } finally { await ownerPool.end(); }
+    expect(await svc.placesOf(a!.id)).toMatchObject({ rowCount: 1, digestMatches: false });
+  });
+
+  it('the places table is append-only for the API role: no update, no delete, no truncate', async () => {
+    const e = await pricedWorld(catalogueAdmin);
+    await seed(e);
+    expect((await file(owner, body(e))).status).toBe(200);
+    const [a] = await audits(e.edition.id);
+    const id = a!.id;
+    await expect(t.prisma.organiserExportPlace.updateMany({ where: { auditLogId: id }, data: { slot: 3 } })).rejects.toThrow();
+    await expect(t.prisma.organiserExportPlace.deleteMany({ where: { auditLogId: id } })).rejects.toThrow();
+    await expect(t.prisma.$executeRawUnsafe('TRUNCATE "organiser_export_places"')).rejects.toThrow();
+    expect(await t.prisma.organiserExportPlace.count({ where: { auditLogId: id } })).toBe(1);
+    // The API role fails on privilege; the owner has the privileges, so it is the trigger that refuses (every role, plan 4.9).
+    const ownerPool = new Pool({ connectionString: process.env.MIGRATION_DATABASE_URL });
+    try {
+      await expect(ownerPool.query('UPDATE organiser_export_places SET slot = 3 WHERE "auditLogId" = $1', [id])).rejects.toThrow(/append-only/);
+      await expect(ownerPool.query('DELETE FROM organiser_export_places WHERE "auditLogId" = $1', [id])).rejects.toThrow(/append-only/);
+      await expect(ownerPool.query('TRUNCATE organiser_export_places')).rejects.toThrow(/append-only/);
+    } finally { await ownerPool.end(); }
+    expect(await t.prisma.organiserExportPlace.count({ where: { auditLogId: id } })).toBe(1);
+  });
+
+  it('no audit row and no places when the export is refused: nothing is written for a file that was not made', async () => {
+    const e = await pricedWorld(catalogueAdmin);
+    const before = await t.prisma.organiserExportPlace.count();
+    expect((await file(owner, body(e))).status).toBe(422); // no runners
+    expect(await audits(e.edition.id)).toHaveLength(0);
+    expect(await t.prisma.organiserExportPlace.count()).toBe(before);
+  });
+
+  it('a failure while writing the places rolls the audit row back with the file (no entry, no file)', async () => {
+    const e = await pricedWorld(catalogueAdmin);
+    await seed(e);
+    const svc = t.app.get(OrganiserExportService);
+    override.rows = (loaded) => ({ ...loaded, rows: [...loaded.rows, ...loaded.rows] }); // the same place twice: the unique key rejects it
+    try {
+      await expect(svc.generate({ type: 'staff', id: owner.staff.id }, body(e) as never)).rejects.toMatchObject({ code: 'P2002' });
+    } finally { override.rows = null; }
+    expect(await audits(e.edition.id)).toHaveLength(0);
   });
 });

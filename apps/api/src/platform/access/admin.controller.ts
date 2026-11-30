@@ -95,8 +95,8 @@ export class AdminController {
 
   @Get('audit')
   @RequirePermission(PERMISSIONS.auditRead)
-  history(@Query(new ZodPipe(auditQuerySchema)) q: { entityType: string; entityId: string }) {
-    return this.auditRead.history(q.entityType, q.entityId);
+  history(@Query(new ZodPipe(auditQuerySchema)) q: { entityType: string; entityId: string; limit: number; cursor?: string }) {
+    return this.auditRead.history(q.entityType, q.entityId, { limit: q.limit, cursor: q.cursor });
   }
 
   @Get('flags')

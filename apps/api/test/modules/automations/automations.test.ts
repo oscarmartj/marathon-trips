@@ -1114,6 +1114,85 @@ describe('7.fix-2: a backlog over the hourly cap acts oldest first', () => {
   }, 120_000);
 });
 
+describe('11.3: a large backlog is decided in a bounded number of queries per run', () => {
+  const BACKLOG = 1000;
+  // Budget set by plan docs/plans/11.3-volume-limits.md: one run over a backlog of 1000 must not cost a pass over the backlog.
+  const BUDGET_MS = 60_000;
+
+  for (const withConditions of [false, true]) {
+    it(`${BACKLOG} pending runs${withConditions ? ' with a condition' : ''}, newest processed first: the oldest ${MAX_REAL_RUNS_PER_HOUR} act, the rest are held back, inside the time budget`, async () => {
+      const r = await ruleOn({ name: `Backlog ${withConditions}`, ...(withConditions ? { conditions: [{ fact: 'fromQuote', op: 'is', value: false }] } : {}), actions: [{ type: 'close_tasks' }] }, false);
+      const { bookingId } = await newBooking();
+      await fire('bookings.booking.requested', bookingId, { occurredAt: new Date(Date.now() + 60_000) });
+      const [seed] = await t.prisma.automationRun.findMany({ where: { ruleId: r.id } });
+      expect(seed?.status).toBe('pending');
+      // 999 more pending runs of the same rule, one second apart (what a module that was off for a while leaves behind).
+      await t.prisma.$executeRawUnsafe(`INSERT INTO automation_runs (id, "ruleId", "ruleVersion", source, "triggerEventId", "triggerEventType", "entityType", "entityId", facts, "testMode", status, "eventOccurredAt", "startedAt")
+        SELECT gen_random_uuid(), "ruleId", "ruleVersion", source, gen_random_uuid(), "triggerEventType", "entityType", "entityId", facts, false, 'pending', "eventOccurredAt" + (g || ' seconds')::interval, now() FROM automation_runs, generate_series(1, $2::int) g WHERE id = $1::uuid`, seed!.id, BACKLOG - 1);
+      const runs = await t.prisma.automationRun.findMany({ where: { ruleId: r.id }, orderBy: [{ eventOccurredAt: 'desc' }, { id: 'desc' }] });
+      expect(runs).toHaveLength(BACKLOG);
+      let examined = 0;
+      engine.onOlderRead = (n) => { examined += n; };
+      const started = Date.now();
+      try { for (const run of runs) await engine.processRun(run.id); } finally { engine.onOlderRead = null; } // newest first: the worst order
+      const elapsed = Date.now() - started;
+      const after = await t.prisma.automationRun.findMany({ where: { ruleId: r.id }, orderBy: [{ eventOccurredAt: 'asc' }, { id: 'asc' }] });
+      expect(after.slice(0, MAX_REAL_RUNS_PER_HOUR).map((x) => x.status)).toEqual(Array(MAX_REAL_RUNS_PER_HOUR).fill('succeeded'));
+      expect(after.slice(MAX_REAL_RUNS_PER_HOUR).map((x) => [x.status, x.reasonCode])).toEqual(Array(BACKLOG - MAX_REAL_RUNS_PER_HOUR).fill(['skipped', 'rate_limited']));
+      // The work, not the clock: a pass over every older run for every run is n(n-1)/2 = 499,500 rows. With no condition a run counts
+      // at most the places it still needs (the cap) in SQL; with one it reads rounds of OLDER_BATCH until it has them.
+      expect(examined).toBeLessThanOrEqual(BACKLOG * (withConditions ? MAX_REAL_RUNS_PER_HOUR + 200 : MAX_REAL_RUNS_PER_HOUR));
+      expect(examined).toBeLessThan((BACKLOG * (BACKLOG - 1)) / 4);
+      expect(elapsed).toBeLessThan(BUDGET_MS);
+    }, 180_000);
+  }
+
+  it('a backlog whose older runs do not meet the condition never takes a place, however many there are (same decisions as before)', async () => {
+    const r = await ruleOn({ name: 'Backlog misses', conditions: [{ fact: 'fromQuote', op: 'is', value: false }], actions: [{ type: 'close_tasks' }] }, false);
+    const { bookingId } = await newBooking();
+    await fire('bookings.booking.requested', bookingId, { occurredAt: new Date(Date.now() + 60_000) });
+    const [seed] = await t.prisma.automationRun.findMany({ where: { ruleId: r.id } });
+    const total = 450; // more than OLDER_BATCH (200), so the rounds are crossed
+    await t.prisma.$executeRawUnsafe(`INSERT INTO automation_runs (id, "ruleId", "ruleVersion", source, "triggerEventId", "triggerEventType", "entityType", "entityId", facts, "testMode", status, "eventOccurredAt", "startedAt")
+      SELECT gen_random_uuid(), "ruleId", "ruleVersion", source, gen_random_uuid(), "triggerEventType", "entityType", "entityId", jsonb_set(facts, '{fromQuote}', CASE WHEN g <= 300 THEN 'true' ELSE 'false' END::jsonb), false, 'pending', "eventOccurredAt" + (g || ' seconds')::interval, now() FROM automation_runs, generate_series(1, $2::int) g WHERE id = $1::uuid`, seed!.id, total);
+    const runs = await t.prisma.automationRun.findMany({ where: { ruleId: r.id }, orderBy: [{ eventOccurredAt: 'asc' }, { id: 'asc' }] });
+    for (const run of [...runs].reverse()) await engine.processRun(run.id);
+    const after = await t.prisma.automationRun.findMany({ where: { ruleId: r.id }, orderBy: [{ eventOccurredAt: 'asc' }, { id: 'asc' }] });
+    // The seed (oldest, fromQuote false) and the 300 that miss the condition: the seed acts, the 300 are skipped by the condition.
+    expect(after[0]!.status).toBe('succeeded');
+    expect(after.slice(1, 301).map((x) => x.reasonCode)).toEqual(Array(300).fill('conditions_not_met'));
+    // The 150 that meet it: the seed plus the first 99 of them act, the rest are held back.
+    const meeting = after.slice(301);
+    expect(meeting.slice(0, MAX_REAL_RUNS_PER_HOUR - 1).map((x) => x.status)).toEqual(Array(MAX_REAL_RUNS_PER_HOUR - 1).fill('succeeded'));
+    expect(meeting.slice(MAX_REAL_RUNS_PER_HOUR - 1).map((x) => x.reasonCode)).toEqual(Array(meeting.length - (MAX_REAL_RUNS_PER_HOUR - 1)).fill('rate_limited'));
+  }, 180_000);
+});
+
+describe('11.3: runs that close between rounds do not shift the backlog check', () => {
+  it('older runs closed after the first round (conditions not met) never hide older runs that act: the newest is still held back', async () => {
+    const r = await ruleOn({ name: 'Backlog shift', conditions: [{ fact: 'fromQuote', op: 'is', value: false }], actions: [{ type: 'close_tasks' }] }, false);
+    const { bookingId } = await newBooking();
+    await fire('bookings.booking.requested', bookingId, { occurredAt: new Date(Date.now() + 60_000) });
+    const [seed] = await t.prisma.automationRun.findMany({ where: { ruleId: r.id } });
+    // After the seed (acting): 200 runs that miss the condition, 120 that act, then the run under test. Round one (200 rows) holds no more than the seed and misses.
+    await t.prisma.$executeRawUnsafe(`INSERT INTO automation_runs (id, "ruleId", "ruleVersion", source, "triggerEventId", "triggerEventType", "entityType", "entityId", facts, "testMode", status, "eventOccurredAt", "startedAt")
+      SELECT gen_random_uuid(), "ruleId", "ruleVersion", source, gen_random_uuid(), "triggerEventType", "entityType", "entityId", jsonb_set(facts, '{fromQuote}', CASE WHEN g <= 200 THEN 'true' ELSE 'false' END::jsonb), false, 'pending', "eventOccurredAt" + (g || ' seconds')::interval, now() FROM automation_runs, generate_series(1, 321) g WHERE id = $1::uuid`, seed!.id);
+    const newest = (await t.prisma.automationRun.findMany({ where: { ruleId: r.id }, orderBy: [{ eventOccurredAt: 'desc' }, { id: 'desc' }], take: 1 }))[0]!;
+    let rounds = 0;
+    engine.onOlderRead = async (_n, tx) => {
+      rounds += 1;
+      if (rounds !== 1) return;
+      // Between rounds, the 50 oldest pending runs of the rule are closed (what a rule change or a stale sweep does).
+      await tx.$executeRawUnsafe(`UPDATE automation_runs SET status = 'skipped', "reasonCode" = 'conditions_not_met', "finishedAt" = now() WHERE id IN (SELECT id FROM automation_runs WHERE "ruleId" = $1::uuid AND status = 'pending' ORDER BY "eventOccurredAt", id LIMIT 50)`, r.id);
+    };
+    try { expect(await engine.processRun(newest.id)).toBe('skipped'); } finally { engine.onOlderRead = null; }
+    expect(rounds).toBeGreaterThanOrEqual(2);
+    const done = await t.prisma.automationRun.findUniqueOrThrow({ where: { id: newest.id } });
+    // 120 older runs still act and 100 places are all that is left: with OFFSET paging the closed rows shifted the page and hid 49 of them.
+    expect([done.status, done.reasonCode]).toEqual(['skipped', 'rate_limited']);
+  }, 120_000);
+});
+
 describe('7.fix-2: time zone and the manual test run', () => {
   it('schedules use the business time zone constant, the same as pricing, while no businessTimeZone setting exists', async () => {
     expect(AUTOMATIONS_TIME_ZONE).toBe(BUSINESS_TIME_ZONE);

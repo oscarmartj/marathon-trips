@@ -256,6 +256,7 @@ model AuditLog {
   requestId  String?
   sessionId  String?         @db.Uuid
   piiValues  AuditPiiValue[]
+  exportPlaces OrganiserExportPlace[]
 
   @@index([entityType, entityId, occurredAt])
   @@index([actorId, occurredAt])

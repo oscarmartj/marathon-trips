@@ -54,7 +54,7 @@ describe('audit of admin changes (phase 0 criterion)', () => {
       // And the history route shows it, without the personal values.
       const reader = await as(await createStaff(t, { permissions: [PERMISSIONS.auditRead] }));
       const history = await reader.get(`/admin/audit?entityType=FeatureFlag&entityId=${flag.id}`);
-      expect(history.body[0]).toMatchObject({ action: 'platform.flag.updated', changes: { enabled: { before: true, after: false }, _reason: '[pii]' } });
+      expect(history.body.items[0]).toMatchObject({ action: 'platform.flag.updated', changes: { enabled: { before: true, after: false }, _reason: '[pii]' } });
       expect(JSON.stringify(history.body)).not.toContain('Testing the switch');
     } finally {
       await admin.put(`/admin/flags/${FLAGS.customerSignIn}`, { enabled: true });
@@ -339,5 +339,112 @@ describe('secrets and retention', () => {
     expect(r.tokens).toBeGreaterThanOrEqual(1);
     expect(await t.prisma.loginToken.count({ where: { userId: s.id } })).toBe(0);
     expect(await t.prisma.session.count({ where: { userId: s.id } })).toBe(1); // a live staff session stays
+  });
+});
+
+describe('11.3: the history route pages by cursor', () => {
+  const entityType = 'FeatureFlag';
+  const q = (id: string, extra = '') => `/admin/audit?entityType=${entityType}&entityId=${id}${extra}`;
+  /** `n` rows of one record, `step` ms apart, newest last; `pad` bytes of code-like text in `changes` of each. */
+  async function rows(n: number, o: { step?: number; pad?: number; at?: Date } = {}) {
+    const entityId = crypto.randomUUID();
+    const base = (o.at ?? new Date(Date.now() - 10 * 60_000)).getTime();
+    await t.prisma.auditLog.createMany({ data: Array.from({ length: n }, (_, i) => ({
+      occurredAt: new Date(base + i * (o.step ?? 1000)), actorType: 'system' as const, action: 'test.audit.paged', entityType, entityId,
+      changes: { n: { before: null, after: i }, ...(o.pad ? { blob: { before: null, after: 'x'.repeat(o.pad) } } : {}) },
+    })) });
+    return entityId;
+  }
+  const page = async (reader: Awaited<ReturnType<typeof as>>, path: string) => (await reader.get(path)).body as { items: Array<{ id: string; occurredAt: string; changes: { n: { after: number } } }>; nextCursor: string | null };
+
+  it('no cursor is the first page, newest first; following nextCursor reaches every row once, then ends with null', async () => {
+    const reader = await as(await createStaff(t, { permissions: [PERMISSIONS.auditRead] }));
+    const id = await rows(120);
+    const seen: number[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const res = await reader.get(q(id, cursor ? `&cursor=${cursor}` : ''));
+      expect(res.status).toBe(200);
+      const body = res.body as Awaited<ReturnType<typeof page>>;
+      expect(body.items.length).toBeLessThanOrEqual(50);
+      seen.push(...body.items.map((r) => r.changes.n.after));
+      cursor = body.nextCursor;
+      pages += 1;
+    } while (cursor && pages < 10);
+    expect(pages).toBe(3);
+    expect(seen).toEqual(Array.from({ length: 120 }, (_, i) => 119 - i));
+  });
+
+  it('limit sets the page size; a limit over 50, below 1 or not a number is 422 (never clamped); a bad cursor is 422', async () => {
+    const reader = await as(await createStaff(t, { permissions: [PERMISSIONS.auditRead] }));
+    const id = await rows(7);
+    const p = await page(reader, q(id, '&limit=3'));
+    expect(p.items.map((r) => r.changes.n.after)).toEqual([6, 5, 4]);
+    expect(p.nextCursor).toBeTruthy();
+    expect((await page(reader, q(id, `&limit=3&cursor=${p.nextCursor}`))).items.map((r) => r.changes.n.after)).toEqual([3, 2, 1]);
+    expect((await page(reader, q(id, '&limit=50'))).items).toHaveLength(7);
+    for (const bad of ['&limit=51', '&limit=0', '&limit=-1', '&limit=abc', '&limit=2.5', '&limit=1000', '&cursor=not%20a%20cursor', `&cursor=${Buffer.from('nope').toString('base64url')}`, `&cursor=${Buffer.from(`2020-01-01T00:00:00.000Z|${'z'.repeat(36)}`).toString('base64url')}`, `&cursor=${Buffer.from(`2020-01-01T00:00:00.000Z|${'-'.repeat(36)}`).toString('base64url')}`, `&cursor=${Buffer.from(`2020-01-01T00:00:00.000Z|${'a'.repeat(36)}`).toString('base64url')}`]) {
+      const res = await reader.get(q(id, bad));
+      expect([bad, res.status]).toEqual([bad, 422]);
+    }
+    expect((await reader.get(q(id, '&extra=1'))).status).toBe(422); // unknown query keys are still refused
+  });
+
+  it('rows at the same instant are ordered by id descending and none is skipped or repeated across pages', async () => {
+    const reader = await as(await createStaff(t, { permissions: [PERMISSIONS.auditRead] }));
+    const id = await rows(9, { step: 0 }); // nine rows with the same occurredAt
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const body = await page(reader, q(id, `&limit=2${cursor ? `&cursor=${cursor}` : ''}`));
+      ids.push(...body.items.map((r) => r.id));
+      cursor = body.nextCursor;
+    } while (cursor);
+    expect(ids).toHaveLength(9);
+    expect(new Set(ids).size).toBe(9);
+    expect(ids).toEqual([...ids].sort().reverse());
+  });
+
+  it('a page of large rows stays within the body cap: 50 rows of 20 KB are about 1 MiB, and bigger rows end the page early with a cursor', async () => {
+    const reader = await as(await createStaff(t, { permissions: [PERMISSIONS.auditRead] }));
+    const twenty = await rows(60, { pad: 20 * 1024 });
+    const res = await reader.get(q(twenty));
+    const body = res.body as Awaited<ReturnType<typeof page>>;
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(res.body).length).toBeLessThanOrEqual(1_048_576 + 21 * 1024); // the budget plus the row that crossed it
+    expect(body.items.length).toBeGreaterThanOrEqual(1);
+    expect(body.nextCursor).toBeTruthy();
+    // Rows of 175 KB (before 11.3 an export of 5000 runners): a page holds about six, never fifty, and always at least one.
+    const big = await rows(20, { pad: 175 * 1024 });
+    const bigRes = await reader.get(q(big));
+    const bigBody = bigRes.body as Awaited<ReturnType<typeof page>>;
+    expect(bigBody.items.length).toBeGreaterThanOrEqual(1);
+    expect(bigBody.items.length).toBeLessThanOrEqual(7);
+    expect(JSON.stringify(bigRes.body).length).toBeLessThanOrEqual(1_048_576 + 176 * 1024);
+    const next = await page(reader, q(big, `&cursor=${bigBody.nextCursor}`));
+    expect(next.items[0]!.changes.n.after).toBe(19 - bigBody.items.length); // continues exactly where the first page stopped
+  });
+
+  it('a cursor never reads another record: it carries a time and an id, and the record still comes from the query', async () => {
+    const reader = await as(await createStaff(t, { permissions: [PERMISSIONS.auditRead] }));
+    const a = await rows(5);
+    const b = await rows(5);
+    const first = await page(reader, q(a, '&limit=2'));
+    const crossed = await page(reader, q(b, `&limit=50&cursor=${first.nextCursor}`));
+    const ofB = await t.prisma.auditLog.findMany({ where: { entityId: b }, select: { id: true } });
+    expect(crossed.items.every((r) => ofB.some((x) => x.id === r.id))).toBe(true);
+  });
+
+  it('permissions are unchanged: no audit.read is 403, signed out is 401, and personal values are never in a page', async () => {
+    const nobody = await as(await createStaff(t, { permissions: [PERMISSIONS.flagRead] }));
+    const id = await rows(2);
+    expect((await nobody.get(q(id))).status).toBe(403);
+    expect((await nobody.get(q(id, '&limit=3'))).status).toBe(403);
+    expect((await t.http().get(q(id))).status).toBe(401);
+    const log = await t.prisma.auditLog.findFirstOrThrow({ where: { entityId: id } });
+    await t.prisma.auditPiiValue.create({ data: { auditLogId: log.id, field: '_reason', after: 'a secret reason' } });
+    const reader = await as(await createStaff(t, { permissions: [PERMISSIONS.auditRead] }));
+    expect(JSON.stringify((await reader.get(q(id))).body)).not.toContain('a secret reason');
   });
 });
