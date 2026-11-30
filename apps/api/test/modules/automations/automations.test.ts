@@ -891,6 +891,21 @@ describe('7.fix-2: customer notices honour unsubscribes unless acknowledged as s
     expect(await t.prisma.outboundEmail.count({ where: { customerId: { in: [customerId, c2] } } })).toBe(0);
   });
 
+  it('mirror of the tie case: at the same instant the grant with the higher id is the latest, so the notice goes out', async () => {
+    const r = await ruleOn({ actions: [notice()] }, false);
+    const { bookingId, customerId } = await newBooking();
+    const { email } = await customerOfBooking(customerId);
+    const at = new Date();
+    const ids = [randomUUID(), randomUUID()].sort();
+    // The withdrawal has the lower id and the grant the higher one: ConsentService.current reads the grant.
+    await t.prisma.consentRecord.create({ data: { id: ids[0], customerId, emailHash: emailHash(t.config.EMAIL_HASH_KEY, email), purpose: 'marketing_email', granted: false, source: 'account', wordingKey: MARKETING_WORDING_KEY, recordedAt: at } });
+    await t.prisma.consentRecord.create({ data: { id: ids[1], customerId, emailHash: emailHash(t.config.EMAIL_HASH_KEY, email), purpose: 'marketing_email', granted: true, source: 'account', wordingKey: MARKETING_WORDING_KEY, recordedAt: at } });
+    await fire('bookings.booking.requested', bookingId);
+    await runPending();
+    expect(await stepCodes(r.id)).toEqual([['done']]);
+    expect(await t.prisma.outboundEmail.count({ where: { customerId, category: 'marketing' } })).toBe(1);
+  });
+
   it('a service notice is not sent with wording put into use after it was queued', async () => {
     await ruleOn({ actions: [notice('customer_notice_2')] }, false, owner, true);
     const { bookingId, customerId } = await newBooking();
@@ -1064,6 +1079,24 @@ describe('7.fix-2: a backlog over the hourly cap acts oldest first', () => {
     expect(after.slice(0, MAX_REAL_RUNS_PER_HOUR).map((x) => x.status)).toEqual(Array(MAX_REAL_RUNS_PER_HOUR).fill('succeeded'));
     expect(after.slice(MAX_REAL_RUNS_PER_HOUR).map((x) => x.reasonCode)).toEqual(Array(extra).fill('rate_limited'));
   }, 120_000); // over a hundred events and runs
+
+  it('two runs of the same instant: the one with the lower id takes the last place, whichever is processed first (ties by id)', async () => {
+    for (const higherFirst of [true, false]) {
+      const r = await ruleOn({ name: `Tie ${higherFirst}`, actions: [{ type: 'close_tasks' }] }, false);
+      // One place is left in the hour: the rest of the cap is taken by real runs that already finished.
+      await t.prisma.$executeRawUnsafe(`INSERT INTO automation_runs (id, "ruleId", "ruleVersion", source, "scheduledFor", "testMode", status, "finishedAt", "startedAt")
+        SELECT gen_random_uuid(), $1::uuid, 1, 'schedule', now() - (g || ' seconds')::interval, false, 'succeeded', now(), now() - interval '5 minutes' FROM generate_series(1, $2::int) g`, r.id, MAX_REAL_RUNS_PER_HOUR - 1);
+      const { bookingId } = await newBooking();
+      const at = new Date(Date.now() + 60_000);
+      await fire('bookings.booking.requested', bookingId, { occurredAt: at });
+      await fire('bookings.booking.requested', bookingId, { occurredAt: at });
+      const [low, high] = (await t.prisma.automationRun.findMany({ where: { ruleId: r.id, source: 'event' }, orderBy: { id: 'asc' } }));
+      expect([low, high].map((x) => x?.eventOccurredAt?.toISOString())).toEqual([at.toISOString(), at.toISOString()]);
+      for (const run of higherFirst ? [high!, low!] : [low!, high!]) await engine.processRun(run.id);
+      const after = await t.prisma.automationRun.findMany({ where: { id: { in: [low!.id, high!.id] } }, orderBy: { id: 'asc' } });
+      expect(after.map((x) => [x.status, x.reasonCode])).toEqual([['succeeded', null], ['skipped', 'rate_limited']]);
+    }
+  }, 120_000);
 
   it('older runs that do not meet the conditions never take a place (review round 1)', async () => {
     const r = await ruleOn({ conditions: [{ fact: 'fromQuote', op: 'is', value: false }], actions: [{ type: 'close_tasks' }] }, false);

@@ -79,7 +79,7 @@ const body = (world: PricedWorld, over: Record<string, unknown> = {}) => ({ edit
 const file = (who: { post: (p: string, b?: object) => ReturnType<typeof owner.post> }, b: object) => who.post('/admin/organiser-exports', b);
 const check = (b: object) => owner.post('/admin/organiser-exports/check', b);
 const rows = (csv: string) => csv.split('\r\n').filter(Boolean);
-const audits = (editionId: string) => t.prisma.auditLog.findMany({ where: { action: 'exports.runnerData.generated', entityId: editionId }, include: { piiValues: true } });
+const audits = (editionId: string) => t.prisma.auditLog.findMany({ where: { action: 'exports.runnerData.generated', entityId: editionId }, include: { piiValues: true }, orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }] });
 const stale = (userId: string) => t.prisma.session.updateMany({ where: { userId, revokedAt: null }, data: { mfaVerifiedAt: new Date(Date.now() - 6 * 60_000) } });
 
 describe('access', () => {
@@ -467,7 +467,13 @@ describe('the response and the audit entry', () => {
     const other = await seed(e, { distanceId: half.id });
     expect((await file(owner, body(e, { formatId: 'entry_list_international' }))).status).toBe(200);
     expect((await file(owner, body(e, { raceDistanceId: half.id }))).status).toBe(200);
-    const [all, onlyHalf] = await audits(e.edition.id);
+    // Each entry is chosen by what it holds (its distance filter), never by its position in the list.
+    const entries = await audits(e.edition.id);
+    const filterOf = (x: (typeof entries)[number]) => (x.changes as Record<string, { after: unknown }>).raceDistanceId!.after;
+    const all = entries.find((x) => filterOf(x) === null);
+    const onlyHalf = entries.find((x) => filterOf(x) === half.id);
+    expect(entries).toHaveLength(2);
+    if (!all || !onlyHalf) throw new Error('the two exports were not both audited');
     const after = (x: typeof all) => (x!.changes as Record<string, { after: unknown }>).places!.after;
     expect(after(all)).toEqual([kept, other].map((x) => ({ reference: x.reference, slot: 1 })).sort((a, b) => (a.reference < b.reference ? -1 : 1)));
     expect(after(onlyHalf)).toEqual([{ reference: other.reference, slot: 1 }]);
