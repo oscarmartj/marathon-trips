@@ -93,7 +93,7 @@ describe('what it shows', () => {
     const view = (await viewFor([ROUTE, DASHBOARD_PERMISSIONS.pendingPayments])).sections.pendingPayments!;
     expect(view.horizonDays).toBe(14);
     const deposit = await t.prisma.paymentScheduleItem.findFirstOrThrow({ where: { bookingId: b.bookingId, sequence: 1 } });
-    const mine = await t.app.get(PaymentPendingService).collections(new Date().toISOString().slice(0, 10), 500);
+    const mine = await t.app.get(PaymentPendingService).collections(new Date().toISOString().slice(0, 10), 500, { bookingIds: [b.bookingId] });
     const row = mine.items.find((i) => i.reference === b.reference);
     expect(row).toMatchObject({ kind: 'deposit', sequence: 1, amountDueMinor: deposit.amountMinor.toString(), currency: deposit.currency, overdue: false, dueDate: deposit.dueDate.toISOString().slice(0, 10) });
     expect(Object.keys(row!).sort()).toEqual(['amountDueMinor', 'bookingId', 'currency', 'dueDate', 'kind', 'overdue', 'reference', 'sequence']);
@@ -101,12 +101,12 @@ describe('what it shows', () => {
 
     // A month later the same deposit is overdue, and the next item (not the whole balance) is still the deposit.
     const later = new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10);
-    const overdue = (await t.app.get(PaymentPendingService).collections(later, 500)).items.find((i) => i.reference === b.reference);
+    const overdue = (await t.app.get(PaymentPendingService).collections(later, 500, { bookingIds: [b.bookingId] })).items.find((i) => i.reference === b.reference);
     expect(overdue).toMatchObject({ sequence: 1, overdue: true, amountDueMinor: deposit.amountMinor.toString() });
 
     // Nothing falls due far ahead: a day before the deposit's horizon starts, it is not listed.
     const early = new Date(Date.parse(`${deposit.dueDate.toISOString().slice(0, 10)}T00:00:00Z`) - 20 * 86_400_000).toISOString().slice(0, 10);
-    expect((await t.app.get(PaymentPendingService).collections(early, 500)).items.some((i) => i.reference === b.reference)).toBe(false);
+    expect((await t.app.get(PaymentPendingService).collections(early, 500, { bookingIds: [b.bookingId] })).items.some((i) => i.reference === b.reference)).toBe(false);
   });
 
   it('stock: places left, fewest first, and the pool the world made is there with its remaining count', async () => {

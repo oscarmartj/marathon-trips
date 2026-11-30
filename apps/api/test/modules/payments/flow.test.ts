@@ -601,14 +601,30 @@ describe('gateway errors never end a live attempt by themselves (review G1)', ()
   });
 
   it('drive against expiry, at once: whatever wins, the gateway object ends cancelled and no orphan task stays open', async () => {
-    for (let i = 0; i < 3; i++) {
+    // Task 11.2: the three operations are ordered by a barrier, so the result never depends on which one wins. Two of them
+    // meeting while the expiry is between its gateway call and its commit could record the gateway's `cancelled` first and
+    // end the attempt as `cancelled` instead of `expired`: the same end, with a different word, that no test can pick.
+    // Each round runs a different order; operations in the same group still run at once (neither of them can end the attempt).
+    const rounds: Array<Array<Array<'replay' | 'expire' | 'stale'>>> = [
+      [['expire'], ['replay', 'stale']], // the others meet an ended attempt: the late write leaves an orphan to cancel
+      [['replay', 'stale'], ['expire']], // the others meet a live attempt: nothing to record, nothing orphaned
+      [['replay'], ['expire'], ['stale']], // a late write after the end
+    ];
+    for (const groups of rounds) {
       const { reference, bookingId } = await fresh();
       const key = randomUUID();
       await c.pay(reference, { method: 'card' }, key);
       const [p] = await paymentsOf(bookingId);
       const stale = sim.find(acc.id, { paymentId: p!.id })!;
       await expireNow(p!.id);
-      await Promise.allSettled([c.pay(reference, { method: 'card' }, key), sync().run(p!.id, 'expire'), t.app.get(PaymentAttemptsService).record(p!.id, { ...stale, status: 'requires_action' }, 'api')]);
+      const run = {
+        replay: async () => { await c.pay(reference, { method: 'card' }, key); },
+        expire: async () => { await sync().run(p!.id, 'expire'); },
+        stale: async () => { await t.app.get(PaymentAttemptsService).record(p!.id, { ...stale, status: 'requires_action' }, 'api'); },
+      };
+      // Awaited one group after another; within a group at once, and a failure in any of them fails the test.
+      for (const group of groups) await Promise.all(group.map((op) => run[op]()));
+      // The queue is drained before the invariant is read: an orphan job, if one was queued, runs as the worker would.
       const jobs = await t.prisma.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pgboss.job WHERE name = 'payments.attempts' AND data->>'paymentId' = $1 AND data->>'action' = 'cancel_orphan'`, p!.id);
       if (Number(jobs[0]!.n) > 0) await sync().run(p!.id, 'cancel_orphan');
       expect((await paymentsOf(bookingId))[0]!.status).toBe('expired');
