@@ -8,7 +8,7 @@
 
 | # | Tarea | PR | Riesgo | Estado |
 |---|---|---|---|---|
-| 11.0 | Definir la fase 11 (este archivo, tabla de dependencias y `docs/done/11.0.md`). | este | Bajo | Hecha |
+| 11.0 | Definir la fase 11 (este archivo, tabla de dependencias y `docs/done/11.0.md`). | #98 | Bajo | Hecha |
 | 11.1 | `ENABLED_LOCALES` en el despliegue de producción, con `es-ES` apagado por defecto. | | Bajo | Pendiente |
 | 11.2 | Pruebas frágiles o con estado compartido, deterministas y sin debilitarlas. | | Medio | Pendiente |
 | 11.3 | Límites de volumen: `GET /admin/audit`, filas de auditoría de exportaciones, consulta de atrasos de automatizaciones e índice de `bookings."requestedAt"` (migración 0044). | | Medio | Pendiente |
