@@ -9,12 +9,12 @@
 | # | Tarea | PR | Riesgo | Estado |
 |---|---|---|---|---|
 | 11.0 | Definir la fase 11 (este archivo, tabla de dependencias y `docs/done/11.0.md`). | #98 | Bajo | Hecha |
-| 11.1 | `ENABLED_LOCALES` en el despliegue de producción, con `es-ES` apagado por defecto. | | Bajo | Pendiente |
-| 11.2 | Pruebas frágiles o con estado compartido, deterministas y sin debilitarlas. | | Medio | Pendiente |
-| 11.3 | Límites de volumen: `GET /admin/audit`, filas de auditoría de exportaciones, consulta de atrasos de automatizaciones e índice de `bookings."requestedAt"` (migración 0044). | | Medio | Pendiente |
-| 11.4 | Web: sin zod en el navegador de la zona de cliente. | | Medio | Pendiente |
-| 11.5 | Plantillas de correo en inglés australiano antes de activar automatizaciones y recordatorios. | | Medio | Pendiente |
-| 11.close | Cierre de fase 11. | | Bajo | Pendiente |
+| 11.1 | `ENABLED_LOCALES` en el despliegue de producción, con `es-ES` apagado por defecto. | #99 | Bajo | Hecha |
+| 11.2 | Pruebas frágiles o con estado compartido, deterministas y sin debilitarlas. | #101 | Medio | Hecha |
+| 11.3 | Límites de volumen: `GET /admin/audit`, filas de auditoría de exportaciones, consulta de atrasos de automatizaciones e índice de `bookings."requestedAt"` (migración 0044). | #103 | Medio | Hecha |
+| 11.4 | Web: sin zod en el navegador de la zona de cliente. | #100 | Medio | Hecha |
+| 11.5 | Plantillas de correo en inglés australiano antes de activar automatizaciones y recordatorios. | #102 | Medio | Hecha |
+| 11.close | Cierre de fase 11. | | Bajo | Hecha con pendientes («cargar más» de la auditoría en la web) |
 
 Orden: 11.1 a 11.5 no dependen entre sí. Solo 11.3 lleva migración (0044, la siguiente libre tras `0043_instant_booking`): ninguna otra tarea de la fase añade migraciones. 11.2 y 11.3 tocan los mismos archivos de prueba (`organiser-exports/exports.test.ts`, `automations/automations.test.ts`): el coordinador no las arranca a la vez.
 

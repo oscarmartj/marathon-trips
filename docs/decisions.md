@@ -135,3 +135,14 @@ Decisiones de Oscar de la tabla «Tu respuesta» de la guía, convertidas en tar
 | 2026-11-29 | Un solo servidor de API | Confirma el servidor único de 8.7; los límites en memoria siguen siendo válidos |
 | 2026-11-29 | Auditoría de accesibilidad propia, sin `axe-core` | Confirma 8.3 (licencia MPL-2.0 no aceptada) |
 | 2026-11-29 | Métodos de pago deseados: Stripe, PayID, transferencia, Zip, Link y tarjetas. Link es una función de Stripe; Zip exige el adaptador `stripe_bnpl`, una segunda cuenta de Stripe y confirmación por escrito; ninguna pasarela es `verified` | Orienta qué sandbox y confirmaciones pedir primero (`docs/BLOCKED.md`) |
+
+## 2026-11-30 (fase 11: endurecimiento)
+
+Decisión de Oscar al abrir la fase 11 («Sí, abre la fase 11, pero los correos y PDF solo en inglés») y decisiones de los hilos que no necesitaron a Oscar. No reabren las anteriores salvo donde se dice.
+
+| Fecha | Decisión | Motivo |
+|---|---|---|
+| 2026-11-30 | Correos, recibos, PDF y panel de administrador, **solo en inglés**. Ninguna tarea traduce plantillas de la API ni añade claves al panel en otro idioma | Decisión de Oscar. Cierra la duda abierta en 10.5 («decidir si se traducen correos, recibos y PDF»); `es-ES` queda para la web pública y la zona de cliente |
+| 2026-11-30 | `staffBody` y `customerBody` de `apps/web/src/lib/amendments.ts` lanzan ahora `Error` simple en lugar de `ZodError`; los llamantes solo los capturan. `bpsToText` pasa a `builder.ts` (`pricing-panel.ts` lo reexporta) | 11.4 (#100): sin zod en el navegador de la zona de cliente. Se deshace volviendo a importar los esquemas compartidos |
+| 2026-11-30 | Los tres avisos al cliente de automatizaciones (`customer_notice_1` a `3`) son genéricos (actualización, recordatorio, seguimiento): la regla que los usa decide el motivo y el personal los adapta antes de activar | 11.5 (#102). No prometen nada que la reserva no tenga. Se deshace editando `definitions.ts` |
+| 2026-11-30 | `/admin/audit` devuelve `{ items, nextCursor }` (antes una lista) y la lista de plazas de una exportación vive en la tabla `organiser_export_places` (migración 0044); la fila de auditoría guarda recuento y huella SHA-256 | 11.3 (#103). Nada en `apps/web` consumía la ruta. La web aún no pide páginas (sin pantalla de auditoría) |
