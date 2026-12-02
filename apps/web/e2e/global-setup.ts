@@ -55,4 +55,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_33 = create();
   // The language switch in the panel (locale-switch.spec.ts, task 12.1): an owner.
   process.env.E2E_STAFF_34 = create();
+  // Custom email templates, a rule that sends one, and the test send to yourself (custom-templates.spec.ts, task 12.2): an owner.
+  process.env.E2E_STAFF_35 = create();
 }
