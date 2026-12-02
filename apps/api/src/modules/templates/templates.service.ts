@@ -7,7 +7,8 @@ import type { AuditActor } from '../../platform/audit/audit.service';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { conflict, notFound, unprocessable } from '../../platform/http/api-error';
 import { type Tx, assertVersion, defined, orConflict, versionConflict, view } from './support';
-import { TEMPLATE_DEFINITIONS, type TemplateDefinition, definitionOf, rulesOf, sampleValues } from './definitions';
+import { TEMPLATE_DEFINITIONS, type TemplateDefinition, customDefinition, definitionOf, rulesOf, sampleValues } from './definitions';
+import { CustomTemplatesService } from './custom-templates.service';
 import { buildPdf } from './pdf';
 import { type TemplateProblem, checkWording, fill } from './render';
 
@@ -39,16 +40,40 @@ export class TemplatesService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(CustomTemplatesService) private readonly custom: CustomTemplatesService,
   ) {}
 
-  definitions(): Array<TemplateDefinition> {
-    return [...TEMPLATE_DEFINITIONS];
+  /** The templates defined in code (`custom: false`), then every custom one (task 12.2), archived ones included. */
+  async definitions(): Promise<Array<TemplateDefinition & Record<string, unknown>>> {
+    const own = await this.custom.list();
+    return [
+      ...TEMPLATE_DEFINITIONS.map((d) => ({ ...d, custom: false })),
+      ...own.map((r) => ({
+        ...customDefinition(r), custom: true, id: r.id, audience: r.audience, status: r.status, version: r.version,
+        archivedAt: r.archivedAt?.toISOString() ?? null, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString(),
+      })),
+    ];
   }
 
-  private def(channel: TemplateChannelValue, key: string): TemplateDefinition {
+  /**
+   * The definition of a key: from code, or a custom one (task 12.2; email only). `forWriting`: the custom template must be
+   * in use and the language English, and the row is read FOR SHARE so an archive cannot slip in before the write commits.
+   */
+  /** A definition for reading (preview, test send): code or custom, archived custom ones included. */
+  definitionFor(db: Tx | PrismaService, channel: TemplateChannelValue, key: string): Promise<TemplateDefinition> {
+    return this.def(db, channel, key);
+  }
+
+  private async def(db: Tx | PrismaService, channel: TemplateChannelValue, key: string, opts: { forWriting?: boolean; locale?: string } = {}): Promise<TemplateDefinition> {
     const d = definitionOf(channel, key);
-    if (!d) throw unprocessable('template_unknown_key', 'There is no template with this key');
-    return d;
+    if (d) return d;
+    const row = channel === 'email' ? await this.custom.resolve(db, key, { lock: opts.forWriting }) : null;
+    if (!row) throw unprocessable('template_unknown_key', 'There is no template with this key');
+    if (opts.forWriting) {
+      if (row.status !== 'active') throw unprocessable('custom_template_archived', 'This template is archived');
+      if (opts.locale !== undefined && opts.locale !== DEFAULT_LOCALE) throw unprocessable('template_locale_not_supported', 'Your own templates are in English (en-AU) only');
+    }
+    return customDefinition(row);
   }
 
   /** Refuses wording with a placeholder outside the template's variables, or with braces that are not a placeholder. */
@@ -75,11 +100,10 @@ export class TemplatesService {
   }
 
   async create(actor: Actor, channel: TemplateChannelValue, input: z.infer<typeof createTemplateSchema>) {
-    const d = this.def(channel, input.key);
     if (channel === 'email' && input.subject.trim() === '') throw unprocessable('template_subject_required', 'An email needs a subject');
-    this.assertWording(d, { subject: input.subject, body: input.body });
     const id = await orConflict('template_revision_conflict', 'Someone else just added a revision. Reload and try again.', () =>
       this.prisma.$transaction(async (tx) => {
+        this.assertWording(await this.def(tx, channel, input.key, { forWriting: true, locale: input.locale }), { subject: input.subject, body: input.body });
         const last = await tx.messageTemplate.aggregate({ where: { channel, key: input.key, locale: input.locale }, _max: { revision: true } });
         const created = await tx.messageTemplate.create({ data: { channel, key: input.key, locale: input.locale, revision: (last._max.revision ?? 0) + 1, subject: input.subject, body: input.body } });
         await this.audit.record(tx, { actor, action: 'templates.template.created', entityType: ENTITY, entityId: created.id, reason: input.reason, after: view(created) });
@@ -99,7 +123,7 @@ export class TemplatesService {
       if (before.status !== 'draft') throw conflict('template_not_draft', 'Only a draft can be edited. Create a new revision instead.');
       const next = { subject: changes.subject ?? before.subject, body: changes.body ?? before.body };
       if (channel === 'email' && next.subject.trim() === '') throw unprocessable('template_subject_required', 'An email needs a subject');
-      this.assertWording(this.def(channel, before.key), next);
+      this.assertWording(await this.def(tx, channel, before.key, { forWriting: true, locale: before.locale }), next);
       const res = await tx.messageTemplate.updateMany({ where: { id, version, status: 'draft' }, data: { ...changes, version: { increment: 1 } } });
       if (res.count !== 1) throw versionConflict();
       const after = await tx.messageTemplate.findUniqueOrThrow({ where: { id } });
@@ -116,7 +140,7 @@ export class TemplatesService {
         assertVersion(before, input.version, 'Not found');
         if (before.status !== 'draft') throw conflict('template_not_draft', 'Only a draft can be put into use');
         // Wording is checked again: the list of variables may have changed since the draft was saved.
-        this.assertWording(this.def(channel, before.key), before);
+        this.assertWording(await this.def(tx, channel, before.key, { forWriting: true, locale: before.locale }), before);
         const retired = await tx.messageTemplate.findFirst({ where: { channel, key: before.key, locale: before.locale, status: 'active' } });
         if (retired) {
           await tx.messageTemplate.update({ where: { id: retired.id }, data: { status: 'archived', version: { increment: 1 } } });
@@ -148,8 +172,8 @@ export class TemplatesService {
   // ---- Preview ----
 
   /** Renders wording with the sample data for its key. Nothing is saved, sent or read from a customer. */
-  previewWording(channel: TemplateChannelValue, input: z.infer<typeof previewTemplateSchema>): PreviewResult {
-    const d = this.def(channel, input.key);
+  async previewWording(channel: TemplateChannelValue, input: z.infer<typeof previewTemplateSchema>): Promise<PreviewResult> {
+    const d = await this.def(this.prisma, channel, input.key);
     const variables = d.variables.map((x) => ({ ...x }));
     const problems = checkWording(input, d.variables.map((x) => x.name), rulesOf(d));
     if (problems.length > 0) return { subject: null, body: null, problems, variables };
@@ -201,7 +225,7 @@ export class TemplatesService {
 
   /** A document as a PDF, from the revision in use or else the starter wording. For booking documents (tasks 4.6, 5.1). */
   async renderDocument(db: Tx | PrismaService, key: string, locale: string, values: Readonly<Record<string, string>>): Promise<{ pdf: Buffer; revision: number | null }> {
-    const d = this.def('document', key);
+    const d = await this.def(db, 'document', key);
     const w = (await this.activeWording(db, 'document', key, locale)) ?? { ...d.starter, revision: null };
     const all = { brandName: brand.name, ...values };
     return { pdf: this.pdfOf(fill(w.subject, all, { singleLine: true }), fill(w.body, all)), revision: w.revision };

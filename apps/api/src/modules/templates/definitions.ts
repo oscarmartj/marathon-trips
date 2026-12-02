@@ -53,6 +53,16 @@ const documentStarter = (title: string, intro: string): { subject: string; body:
   body: [intro, '', 'Booking reference: {{reference}}', 'Traveller: {{customerName}}', 'Trip: {{trip}}', 'Dates: {{departureDate}} to {{returnDate}}', '', '{{brandName}}'].join('\n'),
 });
 
+/** Task 12.2: the variables of a customer notice (built-in or custom). No amount: a notice points to the live page. */
+export const CUSTOMER_NOTICE_VARIABLES: readonly TemplateVariable[] = [
+  GIVEN, REFERENCE, TRIP, v('link', 'Link to the customer’s booking or quote page', 'https://example.test/trips/requests/BK-7QX4MD'), BRAND,
+];
+/** Task 12.2: the variables of a notice to staff (built-in or custom). Never the customer's name, address or an amount. */
+export const STAFF_NOTICE_VARIABLES: readonly TemplateVariable[] = [
+  v('ruleName', 'The automation’s name', 'New request follow-up'), v('reference', 'The booking or quote reference, if the rule is about one', 'BK-7QX4MD'),
+  v('adminLink', 'Link to the record in the panel', 'https://example.test/admin/bookings/0190a1b2-0000-7000-8000-000000000000'), BRAND,
+];
+
 // Starter wording of the three customer notices (task 11.5). A notice is a service message about the customer's own
 // booking or quote: it states nothing the booking does not have (no price, no promise, no accreditation) and points to
 // the page that shows the live details. Staff adapt the wording to what the rule is for before switching it on.
@@ -94,15 +104,12 @@ export const TEMPLATE_DEFINITIONS: readonly TemplateDefinition[] = [
   ...NOTICE_WORDING.map(({ n, subject, lines }): TemplateDefinition => ({
     channel: 'email', key: `automations.customer_notice_${n}`,
     label: `Automation customer notice ${n} (service message about their booking or quote, no promotions)`,
-    variables: [GIVEN, REFERENCE, TRIP, v('link', 'Link to the customer’s booking or quote page', 'https://example.test/trips/requests/BK-7QX4MD'), BRAND],
+    variables: [...CUSTOMER_NOTICE_VARIABLES],
     starter: { subject, body: ['Hi {{givenName}},', '', ...lines.flatMap((l) => [l, '']), 'Your details and the latest status: {{link}}', '', 'Kind regards,', '{{brandName}}'].join('\n') },
   })),
   {
     channel: 'email', key: 'automations.staff_notice', label: 'Automation notice to staff (the rule’s owner)',
-    variables: [
-      v('ruleName', 'The automation’s name', 'New request follow-up'), v('reference', 'The booking or quote reference, if the rule is about one', 'BK-7QX4MD'),
-      v('adminLink', 'Link to the record in the panel', 'https://example.test/admin/bookings/0190a1b2-0000-7000-8000-000000000000'), BRAND,
-    ],
+    variables: [...STAFF_NOTICE_VARIABLES],
     starter: {
       subject: 'Automation “{{ruleName}}” needs your attention ({{reference}})',
       body: ['The automation “{{ruleName}}” ran for the record below and asked for a person to look at it.', '', 'Reference: {{reference}}', 'Open it in the panel: {{adminLink}}', '', 'This is an internal message. It does not include the customer’s name, email address or any amounts: open the record to see them.', '', '{{brandName}}'].join('\n'),
@@ -152,3 +159,38 @@ export const rulesOf = (d: TemplateDefinition) => ({
 });
 
 export const sampleValues = (d: TemplateDefinition): Record<string, string> => Object.fromEntries(d.variables.map((x) => [x.name, x.sample]));
+
+// ---- Task 12.2: templates staff create ----
+
+export type CustomAudience = 'customer' | 'staff';
+
+/** A custom template as the rest of the module sees it: an email definition whose variables are its audience's list. */
+export interface CustomDefinitionRow {
+  id: string;
+  key: string;
+  label: string;
+  audience: CustomAudience;
+  status: 'active' | 'archived';
+  version: number;
+  archivedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const CUSTOM_STARTERS: Record<CustomAudience, { subject: string; body: string }> = {
+  customer: {
+    subject: 'About your booking {{reference}}',
+    body: ['Hi {{givenName}},', '', 'We are writing about your booking {{reference}} for {{trip}}.', '', 'Your details and the latest status: {{link}}', '', 'Kind regards,', '{{brandName}}'].join('\n'),
+  },
+  staff: {
+    subject: 'Automation “{{ruleName}}” ({{reference}})',
+    body: ['The automation “{{ruleName}}” ran for the record below.', '', 'Reference: {{reference}}', 'Open it in the panel: {{adminLink}}', '', '{{brandName}}'].join('\n'),
+  },
+};
+
+export const variablesOf = (audience: CustomAudience): readonly TemplateVariable[] => (audience === 'customer' ? CUSTOMER_NOTICE_VARIABLES : STAFF_NOTICE_VARIABLES);
+
+/** The definition of a custom template: always an email, with exactly one of the two existing variable lists. */
+export function customDefinition(row: Pick<CustomDefinitionRow, 'key' | 'label' | 'audience'>): TemplateDefinition {
+  return { channel: 'email', key: row.key, label: row.label, variables: [...variablesOf(row.audience)], starter: { ...CUSTOM_STARTERS[row.audience] } };
+}

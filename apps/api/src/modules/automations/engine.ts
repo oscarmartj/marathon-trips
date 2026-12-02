@@ -264,9 +264,10 @@ export class AutomationEngine {
     // What the rule needs from its owner today: switching automations on, reading the trigger's records, and what each
     // action asks for. Losing any of them stops the rule without acting.
     let needed: string[];
+    const audiences = await this.actions.audiences(tx, def.actions);
     try {
       // A panel test needs only what managing a rule needs; a real or scheduled run also needs the right to switch it on.
-      needed = [...new Set([manual ? AUTOMATIONS_PERMISSIONS.manage : AUTOMATIONS_PERMISSIONS.enable, ...this.rules.permissionsFor(def)])];
+      needed = [...new Set([manual ? AUTOMATIONS_PERMISSIONS.manage : AUTOMATIONS_PERMISSIONS.enable, ...this.rules.permissionsFor(def, audiences)])];
     } catch {
       return stop('failed', 'rule_invalid', rule.version, testMode);
     }

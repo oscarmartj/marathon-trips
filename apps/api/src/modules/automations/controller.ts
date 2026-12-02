@@ -37,6 +37,10 @@ export class AutomationsAdminController {
   @Get('catalogue') @RequirePermission(P.read)
   catalogue() { return this.rules.catalogue(); }
 
+  /** Task 12.2: the email templates a rule may send, with who receives each. Declared before `:id`. */
+  @Get('email-templates') @RequirePermission(P.read)
+  emailTemplates() { return this.rules.emailTemplates(); }
+
   @Post() @RequirePermission(P.manage)
   create(@Body(new ZodPipe(createAutomationSchema)) b: In<typeof createAutomationSchema>, @Req() req: ApiRequest) { return this.rules.create(callerOf(req), b); }
 

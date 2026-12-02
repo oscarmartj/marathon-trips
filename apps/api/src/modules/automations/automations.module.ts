@@ -51,6 +51,8 @@ export class AutomationsModule implements OnModuleInit, OnApplicationBootstrap {
     this.entities.register({ entityType: 'AutomationRule', model: 'AutomationRule' });
     this.entities.register({ entityType: 'AutomationRun', model: 'AutomationRun' });
     for (const t of this.emails.mailTemplates()) this.mailTemplates.register(t);
+    // Task 12.2: every custom template (custom.<slug>) is sent by one generic template.
+    this.mailTemplates.registerPrefix('custom.', this.emails.customMailTemplate());
     // hold: bookings.* events must never be dropped while the module is off; the engine logs events older than 48 h
     // as skipped instead of acting on them.
     this.consumers.register({

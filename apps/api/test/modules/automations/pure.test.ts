@@ -185,7 +185,7 @@ describe('registering_money_or_permission_action_fails', () => {
     expect(() => r.register(action({}))).toThrow(expect.objectContaining({ code: 'automation_action_duplicate' }));
     const sneaky = new ActionRegistry();
     sneaky.register(action({ permissions: () => ['payments.refund.create'] }));
-    expect(() => sneaky.permissionsOf({ type: 'create_task', title: 'x' }, 'Booking')).toThrow(expect.objectContaining({ code: 'automation_action_forbidden' }));
+    expect(() => sneaky.permissionsOf({ type: 'create_task', title: 'x' }, 'Booking', new Map())).toThrow(expect.objectContaining({ code: 'automation_action_forbidden' }));
   });
   it('the forbidden list covers money and permission modules', () => {
     for (const k of ['payments.x.y', 'finance.x.y', 'pricing.x.y', 'access.x.y', 'platform.x.y', 'bookings.booking.cancel']) expect(isForbiddenActionPermission(k)).toBe(true);

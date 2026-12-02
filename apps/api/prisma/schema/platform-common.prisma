@@ -176,6 +176,8 @@ model OutboundEmail {
   templateKey       String
   /// @nopii version of the template
   templateVersion   Int
+  /// @nopii revision of the editable wording that was sent (task 12.2); null when the sender does not record one
+  templateRevision  Int?
   /// @nopii locale code
   locale            String
   /// @pii empty until the template is rendered at send time

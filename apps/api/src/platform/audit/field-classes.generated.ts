@@ -519,6 +519,17 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     createdAt: 'nopii',
     updatedAt: 'nopii'
   },
+  CustomTemplateDefinition: {
+    id: 'nopii',
+    key: 'nopii',
+    label: 'nopii',
+    audience: 'nopii',
+    status: 'nopii',
+    version: 'nopii',
+    archivedAt: 'nopii',
+    createdAt: 'nopii',
+    updatedAt: 'nopii'
+  },
   Dispute: {
     id: 'nopii',
     paymentId: 'nopii',
@@ -773,6 +784,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     to: 'pii',
     templateKey: 'nopii',
     templateVersion: 'nopii',
+    templateRevision: 'nopii',
     locale: 'nopii',
     subject: 'pii',
     bodySha256: 'nopii',
