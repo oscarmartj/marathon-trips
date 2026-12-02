@@ -6,6 +6,7 @@ import { AUTOMATION_REASON_CODES, AUTOMATION_ACTION_TYPES, automationStepSchema 
 import { AUTOMATIONS_CONSUMER, AUTOMATIONS_PERMISSIONS } from '../../../src/modules/automations';
 import { AutomationEngine, MAX_RUN_ATTEMPTS } from '../../../src/modules/automations/engine';
 import { AutomationActions } from '../../../src/modules/automations/actions';
+import { CustomTemplatesService } from '../../../src/modules/templates';
 import { PermissionRegistry } from '../../../src/platform/access/permissions';
 import { emailHash } from '../../../src/platform/crypto/hmac';
 import { AppError } from '../../../src/platform/errors/safe-error';
@@ -1220,3 +1221,277 @@ describe('7.fix-2: time zone and the manual test run', () => {
     expect(await t.prisma.auditLog.count({ where: { action: 'automations.rule.tested', entityId: r.id } })).toBe(1);
   });
 });
+
+// ---------------------------------------------------------------- task 12.2: custom templates in rules
+
+describe('12.2: rules can send a custom template, with every customer-notice guarantee', () => {
+  const run12 = randomUUID().slice(0, 6);
+  let k = 0;
+  /** A custom template with wording in use (unless told otherwise). Names are unique to the run: rows are never deleted. */
+  async function customTemplate(audience: 'customer' | 'staff', opts: { inUse?: boolean } = {}) {
+    const key = `custom.t${run12}_${++k}`;
+    const row = await t.prisma.customTemplateDefinition.create({ data: { key, label: `Rule test ${run12} ${k}`, audience } });
+    if (opts.inUse ?? true) {
+      await t.prisma.messageTemplate.create({
+        data: audience === 'customer'
+          ? { channel: 'email', key, revision: 1, status: 'active', subject: `Custom ${k} about {{reference}}`, body: 'Hi {{givenName}}, {{trip}}: {{link}} {{brandName}}' }
+          : { channel: 'email', key, revision: 1, status: 'active', subject: `Custom staff ${k} {{ruleName}}`, body: 'Ran {{ruleName}} on {{reference}} {{adminLink}} {{brandName}}' },
+      });
+    }
+    return row;
+  }
+  const archiveRaw = (id: string) => t.prisma.customTemplateDefinition.update({ where: { id }, data: { status: 'archived', archivedAt: new Date(), version: { increment: 1 } } });
+  let custom: CustomTemplatesService;
+  beforeAll(() => {
+    custom = t.app.get(CustomTemplatesService);
+  });
+
+  it('the panel lists the built-ins and the custom templates in use, with who receives each (route before :id)', async () => {
+    const c = await customTemplate('customer');
+    const s = await customTemplate('staff', { inUse: false });
+    const gone = await customTemplate('customer');
+    await archiveRaw(gone.id);
+    const res = await owner.get('/admin/automations/email-templates');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const items = res.body.items as Array<{ value: string; builtIn: boolean; audience: string; inUse: boolean; label: string | null }>;
+    expect(items.filter((i) => i.builtIn).map((i) => [i.value, i.audience])).toEqual([
+      ['customer_notice_1', 'customer'], ['customer_notice_2', 'customer'], ['customer_notice_3', 'customer'], ['staff_notice', 'staff'],
+    ]);
+    expect(items.find((i) => i.value === c.key)).toMatchObject({ builtIn: false, audience: 'customer', inUse: true, label: c.label });
+    expect(items.find((i) => i.value === s.key)).toMatchObject({ audience: 'staff', inUse: false });
+    expect(items.some((i) => i.value === gone.key)).toBe(false);
+    expect((await (await signedIn([])).get('/admin/automations/email-templates')).status).toBe(403);
+  });
+
+  it('a rule saves an active custom key; unknown or archived ones are refused; a customer one needs a booking or quote trigger', async () => {
+    const c = await customTemplate('customer');
+    const s = await customTemplate('staff');
+    const gone = await customTemplate('customer');
+    await archiveRaw(gone.id);
+    const r = await createRule(owner, { actions: [notice(c.key)] });
+    const view = (await owner.get(`/admin/automations/${r.id}`)).body;
+    expect(view.permissions).toContain('bookings.customer.read');
+    expect(view.emailsCustomers).toBe(true);
+    const staffRule = await createRule(owner, { actions: [notice(s.key)] });
+    expect((await owner.get(`/admin/automations/${staffRule.id}`)).body).toMatchObject({ emailsCustomers: false });
+    expect((await owner.get(`/admin/automations/${staffRule.id}`)).body.permissions).not.toContain('bookings.customer.read');
+    for (const template of [`custom.nothing_${run12}`, gone.key]) {
+      const res = await owner.post('/admin/automations', ruleBody({ actions: [notice(template)] }));
+      expect([res.status, res.body.code]).toEqual([422, 'automation_template_unknown']);
+    }
+    const pkg = await owner.post('/admin/automations', ruleBody({ eventType: 'catalogue.package.sale_status_changed', actions: [notice(c.key)] }));
+    expect([pkg.status, pkg.body.code]).toEqual([422, 'automation_action_not_allowed']);
+    const sched = await owner.post('/admin/automations', ruleBody({ triggerType: 'schedule', eventType: undefined, schedule: { frequency: 'daily', time: '09:00' }, actions: [notice(s.key)] }));
+    expect(sched.status, JSON.stringify(sched.body)).toBe(201);
+    const two = await owner.post('/admin/automations', ruleBody({ actions: [notice('customer_notice_1'), notice(c.key)] }));
+    expect([two.status, two.body.code]).toEqual([422, 'automation_too_many_customer_emails']);
+    // A rule with a customer custom template needs bookings.customer.read from its author, as the built-in notices do.
+    const noCustomers = await signedIn(ALL.filter((p) => p !== 'bookings.customer.read'));
+    await freshStepUp(noCustomers.staff.id);
+    expect((await noCustomers.post('/admin/automations', ruleBody({ actions: [notice(c.key)] }))).body.code).toBe('automation_cannot_exceed_author_permissions');
+    expect((await noCustomers.post('/admin/automations', ruleBody({ actions: [notice(s.key)] }))).status).toBe(201);
+  });
+
+  it('switching on needs wording in use; archiving a template an enabled rule uses is 409 with the count', async () => {
+    const c = await customTemplate('customer', { inUse: false });
+    const r = await createRule(owner, { actions: [notice(c.key)] });
+    await freshStepUp(owner.staff.id);
+    const off = await owner.post(`/admin/automations/${r.id}/enable`, { version: r.version, testMode: false, serviceMessageAck: true });
+    expect([off.status, off.body.code]).toEqual([422, 'automation_template_not_in_use']);
+    await t.prisma.messageTemplate.create({ data: { channel: 'email', key: c.key, revision: 1, status: 'active', subject: 'S {{reference}}', body: 'B {{link}}' } });
+    const on = await enable(owner, r.id, false, true);
+    await ruleOn({ name: 'Second', actions: [notice(c.key)] }, true);
+    const actor = { type: 'staff' as const, id: owner.staff.id, sessionId: null };
+    const def = await t.prisma.customTemplateDefinition.findUniqueOrThrow({ where: { id: c.id } });
+    await expect(custom.archive(actor, c.id, { version: def.version })).rejects.toMatchObject({ status: 409, code: 'custom_template_in_use', details: { rules: 2 } });
+    await t.prisma.$executeRawUnsafe(`UPDATE automation_rules SET enabled = false WHERE actions::text LIKE $1`, `%"${c.key}"%`);
+    await expect(custom.archive(actor, c.id, { version: def.version })).resolves.toMatchObject({ status: 'archived' });
+    // A rule that still names it cannot be switched on again.
+    await freshStepUp(owner.staff.id);
+    const cur = (await owner.get(`/admin/automations/${on.id}`)).body;
+    const again = await owner.post(`/admin/automations/${on.id}/enable`, { version: cur.version, testMode: false });
+    expect([again.status, again.body.code]).toEqual([422, 'automation_template_unknown']);
+  });
+
+  it('archive and switch-on at the same time never leave an enabled rule on an archived template', async () => {
+    const actor = { type: 'staff' as const, id: owner.staff.id, sessionId: null };
+    for (let i = 0; i < 4; i += 1) {
+      const c = await customTemplate('customer');
+      const r = await createRule(owner, { actions: [notice(c.key)] });
+      await freshStepUp(owner.staff.id);
+      const def = await t.prisma.customTemplateDefinition.findUniqueOrThrow({ where: { id: c.id } });
+      const [en, ar] = await Promise.allSettled([
+        owner.post(`/admin/automations/${r.id}/enable`, { version: r.version, testMode: false, serviceMessageAck: true }),
+        custom.archive(actor, c.id, { version: def.version }),
+      ]);
+      const rule = await t.prisma.automationRule.findUniqueOrThrow({ where: { id: r.id } });
+      const tpl = await t.prisma.customTemplateDefinition.findUniqueOrThrow({ where: { id: c.id } });
+      expect(rule.enabled && tpl.status === 'archived', `${JSON.stringify(en)} ${JSON.stringify(ar)}`).toBe(false);
+      expect(rule.enabled || tpl.status === 'archived').toBe(true);
+    }
+  });
+
+  it('a customer custom template goes out like a built-in notice, under its own key and revision', async () => {
+    const c = await customTemplate('customer');
+    const r = await ruleOn({ actions: [notice(c.key)] }, false, owner, true);
+    const { bookingId, customerId } = await newBooking();
+    await fire('bookings.booking.requested', bookingId);
+    await runPending();
+    expect(await stepCodes(r.id)).toEqual([['done']]);
+    const email = await t.prisma.outboundEmail.findFirstOrThrow({ where: { customerId } });
+    expect([email.templateKey, email.category, email.relatedEntityType]).toEqual([c.key, 'transactional', 'Booking']);
+    const before = t.mail.sent.length;
+    expect(await t.app.get(MailService).processSend(email.id)).toBe('sent');
+    const out = t.mail.sent.slice(before)[0]!;
+    expect(out.subject).toMatch(/^Custom \d+ about /);
+    expect(out.to).toBe((await customerOfBooking(customerId)).email);
+    const stored = await t.prisma.outboundEmail.findUniqueOrThrow({ where: { id: email.id } });
+    expect([stored.templateKey, stored.templateRevision, typeof stored.bodySha256]).toEqual([c.key, 1, 'string']);
+  });
+
+  // The same checks as the built-in notices (task 7.fix-2), for a built-in and a custom template side by side.
+  describe.each([['built-in', null], ['custom', 'customer']] as const)('%s customer template', (_kind, audience) => {
+    const tpl = async () => (audience ? (await customTemplate(audience)).key : 'customer_notice_3');
+    beforeAll(async () => {
+      await t.prisma.messageTemplate.deleteMany({ where: { key: 'automations.customer_notice_3' } });
+      await t.prisma.messageTemplate.create({ data: { channel: 'email', key: 'automations.customer_notice_3', revision: 1, status: 'active', subject: 'About {{reference}}', body: 'Hi {{givenName}}, {{trip}}: {{link}}' } });
+    });
+    afterAll(async () => {
+      await t.prisma.messageTemplate.deleteMany({ where: { key: 'automations.customer_notice_3' } });
+    });
+
+    it('without the acknowledgement: a marketing unsubscribe stops it; without consent it is skipped', async () => {
+      const r = await ruleOn({ actions: [notice(await tpl())] }, false);
+      const a = await newBooking();
+      const ca = await customerOfBooking(a.customerId);
+      await t.prisma.emailSuppression.create({ data: { emailHash: emailHash(t.config.EMAIL_HASH_KEY, ca.email), reason: 'unsubscribed', scope: 'marketing' } });
+      await fire('bookings.booking.requested', a.bookingId);
+      const b = await newBooking();
+      await fire('bookings.booking.requested', b.bookingId);
+      await runPending();
+      expect(await stepCodes(r.id)).toEqual([['recipient_suppressed'], ['marketing_consent_missing']]);
+      expect(await t.prisma.outboundEmail.count({ where: { customerId: { in: [a.customerId, b.customerId] } } })).toBe(0);
+    });
+
+    it('a bounce stops it even when acknowledged; wording changed after the acknowledgement voids it', async () => {
+      const key = await tpl();
+      const r = await ruleOn({ actions: [notice(key)] }, false, owner, true);
+      const a = await newBooking();
+      await t.app.get(MailService).addSuppression((await customerOfBooking(a.customerId)).email, 'bounced', 'all');
+      await fire('bookings.booking.requested', a.bookingId);
+      await runPending();
+      expect(await stepCodes(r.id)).toEqual([['recipient_suppressed']]);
+      const b = await newBooking();
+      await t.prisma.emailSuppression.create({ data: { emailHash: emailHash(t.config.EMAIL_HASH_KEY, (await customerOfBooking(b.customerId)).email), reason: 'unsubscribed', scope: 'marketing' } });
+      await sleep(5);
+      await t.prisma.messageTemplate.updateMany({ where: { key: automationKey(key), status: 'active' }, data: { body: 'Hi {{givenName}}, changed {{link}}' } });
+      await fire('bookings.booking.requested', b.bookingId);
+      await runPending();
+      expect((await stepCodes(r.id))[1]).toEqual(['recipient_suppressed']);
+    });
+
+    it('a service notice is not sent with wording put into use after it was queued; with none in use, nothing is sent', async () => {
+      const key = await tpl();
+      await ruleOn({ actions: [notice(key)] }, false, owner, true);
+      const a = await newBooking();
+      const b = await newBooking();
+      await fire('bookings.booking.requested', a.bookingId);
+      await fire('bookings.booking.requested', b.bookingId);
+      await runPending();
+      const first = await t.prisma.outboundEmail.findFirstOrThrow({ where: { customerId: a.customerId } });
+      const second = await t.prisma.outboundEmail.findFirstOrThrow({ where: { customerId: b.customerId } });
+      expect([first.category, second.category]).toEqual(['transactional', 'transactional']);
+      const mail = t.app.get(MailService);
+      const before = t.mail.sent.length;
+      // No wording in use: not sent.
+      await t.prisma.messageTemplate.updateMany({ where: { key: automationKey(key), status: 'active' }, data: { status: 'archived' } });
+      expect(await mail.processSend(second.id)).toBe('failed');
+      // Wording put into use after it was queued: not sent either.
+      await sleep(5);
+      await t.prisma.messageTemplate.updateMany({ where: { key: automationKey(key), status: 'archived', revision: 1 }, data: { status: 'active', body: 'Hi {{givenName}}, other {{link}}' } });
+      expect(await mail.processSend(first.id)).toBe('failed');
+      expect(t.mail.sent.length).toBe(before);
+    });
+  });
+
+  it('the per-customer cap counts built-in and custom notices together, archived custom ones included', async () => {
+    const c = await customTemplate('customer');
+    const old = await customTemplate('customer');
+    const r = await ruleOn({ actions: [notice(c.key)] }, false, owner, true);
+    const { bookingId, customerId } = await newBooking();
+    const customer = await customerOfBooking(customerId);
+    const mail = t.app.get(MailService);
+    // Earlier today: one built-in notice and one of a custom template archived since.
+    await mail.enqueue({ to: customer.email, templateKey: 'automations.customer_notice_2', templateVersion: 1, locale: 'en-AU', dedupeKey: `earlier:${randomUUID()}`, customerId });
+    await mail.enqueue({ to: customer.email, templateKey: old.key, templateVersion: 1, locale: 'en-AU', dedupeKey: `earlier:${randomUUID()}`, customerId });
+    await archiveRaw(old.id);
+    await fire('bookings.booking.requested', bookingId);
+    await runPending();
+    expect(await stepCodes(r.id)).toEqual([['done']]); // third of three
+    const second = await newBooking();
+    await t.prisma.outboundEmail.updateMany({ where: { customerId }, data: { customerId: second.customerId } });
+    await fire('bookings.booking.requested', second.bookingId);
+    await runPending();
+    expect((await stepCodes(r.id))[1]).toEqual(['customer_rate_limited']);
+    expect(MAX_CUSTOMER_NOTICES_PER_WINDOW).toBe(3);
+  });
+
+  it('a custom template archived after the rule was saved: the step is skipped with template_unavailable, nothing queued, and a queued one is not sent', async () => {
+    const c = await customTemplate('customer');
+    const r = await ruleOn({ actions: [notice(c.key), taskAction('Still runs')] }, false, owner, true);
+    const a = await newBooking();
+    await fire('bookings.booking.requested', a.bookingId);
+    await runPending();
+    const queued = await t.prisma.outboundEmail.findFirstOrThrow({ where: { customerId: a.customerId } });
+    await archiveRaw(c.id); // as if archived through some other path while on (the API refuses it)
+    expect(await t.app.get(MailService).processSend(queued.id)).toBe('failed');
+    const b = await newBooking();
+    await fire('bookings.booking.requested', b.bookingId);
+    await runPending();
+    expect((await stepCodes(r.id))[1]).toEqual(['template_unavailable', 'done']);
+    expect(await t.prisma.outboundEmail.count({ where: { customerId: b.customerId } })).toBe(0);
+    // The panel test reports the same.
+    await freshStepUp(owner.staff.id);
+    const test = await owner.post(`/admin/automations/${r.id}/test`, { entityId: b.bookingId });
+    expect(test.body.steps[0]).toMatchObject({ status: 'skipped', code: 'template_unavailable' });
+  });
+
+  it('a staff custom template goes to the rule’s owner, with no customer link and none of the customer’s data', async () => {
+    const s = await customTemplate('staff');
+    const r = await ruleOn({ actions: [notice(s.key)] }, false);
+    const { bookingId, customerId } = await newBooking();
+    const customer = await customerOfBooking(customerId);
+    await t.prisma.customer.update({ where: { id: customerId }, data: { givenName: `Zebedee${run12}`, familyName: `Quixote${run12}` } });
+    await fire('bookings.booking.requested', bookingId);
+    await runPending();
+    expect(await stepCodes(r.id)).toEqual([['done']]);
+    const email = await t.prisma.outboundEmail.findFirstOrThrow({ where: { templateKey: s.key } });
+    expect([email.to, email.customerId, email.relatedEntityType]).toEqual([owner.staff.email, null, 'AutomationRun']);
+    const before = t.mail.sent.length;
+    expect(await t.app.get(MailService).processSend(email.id)).toBe('sent');
+    const out = t.mail.sent.slice(before)[0]!;
+    for (const secret of [`Zebedee${run12}`, `Quixote${run12}`, customer.email]) expect(`${out.subject}\n${out.text}`).not.toContain(secret);
+    expect(out.text).toContain('/admin/bookings/');
+  });
+
+  it('an email queued for the wrong audience is never sent by the generic template', async () => {
+    const c = await customTemplate('customer');
+    const s = await customTemplate('staff');
+    const mail = t.app.get(MailService);
+    const { bookingId, customerId } = await newBooking();
+    const customer = await customerOfBooking(customerId);
+    const wrong = [
+      { to: owner.staff.email, templateKey: c.key, relatedEntityType: 'AutomationRun', relatedEntityId: randomUUID() },
+      { to: customer.email, templateKey: s.key, customerId, relatedEntityType: 'Booking', relatedEntityId: bookingId },
+      { to: customer.email, templateKey: `custom.nothing_${run12}`, customerId, relatedEntityType: 'Booking', relatedEntityId: bookingId },
+    ];
+    for (const w2 of wrong) {
+      const q2 = await mail.enqueue({ templateVersion: 1, locale: 'en-AU', dedupeKey: `wrong:${randomUUID()}`, ...w2 });
+      const before = t.mail.sent.length;
+      expect(await mail.processSend(q2.id)).toBe('failed');
+      expect(t.mail.sent.length).toBe(before);
+    }
+  });
+});
+
+const automationKey = (t2: string) => (t2.startsWith('custom.') ? t2 : `automations.${t2}`);
