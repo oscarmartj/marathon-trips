@@ -41,12 +41,14 @@ const dayFrom = (n: number): string => {
   return d.toISOString().slice(0, 10);
 };
 const asDate = (s: string) => new Date(`${s}T00:00:00.000Z`);
+/** A one-day edition on `day`. `endDate` moves with `startDate`: the fixture edition ends on a fixed date, and a start after it breaks race_editions_dates_check. */
+const editionOn = (day: string) => ({ startDate: asDate(day), endDate: asDate(day) });
 
 /** A booking of `who` in `status`, with its edition set to start on `startDate` and a key date when given. */
 async function bookingWith(who: Who, status: BookingStatus, opts: { startDate?: string | null; keyDate?: string | null } = {}) {
   const b = await customerBookingIn(t, who, status);
   const { editionId } = await t.prisma.booking.findUniqueOrThrow({ where: { id: b.bookingId }, select: { editionId: true } });
-  await t.prisma.raceEdition.update({ where: { id: editionId }, data: opts.startDate === null ? { startDate: null, endDate: null, dateStatus: 'provisional' } : { startDate: asDate(opts.startDate ?? dayFrom(120)) } });
+  await t.prisma.raceEdition.update({ where: { id: editionId }, data: opts.startDate === null ? { startDate: null, endDate: null, dateStatus: 'provisional' } : editionOn(opts.startDate ?? dayFrom(120)) });
   if (opts.keyDate) await t.prisma.keyDate.create({ data: { editionId, kind: 'entry_submission', dueDate: asDate(opts.keyDate) } });
   return { ...b, editionId };
 }
