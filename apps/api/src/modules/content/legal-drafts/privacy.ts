@@ -8,7 +8,7 @@ import { type LegalDraft, MARKERS, contactSentence, identitySentence, joinParagr
 export function privacyDraft(b: BusinessDetails): LegalDraft {
   const n = b.tradingName;
   const body = joinParagraphs([
-    `This policy takes effect on ${toConfirm(MARKERS.effectiveDate)}. It is a draft pending legal review.`,
+    `This policy takes effect on ${toConfirm(MARKERS.effectiveDate)}. ${toConfirm(MARKERS.draftNotice)}`,
 
     '1. Who we are and what this policy covers',
     identitySentence(b),
@@ -23,7 +23,7 @@ export function privacyDraft(b: BusinessDetails): LegalDraft {
     '2.5 The travellers in your booking: each traveller’s name as on their travel document; for runners, their date of birth and the finish time they expect; and the name and phone number of an emergency contact.',
     '2.6 Payments: the amounts, dates and methods of your payments and refunds, and the references the payment provider gives us. We never receive or store card numbers. For a refund we send by bank transfer, we keep only the last digits of the account.',
     '2.7 Messages: the emails we send you and their delivery status, and what you tell us when you write to us or make a complaint.',
-    '2.8 Race alerts and waiting lists: the email address and country you give us when you ask for them.',
+    '2.8 Race alerts: the email address you give us and the race or edition you ask about. Waiting lists: your email address and the country of residence you give us.',
     '2.9 Your marketing choices: whether you agreed to receive marketing emails, and when you withdrew.',
     `2.10 Extra questions we may add to a booking or a customer record, and notes our staff write about a booking or a request. ${toConfirm(MARKERS.customFields)}`,
     '2.11 We do not ask for passport or identity document numbers, or for health or dietary information. Please do not include them in free text unless we need them for your trip and tell you so.',
@@ -81,7 +81,7 @@ export function privacyDraft(b: BusinessDetails): LegalDraft {
     '11. Access and correction',
     '11.1 You can download a copy of your personal information from the privacy page of your account.',
     '11.2 You can correct traveller details in your booking until the date shown there. For anything else, contact us and we will correct it.',
-    '11.3 You can also ask us for access to, or correction of, any personal information we hold about you. It is free. We reply within 30 days. If we refuse, we tell you why in writing and how to complain.',
+    `11.3 You can also ask us for access to, or correction of, any personal information we hold about you. It is free. We reply within 30 days ${toConfirm(MARKERS.responseTimes)}. If we refuse, we tell you why in writing and how to complain.`,
 
     '12. Data breaches',
     '12.1 If we suspect a data breach, we act quickly to contain it and assess it. Where the Notifiable Data Breaches scheme requires it, we notify you and the Office of the Australian Information Commissioner.',
@@ -90,7 +90,7 @@ export function privacyDraft(b: BusinessDetails): LegalDraft {
     '13.1 We do not make decisions that significantly affect you using only automated processing of your personal information. Some steps are automatic, such as showing the payment methods available in your country.',
 
     '14. Questions and complaints',
-    `14.1 If you have a question or a complaint about how we handle your personal information, contact us first. ${contactSentence(b)} We reply within 30 days.`,
+    `14.1 If you have a question or a complaint about how we handle your personal information, contact us first. ${contactSentence(b)} We reply within 30 days ${toConfirm(MARKERS.responseTimes)}.`,
     '14.2 If you are not satisfied with our reply, you can complain to the Office of the Australian Information Commissioner (OAIC): www.oaic.gov.au.',
     '14.3 Our complaints policy, on the complaints page of our website, explains how we handle complaints.',
 
@@ -100,7 +100,7 @@ export function privacyDraft(b: BusinessDetails): LegalDraft {
   return {
     slug: 'privacy',
     title: 'Privacy policy',
-    intro: `How ${n} collects, uses, shares and protects your personal information, and how to access or correct it. Draft pending legal review.`,
+    intro: `How ${n} collects, uses, shares and protects your personal information, and how to access or correct it. ${toConfirm(MARKERS.draftNotice)}`,
     body,
     seoTitle: `Privacy policy | ${n}`,
     seoDescription: `How ${n} handles personal information under the Australian Privacy Principles: what we collect, who we share it with, overseas disclosure, retention, and your rights.`,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { brand, business, createPageSchema, isValidAbn } from '@mt/shared';
 import { COMPLAINT_SETTINGS } from '../../../src/modules/complaints/settings';
+import { COMPLAINT_TEXT_DAYS } from '../../../src/modules/content/legal-drafts/complaints';
 import { paragraphs } from '../../../src/modules/content/support';
 import { MARKERS, complaintsDraft, legalDrafts, pendingMarkers, privacyDraft, termsDraft } from '../../../src/modules/content/legal-drafts';
 
@@ -100,6 +101,10 @@ describe('terms', () => {
     expect(terms.body).toContain('Travel insurance is optional');
   });
 
+  it('closes the refund rule: any other case gets no refund except under the booking policy, bounded by law and clause 15', () => {
+    expect(terms.body).toContain('12.5 In any other case, for example if you cancel for a reason other than an injury, or the injury happened outside the period of cover of your travel insurance, we do not refund the money you have paid, except as clause 12.4 provides. This applies to the extent permitted by law and is subject to clause 15.');
+  });
+
   it("states Oscar's refund rule literally: insurance and an injury within the period of cover; none without insurance", () => {
     expect(terms.body).toContain('we refund the money you have paid us if both of these apply: you had bought travel insurance for the trip, and the injury happened within that insurance’s period of cover');
     expect(terms.body).toContain('if you cancel and you did not buy travel insurance, we do not refund the money you have paid');
@@ -111,7 +116,8 @@ describe('terms', () => {
   });
 
   it('says new terms must be accepted before the next payment or change, as assertAccepted does', () => {
-    expect(terms.body).toContain('you are asked to read and accept the new version before your next payment or change');
+    expect(terms.body).toContain('each change you make online to a booking, asks you to accept the terms in force at that moment');
+    expect(terms.body).toContain('you are asked to read and accept the new version before your next online payment or change');
   });
 
   it('is titled as the web names it', () => expect(terms.title).toBe('Terms of booking'));
@@ -149,10 +155,12 @@ describe('privacy', () => {
 
 describe('complaints', () => {
   it('names the outside bodies', () => {
+    expect(privacy.body).toContain('Race alerts: the email address you give us and the race or edition you ask about.');
     for (const s of ['Office of Fair Trading Queensland', 'Queensland Civil and Administrative Tribunal', 'Office of the Australian Information Commissioner']) expect(complaints.body).toContain(s);
   });
 
   it('states the register’s default deadlines and its four outcomes', () => {
+    expect(COMPLAINT_TEXT_DAYS).toEqual({ acknowledge: COMPLAINT_SETTINGS.acknowledgeDays.fallback, resolve: COMPLAINT_SETTINGS.resolveDays.fallback });
     expect(complaints.body).toContain(`within ${COMPLAINT_SETTINGS.acknowledgeDays.fallback} calendar days`);
     expect(complaints.body).toContain(`within ${COMPLAINT_SETTINGS.resolveDays.fallback} calendar days`);
     expect(complaints.body).toMatch(/upheld, partly upheld or not upheld, or we may be unable to reach a finding/);
@@ -177,9 +185,23 @@ describe('business details', () => {
 describe('markers for what is still to confirm', () => {
   it('each draft leaves exactly the expected gaps, never an invented value', () => {
     const contact = business.contactEmail ? [] : [MARKERS.contact];
-    expect(pendingMarkers(terms.body)).toEqual([MARKERS.effectiveDate, ...contact]);
-    expect(pendingMarkers(privacy.body)).toEqual([MARKERS.effectiveDate, ...contact, MARKERS.customFields, MARKERS.processors, MARKERS.retention]);
-    expect(pendingMarkers(complaints.body)).toEqual([MARKERS.effectiveDate, ...contact]);
+    expect(pendingMarkers(terms.body)).toEqual([MARKERS.effectiveDate, MARKERS.draftNotice, ...contact]);
+    expect(pendingMarkers(privacy.body)).toEqual([MARKERS.effectiveDate, MARKERS.draftNotice, ...contact, MARKERS.customFields, MARKERS.processors, MARKERS.retention, MARKERS.responseTimes]);
+    expect(pendingMarkers(complaints.body)).toEqual([MARKERS.effectiveDate, MARKERS.draftNotice, ...contact, MARKERS.responseTimes]);
+  });
+
+  it('says it is a draft only inside a marker, so the command reports it and it cannot be missed', () => {
+    for (const d of drafts) {
+      expect(pendingMarkers(d.intro), d.slug).toEqual([MARKERS.draftNotice]);
+      const withoutMarkers = all(d).replace(/\[TO CONFIRM: [^\]]+\]/g, '');
+      expect(withoutMarkers, d.slug).not.toMatch(/draft|pending legal review/i);
+    }
+  });
+
+  it('every response time is marked to be confirmed', () => {
+    for (const d of [privacy, complaints]) {
+      for (const p of paragraphs(d.body).filter((x) => /\bwithin \d+ (calendar )?days\b/.test(x))) expect(p).toContain(`[TO CONFIRM: ${MARKERS.responseTimes}]`);
+    }
   });
 
   it('an email given in the business details replaces the contact marker', () => {

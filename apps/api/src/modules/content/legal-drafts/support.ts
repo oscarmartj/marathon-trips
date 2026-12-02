@@ -28,6 +28,8 @@ export const MARKERS = {
   processors: 'names and locations of the service providers that host our website, send our emails, process payments and store our backups',
   retention: 'how long financial and booking records must be kept under tax and other laws (ask the accountant)',
   customFields: 'which extra questions we ask in bookings and customer records, and what our staff notes may contain',
+  draftNotice: 'draft pending legal review: delete this note once the text has been reviewed and confirmed',
+  responseTimes: 'response times: confirm them, and keep them equal to the complaint deadlines set in the panel',
 } as const;
 
 /** How to reach the business: the address always, the email when Oscar has given one. */

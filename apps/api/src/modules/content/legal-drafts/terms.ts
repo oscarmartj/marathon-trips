@@ -9,7 +9,7 @@ import { type LegalDraft, MARKERS, contactSentence, identitySentence, joinParagr
 export function termsDraft(b: BusinessDetails): LegalDraft {
   const n = b.tradingName;
   const body = joinParagraphs([
-    `These terms take effect on ${toConfirm(MARKERS.effectiveDate)}. They are a draft pending legal review.`,
+    `These terms take effect on ${toConfirm(MARKERS.effectiveDate)}. ${toConfirm(MARKERS.draftNotice)}`,
 
     '1. Who we are',
     identitySentence(b),
@@ -69,7 +69,8 @@ export function termsDraft(b: BusinessDetails): LegalDraft {
     '12.2 After you have paid your deposit, if you cancel because of an injury, we refund the money you have paid us if both of these apply: you had bought travel insurance for the trip, and the injury happened within that insurance’s period of cover. You need to give us reasonable evidence of both.',
     '12.3 To the extent permitted by law, if you cancel and you did not buy travel insurance, we do not refund the money you have paid. This is subject to clause 15.',
     '12.4 If the cancellation policy shown with your booking gives you a refund, or a better outcome than this clause, you receive that refund or outcome.',
-    '12.5 Nothing in this clause limits your rights under clause 15.',
+    '12.5 In any other case, for example if you cancel for a reason other than an injury, or the injury happened outside the period of cover of your travel insurance, we do not refund the money you have paid, except as clause 12.4 provides. This applies to the extent permitted by law and is subject to clause 15.',
+    '12.6 Nothing in this clause limits your rights under clause 15.',
 
     '13. Injury and illness',
     '13.1 To the extent permitted by law, if you choose not to buy travel insurance, we do not bear the costs of your injury or illness, including not being able to start or finish a race. This does not apply where the injury, illness or cost is caused by our negligence or by our failure to meet a consumer guarantee, and it is subject to clause 15.',
@@ -102,7 +103,7 @@ export function termsDraft(b: BusinessDetails): LegalDraft {
 
     '21. Changes to these terms',
     '21.1 We may update these terms. The date they take effect is shown at the top.',
-    '21.2 Every time you make a payment or ask for a change to a booking, you are asked to accept the terms in force at that moment. So, after we update these terms, you are asked to read and accept the new version before your next payment or change. We keep a copy of each version you accept.',
+    '21.2 Each payment you make, and each change you make online to a booking, asks you to accept the terms in force at that moment. So, after we update these terms, you are asked to read and accept the new version before your next online payment or change. We keep a copy of each version you accept.',
 
     '22. General',
     '22.1 The headings in these terms are for convenience only. If any part of these terms is found to be invalid or unenforceable, the rest continues to apply.',
@@ -110,7 +111,7 @@ export function termsDraft(b: BusinessDetails): LegalDraft {
   return {
     slug: 'terms',
     title: 'Terms of booking',
-    intro: `The terms that apply when you book a trip with ${n}. Please read them before you pay. Draft pending legal review.`,
+    intro: `The terms that apply when you book a trip with ${n}. Please read them before you pay. ${toConfirm(MARKERS.draftNotice)}`,
     body,
     seoTitle: `Terms of booking | ${n}`,
     seoDescription: `The terms that apply to bookings with ${n}: how we act as your agent, payments, cancellations, travel insurance and your rights under the Australian Consumer Law.`,

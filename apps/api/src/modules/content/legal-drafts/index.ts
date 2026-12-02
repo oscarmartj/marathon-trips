@@ -6,7 +6,7 @@ import { termsDraft } from './terms';
 
 export { complaintsDraft, privacyDraft, termsDraft };
 export { MARKERS, pendingMarkers, toConfirm, type LegalDraft } from './support';
-export { createLegalDrafts, type LegalDraftOutcome } from './create-drafts';
+export { LegalDraftError, createLegalDrafts, type LegalDraftOutcome } from './create-drafts';
 
 /** The three legal drafts (task 12.3), built from the single set of business details. */
 export const legalDrafts = (): LegalDraft[] => [termsDraft(business), privacyDraft(business), complaintsDraft(business)];

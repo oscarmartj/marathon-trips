@@ -95,12 +95,21 @@ describe('createLegalDrafts', () => {
   it('an unexpected failure is not swallowed', async () => {
     const [d] = uniqueDrafts();
     const failing = { create: async () => { throw new ApiError(500, 'boom', 'Boom'); } };
-    await expect(createLegalDrafts(t.prisma, failing, [d!])).rejects.toThrow('Boom');
+    await expect(createLegalDrafts(t.prisma, failing, [d!])).rejects.toMatchObject({ slug: d!.slug, code: 'boom' });
     expect(await t.prisma.contentPage.count({ where: { slug: d!.slug } })).toBe(0);
   });
 });
 
 describe('pnpm api:cli content:legal-drafts', () => {
+  it('exits 1 naming the page when a draft breaks the content rules, and writes nothing for it', async () => {
+    const { runLegalDrafts } = await import('../../../src/modules/content/legal-drafts/run');
+    const [d] = uniqueDrafts();
+    const lines: string[] = [];
+    expect(await runLegalDrafts((l) => lines.push(l), [{ ...d!, title: '' }])).toBe(1);
+    expect(lines).toEqual([`Failed on ${d!.slug}: legal_draft_invalid. Nothing was written for that page.`]);
+    expect(await t.prisma.contentPage.count({ where: { slug: d!.slug } })).toBe(0);
+  });
+
   it('creates terms, privacy and complaints as drafts, then leaves them on a second run; the terms then work at checkout', async () => {
     const { runCli } = await import('../../../src/cli');
     const lines: string[] = [];

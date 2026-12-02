@@ -9,6 +9,13 @@ import { type LegalDraft, pendingMarkers } from './support';
 export const LEGAL_DRAFT_LOCALE = 'en-AU';
 export const LEGAL_DRAFT_REASON = 'Legal draft created from the command line (task 12.3)';
 
+/** A draft that cannot be created; names the page, never its text. Nothing is written for that page. */
+export class LegalDraftError extends Error {
+  constructor(readonly slug: string, readonly code: string) {
+    super(`${code} (${slug})`);
+  }
+}
+
 export type LegalDraftOutcome =
   | { slug: string; result: 'created'; id: string; markers: string[] }
   | { slug: string; result: 'left'; status: string | null };
@@ -27,7 +34,9 @@ export async function createLegalDrafts(
 ): Promise<LegalDraftOutcome[]> {
   const out: LegalDraftOutcome[] = [];
   for (const d of drafts) {
-    const input = createPageSchema.parse({ locale: LEGAL_DRAFT_LOCALE, kind: 'legal', slug: d.slug, title: d.title, intro: d.intro, body: d.body, seoTitle: d.seoTitle, seoDescription: d.seoDescription, reason: LEGAL_DRAFT_REASON });
+    const parsed = createPageSchema.safeParse({ locale: LEGAL_DRAFT_LOCALE, kind: 'legal', slug: d.slug, title: d.title, intro: d.intro, body: d.body, seoTitle: d.seoTitle, seoDescription: d.seoDescription, reason: LEGAL_DRAFT_REASON });
+    if (!parsed.success) throw new LegalDraftError(d.slug, 'legal_draft_invalid');
+    const input = parsed.data;
     const existing = await prisma.contentPage.findUnique({ where: { locale_slug: { locale: LEGAL_DRAFT_LOCALE, slug: input.slug } }, select: { status: true } });
     if (existing) {
       out.push({ slug: input.slug, result: 'left', status: existing.status });
@@ -41,7 +50,7 @@ export async function createLegalDrafts(
     } catch (err) {
       // Someone created it between the read and the write: theirs stays.
       if (err instanceof ApiError && err.code === 'page_slug_taken') out.push({ slug: input.slug, result: 'left', status: null });
-      else throw err;
+      else throw new LegalDraftError(input.slug, err instanceof ApiError ? err.code : 'legal_draft_failed');
     }
   }
   return out;

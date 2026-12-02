@@ -13,7 +13,7 @@ export function complaintsDraft(b: BusinessDetails): LegalDraft {
   const ack = COMPLAINT_TEXT_DAYS.acknowledge;
   const resolve = COMPLAINT_TEXT_DAYS.resolve;
   const body = joinParagraphs([
-    `This policy takes effect on ${toConfirm(MARKERS.effectiveDate)}. It is a draft pending legal review.`,
+    `This policy takes effect on ${toConfirm(MARKERS.effectiveDate)}. ${toConfirm(MARKERS.draftNotice)}`,
 
     '1. Our commitment',
     identitySentence(b),
@@ -27,9 +27,9 @@ export function complaintsDraft(b: BusinessDetails): LegalDraft {
 
     '3. What happens next',
     '3.1 We record your complaint and give it a reference.',
-    `3.2 We acknowledge your complaint within ${ack} calendar days of receiving it.`,
+    `3.2 We acknowledge your complaint within ${ack} calendar days of receiving it ${toConfirm(MARKERS.responseTimes)}.`,
     '3.3 We look into it, and we may ask you, the race organiser or a supplier for more information.',
-    `3.4 We aim to give you our written answer within ${resolve} calendar days of receiving your complaint. If we need longer, we tell you why and when you can expect it.`,
+    `3.4 We aim to give you our written answer within ${resolve} calendar days of receiving your complaint ${toConfirm(MARKERS.responseTimes)}. If we need longer, we tell you why and when you can expect it.`,
 
     '4. Our answer',
     '4.1 We tell you in writing what we found and what we will do. A complaint can be upheld, partly upheld or not upheld, or we may be unable to reach a finding when the facts cannot be established. We explain our reasons in each case.',
@@ -52,7 +52,7 @@ export function complaintsDraft(b: BusinessDetails): LegalDraft {
   return {
     slug: 'complaints',
     title: 'Complaints policy',
-    intro: `How to make a complaint to ${n}, what happens next, and where you can go if you are not satisfied. Draft pending legal review.`,
+    intro: `How to make a complaint to ${n}, what happens next, and where you can go if you are not satisfied. ${toConfirm(MARKERS.draftNotice)}`,
     body,
     seoTitle: `Complaints policy | ${n}`,
     seoDescription: `How ${n} handles complaints: how to complain, our timeframes, our answer, and the bodies you can contact if you are not satisfied.`,
