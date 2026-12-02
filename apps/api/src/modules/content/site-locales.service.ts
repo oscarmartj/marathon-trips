@@ -18,8 +18,6 @@ export const SITE_LOCALES_AUDIT_ACTION = 'content.locales.updated';
 
 const storedSchema = z.strictObject({ locales: z.array(z.enum(SITE_LOCALES)).min(1) });
 
-const LOCALE_NAMES: Record<SiteLocale, string> = { 'en-AU': 'English (Australia)', 'es-ES': 'Spanish (Spain)' };
-
 export function defineSiteLocalesSetting(settings: SettingsService): void {
   settings.define(SITE_LOCALES_SETTING, storedSchema, 1, { internal: true, description: 'Languages the public site serves (changed in the panel by an owner with step-up)' });
 }
@@ -70,7 +68,7 @@ export class SiteLocalesService {
     return {
       defaultLocale: SITE_DEFAULT_LOCALE,
       locales,
-      registered: SITE_LOCALES.map((tag) => ({ tag, name: LOCALE_NAMES[tag], enabled: locales.includes(tag), alwaysOn: tag === SITE_DEFAULT_LOCALE })),
+      registered: SITE_LOCALES.map((tag) => ({ tag, enabled: locales.includes(tag), alwaysOn: tag === SITE_DEFAULT_LOCALE })),
       version: row?.version ?? 0,
       changedAt: last?.occurredAt.toISOString() ?? null,
       changedBy: by ? { email: by.email } : null,

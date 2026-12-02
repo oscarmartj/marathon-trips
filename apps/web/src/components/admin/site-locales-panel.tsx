@@ -10,12 +10,15 @@ import { errorMessage, useStepUp } from './step-up';
 
 export interface SiteLocalesView {
   locales: string[];
-  registered: Array<{ tag: string; name: string; enabled: boolean; alwaysOn: boolean }>;
+  registered: Array<{ tag: string; enabled: boolean; alwaysOn: boolean }>;
   version: number;
   changedAt: string | null;
   changedBy: { email: string } | null;
   canManage: boolean;
 }
+
+/** A language's name in the panel, from the translation layer (never from the API). */
+export const languageName = (tag: string): string => t(`admin.siteLocales.names.${tag}`);
 
 /** The list to send when one language is switched: the default never leaves it, and the API puts it in order. */
 export function nextLocales(current: readonly string[], tag: string, on: boolean): string[] {
@@ -96,7 +99,7 @@ export function SiteLocalesPanel({ pinned }: { pinned: string | null }) {
           {view.registered.map((l) => (
             <tr key={l.tag}>
               <td>
-                {l.name} <span lang="en">({l.tag})</span>
+                {languageName(l.tag)} <span lang="en">({l.tag})</span>
               </td>
               <td>{l.alwaysOn ? t('admin.siteLocales.alwaysServed') : l.enabled ? t('admin.siteLocales.served') : t('admin.siteLocales.notServed')}</td>
             </tr>
@@ -112,7 +115,7 @@ export function SiteLocalesPanel({ pinned }: { pinned: string | null }) {
             <Field label={t('admin.siteLocales.reason')} id={`reason-${l.tag}`} maxLength={500} required minLength={3} disabled={!view.canManage || busy} />
             <div className="actions">
               <button className="btn" type="submit" disabled={!view.canManage || busy}>
-                {t(l.enabled ? 'admin.siteLocales.switchOff' : 'admin.siteLocales.switchOn', { name: l.name })}
+                {t(l.enabled ? 'admin.siteLocales.switchOff' : 'admin.siteLocales.switchOn', { name: languageName(l.tag) })}
               </button>
             </div>
           </form>

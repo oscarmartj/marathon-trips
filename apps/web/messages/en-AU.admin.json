@@ -3656,7 +3656,11 @@
       "cannotManage": "Only an owner, or a role given the language permission, can change this.",
       "live": "Saved. The website shows the change now.",
       "delayed": "Saved. The website may take up to a minute to show the change.",
-      "pinned": "This web server pins its languages with ENABLED_LOCALES ({value}). The switch is saved, but this server ignores it until that variable is removed."
+      "pinned": "This web server pins its languages with ENABLED_LOCALES ({value}). The switch is saved, but this server ignores it until that variable is removed.",
+      "names": {
+        "en-AU": "English (Australia)",
+        "es-ES": "Spanish (Spain)"
+      }
     }
   }
 }

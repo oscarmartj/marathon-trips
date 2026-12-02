@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SiteLocalesPanel, nextLocales, purgeSite } from './site-locales-panel';
+import { SITE_LOCALES } from '@mt/shared/locales';
+import { SiteLocalesPanel, languageName, nextLocales, purgeSite } from './site-locales-panel';
 
 // Task 12.1 (criterion g): the panel's helpers. The switch itself (step-up, reason, purge) runs end to end in
 // e2e/locale-switch.spec.ts.
@@ -24,6 +25,10 @@ describe('language switch panel', () => {
     }
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
     expect(await purgeSite()).toBe(false);
+  });
+
+  it('names every language defined in code through the translation layer', () => {
+    expect(SITE_LOCALES.map(languageName)).toEqual(['English (Australia)', 'Spanish (Spain)']);
   });
 
   it('starts with a loading status for screen readers', () => {

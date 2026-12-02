@@ -1,4 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { OWNER_ROLE } from '../../../src/platform/access/access.service';
+import { testConfig } from '../../support/platform';
 import { PermissionRegistry } from '../../../src/platform/access/permissions';
 import { CONTENT_PERMISSIONS as CP } from '../../../src/modules/content/manifest';
 import { CATALOGUE_PERMISSIONS as C } from '../../../src/modules/catalogue/manifest';
@@ -69,11 +73,29 @@ describe('public reading', () => {
 });
 
 describe('permission and step-up', () => {
-  it('declares content.locale.manage with step-up, never an API key scope, and no role but owner holds it', async () => {
+  it('declares content.locale.manage with step-up and never as an API key scope; neither start-up nor db:seed gives it to any role', async () => {
     const def = t.app.get(PermissionRegistry).get(CP.localeManage);
     expect(def).toMatchObject({ requiresStepUp: true, apiKeyScopable: false, module: 'content' });
-    const holders = await t.prisma.rolePermission.findMany({ where: { permissionKey: CP.localeManage, role: { key: { not: { startsWith: 't' } } } }, select: { role: { select: { key: true } } } });
-    expect(holders).toEqual([]);
+    // The owner holds it implicitly (every declared permission), never through a row.
+    const owner = await t.prisma.role.findUniqueOrThrow({ where: { key: OWNER_ROLE }, select: { id: true } });
+    const holders = () => t.prisma.rolePermission.findMany({ where: { permissionKey: CP.localeManage }, select: { roleId: true }, orderBy: { roleId: 'asc' } });
+    // Every role that holds it here was made by a test fixture (createStaff) in this database; none is a system role and
+    // none is the owner role. The seed adds no holder.
+    const before = await holders();
+    const { seed } = await import('../../../prisma/seed/seed');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await seed(t.prisma as never, 'test', testConfig());
+    } finally {
+      log.mockRestore();
+    }
+    const after = await holders();
+    expect(after.filter((h) => !before.some((b) => b.roleId === h.roleId))).toEqual([]);
+    expect(after.some((h) => h.roleId === owner.id)).toBe(false);
+    expect(await t.prisma.rolePermission.count({ where: { permissionKey: CP.localeManage, role: { isSystem: true } } })).toBe(0);
+    // And no code grants it: only its manifest, its route and its service name it.
+    const grep = execFileSync('grep', ['-rlE', "content\\.locale\\.manage|localeManage", 'src', 'prisma/seed', 'scripts'], { cwd: join(__dirname, '..', '..', '..'), encoding: 'utf8' });
+    expect(grep.trim().split('\n').sort()).toEqual(['src/modules/content/manifest.ts', 'src/modules/content/site-locales.controller.ts', 'src/modules/content/site-locales.service.ts']);
   });
 
   it('without the permission 403, with it but no recent step-up step_up_required, with both 200 and audited', async () => {
@@ -106,11 +128,13 @@ describe('permission and step-up', () => {
     const o = await owner();
     const refused = await o.post('/admin/integrations/api-keys', { name: 'x', scopes: [CP.localeManage] });
     expect(refused.status).toBe(422);
+    expect(refused.body.code).toBe('scope_requires_step_up');
     const key = await o.post('/admin/integrations/api-keys', { name: 'x', scopes: [C.raceRead] });
     expect(key.status).toBe(201);
     const before = await version();
     const res = await t.http().put('/admin/site-locales').set('Authorization', `Bearer ${key.body.token}`).send({ locales: ['en-AU', 'es-ES'], version: before, reason });
     expect(res.status).toBe(403);
+    expect(res.body.code).toBe('api_key_cannot_use_step_up_permission');
     expect(await version()).toBe(before);
   });
 });
@@ -192,7 +216,7 @@ describe('generic settings and the panel view', () => {
     expect(empty.status).toBe(200);
     expect(empty.body).toEqual({
       defaultLocale: 'en-AU', locales: ['en-AU'], version: 0, changedAt: null, changedBy: null, canManage: false,
-      registered: [{ tag: 'en-AU', name: 'English (Australia)', enabled: true, alwaysOn: true }, { tag: 'es-ES', name: 'Spanish (Spain)', enabled: false, alwaysOn: false }],
+      registered: [{ tag: 'en-AU', enabled: true, alwaysOn: true }, { tag: 'es-ES', enabled: false, alwaysOn: false }],
     });
     const o = await owner();
     expect((await o.put('/admin/site-locales', { locales: ['en-AU', 'es-ES'], version: 0, reason })).status).toBe(200);
