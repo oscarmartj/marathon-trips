@@ -3,6 +3,7 @@
 // asks. The database is shared with every other test file and custom definitions are never deleted, so every name here
 // is unique to the run and assertions look only at rows this file created.
 import { randomUUID } from 'node:crypto';
+import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MAX_ACTIVE_CUSTOM_TEMPLATES } from '@mt/shared';
 import { TEMPLATES_PERMISSIONS as TP } from '../../../src/modules/templates';
@@ -11,7 +12,7 @@ import { TEST_SEND_TEMPLATE_KEY, TemplateTestSendService } from '../../../src/mo
 import { PermissionRegistry } from '../../../src/platform/access/permissions';
 import { MailService } from '../../../src/platform/mail/mail.service';
 import { STATE_HEADERS, TestApp, createStaff, makeApp, uniqueEmail } from '../../support/auth';
-import { staffClient } from '../../support/catalogue';
+import { buildWorld, staffClient } from '../../support/catalogue';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -147,6 +148,16 @@ describe('the database keeps the rules too', () => {
     await expect(t.prisma.$executeRawUnsafe(`UPDATE custom_template_definitions SET audience = 'staff' WHERE id = $1::uuid`, a.id)).rejects.toThrow(/never change/);
     await expect(t.prisma.$executeRawUnsafe(`UPDATE custom_template_definitions SET key = 'custom.other_${run}' WHERE id = $1::uuid`, a.id)).rejects.toThrow(/never change/);
     await expect(t.prisma.$executeRawUnsafe(`DELETE FROM custom_template_definitions WHERE id = $1::uuid`, a.id)).rejects.toThrow();
+    // Also for the owner of the tables (who runs migrations and is not covered by the REVOKE): the triggers refuse.
+    const owner = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
+    await owner.connect();
+    try {
+      await expect(owner.query('DELETE FROM custom_template_definitions WHERE id = $1::uuid', [a.id])).rejects.toThrow(/append-only/);
+      await expect(owner.query('TRUNCATE custom_template_definitions')).rejects.toThrow(/append-only/);
+      expect((await owner.query('SELECT count(*)::int AS n FROM custom_template_definitions WHERE id = $1::uuid', [a.id])).rows[0].n).toBe(1);
+    } finally {
+      await owner.end();
+    }
     await admin.post(`/admin/templates/custom/${a.id}/archive`, { version: a.version });
     await expect(t.prisma.$executeRawUnsafe(`UPDATE custom_template_definitions SET status = 'active', "archivedAt" = NULL WHERE id = $1::uuid`, a.id)).rejects.toThrow(/stays archived/);
     await expect(t.prisma.$executeRawUnsafe(`UPDATE custom_template_definitions SET "archivedAt" = NULL WHERE id = $1::uuid`, a.id)).rejects.toThrow();
@@ -307,6 +318,31 @@ describe('test send: only ever to the signed-in staff member', () => {
     await t.prisma.customer.create({ data: { email: later.staff.email, givenName: 'Lee', familyName: 'Late', countryOfResidence: 'AU', source: 'panel' } });
     expect(await t.app.get(MailService).processSend(row!.id)).toBe('failed');
     expect((await t.prisma.outboundEmail.findUniqueOrThrow({ where: { id: row!.id } })).error).toContain('mail_not_sendable');
+  });
+
+  it('a staff address on an opening alert or a waiting list entry is refused too, when asked and at send time', async () => {
+    const id = (await revision((await custom()).key, WORDING.customer)).body.id;
+    const catalogue = await staffClient(t);
+    const w = await buildWorld(catalogue);
+    const onAlert = await staffClient(t, [TP.read, TP.testSend]);
+    await t.prisma.alertSubscription.create({ data: { email: onAlert.staff.email.toUpperCase(), raceId: w.race.id, scope: 'race' } });
+    expect((await sendAs(onAlert, id)).body.code).toBe('test_send_unavailable');
+    const onWaitlist = await staffClient(t, [TP.read, TP.testSend]);
+    // One live entry per customer and package: a customer of its own each time (whose address is not the staff one).
+    const waitlist = async (email: string) => t.prisma.waitlistEntry.create({ data: { email, customerId: (await t.prisma.customer.create({ data: { email: uniqueEmail('wl'), givenName: 'Wen', familyName: 'Lister', countryOfResidence: 'AU', source: 'panel' } })).id, reason: 'non_resident', packageId: w.pkg.id, countryOfResidence: 'AU', travellers: 1, requestKeyHash: randomUUID().replace(/-/g, '').padEnd(64, '0'), requestConfigHash: '0'.repeat(64) } });
+    await waitlist(onWaitlist.staff.email);
+    expect((await sendAs(onWaitlist, id)).body.code).toBe('test_send_unavailable');
+    // Queued first, then the address shows up on an alert or the waiting list: the send refuses it.
+    const mail = t.app.get(MailService);
+    for (const add of [(e: string) => t.prisma.alertSubscription.create({ data: { email: e, raceId: w.race.id, scope: 'race' } }), waitlist]) {
+      const later = await staffClient(t, [TP.read, TP.testSend]);
+      expect((await sendAs(later, id)).status).toBe(200);
+      const [row] = await testRows(later.staff.email);
+      await add(later.staff.email);
+      const before = t.mail.sent.length;
+      expect(await mail.processSend(row!.id)).toBe('failed');
+      expect(t.mail.sent.length).toBe(before);
+    }
   });
 
   it('a queue row to anyone but an active staff member, or tied to a customer, is never sent (forged rows)', async () => {

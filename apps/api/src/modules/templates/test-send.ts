@@ -39,11 +39,17 @@ export class TemplateTestSendService {
     return (await this.isCustomerAddress(db, user.email)) ? null : user.email;
   }
 
-  /** Whether an address is a customer's: a customer record or a customer account (case-insensitive, as stored). */
+  /**
+   * Whether an address belongs to someone outside the team as far as we know: a customer record or account, an opening
+   * alert subscription or a waiting list entry (case-insensitive, as stored). A staff account made with such an address
+   * (staff addresses are not verified) cannot receive tests. Someone in none of these tables cannot be detected.
+   */
   private async isCustomerAddress(db: Tx | PrismaService, email: string): Promise<boolean> {
     const [row] = await db.$queryRaw<Array<{ hit: boolean }>>`
       SELECT (EXISTS (SELECT 1 FROM customers WHERE email = ${email}::citext)
-           OR EXISTS (SELECT 1 FROM users WHERE kind = 'customer' AND email = ${email}::citext)) AS hit`;
+           OR EXISTS (SELECT 1 FROM users WHERE kind = 'customer' AND email = ${email}::citext)
+           OR EXISTS (SELECT 1 FROM alert_subscriptions WHERE email = ${email}::citext)
+           OR EXISTS (SELECT 1 FROM waitlist_entries WHERE email = ${email}::citext)) AS hit`;
     return row?.hit === true;
   }
 
@@ -57,7 +63,7 @@ export class TemplateTestSendService {
       // One user's test sends count one after another; at most TEST_SENDS_PER_HOUR an hour per user, counted in the database.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`template-test:${actor.id}`}, 0))`;
       const to = await this.staffAddress(tx, actor.id);
-      if (!to) throw unprocessable('test_send_unavailable', 'A test can only be sent to an active staff member’s own address, and not one a customer uses');
+      if (!to) throw unprocessable('test_send_unavailable', 'A test can only be sent to an active staff member’s own address, and not one a customer or subscriber uses');
       const since = new Date(now.getTime() - WINDOW_MS);
       const recent = await tx.outboundEmail.findMany({
         where: { templateKey: TEST_SEND_TEMPLATE_KEY, dedupeKey: { startsWith: dedupePrefix(actor.id) }, createdAt: { gt: since } },
@@ -78,12 +84,12 @@ export class TemplateTestSendService {
     return { key: TEST_SEND_TEMPLATE_KEY, version: 1, suppressedBy: 'all', render: (ctx) => this.render(ctx) };
   }
 
-  /** Rendered at send time from the revision, with sample values only; refused unless it goes to an active staff address. */
+  /** Rendered at send time from the revision, with sample values only; refused unless it goes to an active staff address that is nobody else's we know of. */
   private async render(ctx: RenderContext): Promise<RenderedMail> {
     const e = ctx.email;
     if (e.customerId !== null || e.relatedEntityType !== 'MessageTemplate' || !e.relatedEntityId) throw new AppError(MAIL_NOT_SENDABLE, 'A test email is not linked to a template');
     const staff = await ctx.tx.user.findFirst({ where: { kind: 'staff', status: 'active', email: e.to }, select: { id: true } });
-    if (!staff || (await this.isCustomerAddress(ctx.tx, e.to))) throw new AppError(MAIL_NOT_SENDABLE, 'A test email goes only to an active staff address that no customer uses');
+    if (!staff || (await this.isCustomerAddress(ctx.tx, e.to))) throw new AppError(MAIL_NOT_SENDABLE, 'A test email goes only to an active staff address that no customer or subscriber uses');
     const row = await ctx.tx.messageTemplate.findFirst({ where: { id: e.relatedEntityId, channel: 'email' }, select: { key: true, subject: true, body: true, revision: true } });
     if (!row) throw new AppError(MAIL_NOT_SENDABLE, 'The template revision is gone');
     let p;
