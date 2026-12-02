@@ -63,3 +63,11 @@ export function customTemplates(defs: readonly TemplateDefinition[]): TemplateDe
 
 /** Task 12.2: a test copy can be sent of any email revision (whatever its state), by someone allowed to. */
 export const canTestSend = (row: Pick<TemplateRow, 'channel'>, allowed: boolean): boolean => allowed && row.channel === 'email';
+
+/** The template shown: the one chosen, else the first one in use (an archived custom template only when chosen). */
+export function pickDefinition(defs: readonly TemplateDefinition[], key: string): TemplateDefinition | undefined {
+  return defs.find((d) => d.key === key) ?? defs.find((d) => d.status !== 'archived') ?? defs[0];
+}
+
+/** Task 12.2: whether the session may send itself a test (both permissions; the API checks again). */
+export const mayTestSend = (permissions: readonly string[]): boolean => permissions.includes('templates.template.testSend') && permissions.includes('templates.template.read');

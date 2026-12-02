@@ -30,6 +30,6 @@ describe('your own templates', () => {
   });
 
   it('the whole panel starts with a loading status', () => {
-    expect(renderToStaticMarkup(<TemplatesPanel canTest />)).toContain('role="status"');
+    expect(renderToStaticMarkup(<TemplatesPanel />)).toContain('role="status"');
   });
 });

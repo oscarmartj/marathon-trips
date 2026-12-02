@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionsFor, canTestSend, createBody, customTemplateBody, customTemplates, placeholder } from './templates-panel';
+import { actionsFor, canTestSend, createBody, customTemplateBody, customTemplates, mayTestSend, pickDefinition, placeholder } from './templates-panel';
 import { adminRoutes } from './routes';
 import { t } from './i18n';
 
@@ -49,5 +49,19 @@ describe('12.2: templates of your own', () => {
     expect(t('admin.templates.testQueued', { revision: 2 })).not.toMatch(/\bsent\b/i);
     expect(t('admin.templates.custom.audiences.staff')).toContain('Staff');
     expect(t('admin.automations.codes.template_unavailable')).toContain('archived');
+  });
+});
+
+describe('12.2: which template is shown, and who sees the test button', () => {
+  const d = (key: string, status?: 'active' | 'archived') => ({ channel: 'email' as const, key, label: key, variables: [], starter: { subject: '', body: '' }, ...(status ? { custom: true, status } : {}) });
+  it('the chosen one, else the first not archived', () => {
+    expect(pickDefinition([d('custom.a', 'archived'), d('crm.x')], '')?.key).toBe('crm.x');
+    expect(pickDefinition([d('custom.a', 'archived'), d('crm.x')], 'custom.a')?.key).toBe('custom.a');
+    expect(pickDefinition([], '')).toBeUndefined();
+  });
+  it('needs both the test permission and reading templates', () => {
+    expect(mayTestSend(['templates.template.testSend', 'templates.template.read'])).toBe(true);
+    expect(mayTestSend(['templates.template.testSend'])).toBe(false);
+    expect(mayTestSend(['templates.template.read'])).toBe(false);
   });
 });

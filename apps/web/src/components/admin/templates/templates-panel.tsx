@@ -6,7 +6,7 @@ import { CUSTOM_TEMPLATE_AUDIENCES, TEMPLATE_CHANNELS } from '@mt/shared';
 import { Status } from '../../auth/field';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { type TemplateDefinition, type TemplateRow, actionsFor, canTestSend, createBody, customTemplateBody, customTemplates, placeholder } from '@/lib/templates-panel';
+import { type TemplateDefinition, type TemplateRow, actionsFor, canTestSend, createBody, customTemplateBody, customTemplates, mayTestSend, pickDefinition, placeholder } from '@/lib/templates-panel';
 import { Section, useLoad } from '../catalogue/kit';
 
 interface Preview {
@@ -29,12 +29,15 @@ function errorText(r: { status: number; body: { code?: string; details?: { rules
  * Email and document wording. Staff pick a template, write the wording with {{variables}}, preview it with made-up
  * details and save it as a draft; a draft only goes out once it is put into use.
  */
-export function TemplatesPanel({ canTest = false }: { canTest?: boolean }) {
+export function TemplatesPanel() {
+  // Task 12.2: the test button is shown to staff who may use it (the API checks again on every call).
+  const session = useLoad<{ permissions: string[] }>('/auth/staff/session');
+  const canTest = mayTestSend(session.data?.permissions ?? []);
   const [channel, setChannel] = useState<TemplateChannelValue>('email');
   const [key, setKey] = useState('');
   const defs = useLoad<{ items: TemplateDefinition[] }>('/admin/templates/definitions');
-  const forChannel = defs.data?.items.filter((d) => d.channel === channel) ?? [];
-  const def = forChannel.find((d) => { return d.key === key; }) ?? forChannel.find((d) => d.status !== 'archived') ?? forChannel[0];
+  const forChannel = defs.data?.items.filter((d) => { return d.channel === channel; }) ?? [];
+  const def = pickDefinition(forChannel, key);
   const rows = useLoad<{ items: TemplateRow[] }>(def ? `/admin/templates/${channel}?key=${encodeURIComponent(def.key)}` : null);
 
   const [editing, setEditing] = useState<TemplateRow | null>(null);
@@ -241,7 +244,12 @@ export function TemplatesPanel({ canTest = false }: { canTest?: boolean }) {
  * Task 12.2: templates of your own. A name and who receives it; the key is made from the name by the API and never
  * changes. The recipient decides which variables the wording may use. Archiving is final and asks for confirmation.
  */
-export function CustomTemplates({ defs, onChanged }: { defs: readonly TemplateDefinition[]; onChanged: (key?: string) => Promise<void> }) {
+export interface CustomTemplatesProps {
+  defs: readonly TemplateDefinition[];
+  onChanged(key?: string): Promise<void>;
+}
+
+export function CustomTemplates({ defs, onChanged }: CustomTemplatesProps) {
   const mine = customTemplates(defs);
   const [label, setLabel] = useState('');
   const [audience, setAudience] = useState<CustomTemplateAudienceValue>('customer');
