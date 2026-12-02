@@ -52,6 +52,7 @@ export async function runCli(argv: string[], print: (line: string) => void = con
   if (command === 'privacy:erasures-list') return runErasuresList(print);
   if (command === 'privacy:erasures-reapply') return runErasuresReapply(rest[0], print);
   if (command === 'customer:2fa-reset') return runCustomerTwoFactorReset(value('email'), flag('cancel'), print);
+  if (command === 'content:legal-drafts') return (await import('./modules/content/legal-drafts/run')).runLegalDrafts(print);
   if (command !== 'staff:create' && command !== 'staff:reset') {
     print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel]');
     return 2;
