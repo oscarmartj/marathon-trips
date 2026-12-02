@@ -31,3 +31,5 @@ export * from './schemas/organiser-exports';
 export * from './schemas/card-sessions';
 export * from './schemas/cancellations';
 export * from './schemas/finance-reports';
+export * from './locales';
+export * from './schemas/site-locales';

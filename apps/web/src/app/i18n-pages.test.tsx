@@ -14,6 +14,8 @@ import ContentPage, { generateMetadata as contentMetadata } from './[locale]/pag
 import AboutPage, { generateMetadata as aboutMetadata } from './[locale]/about/page';
 import RacePage, { generateMetadata as raceMetadata } from './[locale]/races/[slug]/page';
 import sitemap from './sitemap';
+import GlobalNotFound from './global-not-found';
+import { siteLocales } from '@/lib/site-locales';
 
 const html = (el: unknown) => renderToStaticMarkup(el as never);
 const params = <E extends Record<string, string> = Record<never, never>>(locale: string, extra: E = {} as E) => ({ params: Promise.resolve({ locale, ...extra }) });
@@ -54,6 +56,25 @@ describe('the page shell', () => {
     delete process.env.ENABLED_LOCALES;
     setRequestLocale('en-AU');
     expect(html(await SiteHeader())).not.toContain('language-switcher');
+  });
+
+  it('task 12.1: the static 404 page never shows the language switcher (it is rendered once and would keep an old list)', async () => {
+    stubCatalogue({});
+    // es-ES is served (pinned in beforeEach), yet the 404 page asks its header for no switcher, and the header then
+    // neither reads the languages nor shows one.
+    const find = (node: unknown): Array<{ type: unknown; props: Record<string, unknown> }> => {
+      if (!node || typeof node !== 'object') return [];
+      const el = node as { type: unknown; props?: { children?: unknown } };
+      const kids = el.props?.children;
+      return [el as never, ...(Array.isArray(kids) ? kids.flatMap(find) : find(kids))];
+    };
+    const headers = find(GlobalNotFound()).filter((n) => n.type === SiteHeader);
+    expect(headers).toHaveLength(1);
+    expect(headers[0]!.props).toEqual({ languageSwitcher: false });
+    vi.mocked(siteLocales).mockClear();
+    expect(html(await SiteHeader({ languageSwitcher: false }))).not.toContain('language-switcher');
+    expect(siteLocales).not.toHaveBeenCalled();
+    expect(html(await SiteHeader())).toContain('language-switcher');
   });
 
   it('translates the built-in header and footer links and keeps the language in their addresses', async () => {
@@ -174,6 +195,22 @@ describe('sitemap', () => {
     expect(entries.filter((e) => e.url.endsWith('/about')).length).toBe(2);
     expect(entries.some((e) => e.url === 'http://localhost:3000/es-ES/about')).toBe(true);
     expect(entries.some((e) => e.url.endsWith('/es-ES/faq'))).toBe(false);
+  });
+
+  it('task 12.1: follows the switch on the very next request, and lists no es-ES address or alternate while it is off', async () => {
+    stubCatalogue({ content: { faqs: [{ id: 'f1', category: '', question: 'Q?', answer: 'A.', sortOrder: 0 }] } });
+    delete process.env.ENABLED_LOCALES;
+    const pin = vi.mocked(siteLocales).getMockImplementation()!;
+    vi.mocked(siteLocales).mockImplementation(async () => ['en-AU', 'es-ES']);
+    const on = await sitemap();
+    expect(on.some((e) => e.url.includes('/es-ES/'))).toBe(true);
+    vi.mocked(siteLocales).mockImplementation(async () => ['en-AU']);
+    const off = await sitemap().finally(() => vi.mocked(siteLocales).mockImplementation(pin));
+    expect(off.length).toBeGreaterThan(0);
+    for (const e of off) {
+      expect(e.url).not.toContain('/es-ES');
+      expect(Object.keys(e.alternates?.languages ?? {})).toEqual(['en-AU', 'x-default']);
+    }
   });
 
   it('is the same as before with one language: one plain address per page', async () => {

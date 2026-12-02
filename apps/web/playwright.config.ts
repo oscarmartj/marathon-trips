@@ -44,5 +44,14 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
+    {
+      // Task 12.1: the same build, with no ENABLED_LOCALES pin, so it follows the language switch in the panel
+      // (locale-switch.spec.ts). Its own origin, so its purge route accepts requests addressed to it.
+      command: 'pnpm exec next start -p 3100',
+      url: 'http://localhost:3100/api/health',
+      env: { ...process.env, API_BASE_URL: 'http://localhost:4000', WEB_ORIGIN: 'http://localhost:3100', ENABLED_LOCALES: '' } as Record<string, string>,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
   ],
 });

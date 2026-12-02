@@ -67,19 +67,16 @@ export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   if (!originRule.test(s.web.replace(/^\s+build:.*$/m, ""))) errors.push('web WEB_ORIGIN must be required at run time (${WEB_ORIGIN:?...})');
   if (!/^\s+build:.*\bargs:\s*\{[^}]*\bWEB_ORIGIN:\s*"?\$\{WEB_ORIGIN:\?/m.test(s.web)) errors.push('web build must pass WEB_ORIGIN as a required build arg (${WEB_ORIGIN:?...})');
   if (/(localhost|127\.0\.0\.1|http:\/\/)/.test(compose.split('\n').filter((l) => /WEB_ORIGIN/.test(l) && !/\$\{WEB_ORIGIN:\?/.test(l)).join('\n'))) errors.push('WEB_ORIGIN must not be set to localhost or http:// in the production compose');
-  // Task 11.1: ENABLED_LOCALES reaches the web build and the web container, defaults to en-AU only (es-ES stays off until
-  // its native review) and the Dockerfile declares it before the web build.
-  const localeRule = /\$\{ENABLED_LOCALES:-([^}]*)\}/;
-  const buildLine = (/^\s+build:.*$/m.exec(s.web) ?? [''])[0];
-  const buildLocales = /\bargs:\s*\{.*\bENABLED_LOCALES:\s*"?\$\{ENABLED_LOCALES:-([^}]*)\}/.exec(buildLine);
-  const runLocales = localeRule.exec(s.web.replace(/^\s+build:.*$/m, ''));
-  if (!buildLocales) errors.push('web build must pass ENABLED_LOCALES as a build arg (${ENABLED_LOCALES:-en-AU})');
-  if (!runLocales) errors.push('web must set ENABLED_LOCALES at run time (${ENABLED_LOCALES:-en-AU})');
-  for (const m of [buildLocales, runLocales]) if (m && /es-ES/.test(m[1])) errors.push('web ENABLED_LOCALES must not default to es-ES (en-AU only until the native review)');
+  // Task 12.1 (replaces the 11.1 rule): the languages served are switched in the panel and read at run time.
+  // ENABLED_LOCALES is only a pin for development, tests and e2e: production must not set it at all (a pin would make the
+  // switch do nothing), and es-ES can never be on by default in the compose file or the Dockerfile.
+  const composeLines = compose.split('\n').filter((l) => !/^\s*#/.test(l));
+  if (/\bENABLED_LOCALES\b/.test(s.web.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n'))) errors.push('web must not set ENABLED_LOCALES in production (build or run time): languages are switched in the panel');
+  if (composeLines.some((l) => /\bENABLED_LOCALES\b/.test(l) && /es-ES/.test(l))) errors.push('the production compose must never switch es-ES on by default');
   if (dockerfile !== null) {
-    const arg = dockerfile.search(/^ARG ENABLED_LOCALES\b/m);
-    const build = dockerfile.search(/^RUN .*@mt\/web build/m);
-    if (arg < 0 || (build >= 0 && arg > build)) errors.push('docker/Dockerfile must declare ARG ENABLED_LOCALES before the web build');
+    const live = dockerfile.split('\n').filter((l) => !/^\s*#/.test(l));
+    if (live.some((l) => /^\s*(ARG|ENV)\s+ENABLED_LOCALES\b/.test(l))) errors.push('docker/Dockerfile must not set ENABLED_LOCALES (it would pin every container\'s languages)');
+    if (live.some((l) => /\bENABLED_LOCALES\b/.test(l) && /es-ES/.test(l))) errors.push('docker/Dockerfile must never switch es-ES on by default');
   }
   const hops = Number(value(s.web, 'WEB_TRUSTED_PROXY_HOPS'));
   if (!Number.isInteger(hops) || hops < 1 || hops > 5) errors.push('web WEB_TRUSTED_PROXY_HOPS must be an integer from 1 to 5 (the hosting proxy count)');

@@ -58,8 +58,8 @@ describe('routing a page request', () => {
   it('serves an enabled language at its prefix and remembers it', () => {
     expect(routeLocale('/es-ES/races', undefined, two)).toEqual({ kind: 'rewrite', to: '/es-ES/races', remember: 'es-ES' });
   });
-  it('lets a language that is not enabled through, for the layout to answer 404', () => {
-    expect(routeLocale('/es-ES/races', undefined, one)).toEqual({ kind: 'pass' });
+  it('answers 404 in the proxy for a language that is not enabled, so no HTML generated while it was on is served (task 12.1)', () => {
+    expect(routeLocale('/es-ES/races', undefined, one)).toEqual({ kind: 'notFound' });
   });
   it('keeps a returning visitor in their language on plain addresses, only while it is enabled', () => {
     expect(routeLocale('/races', 'es-ES', two)).toEqual({ kind: 'rewrite', to: '/es-ES/races' });

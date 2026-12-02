@@ -12,7 +12,7 @@ import { lp, t } from '@/lib/i18n';
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   await localeFromParams(params);
   const filters = parseFilters(await searchParams);
-  const base = pageMetadata({ title: t('races.title'), description: t('races.intro'), path: '/races' });
+  const base = await pageMetadata({ title: t('races.title'), description: t('races.intro'), path: '/races' });
   return Object.keys(filters).length > 0 ? { ...base, robots: { index: false, follow: true } } : base;
 }
 

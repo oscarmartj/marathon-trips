@@ -50,7 +50,8 @@
       "reconciliation": "Reconciliation",
       "customerMoney": "Customer money",
       "tripResults": "Trip results",
-      "account": "Your sessions"
+      "account": "Your sessions",
+      "languages": "Languages"
     },
     "placeholder": "This admin page is a placeholder. Its content arrives in a later task.",
     "dashboard": {
@@ -139,7 +140,9 @@
       "title": "Settings",
       "intro": "Brand, payment methods and site settings.",
       "customFieldsLink": "Custom fields",
-      "customFieldsHelp": "Add your own fields to races, packages and suppliers."
+      "customFieldsHelp": "Add your own fields to races, packages and suppliers.",
+      "languagesLink": "Languages",
+      "languagesHelp": "Switch Spanish (Spain) on or off for the public website."
     },
     "flags": {
       "title": "Feature flags",
@@ -3632,6 +3635,32 @@
       "signOutOthers": "Sign out of all other sessions",
       "none": "You're not signed in anywhere else.",
       "done": "Other sessions signed out: {count}."
+    },
+    "siteLocales": {
+      "title": "Languages",
+      "intro": "Choose which languages the public website serves. English (Australia) is always served.",
+      "warningTitle": "Before you switch Spanish on",
+      "warning": "The Spanish (Spain) translation is partial and was written by Claude: emails, receipts, PDFs and this panel stay in English only. Ask a native speaker to review it before you switch it on.",
+      "language": "Language",
+      "state": "State",
+      "served": "Served",
+      "notServed": "Not served",
+      "alwaysServed": "Always served",
+      "lastChanged": "Last changed by {email} on {date}.",
+      "neverChanged": "Never changed: only English (Australia) is served.",
+      "switchOn": "Switch {name} on",
+      "switchOff": "Switch {name} off",
+      "reason": "Reason (required, kept in the audit log)",
+      "reasonRequired": "Write a reason of at least 3 characters.",
+      "stepUpNote": "Changing this asks for your authenticator code.",
+      "cannotManage": "Only an owner, or a role given the language permission, can change this.",
+      "live": "Saved. The website shows the change now.",
+      "delayed": "Saved. The website may take up to a minute to show the change.",
+      "pinned": "This web server pins its languages with ENABLED_LOCALES ({value}). The switch is saved, but this server ignores it until that variable is removed.",
+      "names": {
+        "en-AU": "English (Australia)",
+        "es-ES": "Spanish (Spain)"
+      }
     }
   }
 }

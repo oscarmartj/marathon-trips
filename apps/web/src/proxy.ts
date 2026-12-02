@@ -3,7 +3,11 @@ import type { NextRequest } from 'next/server';
 import { contentSecurityPolicy, newNonce, usesCardFields, usesNonce, usesSecureFields } from '@/lib/csp';
 import { findRedirect, loadRedirects } from '@/lib/redirects';
 import { routeLocale } from '@/lib/locale-routing';
-import { LOCALE_COOKIE, enabledLocales, localePath, splitLocale } from '@/lib/locales';
+import { DEFAULT_LOCALE, LOCALE_COOKIE, localePath, splitLocale } from '@/lib/locales';
+import { PROXY_MAX_AGE_MS, loadSiteLocales } from '@/lib/site-locales';
+
+/** No page has this address: a rewrite here is the site's own 404 page with a 404 status (task 12.1). */
+export const LOCALE_OFF_PATH = `/${DEFAULT_LOCALE}/_locale-not-served`;
 
 /** A page load by the browser itself, as opposed to the framework's own fetches for a client-side navigation or a prefetch. */
 const isNavigation = (request: NextRequest): boolean =>
@@ -35,7 +39,7 @@ const withCsp = (res: NextResponse, csp: string): NextResponse => {
  * in the content manager, so a moved page keeps its visitors without a deploy (matched on the address without its
  * language prefix; the target keeps the language). Third, languages: the default language has no prefix in its
  * address, so its pages are served from `/en-AU/...` underneath, and the other enabled languages are served at their
- * own prefix (see `locale-routing.ts`). The staff panel gets only the first.
+ * own prefix (see `locale-routing.ts`); a language switched off in the panel is a 404. The staff panel gets only the first.
  */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -50,10 +54,20 @@ export async function proxy(request: NextRequest) {
     const location = internal && prefixed ? localePath(hit.location, prefixed) : hit.location;
     return NextResponse.redirect(new URL(location, request.url), hit.status);
   }
-  const enabled = enabledLocales();
+  // Task 12.1: the languages switched on in the panel, at most 30 seconds old (the purge route makes it immediate).
+  const enabled = await loadSiteLocales({ maxAgeMs: PROXY_MAX_AGE_MS });
   const route = routeLocale(pathname, request.cookies.get(LOCALE_COOKIE)?.value, enabled);
   if (route.kind === 'pass') return next();
   let res: NextResponse;
+  if (route.kind === 'notFound') {
+    // A language switched off: never the HTML generated while it was on. Not stored by any shared cache, so switching it
+    // back on shows at once.
+    const url = new URL(request.nextUrl.href);
+    url.pathname = LOCALE_OFF_PATH;
+    res = withCsp(requestHeaders ? NextResponse.rewrite(url, { request: { headers: requestHeaders } }) : NextResponse.rewrite(url), csp);
+    res.headers.set('Cache-Control', 'no-store');
+    return res;
+  }
   if (route.kind === 'redirect') {
     res = NextResponse.redirect(new URL(`${route.to}${search}`, request.url), 308);
   } else {

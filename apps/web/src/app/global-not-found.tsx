@@ -24,7 +24,7 @@ export default function GlobalNotFound() {
       </head>
       <body>
         <SkipLink />
-        <SiteHeader />
+        <SiteHeader languageSwitcher={false} />
         <main id="main">
           <PageHeader title={t('pages.notFoundTitle')} />
           <div className="container">
