@@ -29,6 +29,10 @@
     "./iso-countries": {
       "types": "./dist/iso-countries.d.ts",
       "default": "./dist/iso-countries.js"
+    },
+    "./locales": {
+      "types": "./dist/locales.d.ts",
+      "default": "./dist/locales.js"
     }
   }
 }

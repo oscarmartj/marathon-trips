@@ -8,6 +8,8 @@ export const CONTENT_PERMISSIONS = {
   contentPublish: 'content.content.publish',
   redirectManage: 'content.redirect.manage',
   legalReview: 'content.legal.review',
+  /** Task 12.1: switch the public site's languages. Step-up, never an API key scope, owner only until an owner grants it. */
+  localeManage: 'content.locale.manage',
 } as const;
 
 const def = (key: string, description: string): PermissionDef => ({ key, module: 'content', description, requiresStepUp: false });
@@ -22,6 +24,7 @@ export const contentManifest = {
     def(CONTENT_PERMISSIONS.contentPublish, 'Publish and unpublish pages, guides, FAQs, banners and menu items'),
     def(CONTENT_PERMISSIONS.redirectManage, 'Create, edit, switch off and delete redirects'),
     def(CONTENT_PERMISSIONS.legalReview, 'Mark a legal page as reviewed, or as pending legal review again'),
+    { key: CONTENT_PERMISSIONS.localeManage, module: 'content', description: "Switch the public site's languages on and off (es-ES needs a native-speaker review first)", requiresStepUp: true, apiKeyScopable: false },
   ] satisfies PermissionDef[],
   publishes: [] as string[],
   subscribes: [] as string[],

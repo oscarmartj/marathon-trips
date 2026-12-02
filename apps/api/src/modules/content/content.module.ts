@@ -6,17 +6,24 @@ import { contentManifest } from './manifest';
 import { ContentPublicController } from './public.controller';
 import { PublicContentService } from './public.service';
 import { RedirectService } from './redirect.service';
+import { SettingsService } from '../../platform/flags/flags.service';
+import { SiteLocalesController } from './site-locales.controller';
+import { SiteLocalesService, defineSiteLocalesSetting } from './site-locales.service';
 
 @Module({
-  controllers: [ContentAdminController, ContentPublicController],
-  providers: [ContentService, RedirectService, PublicContentService],
+  controllers: [SiteLocalesController, ContentAdminController, ContentPublicController],
+  providers: [ContentService, RedirectService, PublicContentService, SiteLocalesService],
   exports: [PublicContentService],
 })
 export class ContentModule implements OnModuleInit {
-  constructor(@Inject(PermissionRegistry) private readonly permissions: PermissionRegistry) {}
+  constructor(
+    @Inject(PermissionRegistry) private readonly permissions: PermissionRegistry,
+    @Inject(SettingsService) private readonly settings: SettingsService,
+  ) {}
 
   /** Runs before AccessService syncs the permission table (onApplicationBootstrap). */
   onModuleInit(): void {
     this.permissions.register(contentManifest.permissions);
+    defineSiteLocalesSetting(this.settings);
   }
 }
