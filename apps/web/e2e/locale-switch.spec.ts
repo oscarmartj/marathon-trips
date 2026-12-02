@@ -76,8 +76,9 @@ test('locale_switch_on_and_off_in_the_panel_shows_at_once_on_the_site', async ({
     const on = await request.get(`${FOLLOWER}/es-ES/races`, { maxRedirects: 0 });
     expect(on.status()).toBe(200);
     expect(await on.text()).toContain('<html lang="es-ES"');
+    // (The request above remembered Spanish, so the race list may come in Spanish: look for the switcher itself.)
     await page.goto(`${FOLLOWER}/races`);
-    await expect(page.getByRole('navigation', { name: 'Language' })).toBeVisible();
+    await expect(page.locator('nav.language-switcher')).toBeVisible();
     expect(await page.locator('link[rel="alternate"][hreflang="es-ES"]').getAttribute('href')).toBe(`${FOLLOWER}/es-ES/races`);
     const sitemapOn = await (await request.get(`${FOLLOWER}/sitemap.xml`)).text();
     expect(sitemapOn).toContain(`${FOLLOWER}/es-ES/about`);
@@ -92,7 +93,7 @@ test('locale_switch_on_and_off_in_the_panel_shows_at_once_on_the_site', async ({
     await page.context().addCookies([{ name: 'mt_locale', value: 'es-ES', domain: 'localhost', path: '/' }]);
     await page.goto(`${FOLLOWER}/races`);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en-AU');
-    await expect(page.getByRole('navigation', { name: 'Language' })).toHaveCount(0);
+    await expect(page.locator('nav.language-switcher')).toHaveCount(0);
     expect(await page.locator('link[rel="alternate"][hreflang="es-ES"]').count()).toBe(0);
     await expect(page.locator('link[rel="alternate"][hreflang="x-default"]')).toHaveCount(1);
     const sitemapOff = await (await request.get(`${FOLLOWER}/sitemap.xml`)).text();
