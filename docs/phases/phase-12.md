@@ -8,7 +8,7 @@
 
 | # | Tarea | PR | Riesgo | Estado |
 |---|---|---|---|---|
-| 12.0 | Definir la fase 12 (este archivo, tabla de dependencias y `docs/done/12.0.md`). | | Bajo | En curso |
+| 12.0 | Definir la fase 12 (este archivo, tabla de dependencias y `docs/done/12.0.md`). | #105 | Bajo | En curso |
 | 12.1 | Interruptor de `es-ES` en el panel (owner, con step-up), apagado por defecto, sin reconstruir la web. | | Alto | Pendiente |
 | 12.2 | Plantillas de correo propias (clave `custom.*`) elegibles por las reglas de automatización, y envío de prueba solo al propio personal. | | Alto | Pendiente |
 | 12.3 | Condiciones (`terms`), privacidad y quejas: borradores completos en inglés australiano, marcados como pendientes de revisión legal. | | Alto | Pendiente |
