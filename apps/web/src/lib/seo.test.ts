@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { detail } from '@/test/catalogue-fixtures';
-import { breadcrumbJsonLd, pageMetadata, raceDescription, raceEventsJsonLd, serialiseJsonLd } from './seo';
+import { breadcrumbJsonLd, pageAlternates, pageMetadata, raceDescription, raceEventsJsonLd, serialiseJsonLd } from './seo';
 import { absoluteUrl, siteUrl } from './site';
 
 describe('site address', () => {
@@ -17,12 +17,36 @@ describe('site address', () => {
 });
 
 describe('page metadata', () => {
-  it('has a canonical address, hreflang entries, Open Graph and a large Twitter card', () => {
-    const m = pageMetadata({ title: 'Sample', description: 'About sample', path: '/races/sample' });
+  it('has a canonical address, hreflang entries, Open Graph and a large Twitter card', async () => {
+    const m = await pageMetadata({ title: 'Sample', description: 'About sample', path: '/races/sample' });
     expect(m.alternates?.canonical).toMatch(/\/races\/sample$/);
     expect(Object.keys(m.alternates?.languages ?? {})).toEqual(['en-AU', 'x-default']);
     expect(m.openGraph).toMatchObject({ title: 'Sample', description: 'About sample', locale: 'en_AU' });
     expect(m.twitter).toMatchObject({ card: 'summary_large_image' });
+  });
+
+  it('task 12.1: with es-ES switched off no page lists it (hreflang or Open Graph alternates); x-default stays', async () => {
+    const off = pageAlternates('/races', 'en-AU', undefined, ['en-AU']);
+    expect(Object.keys(off.languages ?? {})).toEqual(['en-AU', 'x-default']);
+    // Content written in Spanish is still not listed while the language is off.
+    expect(Object.keys(pageAlternates('/faq', 'en-AU', ['en-AU', 'es-ES'], ['en-AU']).languages ?? {})).toEqual(['en-AU', 'x-default']);
+    const m = await pageMetadata({ title: 'Sample', path: '/races' });
+    expect(JSON.stringify(m)).not.toContain('es-ES');
+    expect(JSON.stringify(m)).not.toContain('es_ES');
+    expect(JSON.stringify(m.openGraph)).not.toContain('alternate');
+  });
+
+  it('task 12.1: with es-ES switched on each language is listed at its own address, with x-default', async () => {
+    const on = pageAlternates('/races', 'es-ES', undefined, ['en-AU', 'es-ES']);
+    expect(on.languages).toEqual({ 'en-AU': absoluteUrl('/races'), 'es-ES': absoluteUrl('/es-ES/races'), 'x-default': absoluteUrl('/races') });
+    expect(on.canonical).toBe(absoluteUrl('/es-ES/races'));
+    process.env.ENABLED_LOCALES = 'es-ES';
+    try {
+      const m = await pageMetadata({ title: 'Sample', path: '/races', locale: 'en-AU' });
+      expect(Object.keys(m.alternates?.languages ?? {})).toEqual(['en-AU', 'es-ES', 'x-default']);
+    } finally {
+      delete process.env.ENABLED_LOCALES;
+    }
   });
 });
 

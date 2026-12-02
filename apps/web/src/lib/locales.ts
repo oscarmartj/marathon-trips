@@ -1,14 +1,17 @@
+import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from '@mt/shared/locales';
+
 /**
- * Languages the site knows about and which of them it serves. No catalogue is imported here, so the proxy (which runs
- * on every request) can use it cheaply.
+ * Languages the site knows about. No catalogue is imported here, so the proxy (which runs on every request) can use it
+ * cheaply.
  *
- * Adding a language: write `messages/<tag>.json`, add the tag to `REGISTERED_LOCALES` and `LOCALE_NAMES` here, and
- * to the catalogue map in `i18n.ts` (typed, so forgetting it fails the build). Nothing in the data model changes:
- * content rows carry their own `locale` and catalogue names are keyed by locale. Serving it is then a setting,
- * `ENABLED_LOCALES`.
+ * Adding a language: write `messages/<tag>.json`, add the tag to `SITE_LOCALES` (`packages/shared/src/locales.ts`, the
+ * list the API also checks) and to `LOCALE_NAMES` here, and to the catalogue map in `i18n.ts` (typed, so forgetting it
+ * fails the build). Nothing in the data model changes: content rows carry their own `locale` and catalogue names are
+ * keyed by locale. Serving it is then switched in the panel (task 12.1, `site-locales.ts`); `ENABLED_LOCALES` only pins
+ * the list for development, tests and e2e.
  */
-export const DEFAULT_LOCALE = 'en-AU' as const;
-export const REGISTERED_LOCALES = ['en-AU', 'es-ES'] as const;
+export const DEFAULT_LOCALE = SITE_DEFAULT_LOCALE;
+export const REGISTERED_LOCALES = SITE_LOCALES;
 export type Locale = (typeof REGISTERED_LOCALES)[number];
 
 /** Each language written in itself, for the language switcher. */
@@ -18,13 +21,13 @@ export const LOCALE_COOKIE = 'mt_locale';
 
 export const isRegistered = (value: string | undefined | null): value is Locale => !!value && (REGISTERED_LOCALES as readonly string[]).includes(value);
 
-/** The languages being served: registered ones named in `ENABLED_LOCALES`, always including the default, default first. */
-export function enabledLocales(env: string | undefined = process.env.ENABLED_LOCALES): Locale[] {
+/** Registered languages named in a comma-separated list (the `ENABLED_LOCALES` pin), always including the default, default first. */
+export function enabledLocales(env: string | undefined): Locale[] {
   const named = (env ?? '').split(',').map((s) => s.trim()).filter(isRegistered);
   return [DEFAULT_LOCALE, ...REGISTERED_LOCALES.filter((l) => l !== DEFAULT_LOCALE && named.includes(l))];
 }
 
-export const isEnabled = (value: string | undefined | null, env?: string): value is Locale => isRegistered(value) && enabledLocales(env).includes(value);
+export const isEnabled = (value: string | undefined | null, env: string | undefined): value is Locale => isRegistered(value) && enabledLocales(env).includes(value);
 
 /** The URL prefix of a language: none for the default one. */
 export const localePrefix = (locale: Locale): string => (locale === DEFAULT_LOCALE ? '' : `/${locale}`);

@@ -7,7 +7,8 @@ import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { SkipLink } from '@/components/skip-link';
 import { setRequestLocale } from '@/lib/locale-server';
-import { isEnabled, openGraphLocale, enabledLocales } from '@/lib/locales';
+import { isRegistered, openGraphLocale } from '@/lib/locales';
+import { siteLocales } from '@/lib/site-locales';
 import { siteUrl } from '@/lib/site';
 import { t } from '@/lib/i18n';
 import '../globals.css';
@@ -17,10 +18,11 @@ const brandStyles = brandCssVariables();
 
 // Header, footer and banners read the content manager. The reads are cached for a minute, so a change staff publish
 // reaches every page within about a minute without a deploy. Each language is its own set of pages, built on first
-// request and refreshed by the pages' own `revalidate`.
+// request and refreshed by the pages' own `revalidate`. Which languages are served is switched in the panel (task 12.1)
+// and read at render time; at build the API is usually not reachable, so only the default language is prerendered.
 export const dynamicParams = true;
 export async function generateStaticParams() {
-  return enabledLocales().map((locale) => ({ locale }));
+  return (await siteLocales()).map((locale) => ({ locale }));
 }
 
 type Props = { children: ReactNode; params: Promise<{ locale: string }> };
@@ -39,8 +41,9 @@ export async function generateMetadata({ params }: Pick<Props, 'params'>): Promi
 
 export default async function LocaleLayout({ children, params }: Props) {
   const { locale: raw } = await params;
-  // A language that is registered but not enabled is a 404, exactly like one that does not exist.
-  if (!isEnabled(raw)) notFound();
+  // A language that is registered but not enabled is a 404, exactly like one that does not exist. (The proxy already
+  // answers 404 for it; this is the second line.)
+  if (!isRegistered(raw) || !(await siteLocales()).includes(raw)) notFound();
   const locale = setRequestLocale(raw);
   return (
     <html lang={locale}>

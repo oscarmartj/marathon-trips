@@ -4,7 +4,8 @@ import { absoluteUrl } from './site';
 import { localisedText, type RaceDetail } from './catalogue';
 import { countryName } from './catalogue-format';
 import { currentLocale, t } from './i18n';
-import { DEFAULT_LOCALE, enabledLocales, localePath, openGraphLocale, type Locale } from './locales';
+import { DEFAULT_LOCALE, localePath, openGraphLocale, type Locale } from './locales';
+import { siteLocales } from './site-locales';
 
 /** The language of the page being rendered (the request's language; the default outside a request). */
 export const pageLocale = (): Locale => currentLocale();
@@ -13,10 +14,10 @@ export const pageLocale = (): Locale => currentLocale();
  * Canonical address and `hreflang` links for a page: one alternate per language the page exists in (every enabled language
  * unless `locales` narrows it, as it does for content that is only written in some languages), each pointing at that
  * language's own address, plus `x-default` for the default language. With one language enabled this is the page itself
- * and `x-default`. A language that is not enabled is never listed.
+ * and `x-default`. A language that is not enabled is never listed. `enabled` is the list the site serves (task 12.1:
+ * `siteLocales()`, switched in the panel).
  */
-export function pageAlternates(path: string, locale: Locale = pageLocale(), locales?: readonly Locale[]): NonNullable<Metadata['alternates']> {
-  const enabled = enabledLocales();
+export function pageAlternates(path: string, locale: Locale, locales: readonly Locale[] | undefined, enabled: readonly Locale[]): NonNullable<Metadata['alternates']> {
   const present = (locales ?? enabled).filter((l) => enabled.includes(l));
   const set = present.includes(locale) ? present : [locale, ...present];
   const languages: Record<string, string> = {};
@@ -26,13 +27,13 @@ export function pageAlternates(path: string, locale: Locale = pageLocale(), loca
 }
 
 /** Title, description, canonical, `hreflang`, Open Graph and Twitter card for a page. The share image comes from the segment's `opengraph-image`. */
-export function pageMetadata(input: { title: string; description?: string; path: string; locale?: Locale; locales?: readonly Locale[] }): Metadata {
+export async function pageMetadata(input: { title: string; description?: string; path: string; locale?: Locale; locales?: readonly Locale[] }): Promise<Metadata> {
   const { title, description, path } = input;
   const locale = input.locale ?? pageLocale();
   return {
     title,
     ...(description ? { description } : {}),
-    alternates: pageAlternates(path, locale, input.locales),
+    alternates: pageAlternates(path, locale, input.locales, await siteLocales()),
     openGraph: { type: 'website', siteName: brand.name, locale: openGraphLocale(locale), url: absoluteUrl(localePath(path, locale)), title, ...(description ? { description } : {}) },
     twitter: { card: 'summary_large_image', title, ...(description ? { description } : {}) },
   };

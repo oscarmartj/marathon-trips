@@ -1,7 +1,8 @@
 import type { MetadataRoute } from 'next';
 import { listAllRaces } from '@/lib/catalogue';
 import { DEDICATED_PAGE_PATHS, listFaqs, listPageSlugs, localesWithContent } from '@/lib/content';
-import { enabledLocales, localePath, DEFAULT_LOCALE, type Locale } from '@/lib/locales';
+import { localePath, DEFAULT_LOCALE, type Locale } from '@/lib/locales';
+import { siteLocales } from '@/lib/site-locales';
 import { publicRoutes } from '@/lib/routes';
 import { absoluteUrl } from '@/lib/site';
 
@@ -24,7 +25,8 @@ export function entriesFor(path: string, locales: readonly Locale[]): Entry[] {
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const enabled = enabledLocales();
+  // Task 12.1: the languages switched on in the panel, read live (this route is rendered per request).
+  const enabled = await siteLocales();
   const known = new Set(publicRoutes.map((r) => r.path));
   // The built-in pages exist in every language; the questions page is listed only for languages that have published questions.
   const fixed = await Promise.all(

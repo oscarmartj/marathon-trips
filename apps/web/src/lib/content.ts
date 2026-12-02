@@ -1,6 +1,7 @@
 import { apiBase } from './api-proxy';
 import { currentLocale } from './i18n';
-import { enabledLocales, type Locale } from './locales';
+import { type Locale } from './locales';
+import { siteLocales } from './site-locales';
 
 /**
  * What the public content API returns (apps/api/src/modules/content/public.service.ts). The web app only displays it.
@@ -62,7 +63,7 @@ export async function getMenu(locale: Locale = currentLocale()): Promise<PublicM
 
 /** The enabled languages for which `has` says content exists: what a page's `hreflang` set is built from. */
 export async function localesWithContent(has: (locale: Locale) => Promise<boolean>): Promise<Locale[]> {
-  const enabled = enabledLocales();
+  const enabled = await siteLocales();
   const flags = await Promise.all(enabled.map((l) => has(l).catch(() => false)));
   return enabled.filter((_, i) => flags[i]);
 }
