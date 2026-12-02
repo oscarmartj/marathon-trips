@@ -32,11 +32,14 @@ export async function createLegalDrafts(
   drafts: readonly LegalDraft[],
   actor: AuditActor = SYSTEM_ACTOR,
 ): Promise<LegalDraftOutcome[]> {
-  const out: LegalDraftOutcome[] = [];
-  for (const d of drafts) {
+  // Every draft is checked before any is created, so an invalid one never leaves the others half done.
+  const inputs = drafts.map((d) => {
     const parsed = createPageSchema.safeParse({ locale: LEGAL_DRAFT_LOCALE, kind: 'legal', slug: d.slug, title: d.title, intro: d.intro, body: d.body, seoTitle: d.seoTitle, seoDescription: d.seoDescription, reason: LEGAL_DRAFT_REASON });
     if (!parsed.success) throw new LegalDraftError(d.slug, 'legal_draft_invalid');
-    const input = parsed.data;
+    return { d, input: parsed.data };
+  });
+  const out: LegalDraftOutcome[] = [];
+  for (const { d, input } of inputs) {
     const existing = await prisma.contentPage.findUnique({ where: { locale_slug: { locale: LEGAL_DRAFT_LOCALE, slug: input.slug } }, select: { status: true } });
     if (existing) {
       out.push({ slug: input.slug, result: 'left', status: existing.status });

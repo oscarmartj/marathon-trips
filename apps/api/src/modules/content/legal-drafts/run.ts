@@ -31,7 +31,8 @@ export async function runLegalDrafts(print: (line: string) => void = console.log
     }
     return 0;
   } catch (e) {
-    if (e instanceof LegalDraftError) print(`Failed on ${e.slug}: ${e.code}. Nothing was written for that page.`);
+    if (e instanceof LegalDraftError && e.code === 'legal_draft_invalid') print(`Failed on ${e.slug}: ${e.code}. Nothing was written.`);
+    else if (e instanceof LegalDraftError) print(`Failed on ${e.slug}: ${e.code}. Nothing was written for that page; run the command again to see which pages exist.`);
     else print(e instanceof Error ? `Failed: ${(e as { code?: string }).code ?? e.name}` : 'Failed');
     return 1;
   } finally {

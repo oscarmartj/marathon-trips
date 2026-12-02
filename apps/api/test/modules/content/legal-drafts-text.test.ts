@@ -142,6 +142,11 @@ describe('privacy', () => {
     }
   });
 
+  it('claims only the group consent the terms make the booker give', () => {
+    expect(terms.body).toContain('that they may give us the other travellers’ personal information, and that they will show them our privacy policy');
+    expect(privacy.body).toContain('When they accept our booking terms, that person confirms that they may give us the other travellers’ personal information and that they will show them this policy.');
+  });
+
   it('says what we do not ask for, without claiming we never hold it', () => {
     expect(privacy.body).toContain('We do not ask for passport or identity document numbers, or for health or dietary information.');
     expect(privacy.body).not.toMatch(/we (never|do not) (collect|hold|store) (passport|health)/i);

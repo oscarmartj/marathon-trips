@@ -33,7 +33,7 @@ export function termsDraft(b: BusinessDetails): LegalDraft {
     '5.1 You send us a booking request. We review it and, if we can arrange it, approve it. Some packages say that they can be booked instantly; for those, your booking is made when you pay.',
     '5.2 Before your first payment you must read and accept these terms and the cancellation policy shown with your booking. We keep a copy of the exact text you accepted and the date and time you accepted it.',
     '5.3 If an approved booking is not paid by the time shown in it, the approval lapses and the booking ends, at no cost to you.',
-    '5.4 The person who makes the booking accepts these terms for every traveller in it, and confirms that they are authorised to do so.',
+    '5.4 The person who makes the booking accepts these terms for every traveller in it, and confirms that they are authorised to do so, that they may give us the other travellers’ personal information, and that they will show them our privacy policy.',
 
     '6. Prices and payments',
     '6.1 The price of your booking is the one shown in your booking and confirmed by us. Prices are per person and depend on the options you choose, such as the room and how many people share it.',

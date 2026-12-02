@@ -98,6 +98,15 @@ describe('createLegalDrafts', () => {
     await expect(createLegalDrafts(t.prisma, failing, [d!])).rejects.toMatchObject({ slug: d!.slug, code: 'boom' });
     expect(await t.prisma.contentPage.count({ where: { slug: d!.slug } })).toBe(0);
   });
+
+  it('checks every draft before creating any: an invalid later draft leaves the earlier ones uncreated', async () => {
+    const { runLegalDrafts } = await import('../../../src/modules/content/legal-drafts/run');
+    const [a, b, c] = uniqueDrafts();
+    const lines: string[] = [];
+    expect(await runLegalDrafts((l) => lines.push(l), [a!, b!, { ...c!, body: 'x'.repeat(50_001) }])).toBe(1);
+    expect(lines).toEqual([`Failed on ${c!.slug}: legal_draft_invalid. Nothing was written.`]);
+    expect(await t.prisma.contentPage.count({ where: { slug: { in: [a!.slug, b!.slug, c!.slug] } } })).toBe(0);
+  });
 });
 
 describe('pnpm api:cli content:legal-drafts', () => {
@@ -106,8 +115,17 @@ describe('pnpm api:cli content:legal-drafts', () => {
     const [d] = uniqueDrafts();
     const lines: string[] = [];
     expect(await runLegalDrafts((l) => lines.push(l), [{ ...d!, title: '' }])).toBe(1);
-    expect(lines).toEqual([`Failed on ${d!.slug}: legal_draft_invalid. Nothing was written for that page.`]);
+    expect(lines).toEqual([`Failed on ${d!.slug}: legal_draft_invalid. Nothing was written.`]);
     expect(await t.prisma.contentPage.count({ where: { slug: d!.slug } })).toBe(0);
+  });
+
+  it('checks every draft before creating any: an invalid later draft leaves the earlier ones uncreated', async () => {
+    const { runLegalDrafts } = await import('../../../src/modules/content/legal-drafts/run');
+    const [a, b, c] = uniqueDrafts();
+    const lines: string[] = [];
+    expect(await runLegalDrafts((l) => lines.push(l), [a!, b!, { ...c!, body: 'x'.repeat(50_001) }])).toBe(1);
+    expect(lines).toEqual([`Failed on ${c!.slug}: legal_draft_invalid. Nothing was written.`]);
+    expect(await t.prisma.contentPage.count({ where: { slug: { in: [a!.slug, b!.slug, c!.slug] } } })).toBe(0);
   });
 
   it('creates terms, privacy and complaints as drafts, then leaves them on a second run; the terms then work at checkout', async () => {

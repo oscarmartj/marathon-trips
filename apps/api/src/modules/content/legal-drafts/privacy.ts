@@ -30,7 +30,7 @@ export function privacyDraft(b: BusinessDetails): LegalDraft {
 
     '3. How we collect it',
     '3.1 Mostly from you, when you create an account, make a booking, add traveller details, pay, or contact us.',
-    '3.2 From the person who makes a booking for a group. That person confirms that they may give us the other travellers’ details and that they will show them this policy.',
+    '3.2 From the person who makes a booking for a group. When they accept our booking terms, that person confirms that they may give us the other travellers’ personal information and that they will show them this policy.',
     '3.3 For a traveller under 18, from their parent or legal guardian, who makes the booking.',
     '3.4 From payment providers, which tell us whether a payment succeeded.',
 
