@@ -11,6 +11,12 @@ export default function Page() {
         </h2>
         <p>{t('admin.settings.customFieldsHelp')}</p>
       </section>
+      <section aria-labelledby="settings-languages" className="card stack">
+        <h2 id="settings-languages">
+          <Link href="/admin/settings/languages">{t('admin.settings.languagesLink')}</Link>
+        </h2>
+        <p>{t('admin.settings.languagesHelp')}</p>
+      </section>
     </AdminPage>
   );
 }

@@ -63,15 +63,27 @@ test('Caddyfile without a request body limit fails (task 8.5)', () => {
   assert.match(problems(compose, caddy.replace(/request_body\s*\{[^}]*\}/, '')), /request_body max_size/);
 });
 
-test('task 11.1: ENABLED_LOCALES must reach the web build and container, default to en-AU and be declared in the Dockerfile', () => {
-  const buildArg = ', ENABLED_LOCALES: "${ENABLED_LOCALES:-en-AU}"';
-  const runEnv = '      ENABLED_LOCALES: "${ENABLED_LOCALES:-en-AU}"\n';
-  assert.ok(compose.includes(buildArg) && compose.includes(runEnv));
-  assert.match(problems(compose.replace(buildArg, '')), /build must pass ENABLED_LOCALES/);
-  assert.match(problems(compose.replace(runEnv, '')), /run time/);
-  assert.match(problems(compose.replace(buildArg, ', ENABLED_LOCALES: "${ENABLED_LOCALES:-en-AU,es-ES}"')), /must not default to es-ES/);
-  assert.match(problems(compose.replace(runEnv, '      ENABLED_LOCALES: "${ENABLED_LOCALES:-es-ES}"\n')), /must not default to es-ES/);
-  assert.match(problems(compose, caddy, dockerfile.replace(/^ARG ENABLED_LOCALES.*\n/m, '')), /ARG ENABLED_LOCALES/);
-  const late = dockerfile.replace(/^ARG ENABLED_LOCALES.*\n/m, '') + 'ARG ENABLED_LOCALES\n';
-  assert.match(problems(compose, caddy, late), /before the web build/);
+test('task 12.1: production never sets ENABLED_LOCALES (languages are switched in the panel) and never switches es-ES on', () => {
+  // The shipped files name it nowhere outside comments.
+  assert.ok(!compose.split('\n').some((l) => !/^\s*#/.test(l) && /ENABLED_LOCALES/.test(l)));
+  assert.ok(!dockerfile.split('\n').some((l) => !/^\s*#/.test(l) && /ENABLED_LOCALES/.test(l)));
+  const runAt = '      API_BASE_URL: http://api:4000\n';
+  assert.ok(compose.includes(runAt));
+  // A run-time pin, whatever its value, makes the switch useless.
+  for (const value of ['"${ENABLED_LOCALES:-en-AU}"', '"${ENABLED_LOCALES:-}"', 'en-AU']) {
+    assert.match(problems(compose.replace(runAt, `${runAt}      ENABLED_LOCALES: ${value}\n`)), /must not set ENABLED_LOCALES in production/, value);
+  }
+  assert.match(problems(compose.replace(runAt, `${runAt}      ENABLED_LOCALES: "\${ENABLED_LOCALES:-es-ES}"\n`)), /never switch es-ES on/);
+  // A build arg too.
+  const buildAt = 'target: web, args: { WEB_ORIGIN: "${WEB_ORIGIN:?set the public https:// address}"';
+  assert.ok(compose.includes(buildAt));
+  assert.match(problems(compose.replace(buildAt, `${buildAt}, ENABLED_LOCALES: "\${ENABLED_LOCALES:-en-AU}"`)), /must not set ENABLED_LOCALES in production/);
+  // The Dockerfile: an ARG or ENV pins every container built from it.
+  const at = 'ARG WEB_ORIGIN\n';
+  for (const line of ['ARG ENABLED_LOCALES=en-AU\n', 'ARG ENABLED_LOCALES\n', 'ENV ENABLED_LOCALES=en-AU\n']) {
+    assert.match(problems(compose, caddy, dockerfile.replace(at, `${at}${line}`)), /Dockerfile must not set ENABLED_LOCALES/, line);
+  }
+  assert.match(problems(compose, caddy, dockerfile.replace(at, `${at}ENV ENABLED_LOCALES=es-ES\n`)), /never switch es-ES on/);
+  // A comment that mentions it is fine.
+  assert.deepEqual(checkDeployConfig(compose.replace(runAt, `${runAt}      # ENABLED_LOCALES is not used here\n`), caddy, dockerfile), []);
 });

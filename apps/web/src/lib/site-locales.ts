@@ -27,12 +27,14 @@ interface Store {
   /** No new attempt before this time after a failure (ms). */
   retryAt: number;
   pending: Promise<Locale[]> | null;
+  /** Whether the last read of the API succeeded. */
+  lastOk: boolean;
 }
 
 const KEY = Symbol.for('mt.siteLocales');
 function store(): Store {
   const g = globalThis as unknown as Record<symbol, Store | undefined>;
-  return (g[KEY] ??= { locales: null, readAt: 0, retryAt: 0, pending: null });
+  return (g[KEY] ??= { locales: null, readAt: 0, retryAt: 0, pending: null, lastOk: false });
 }
 
 /** The pin, if `ENABLED_LOCALES` is set and not blank. */
@@ -71,10 +73,11 @@ export async function loadSiteLocales(opts: LoadOptions = {}): Promise<Locale[]>
       const res = await fetchFn(`${apiBase()}/content/site`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (!res.ok) throw new Error(String(res.status));
       const locales = cleanLocales(await res.json());
-      Object.assign(s, { locales, readAt: now, retryAt: 0 });
+      Object.assign(s, { locales, readAt: now, retryAt: 0, lastOk: true });
       return locales;
     } catch {
       s.retryAt = now + RETRY_MS;
+      s.lastOk = false;
       return s.locales ?? [DEFAULT_LOCALE];
     } finally {
       s.pending = null;
@@ -90,10 +93,25 @@ export function resetSiteLocales(): void {
   s.retryAt = 0;
 }
 
+/**
+ * For the purge route: read the list again now. `ok` is false when the API could not answer (the last list stays in use
+ * and the proxy keeps it for at most 30 seconds more). A pinned server always answers its pin.
+ */
+export async function reloadSiteLocales(opts: Pick<LoadOptions, 'fetchFn' | 'env'> = {}): Promise<{ locales: Locale[]; ok: boolean }> {
+  const pinned = pinnedLocales('env' in opts ? opts.env : process.env.ENABLED_LOCALES);
+  if (pinned) return { locales: pinned, ok: true };
+  // A read that started before the change might carry the old list: let it finish, then read again.
+  const inFlight = store().pending;
+  if (inFlight) await inFlight;
+  resetSiteLocales();
+  const locales = await loadSiteLocales({ ...opts, maxAgeMs: 0 });
+  return { locales, ok: store().lastOk };
+}
+
 /** For tests: forget everything, as a new process would. */
 export function forgetSiteLocales(): void {
   const s = store();
-  Object.assign(s, { locales: null, readAt: 0, retryAt: 0, pending: null });
+  Object.assign(s, { locales: null, readAt: 0, retryAt: 0, pending: null, lastOk: false });
 }
 
 /** The languages served, for server components and metadata: read live, once per request. */

@@ -87,6 +87,7 @@ export const adminRoutes: readonly RouteDef[] = [
   { path: '/admin/customers/[id]', file: 'admin/(panel)/customers/[id]/page.tsx', labelKey: 'admin.nav.customer' },
   { path: '/admin/settings', file: 'admin/(panel)/settings/page.tsx', labelKey: 'admin.nav.settings', nav: true },
   { path: '/admin/settings/custom-fields', file: 'admin/(panel)/settings/custom-fields/page.tsx', labelKey: 'admin.nav.customFields' },
+  { path: '/admin/settings/languages', file: 'admin/(panel)/settings/languages/page.tsx', labelKey: 'admin.nav.languages' },
   { path: '/admin/flags', file: 'admin/(panel)/flags/page.tsx', labelKey: 'admin.nav.flags', nav: true },
   { path: '/admin/integrations', file: 'admin/(panel)/integrations/page.tsx', labelKey: 'admin.nav.integrations', nav: true },
   { path: '/admin/gateways', file: 'admin/(panel)/gateways/page.tsx', labelKey: 'admin.nav.gateways', nav: true },
