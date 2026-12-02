@@ -1,11 +1,11 @@
 'use client';
 
 import { type FormEvent, useEffect, useState } from 'react';
-import { AUTOMATION_ACTION_TYPES, AUTOMATION_EMAIL_TEMPLATES } from '@mt/shared';
+import { AUTOMATION_ACTION_TYPES } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import {
-  type ActionRow, type ConditionRow, type RuleForm, EVENT_TYPES, WEEKDAYS, blankAction, factsFor, operatorsFor, valuesFor,
+  type ActionRow, type ConditionRow, type EmailTemplateOption, type RuleForm, EVENT_TYPES, WEEKDAYS, blankAction, factsFor, operatorsFor, templateChoices, valuesFor,
 } from '@/lib/automations-panel';
 
 interface Option {
@@ -28,7 +28,12 @@ export function automationError(r: { status: number; body: { code?: string } }):
 function useOptions() {
   const [tags, setTags] = useState<Option[]>([]);
   const [hooks, setHooks] = useState<Option[]>([]);
+  const [emails, setEmails] = useState<EmailTemplateOption[]>([]);
   useEffect(() => {
+    // Task 12.2: the built-in notices and the custom templates in use, with who receives each.
+    void api<{ items: EmailTemplateOption[] }>('/admin/automations/email-templates').then((r) => {
+      if (r.status === 200) setEmails((r.body as unknown as { items: EmailTemplateOption[] }).items);
+    });
     void api<Array<{ id: string; name: string }>>('/admin/tags').then((r) => {
       if (r.status === 200) setTags((r.body as unknown as Array<{ id: string; name: string }>).map((x) => ({ id: x.id, label: x.name })));
     });
@@ -39,7 +44,15 @@ function useOptions() {
       }
     });
   }, []);
-  return { tags, hooks };
+  return { tags, hooks, emails };
+}
+
+/** The picker's text for one email: its name, who receives it, and whether it has wording in use. */
+function emailLabel(o: EmailTemplateOption | { value: string; unavailable: true }): string {
+  if ('unavailable' in o) return t('admin.automations.templateUnavailable');
+  const name = o.builtIn ? t(`admin.automations.templates.${o.value}`) : (o.label ?? o.value);
+  const option = t('admin.automations.templateOption', { label: name, recipient: t(`admin.automations.templateRecipient.${o.audience}`) });
+  return o.inUse ? option : t('admin.automations.templateNotInUse', { option });
 }
 
 function IdPicker({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: Option[]; onChange: (v: string) => void }) {
@@ -96,7 +109,7 @@ function ConditionEditor({ eventType, row, index, onChange, onRemove }: { eventT
   );
 }
 
-function ActionEditor({ row, index, tags, hooks, onChange, onRemove }: { row: ActionRow; index: number; tags: Option[]; hooks: Option[]; onChange: (r: ActionRow) => void; onRemove: () => void }) {
+function ActionEditor({ row, index, tags, hooks, emails, onChange, onRemove }: { row: ActionRow; index: number; tags: Option[]; hooks: Option[]; emails: EmailTemplateOption[]; onChange: (r: ActionRow) => void; onRemove: () => void }) {
   const n = index + 1;
   const id = (k: string) => `action-${k}-${index}`;
   return (
@@ -137,7 +150,7 @@ function ActionEditor({ row, index, tags, hooks, onChange, onRemove }: { row: Ac
         <div className="field">
           <label htmlFor={id('template')}>{t('admin.automations.template')}</label>
           <select id={id('template')} value={row.template} onChange={(e) => onChange({ ...row, template: e.target.value })}>
-            {AUTOMATION_EMAIL_TEMPLATES.map((x) => <option key={x} value={x}>{t(`admin.automations.templates.${x}`)}</option>)}
+            {templateChoices(emails, row.template).map((x) => <option key={x.value} value={x.value}>{emailLabel(x)}</option>)}
           </select>
           <p className="field__hint">{t('admin.automations.templateHint')}</p>
         </div>
@@ -159,7 +172,7 @@ interface EditorProps {
 
 export function RuleEditor({ initial, submitLabel, onSubmit }: EditorProps) {
   const [form, setForm] = useState<RuleForm>(initial);
-  const { tags, hooks } = useOptions();
+  const { tags, hooks, emails } = useOptions();
   useEffect(() => {
     setForm(initial);
   }, [initial]);
@@ -241,7 +254,7 @@ export function RuleEditor({ initial, submitLabel, onSubmit }: EditorProps) {
         <p className="field__hint">{t('admin.automations.actionsHint')}</p>
         {form.actions.map((a, i) => (
           <ActionEditor
-            key={i} row={a} index={i} tags={tags} hooks={hooks}
+            key={i} row={a} index={i} tags={tags} hooks={hooks} emails={emails}
             onChange={(r) => set({ actions: form.actions.map((x, j) => (j === i ? r : x)) })}
             onRemove={() => set({ actions: form.actions.filter((_, j) => j !== i) })}
           />
