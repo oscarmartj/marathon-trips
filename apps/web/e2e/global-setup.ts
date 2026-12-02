@@ -53,4 +53,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_32 = create();
   // Instant booking confirmed on the simulator's payment (instant-booking.spec.ts, task 10.4): an owner.
   process.env.E2E_STAFF_33 = create();
+  // The language switch in the panel (locale-switch.spec.ts, task 12.1): an owner.
+  process.env.E2E_STAFF_34 = create();
 }
