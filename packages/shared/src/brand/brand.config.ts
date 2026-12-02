@@ -107,6 +107,44 @@ export const brand: BrandConfig = {
   ],
 };
 
+/**
+ * Who the business is, for the legal pages (task 12.3): the single place for the legal name, ABN and address. The
+ * trading name is the brand name, by reference, so the two cannot drift. A detail Oscar has not given is null, and the
+ * legal drafts print a visible "[TO CONFIRM: ...]" marker for it instead of inventing one.
+ */
+export interface BusinessDetails {
+  legalName: string;
+  /** Legal structure, in words, such as "sole trader". */
+  structure: string;
+  /** Australian Business Number, as displayed (groups of digits). */
+  abn: string;
+  tradingName: string;
+  address: { street: string; suburb: string; state: string; postcode: string; country: string };
+  contactEmail: string | null;
+}
+
+export const business: BusinessDetails = {
+  legalName: 'Óscar Martínez Jiménez',
+  structure: 'sole trader',
+  abn: '12 614 022 636',
+  tradingName: brand.name,
+  address: { street: '403/7 Hope St', suburb: 'South Brisbane', state: 'QLD', postcode: '4101', country: 'Australia' },
+  contactEmail: null,
+};
+
+/** The postal address on one line. */
+export const businessAddress = (b: BusinessDetails = business): string =>
+  `${b.address.street}, ${b.address.suburb} ${b.address.state} ${b.address.postcode}, ${b.address.country}`;
+
+/** True when an ABN passes the Australian Business Register check digit rule (weights, modulus 89). */
+export function isValidAbn(abn: string): boolean {
+  const digits = abn.replace(/\s/g, '');
+  if (!/^\d{11}$/.test(digits)) return false;
+  const weights = [10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19];
+  const sum = [...digits].reduce((acc, c, i) => acc + (Number(c) - (i === 0 ? 1 : 0)) * weights[i]!, 0);
+  return sum % 89 === 0;
+}
+
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 /** CSS custom properties for the brand, as a `:root { ... }` rule. */

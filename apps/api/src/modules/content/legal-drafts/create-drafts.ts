@@ -1,0 +1,48 @@
+import { createPageSchema } from '@mt/shared';
+import { SYSTEM_ACTOR } from '../../../platform/audit/audit.service';
+import type { AuditActor } from '../../../platform/audit/audit.service';
+import type { PrismaService } from '../../../platform/database/prisma.service';
+import { ApiError } from '../../../platform/http/api-error';
+import type { ContentService } from '../content.service';
+import { type LegalDraft, pendingMarkers } from './support';
+
+export const LEGAL_DRAFT_LOCALE = 'en-AU';
+export const LEGAL_DRAFT_REASON = 'Legal draft created from the command line (task 12.3)';
+
+export type LegalDraftOutcome =
+  | { slug: string; result: 'created'; id: string; markers: string[] }
+  | { slug: string; result: 'left'; status: string | null };
+
+/**
+ * Creates each legal draft as a draft legal page in en-AU, unless a page with that address already exists in any
+ * status, which is left exactly as it is (plan 12.3, section 4). Creation goes through ContentService.create, so the
+ * content manager's own rules apply: legalReviewPending starts true, the page is a draft, and the audit entry is written
+ * in the same transaction. Never publishes and never changes the legal review state of anything.
+ */
+export async function createLegalDrafts(
+  prisma: Pick<PrismaService, 'contentPage'>,
+  content: Pick<ContentService, 'create'>,
+  drafts: readonly LegalDraft[],
+  actor: AuditActor = SYSTEM_ACTOR,
+): Promise<LegalDraftOutcome[]> {
+  const out: LegalDraftOutcome[] = [];
+  for (const d of drafts) {
+    const input = createPageSchema.parse({ locale: LEGAL_DRAFT_LOCALE, kind: 'legal', slug: d.slug, title: d.title, intro: d.intro, body: d.body, seoTitle: d.seoTitle, seoDescription: d.seoDescription, reason: LEGAL_DRAFT_REASON });
+    const existing = await prisma.contentPage.findUnique({ where: { locale_slug: { locale: LEGAL_DRAFT_LOCALE, slug: input.slug } }, select: { status: true } });
+    if (existing) {
+      out.push({ slug: input.slug, result: 'left', status: existing.status });
+      continue;
+    }
+    try {
+      // ContentService types its actor as a staff member; the id only reaches the audit entry, which takes the system
+      // actor's null id (as every other console command does).
+      const page = (await content.create(actor as AuditActor & { id: string }, 'pages', input)) as { id: string };
+      out.push({ slug: input.slug, result: 'created', id: page.id, markers: pendingMarkers(`${d.intro}\n\n${d.body}`) });
+    } catch (err) {
+      // Someone created it between the read and the write: theirs stays.
+      if (err instanceof ApiError && err.code === 'page_slug_taken') out.push({ slug: input.slug, result: 'left', status: null });
+      else throw err;
+    }
+  }
+  return out;
+}
