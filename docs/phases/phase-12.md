@@ -8,11 +8,12 @@
 
 | # | Tarea | PR | Riesgo | Estado |
 |---|---|---|---|---|
-| 12.0 | Definir la fase 12 (este archivo, tabla de dependencias y `docs/done/12.0.md`). | #105 | Bajo | En curso |
-| 12.1 | Interruptor de `es-ES` en el panel (owner, con step-up), apagado por defecto, sin reconstruir la web. | | Alto | Pendiente |
-| 12.2 | Plantillas de correo propias (clave `custom.*`) elegibles por las reglas de automatización, y envío de prueba solo al propio personal. | | Alto | Pendiente |
-| 12.3 | Condiciones (`terms`), privacidad y quejas: borradores completos en inglés australiano, marcados como pendientes de revisión legal. | | Alto | Pendiente |
-| 12.close | Cierre de fase 12 y registro de las decisiones de Oscar. | | Bajo | Pendiente |
+| 12.0 | Definir la fase 12 (este archivo, tabla de dependencias y `docs/done/12.0.md`). | #105 | Bajo | Hecha |
+| 12.1 | Interruptor de `es-ES` en el panel (owner, con step-up), apagado por defecto, sin reconstruir la web. | #107 | Alto | Hecha |
+| 12.2 | Plantillas de correo propias (clave `custom.*`) elegibles por las reglas de automatización, y envío de prueba solo al propio personal. | #109 | Alto | Hecha |
+| 12.3 | Condiciones (`terms`), privacidad y quejas: borradores completos en inglés australiano, marcados como pendientes de revisión legal. | #106 | Alto | Hecha |
+| 12.4 | Arreglo de una prueba dependiente de la fecha (`travellers.test.ts`), añadido durante la fase. | #108 | Bajo | Hecha |
+| 12.close | Cierre de fase 12 y registro de las decisiones de Oscar. | | Bajo | En curso |
 
 **Modelo:** 12.1, 12.2 y 12.3 son de riesgo alto (permisos, ruta caliente del proxy y SEO; correo al cliente y garantías del envío; texto legal y de cobro): Opus con esfuerzo alto, plan en `docs/plans/12.N-*.md` revisado por un subagente Opus independiente antes del código, y revisor Opus independiente antes de fusionar. Ninguna es «arquitectura» (ver el aviso de 12.1). 12.0 y 12.close, Sonnet medio.
 
@@ -21,7 +22,7 @@
 - **12.1 y 12.2** tocan ambos `apps/web/messages/en-AU.admin.json` y los índices de permisos del API (pruebas de la lista de permisos): conflicto trivial, el segundo trae `main`. No comparten módulos.
 - **12.1 y 12.3** tocan ambos `apps/api/src/modules/content/` (12.1: ruta pública y permiso; 12.3: archivos nuevos de borradores y la orden de consola). 12.3 solo añade archivos nuevos y una línea de registro en `apps/api/src/cli.ts`; que no edite `manifest.ts` ni `public.controller.ts`.
 - **12.2 y 12.3** no comparten archivos. 12.3 y `docs/plans/` de cada tarea son archivos distintos por número.
-- 12.close espera a las tres.
+- 12.close espera a las tres y a 12.4 (arreglo de una prueba, añadido durante la fase).
 
 ## Ajustes de alcance respecto al encargo
 
