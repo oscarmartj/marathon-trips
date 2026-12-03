@@ -2,6 +2,20 @@
 
 Todo lo que en modo autónomo se decidió, se dejó sin verificar o necesita tus ojos. Lo actualiza el hilo de cierre de cada fase. Nada de esta lista detuvo el trabajo, pero **nada se abre al público ni cobra dinero real hasta haberla repasado.**
 
+## Prioridad al cerrar la fase 12 (2026-12-03)
+
+Fase 12 = tres encargos de Oscar (2026-12-02) y un arreglo: 12.1 (#107), 12.2 (#109, migración 0045), 12.3 (#106) y 12.4 (#108), fusionadas en `main`; detalle en `docs/done/12.*.md`, `docs/done/12.close.md` y las decisiones en `docs/decisions.md`. Por importancia:
+
+1. **Textos legales (12.3):** leerlos enteros, confirmarlos con su padre (contable) o un abogado, resolver **todos** los `[TO CONFIRM]` (correo de contacto, encargados del tratamiento con país, conservación, plazos de quejas y de privacidad, fecha de efecto) y publicar `terms` (sin ella no se cobra). Orden: `pnpm api:cli content:legal-drafts`. Puntos que confirmar: exclusiones y «sin reembolso» frente a la Australian Consumer Law; reembolso «solo con seguro y lesión» y quién devuelve el dinero (¿Tabiso Run o la aseguradora?); política de cancelación de cada paquete (6.4) igual al texto (sin política, `no_policy` lo devuelve todo); Privacy Act o adhesión (s 6EA) y vía del OAIC; licencia AFS por seguros; decisiones automatizadas desde el 10-12-2026; obligaciones de agente de viajes por estado; GST; ¿agente de verdad con precio único?; la dirección 403/7 Hope St ya está en el historial git público; cada edición de `terms` obliga a aceptar de nuevo. Huecos de producto: no hay dato de seguro, ni marca de menor ni autorización de adulto por viajero. El revisor Opus no sustituye a un abogado.
+2. **Encargados del tratamiento por decidir:** correo, alojamiento (Sídney), pasarelas y destino de copias; la privacidad debe nombrar los reales.
+3. **Interruptor de `es-ES` (12.1):** solo tras la revisión nativa; encender exige owner, step-up y motivo. Si la purga falla, el selector puede tardar hasta ~60 s más la primera visita (conflicto interno del criterio (f), aceptado). Solo CI valida la e2e `locale-switch.spec.ts`.
+4. **Plantillas propias (12.2):** leer cada una antes de ponerla en uso; el envío de prueba llega solo a tu correo (fuera de `MAIL_MODE=live`, una dirección fuera de `MAIL_DEV_ALLOWLIST` se suprime). Riesgo residual: una dirección de personal ajena que no esté en ninguna tabla nuestra no se detecta. Límites: la prueba de que el aviso a personal no lleva datos del cliente solo cubre el disparador Booking. `prisma migrate deploy` de la 0045 y las e2e, solo CI.
+5. **Bombas de tiempo de fechas fijas (12.4):** `travellers.test.ts` falló el 2026-12-03 porque la edición de prueba tiene `endDate` fija (2027-06-20) y se movía solo `startDate`. Latentes, no tocadas: la edición del fixture (`support/catalogue.ts`, 2027-06-20) y los años 2027 y 2028 de `catalogue/public.test.ts`, `alerts.test.ts` y `custom-fields-api.test.ts`; fallarían cuando «hoy» las pase si alguna regla compara con hoy. `apps/web` (e2e y fixtures) no usa fechas relativas que crucen el año fijo.
+6. **Decisiones de Oscar registradas (2026-12-02):** los nueve puntos de `docs/decisions.md` (textos de 11.5 intactos, sin reembolso automático, 2FA opcional, `es-ES` por panel, solo owner, marca y repositorio «según Oscar» sin comprobar, contable su padre, GST bajo A$75.000 a confirmar, venta como agente con seguro opcional).
+7. **Proceso:** 12.1, 12.2 y 12.3 con plan y código revisados por Opus (aprobar con cambios, aplicados); 12.0, 12.4 y este cierre sin revisor. Batería completa: ver `docs/done/12.close.md`.
+
+Lo anterior sigue vigente en las secciones siguientes.
+
 ## Prioridad al cerrar la fase 11 (2026-11-30)
 
 Fase 11 = endurecimiento de bajo riesgo (11.1 a 11.5), todas fusionadas en `main`; detalle en `docs/done/11.*.md` y `docs/done/11.close.md`. Por importancia:
@@ -96,8 +110,8 @@ Todo lo abierto, por importancia: seguridad y legal, luego corrección y por úl
 1. **Repositorio público** desde el 2026-11-19 (para que Actions volviera a correr tras un bloqueo de facturación). Revisar el historial por claves, correos o datos personales en `docs/`, fixtures y `deploy/`, y decidir si vuelve a privado. Fuente: `docs/decisions.md`; 8.5 no halló secretos en `git log --all -p`.
 2. **IP real tras Caddy (S-04):** el paso de Docker de la guía es obligatorio antes de abrir; comprobarlo con dos conexiones y el monitor (`clientIp.privateAddressRequests` en 0). Si no, el límite por IP cuenta todo el sitio junto. Fuente: `docs/done/8.5.md`, `docs/BLOCKED.md`.
 3. ~~**S-13 (pantalla de sesiones) y S-14 (segundo factor para clientes)** abiertos~~: resueltos por 10.3 (S-13 parcial). Fuente: `docs/security/asvs-review.md`.
-4. **Publicar la página `terms`** antes de ningún pago: sin ella 3.5 se niega a iniciar pagos (`terms_unavailable`). Fuente: `docs/done/3.5.md`.
-5. **Páginas legales provisionales:** sustituirlas y quitar el aviso de revisión pendiente. Fuente: `docs/done/8.1.md`.
+4. **Publicar la página `terms`** antes de ningún pago: sin ella 3.5 se niega a iniciar pagos (`terms_unavailable`). Fuente: `docs/done/3.5.md`. **Borrador entregado por 12.3** (`pnpm api:cli content:legal-drafts`); sigue abierto hasta que Oscar lo revise, resuelva los `[TO CONFIRM]` y lo publique.
+5. **Páginas legales provisionales:** sustituirlas y quitar el aviso de revisión pendiente. Fuente: `docs/done/8.1.md`. **Borradores de `terms`, `privacy` y `complaints` entregados por 12.3 (solo lo de los borradores);** el aviso de revisión pendiente sigue y solo lo quita quien tenga `content.legal.review`.
 6. **Asignar los permisos nuevos** (hoy solo owner; ninguno es alcance de clave de API, varios piden step-up): lista completa en `docs/BLOCKED.md`, incluidos los de 7.x y 8.x. Fuente: `docs/done/7.close.md`, `docs/done/8.4.md`.
 7. **Consentimiento de avisos (7.fix-2):** un aviso sin acuse exige consentimiento `marketing_email.v2`; quien dio el v1 debe retirarlo y volver a darlo para recibirlos (no hay datos reales aún). Fuente: `docs/done/7.fix-2.md`.
 8. ~~**Casilla de `serviceMessageAck` en el panel: no existe**~~ (resuelta por 10.2), así que todos los avisos al cliente salen como marketing. Decidir si se quiere avisos de servicio. Fuente: `docs/done/7.fix-2.md`.
