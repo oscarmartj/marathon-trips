@@ -51,7 +51,7 @@ export function privacyDraft(b: BusinessDetails, effectiveDate: string): LegalDr
     '5.4 Service providers that process information for us. There are many of them and they can change, so we describe them by type rather than by name: hosting and database providers that run our website and store our records; email delivery providers that send our messages; payment processing providers (see 5.3); providers of encrypted backups; and accounting and bookkeeping providers (see 5.5). They receive only what they need to do that work for us.',
     '5.5 Our accountant, for our financial records.',
     '5.6 Government agencies, courts or others, when the law requires or allows it.',
-    '5.7 We do not sell your personal information.',
+    '5.7 We do not sell your personal information. We share it only with the race organisers (5.1), the suppliers of your booking (5.2), payment providers (5.3), the types of service provider described in 5.4, our accountant (5.5), and the others in the cases described in 5.6.',
 
     '6. Sending information outside Australia',
     '6.1 Race organisers and suppliers are usually in the country where the race or the service takes place. When you book a trip abroad, the details listed in section 5 go to organisers and suppliers in that country, which can be any country where you book a trip.',

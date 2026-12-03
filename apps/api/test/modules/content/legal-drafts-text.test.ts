@@ -68,7 +68,9 @@ describe('terms', () => {
     const text = all(terms).replace(`These terms take effect on ${EFFECTIVE}.`, '');
     expect(text).not.toContain(EFFECTIVE);
     expect(text).not.toMatch(/\$|\bA\$|\bAUD\b|%|per ?cent/i);
-    expect(text).not.toMatch(/\b\d+\s*(calendar\s+|business\s+)?(days?|weeks?|months?)\b/i);
+    // The one period the text states is the 5-day further period in clause 6.3 (Oscar, 2026-12-04); no other period is allowed.
+    const withoutFurtherPeriod = text.replace('a further period of 5 days from the reminder', '');
+    expect(withoutFurtherPeriod).not.toMatch(/\b\d+\s*(calendar\s+|business\s+)?(days?|weeks?|months?)\b/i);
     expect(text).not.toMatch(/\b(19|20)\d\d\b/);
     expect(text).not.toMatch(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\b/);
     expect(terms.body).toContain('payment plan shown in your booking before you pay');
@@ -124,6 +126,57 @@ describe('terms', () => {
     expect(terms.body).toContain('you are asked to read and accept the new version before your next online payment or change');
   });
 
+  describe('operator comparison (12.7)', () => {
+    it('clause 2: each service contract is with its supplier or organiser, whose terms bind the customer once confirmed', () => {
+      expect(terms.body).toContain('2.2 The contract for each travel service we arrange, such as a hotel, transport, a tour or a race entry, is between you and the supplier or race organiser of that service.');
+      expect(terms.body).toContain('apply to you and bind you once your booking is confirmed. We show you those terms, or link to them, when you book, where we have them.');
+      expect(terms.body).toContain(`${brand.name} acts as your agent`);
+    });
+
+    it('clauses 5 and 8: the booker is 18 or over, has authority for every traveller and tells them before the trip', () => {
+      expect(terms.body).toContain('5.4 The person who makes the booking must be 18 or over. They accept these terms for every traveller in it, and confirm that they have authority to do so');
+      expect(terms.body).toMatch(/5\.5 Before the trip, the person who makes the booking must tell each other traveller about these terms/);
+      expect(terms.body).toContain('8.2 The person who makes a booking must be 18 or over, and confirms under clause 5.4 that they have authority to accept these terms for every traveller on the booking.');
+      expect(terms.body).toMatch(/under 18.*parent or legal guardian.*authorise/s);
+    });
+
+    it('clause 6.3: a reminder and a reasonable further period, no number of days, no automatic refund', () => {
+      const p = paragraphs(terms.body).find((x) => x.startsWith('6.3 '));
+      expect(p).toBeDefined();
+      expect(p).toContain('we will remind you and give you a further period of 5 days from the reminder, which the reminder states');
+      expect(p).toContain('we may treat your booking as cancelled by you');
+      expect(p).toContain('clause 12 then apply, subject to clause 15');
+      // Oscar's decision (2026-12-04): 5 days is the only number in the clause; no automatic refund of a late payment.
+      expect((p ?? '').replace(/^6\.3 /, '').replace('5 days', '').replace(/clause 1[25]/g, '').match(/\d/)).toBeNull();
+      expect(p).not.toMatch(/refund/i);
+    });
+
+    it('clause 9.3: a change fee is shown before the customer confirms, supplier charges are added, no fixed amount', () => {
+      const p = paragraphs(terms.body).find((x) => x.startsWith('9.3 '));
+      expect(p).toBeDefined();
+      expect(p).toContain('we show you that fee before you confirm the change');
+      expect(p).toContain('Any charges made by organisers or suppliers for the change are added');
+      expect((p ?? '').replace(/^9\.3 /, '')).not.toMatch(/\d|\$|%/);
+    });
+
+    it('clause 4: race entries follow the organiser’s terms, we pass on what the organiser returns, clause 15 is kept', () => {
+      const entry = paragraphs(terms.body).filter((x) => /^4\.[456] /.test(x));
+      expect(entry).toHaveLength(3);
+      expect(entry[0]).toContain('governed by the organiser’s entry terms');
+      expect(entry[0]).toContain('do not allow an entry to be transferred');
+      expect(entry[0]).toContain('may also change an event');
+      expect(entry[1]).toContain('Where we hold the money paid for your entry, we pass on to you whatever the organiser returns to us for it.');
+      expect(entry[2]).toBe('4.6 Nothing in this clause limits your rights under clause 15.');
+    });
+
+    it('keeps the refund clause 12 and the re-acceptance clause 21.2 literal', () => {
+      expect(terms.body).toContain('12. Cancellation by you and refunds');
+      expect(terms.body).toContain('12.3 To the extent permitted by law, if you cancel and you did not buy travel insurance, we do not refund the money you have paid. This is subject to clause 15.');
+      expect(terms.body).toContain('21.2 Each payment you make, and each change you make online to a booking, asks you to accept the terms in force at that moment.');
+      expect(terms.body).toContain('15. Your rights under the Australian Consumer Law');
+    });
+  });
+
   it('is titled as the web names it', () => expect(terms.title).toBe('Terms of booking'));
 });
 
@@ -169,10 +222,29 @@ describe('privacy', () => {
     }
   });
 
+  // Task 12.7 (Oscar, 2026-12-04): the guard now accepts ONE bounded sentence in 5.7 that lists every recipient. That exact sentence
+  // is removed before the original three patterns run, so they still reject any other "only share"/"never share" wording, and
+  // new patterns reject absolute claims such as "no one else", "nobody" and "never shared".
+  const BOUNDED_SHARING = 'We share it only with the race organisers (5.1), the suppliers of your booking (5.2), payment providers (5.3), the types of service provider described in 5.4, our accountant (5.5), and the others in the cases described in 5.6.';
+  const ABSOLUTE_CLAIMS = [/(do not|never) (share|disclose)[^.]*(anyone|anybody|any other|no one|third part)/i, /only (share|disclose)/i, /(share|disclose)[^.]* only with/i, /\bno one else\b|\bnobody\b|\bnever (shared|disclosed)\b/i];
+
   it('never claims the information goes to no one else', () => {
-    for (const re of [/(do not|never) (share|disclose)[^.]*(anyone|anybody|any other|no one|third part)/i, /only (share|disclose)/i, /(share|disclose)[^.]* only with/i]) {
-      expect(privacy.body).not.toMatch(re);
+    const rest = privacy.body.replace(BOUNDED_SHARING, '');
+    expect(rest).not.toBe(privacy.body);
+    for (const re of ABSOLUTE_CLAIMS) expect(rest).not.toMatch(re);
+  });
+
+  it('allows only the bounded sharing sentence, which names every recipient group in 5.1 to 5.6', () => {
+    const [p57] = paragraphs(privacy.body).filter((x) => x.startsWith('5.7 '));
+    expect(p57).toContain(BOUNDED_SHARING);
+    for (const s of ['race organisers (5.1)', 'suppliers of your booking (5.2)', 'payment providers (5.3)', 'described in 5.4', 'accountant (5.5)', 'described in 5.6']) expect(p57, s).toContain(s);
+  });
+
+  it('the guard still rejects absolute claims', () => {
+    for (const bad of ['We share your information with no one else.', 'Nobody else sees it.', 'Your details are never shared.', 'We never disclose it to anyone.', 'We only share it with our staff.', 'We disclose it only with you.']) {
+      expect(ABSOLUTE_CLAIMS.some((re) => re.test(bad)), bad).toBe(true);
     }
+    expect(ABSOLUTE_CLAIMS.some((re) => re.test(BOUNDED_SHARING))).toBe(true); // proves the sentence had to be exempted, not missed
   });
 
   it('claims only the group consent the terms make the booker give', () => {
