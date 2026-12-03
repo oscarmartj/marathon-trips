@@ -1,12 +1,12 @@
 'use client';
 
 import { type FormEvent, useEffect, useState } from 'react';
-import type { TemplateChannelValue } from '@mt/shared';
-import { TEMPLATE_CHANNELS } from '@mt/shared';
+import type { CustomTemplateAudienceValue, TemplateChannelValue } from '@mt/shared';
+import { CUSTOM_TEMPLATE_AUDIENCES, TEMPLATE_CHANNELS } from '@mt/shared';
 import { Status } from '../../auth/field';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { type TemplateDefinition, type TemplateRow, actionsFor, createBody, placeholder } from '@/lib/templates-panel';
+import { type TemplateDefinition, type TemplateRow, actionsFor, canTestSend, createBody, customTemplateBody, customTemplates, mayTestSend, pickDefinition, placeholder } from '@/lib/templates-panel';
 import { Section, useLoad } from '../catalogue/kit';
 
 interface Preview {
@@ -15,7 +15,9 @@ interface Preview {
   problems: Array<{ field: 'subject' | 'body'; kind: 'unknown_variable' | 'malformed' | 'body_only_variable' | 'missing_variable'; name?: string }>;
 }
 
-function errorText(r: { status: number; body: { code?: string } }): string {
+function errorText(r: { status: number; body: { code?: string; details?: { rules?: number } } }): string {
+  if (r.body?.code === 'custom_template_in_use') return t('admin.templates.errors.custom_template_in_use', { rules: r.body.details?.rules ?? 1 });
+  if (r.status === 429) return t('admin.templates.errors.rate_limited');
   try {
     return t(`admin.templates.errors.${r.body?.code ?? ''}`);
   } catch {
@@ -28,11 +30,14 @@ function errorText(r: { status: number; body: { code?: string } }): string {
  * details and save it as a draft; a draft only goes out once it is put into use.
  */
 export function TemplatesPanel() {
+  // Task 12.2: the test button is shown to staff who may use it (the API checks again on every call).
+  const session = useLoad<{ permissions: string[] }>('/auth/staff/session');
+  const canTest = mayTestSend(session.data?.permissions ?? []);
   const [channel, setChannel] = useState<TemplateChannelValue>('email');
   const [key, setKey] = useState('');
   const defs = useLoad<{ items: TemplateDefinition[] }>('/admin/templates/definitions');
-  const forChannel = defs.data?.items.filter((d) => d.channel === channel) ?? [];
-  const def = forChannel.find((d) => { return d.key === key; }) ?? forChannel[0];
+  const forChannel = defs.data?.items.filter((d) => { return d.channel === channel; }) ?? [];
+  const def = pickDefinition(forChannel, key);
   const rows = useLoad<{ items: TemplateRow[] }>(def ? `/admin/templates/${channel}?key=${encodeURIComponent(def.key)}` : null);
 
   const [editing, setEditing] = useState<TemplateRow | null>(null);
@@ -40,12 +45,14 @@ export function TemplatesPanel() {
   const [body, setBody] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
+  const [testMessage, setTestMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
 
   // A different template starts from its suggested wording.
   useEffect(() => {
     setEditing(null);
     setPreview(null);
     setMessage(null);
+    setTestMessage(null);
     setSubject(def?.starter.subject ?? '');
     setBody(def?.starter.body ?? '');
   }, [def]);
@@ -81,6 +88,13 @@ export function TemplatesPanel() {
     } else setMessage({ text: errorText(r), tone: 'error' });
   }
 
+  async function testSend(row: TemplateRow) {
+    const r = await api<{ queued: boolean }>(`/admin/templates/email/${row.id}/test-send`, { method: 'POST', body: {} });
+    // Queued, never "sent": outside live mail an address not on the development allow-list is held back by the mail guard.
+    if (r.status === 200) setTestMessage({ text: t('admin.templates.testQueued', { revision: row.revision }), tone: 'info' });
+    else setTestMessage({ text: errorText(r), tone: 'error' });
+  }
+
   async function change(row: TemplateRow, action: 'activate' | 'archive') {
     const r = await api<TemplateRow>(`/admin/templates/${channel}/${row.id}/${action}`, { method: 'POST', body: { version: row.version } });
     if (r.status === 200) {
@@ -106,10 +120,14 @@ export function TemplatesPanel() {
         <label htmlFor="tpl-key">{t('admin.templates.template')}</label>
         <select id="tpl-key" value={def?.key ?? ''} onChange={(e) => setKey(e.target.value)}>
           {forChannel.map((d) => (
-            <option key={d.key} value={d.key}>{d.label}</option>
+            <option key={d.key} value={d.key}>
+              {d.custom ? t(d.status === 'archived' ? 'admin.templates.custom.optionArchived' : 'admin.templates.custom.option', { label: d.label }) : d.label}
+            </option>
           ))}
         </select>
       </div>
+
+      {channel === 'email' ? <CustomTemplates defs={defs.data?.items ?? []} onChanged={async (k) => { await defs.reload(); if (k) setKey(k); }} /> : null}
 
       {def ? (
         <>
@@ -195,8 +213,14 @@ export function TemplatesPanel() {
                         <div className="actions">
                           {actionsFor(row).map((a) => {
                             if (a === 'pdf') return <a key={a} className="btn btn--secondary" href={`/api/admin/templates/document/${row.id}/pdf`} target="_blank" rel="noreferrer">{t('admin.templates.pdf')}</a>;
+                            if ((a === 'edit' || a === 'activate') && def.status === 'archived') return null;
                             return <button key={a} className="btn btn--secondary" type="button" onClick={() => (a === 'edit' ? edit(row) : void change(row, a))}>{t(`admin.templates.${a}`)}</button>;
                           })}
+                          {canTestSend(row, canTest) ? (
+                            <button className="btn btn--secondary" type="button" onClick={() => void testSend(row)} aria-label={t('admin.templates.testSendLabel', { revision: row.revision })}>
+                              {t('admin.templates.testSend')}
+                            </button>
+                          ) : null}
                         </div>
                       </td>
                     </tr>
@@ -204,6 +228,8 @@ export function TemplatesPanel() {
                 </tbody>
               </table>
             ) : null}
+            {canTest && channel === 'email' ? <p className="field__hint">{t('admin.templates.testSendHint')}</p> : null}
+            {testMessage ? <Status message={testMessage.text} tone={testMessage.tone} /> : null}
             <Status message={rows.error} />
           </Section>
         </>
@@ -211,5 +237,106 @@ export function TemplatesPanel() {
         <p role="status">{t('admin.common.loading')}</p>
       )}
     </div>
+  );
+}
+
+/**
+ * Task 12.2: templates of your own. A name and who receives it; the key is made from the name by the API and never
+ * changes. The recipient decides which variables the wording may use. Archiving is final and asks for confirmation.
+ */
+export interface CustomTemplatesProps {
+  defs: readonly TemplateDefinition[];
+  onChanged(key?: string): Promise<void>;
+}
+
+export function CustomTemplates({ defs, onChanged }: CustomTemplatesProps) {
+  const mine = customTemplates(defs);
+  const [label, setLabel] = useState('');
+  const [audience, setAudience] = useState<CustomTemplateAudienceValue>('customer');
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
+
+  async function create(e: FormEvent) {
+    e.preventDefault();
+    const r = await api<TemplateDefinition>('/admin/templates/custom', { method: 'POST', body: customTemplateBody(label, audience) });
+    if (r.status === 201) {
+      const row = r.body as unknown as TemplateDefinition;
+      setLabel('');
+      setMessage({ text: t('admin.templates.custom.created', { label: row.label }), tone: 'info' });
+      await onChanged(row.key);
+    } else setMessage({ text: errorText(r), tone: 'error' });
+  }
+
+  async function archive(d: TemplateDefinition) {
+    const r = await api<TemplateDefinition>(`/admin/templates/custom/${d.id}/archive`, { method: 'POST', body: { version: d.version } });
+    setConfirming(null);
+    if (r.status === 200) {
+      setMessage({ text: t('admin.templates.custom.archivedOne', { label: d.label }), tone: 'info' });
+      await onChanged();
+    } else setMessage({ text: errorText(r), tone: 'error' });
+  }
+
+  return (
+    <Section id="tpl-custom" title={t('admin.templates.custom.title')}>
+      <p>{t('admin.templates.custom.intro')}</p>
+      <form className="form stack" onSubmit={create}>
+        <div className="field">
+          <label htmlFor="tpl-custom-name">{t('admin.templates.custom.name')}</label>
+          <input id="tpl-custom-name" type="text" required maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)} />
+        </div>
+        <fieldset className="field">
+          <legend>{t('admin.templates.custom.audience')}</legend>
+          {CUSTOM_TEMPLATE_AUDIENCES.map((a) => (
+            <div key={a} className="field field--check">
+              <input id={`tpl-custom-${a}`} type="radio" name="tpl-custom-audience" value={a} checked={audience === a} onChange={() => setAudience(a)} />
+              <label htmlFor={`tpl-custom-${a}`}>{t(`admin.templates.custom.audiences.${a}`)}</label>
+            </div>
+          ))}
+          <p className="field__hint">{t(`admin.templates.custom.audienceHints.${audience}`)}</p>
+        </fieldset>
+        <div className="actions">
+          <button className="btn" type="submit">{t('admin.templates.custom.create')}</button>
+        </div>
+      </form>
+      {message ? <Status message={message.text} tone={message.tone} /> : null}
+      {mine.length === 0 ? <p role="status">{t('admin.templates.custom.none')}</p> : (
+        <table className="table">
+          <caption>{t('admin.templates.custom.caption')}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t('admin.templates.custom.columns.name')}</th>
+              <th scope="col">{t('admin.templates.custom.columns.audience')}</th>
+              <th scope="col">{t('admin.templates.custom.columns.status')}</th>
+              <th scope="col">{t('admin.templates.columns.actions')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {mine.map((d) => (
+              <tr key={d.key}>
+                <th scope="row">{d.label}</th>
+                <td>{t(`admin.templates.custom.audiences.${d.audience ?? 'customer'}`)}</td>
+                <td>{t(`admin.templates.custom.status.${d.status ?? 'active'}`)}</td>
+                <td>
+                  {d.status === 'active' ? (
+                    <div className="actions">
+                      {confirming === d.key ? (
+                        <>
+                          <button className="btn" type="button" onClick={() => void archive(d)}>{t('admin.templates.custom.confirmArchive', { label: d.label })}</button>
+                          <button className="btn btn--secondary" type="button" onClick={() => setConfirming(null)}>{t('admin.templates.custom.cancel')}</button>
+                        </>
+                      ) : (
+                        <button className="btn btn--secondary" type="button" onClick={() => setConfirming(d.key)} aria-label={t('admin.templates.custom.archiveLabel', { label: d.label })}>
+                          {t('admin.templates.custom.archive')}
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Section>
   );
 }

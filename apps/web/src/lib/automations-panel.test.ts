@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AUTOMATION_ACTION_TYPES, AUTOMATION_EVENT_TYPES, AUTOMATION_REASON_CODES, AUTOMATION_STEP_CODES, AUTOMATION_STEP_STATUSES, automationRuleDefinitionSchema } from '@mt/shared';
-import { blankAction, bodyFromForm, codeKey, emailsCustomers, emptyForm, enableBody, factsFor, formFromRule, initialServiceAck, operatorsFor, reasonKey, stepKey, valuesFor } from './automations-panel';
-import type { RuleView } from './automations-panel';
+import { blankAction, bodyFromForm, codeKey, emailsCustomers, emptyForm, enableBody, factsFor, formFromRule, initialServiceAck, operatorsFor, reasonKey, ruleEmailsCustomers, stepKey, templateChoices, valuesFor } from './automations-panel';
+import type { EmailTemplateOption, RuleView } from './automations-panel';
 import { t } from './i18n';
 
 const ID = '0190a1b2-0000-7000-8000-00000000000a';
@@ -88,5 +88,29 @@ describe('service message acknowledgement (task 10.2)', () => {
     expect(initialServiceAck({ enabled: true, serviceNoticeAckAt: null })).toBe(false);
     expect(initialServiceAck({ enabled: true })).toBe(false);
     expect(initialServiceAck({ enabled: true, serviceNoticeAckAt: '2026-11-29T00:00:00Z' })).toBe(true);
+  });
+});
+
+describe('12.2: email templates a rule may send', () => {
+  const opts: EmailTemplateOption[] = [
+    { value: 'customer_notice_1', builtIn: true, label: null, audience: 'customer', inUse: true },
+    { value: 'staff_notice', builtIn: true, label: null, audience: 'staff', inUse: false },
+    { value: 'custom.welcome', builtIn: false, label: 'Welcome', audience: 'customer', inUse: true },
+    { value: 'custom.ops', builtIn: false, label: 'Ops', audience: 'staff', inUse: true },
+  ];
+  it('whether a rule emails customers follows each template’s audience from the API; unknown counts as the customer', () => {
+    expect(emailsCustomers([{ type: 'send_email', template: 'custom.ops' }], opts)).toBe(false);
+    expect(emailsCustomers([{ type: 'send_email', template: 'custom.welcome' }], opts)).toBe(true);
+    expect(emailsCustomers([{ type: 'send_email', template: 'custom.gone' }], opts)).toBe(true);
+    expect(emailsCustomers([{ type: 'send_email', template: 'staff_notice' }])).toBe(false);
+  });
+  it('a saved rule uses what the API says', () => {
+    expect(ruleEmailsCustomers({ actions: [{ type: 'send_email', template: 'custom.welcome' }], emailsCustomers: false })).toBe(false);
+    expect(ruleEmailsCustomers({ actions: [{ type: 'send_email', template: 'custom.ops' }] })).toBe(true);
+  });
+  it('the picker keeps a stored value that is no longer offered, marked; before the list loads it offers the built-ins', () => {
+    expect(templateChoices(opts, 'custom.welcome')).toEqual(opts);
+    expect(templateChoices(opts, 'custom.archived').at(-1)).toEqual({ value: 'custom.archived', unavailable: true });
+    expect(templateChoices([], 'staff_notice').map((o) => o.value)).toEqual(['customer_notice_1', 'customer_notice_2', 'customer_notice_3', 'staff_notice']);
   });
 });

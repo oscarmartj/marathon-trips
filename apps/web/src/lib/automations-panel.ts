@@ -1,4 +1,4 @@
-import { AUTOMATION_EVENT_TRIGGERS, OPERATORS_BY_KIND } from '@mt/shared';
+import { AUTOMATION_EMAIL_TEMPLATES, AUTOMATION_EVENT_TRIGGERS, OPERATORS_BY_KIND, isCustomerTemplate } from '@mt/shared';
 import type { AutomationAction, AutomationOperator, AutomationSchedule, FactKind } from '@mt/shared';
 
 /**
@@ -20,6 +20,8 @@ export interface RuleView {
   serviceNoticeAckAt?: string | null;
   version: number;
   permissions: string[];
+  /** Task 12.2: whether the rule emails customers, decided by the API (a custom template's audience is stored with it). */
+  emailsCustomers?: boolean;
   lastRun?: { status: string; startedAt: string; testMode: boolean } | null;
 }
 
@@ -102,9 +104,32 @@ export const blankAction = (type: ActionRow['type']): ActionRow => {
   }
 };
 
-/** Whether the rule emails customers (anything but the notice to the owner). The API decides again; this only shows the box. */
-export const emailsCustomers = (actions: ReadonlyArray<{ type: string; template?: string }>): boolean =>
-  actions.some((a) => a.type === 'send_email' && a.template !== 'staff_notice');
+/**
+ * Whether the rule emails customers. The API says so for a saved rule (task 12.2: it knows each custom template's
+ * audience); `options` (the API's list of templates) decides for one being edited. An unknown template counts as a
+ * customer email, as on the server. This only shows the box; the API decides again.
+ */
+export const emailsCustomers = (actions: ReadonlyArray<{ type: string; template?: string }>, options?: readonly EmailTemplateOption[]): boolean =>
+  actions.some((a) => a.type === 'send_email' && (options?.find((o) => o.value === a.template)?.audience ?? (a.template === 'staff_notice' ? 'staff' : 'customer')) === 'customer');
+
+export const ruleEmailsCustomers = (r: Pick<RuleView, 'actions' | 'emailsCustomers'>): boolean => r.emailsCustomers ?? emailsCustomers(r.actions);
+
+/** Task 12.2: an email a rule may send, as `GET /admin/automations/email-templates` lists it. */
+export interface EmailTemplateOption {
+  value: string;
+  builtIn: boolean;
+  /** Staff-written name of a custom template; built-in names come from the messages. */
+  label: string | null;
+  audience: 'customer' | 'staff';
+  inUse: boolean;
+}
+
+/** The options of the template picker. A stored value no longer offered (archived) stays, marked, so the form never changes it silently. */
+export function templateChoices(loaded: readonly EmailTemplateOption[], current: string): Array<EmailTemplateOption | { value: string; unavailable: true }> {
+  // Until the list arrives (or if it cannot be read), the four built-in notices, as before task 12.2.
+  const options = loaded.length > 0 ? loaded : AUTOMATION_EMAIL_TEMPLATES.map((v): EmailTemplateOption => ({ value: v, builtIn: true, label: null, audience: isCustomerTemplate(v) ? 'customer' : 'staff', inUse: true }));
+  return options.some((o) => o.value === current) || current === '' ? [...options] : [...options, { value: current, unavailable: true as const }];
+}
 
 /** The box starts ticked only for a rule that is on and already acknowledged. Consent is always an explicit tick otherwise (task 10.2). */
 export const initialServiceAck = (r: Pick<RuleView, 'enabled' | 'serviceNoticeAckAt'>): boolean => r.enabled && !!r.serviceNoticeAckAt;

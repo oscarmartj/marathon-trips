@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  AUTOMATION_EVENT_TRIGGERS, MAX_ENABLED_RULES, automationRuleDefinitionSchema, isCustomerTemplate, triggerOf,
+  AUTOMATION_EMAIL_TEMPLATES, AUTOMATION_EVENT_TRIGGERS, MAX_ENABLED_RULES, automationRuleDefinitionSchema, automationTemplateKey, isCustomerTemplate, triggerOf,
 } from '@mt/shared';
 import type { AutomationRuleDefinition, AutomationEntityType } from '@mt/shared';
 import { Prisma } from '../../generated/prisma/client';
@@ -11,7 +11,8 @@ import type { AuditActor } from '../../platform/audit/audit.service';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { ApiError, conflict, forbidden, notFound, unprocessable } from '../../platform/http/api-error';
 import { existingCatalogueIds } from '../catalogue';
-import { AutomationActions } from './actions';
+import { AutomationActions, audienceIn } from './actions';
+import type { Audiences } from './actions';
 import { checkConditions, referencedIds } from './conditions';
 import { AUTOMATIONS_PERMISSIONS as P, ENTITY_READ_PERMISSION } from './manifest';
 
@@ -60,10 +61,10 @@ export class AutomationRulesService {
    * Every permission the rule needs from its owner: what its actions ask for, and reading the records its trigger is
    * about (a rule must never see, through its conditions and run log, records its owner cannot read).
    */
-  permissionsFor(def: AutomationRuleDefinition): string[] {
+  permissionsFor(def: AutomationRuleDefinition, audiences: Audiences): string[] {
     const scope = scopeOf(def);
     const read = scope === 'schedule' ? [] : [ENTITY_READ_PERMISSION[scope]];
-    return [...new Set([...read, ...def.actions.flatMap((a) => this.actions.registry.permissionsOf(a, scope))])].sort();
+    return [...new Set([...read, ...def.actions.flatMap((a) => this.actions.registry.permissionsOf(a, scope, audiences))])].sort();
   }
 
   /**
@@ -84,7 +85,8 @@ export class AutomationRulesService {
       if (tags.length !== wanted.length || tags.some((t) => t.entityTypes.length > 0 && !t.entityTypes.includes('Booking'))) throw unprocessable('automation_tag_invalid', 'A condition names a tag that does not exist or cannot be used on bookings');
     }
     const scope = scopeOf(def);
-    if (def.actions.filter((a) => a.type === 'send_email' && isCustomerTemplate(a.template)).length > 1) throw unprocessable('automation_too_many_customer_emails', 'An automation sends at most one email to the customer');
+    const audiences = await this.actions.audiences(tx, def.actions);
+    if (def.actions.filter((a) => a.type === 'send_email' && audienceIn(audiences, a.template) === 'customer').length > 1) throw unprocessable('automation_too_many_customer_emails', 'An automation sends at most one email to the customer');
     const hooks = def.actions.flatMap((a) => (a.type === 'call_webhook' ? [a.subscriptionId] : []));
     if (new Set(hooks).size !== hooks.length) throw unprocessable('duplicate_webhook_action', 'Each webhook can be called once per automation');
     for (const a of def.actions) {
@@ -92,7 +94,7 @@ export class AutomationRulesService {
       if (!d.allowedOn.includes(scope)) throw unprocessable('automation_action_not_allowed', 'One of the actions cannot be used with this trigger');
       await d.validate(a as never, { tx, scope, enabling });
     }
-    for (const key of this.permissionsFor(def)) {
+    for (const key of this.permissionsFor(def, audiences)) {
       try {
         await this.access.assertPermission(tx, caller.auth, key);
       } catch (e) {
@@ -102,8 +104,8 @@ export class AutomationRulesService {
     }
   }
 
-  private emailsCustomers(def: AutomationRuleDefinition): boolean {
-    return def.actions.some((a) => a.type === 'send_email' && isCustomerTemplate(a.template));
+  private emailsCustomers(def: AutomationRuleDefinition, audiences: Audiences): boolean {
+    return def.actions.some((a) => a.type === 'send_email' && audienceIn(audiences, a.template) === 'customer');
   }
 
   private async lockRule(tx: Tx, id: string): Promise<RuleRow> {
@@ -127,7 +129,7 @@ export class AutomationRulesService {
         },
       });
       await this.audit.record(tx, { actor: caller.actor, action: 'automations.rule.created', entityType: 'AutomationRule', entityId: rule.id, model: 'AutomationRule', after: audited(rule) });
-      return this.view(rule);
+      return this.viewIn(tx, rule);
     });
   }
 
@@ -149,7 +151,7 @@ export class AutomationRulesService {
         },
       });
       await this.audit.record(tx, { actor: caller.actor, action: 'automations.rule.updated', entityType: 'AutomationRule', entityId: id, model: 'AutomationRule', before: audited(rule), after: audited(after) });
-      return this.view(after);
+      return this.viewIn(tx, after);
     });
   }
 
@@ -173,12 +175,12 @@ export class AutomationRulesService {
           // Task 7.fix-2: recorded (and audited) only for a rule that emails customers. `false` removes it. Left out, a
           // rule that was off gets none (switching on needs it again), while one already on keeps it unchanged, so
           // changing only its test mode from the panel never drops it silently (review round 1).
-          serviceNoticeAckAt: !this.emailsCustomers(def.data) || input.serviceMessageAck === false ? null
+          serviceNoticeAckAt: !this.emailsCustomers(def.data, await this.actions.audiences(tx, def.data.actions)) || input.serviceMessageAck === false ? null
             : input.serviceMessageAck === true ? now : rule.enabled ? rule.serviceNoticeAckAt : null,
         },
       });
       await this.audit.record(tx, { actor: caller.actor, action: 'automations.rule.enabled', entityType: 'AutomationRule', entityId: id, model: 'AutomationRule', before: audited(rule), after: audited(after) });
-      return this.view(after);
+      return this.viewIn(tx, after);
     });
   }
 
@@ -189,7 +191,7 @@ export class AutomationRulesService {
       if (!rule.enabled) throw conflict('automation_already_off', 'This automation is already off');
       const after = await tx.automationRule.update({ where: { id }, data: { enabled: false, version: { increment: 1 } } });
       await this.audit.record(tx, { actor: caller.actor, action: 'automations.rule.disabled', entityType: 'AutomationRule', entityId: id, model: 'AutomationRule', before: audited(rule), after: audited(after) });
-      return this.view(after);
+      return this.viewIn(tx, after);
     });
   }
 
@@ -211,13 +213,14 @@ export class AutomationRulesService {
           FROM automation_runs WHERE "ruleId" = ANY(${rules.map((r) => r.id)}::uuid[]) ORDER BY "ruleId", "startedAt" DESC`
       : [];
     const byRule = new Map(last.map((l) => [l.ruleId, l]));
-    return { items: rules.map((r) => ({ ...this.view(r), lastRun: byRule.get(r.id) ?? null })) };
+    const audiences = await this.actions.audiences(this.prisma, rules.flatMap((r) => (Array.isArray(r.actions) ? (r.actions as AutomationRuleDefinition['actions']) : [])));
+    return { items: rules.map((r) => ({ ...this.view(r, audiences), lastRun: byRule.get(r.id) ?? null })) };
   }
 
   async get(id: string) {
     const rule = await this.prisma.automationRule.findUnique({ where: { id } });
     if (!rule || rule.deletedAt) throw notFound('automation_not_found', 'Automation not found');
-    return this.view(rule);
+    return this.viewIn(this.prisma, rule);
   }
 
   /**
@@ -246,17 +249,39 @@ export class AutomationRulesService {
     return { items: auth ? await this.redactSteps(auth, items) : items };
   }
 
-  view(r: RuleRow) {
+  private async viewIn(db: Tx | PrismaService, r: RuleRow) {
+    return this.view(r, await this.actions.audiences(db, Array.isArray(r.actions) ? (r.actions as AutomationRuleDefinition['actions']) : []));
+  }
+
+  /** `emailsCustomers` (task 12.2): whether the rule emails customers, so the panel asks for the service acknowledgement. */
+  view(r: RuleRow, audiences: Audiences) {
+    const d = automationRuleDefinitionSchema.safeParse(definitionOf(r));
     return {
       id: r.id, ...definitionOf(r), enabled: r.enabled, testMode: r.testMode, enabledAt: r.enabledAt, serviceNoticeAckAt: r.serviceNoticeAckAt, ownerUserId: r.ownerUserId, version: r.version,
       createdAt: r.createdAt, updatedAt: r.updatedAt, permissions: (() => {
-        const d = automationRuleDefinitionSchema.safeParse(definitionOf(r));
         try {
-          return d.success ? this.permissionsFor(d.data) : [];
+          return d.success ? this.permissionsFor(d.data, audiences) : [];
         } catch {
           return [];
         }
       })(),
+      emailsCustomers: d.success ? this.emailsCustomers(d.data, audiences) : false,
+    };
+  }
+
+  /**
+   * The email templates a rule may send (task 12.2): the four built-in notices and every custom template in use, with
+   * who receives each and whether wording is in use. Built-in labels live in the panel's messages.
+   */
+  async emailTemplates() {
+    const custom = await this.prisma.customTemplateDefinition.findMany({ where: { status: 'active' }, orderBy: [{ label: 'asc' }, { id: 'asc' }], select: { key: true, label: true, audience: true } });
+    const keys = [...AUTOMATION_EMAIL_TEMPLATES.map(automationTemplateKey), ...custom.map((c) => c.key)];
+    const live = new Set((await this.prisma.messageTemplate.findMany({ where: { channel: 'email', key: { in: keys }, locale: 'en-AU', status: 'active' }, select: { key: true } })).map((m) => m.key));
+    return {
+      items: [
+        ...AUTOMATION_EMAIL_TEMPLATES.map((t) => ({ value: t, builtIn: true, label: null, audience: isCustomerTemplate(t) ? 'customer' : 'staff', inUse: live.has(automationTemplateKey(t)) })),
+        ...custom.map((c) => ({ value: c.key, builtIn: false, label: c.label, audience: c.audience, inUse: live.has(c.key) })),
+      ],
     };
   }
 }

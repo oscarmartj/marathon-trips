@@ -3,7 +3,7 @@
 import { type FormEvent, useMemo, useState } from 'react';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { type RuleForm, type RuleView, type RunView, bodyFromForm, codeKey, emailsCustomers, enableBody, formFromRule, initialServiceAck, reasonKey, stepKey } from '@/lib/automations-panel';
+import { type RuleForm, type RuleView, type RunView, bodyFromForm, codeKey, enableBody, ruleEmailsCustomers, formFromRule, initialServiceAck, reasonKey, stepKey } from '@/lib/automations-panel';
 import { Status } from '../../auth/field';
 import { Section, useLoad } from '../catalogue/kit';
 import { useStepUp } from '../step-up';
@@ -90,7 +90,7 @@ export function AutomationDetail({ id }: { id: string }) {
         {r.permissions.length > 0 ? (
           <p>{t('admin.automations.needs')} {r.permissions.map((p) => <code key={p}>{p} </code>)}</p>
         ) : null}
-        {emailsCustomers(r.actions) ? (
+        {ruleEmailsCustomers(r) ? (
           <div className="field">
             <label htmlFor="service-message-ack">
               <input id="service-message-ack" name="serviceMessageAck" type="checkbox" checked={ack} aria-describedby="service-message-ack-hint" onChange={(e) => setAckChoice(e.target.checked)} /> {t('admin.automations.serviceAck.label')}

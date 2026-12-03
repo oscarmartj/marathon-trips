@@ -1,12 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AUTOMATION_EMAIL_TEMPLATES, automationTemplateKey, isCustomerTemplate } from '@mt/shared';
-import type { AutomationEmailTemplate } from '@mt/shared';
 import type { AppConfig } from '../../platform/config/config';
 import { APP_CONFIG } from '../../platform/database/prisma.service';
 import { AppError } from '../../platform/errors/safe-error';
 import { MAIL_NOT_SENDABLE } from '../../platform/mail/mail.service';
 import type { MailTemplate, RenderContext, RenderedMail } from '../../platform/mail/templates';
-import { TemplatesService } from '../templates';
+import { CustomTemplatesService, TemplatesService } from '../templates';
+import type { CustomAudience } from '../templates';
 import { loadEntity } from './facts';
 
 const en = (v: unknown): string => {
@@ -26,24 +26,44 @@ export class AutomationEmails {
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(TemplatesService) private readonly templates: TemplatesService,
+    @Inject(CustomTemplatesService) private readonly custom: CustomTemplatesService,
   ) {}
 
   mailTemplates(): MailTemplate[] {
     // Customer notices are checked for an `all` suppression again at send time (task 7.fix-2): a bounce or complaint after
     // queueing stops a retry. Those queued as marketing (no service acknowledgement) are checked for any suppression.
-    return AUTOMATION_EMAIL_TEMPLATES.map((t) => ({
-      key: automationTemplateKey(t), version: 1, render: (ctx: RenderContext) => this.render(t, ctx), ...(isCustomerTemplate(t) ? { suppressedBy: 'all' as const } : {}),
-    }));
+    return AUTOMATION_EMAIL_TEMPLATES.map((t) => {
+      const audience: CustomAudience = isCustomerTemplate(t) ? 'customer' : 'staff';
+      return { key: automationTemplateKey(t), version: 1, render: (ctx: RenderContext) => this.render(automationTemplateKey(t), audience, ctx), ...(audience === 'customer' ? { suppressedBy: 'all' as const } : {}) };
+    });
+  }
+
+  /**
+   * Task 12.2: the one template every custom key (custom.<slug>) is sent with, registered for the prefix. It reads the
+   * definition at send time and refuses an archived one, or an email queued for another audience than the template's.
+   * `all` suppression for every custom email, staff ones included (a bounced staff address gets none either).
+   */
+  customMailTemplate(): MailTemplate {
+    return {
+      key: 'custom.*', version: 1, suppressedBy: 'all',
+      render: async (ctx: RenderContext) => {
+        const row = await this.custom.resolve(ctx.tx, ctx.email.templateKey);
+        if (!row || row.status !== 'active') throw new AppError(MAIL_NOT_SENDABLE, 'This template is archived or unknown');
+        const queuedFor: CustomAudience | null = ctx.email.customerId && (ctx.email.relatedEntityType === 'Booking' || ctx.email.relatedEntityType === 'Quote') ? 'customer'
+          : !ctx.email.customerId && ctx.email.relatedEntityType === 'AutomationRun' ? 'staff' : null;
+        if (queuedFor !== row.audience) throw new AppError(MAIL_NOT_SENDABLE, 'This email was not queued for the template’s audience');
+        return this.render(row.key, row.audience, ctx);
+      },
+    };
   }
 
   private url(path: string): string {
     return `${new URL(this.config.WEB_ORIGIN).origin}${path}`;
   }
 
-  private async render(template: AutomationEmailTemplate, ctx: RenderContext): Promise<RenderedMail> {
-    const values = isCustomerTemplate(template) ? await this.customerValues(ctx) : await this.staffValues(ctx);
-    const key = automationTemplateKey(template);
-    if (isCustomerTemplate(template) && ctx.email.category === 'transactional' && ctx.email.queuedAt) {
+  private async render(key: string, audience: CustomAudience, ctx: RenderContext): Promise<RenderedMail> {
+    const values = audience === 'customer' ? await this.customerValues(ctx) : await this.staffValues(ctx);
+    if (audience === 'customer' && ctx.email.category === 'transactional' && ctx.email.queuedAt) {
       // Task 7.fix-2: a notice was a service message for the wording in use when it was queued. Wording put into use
       // since then was never confirmed as one, so the notice is not sent (failed at once, no retries).
       const changed = await ctx.tx.messageTemplate.count({ where: { channel: 'email', key, status: 'active', updatedAt: { gt: ctx.email.queuedAt } } });
@@ -55,7 +75,7 @@ export class AutomationEmails {
     const footer = ctx.email.category === 'marketing'
       ? `\n\n--\nTo stop these emails, unsubscribe in one click: ${this.url(`/unsubscribe#ref=${ctx.email.id}.${ctx.unsubscribeToken}`)}\n`
       : '';
-    return { subject: out.subject, text: `${out.text}${footer}` };
+    return { subject: out.subject, text: `${out.text}${footer}`, revision: out.revision };
   }
 
   private async customerValues(ctx: RenderContext): Promise<Record<string, string>> {

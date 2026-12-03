@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { BOOKING_STATUSES } from './bookings';
 import { SALE_STATUSES, versionSchema } from './catalogue';
 import { QUOTE_STATUSES } from './crm';
+import { CUSTOM_TEMPLATE_KEY_MAX, CUSTOM_TEMPLATE_KEY_PATTERN } from './templates';
 
 // Automations (task 7.4), shared by the API and the panel. Triggers, facts, operators and actions are closed lists:
 // a rule can only use what is declared here, and nothing here moves money, changes a booking's state or touches
@@ -126,8 +127,12 @@ export type AutomationSchedule = z.infer<typeof automationScheduleSchema>;
 /** Email templates an automation may send (their wording is edited in the templates panel, task 5.4). */
 export const AUTOMATION_EMAIL_TEMPLATES = ['customer_notice_1', 'customer_notice_2', 'customer_notice_3', 'staff_notice'] as const;
 export type AutomationEmailTemplate = (typeof AUTOMATION_EMAIL_TEMPLATES)[number];
+/** Built-in notices only: whether a custom template (task 12.2) emails the customer is stored with it, in the database. */
 export const isCustomerTemplate = (t: AutomationEmailTemplate): boolean => t !== 'staff_notice';
-export const automationTemplateKey = (t: AutomationEmailTemplate): string => `automations.${t}`;
+/** Task 12.2: a rule may also send a custom template, named by its key `custom.<slug>`. */
+export const isBuiltInAutomationTemplate = (t: string): t is AutomationEmailTemplate => (AUTOMATION_EMAIL_TEMPLATES as readonly string[]).includes(t);
+/** The message template key an action sends: a built-in notice is `automations.<name>`; a custom key is used as it is. */
+export const automationTemplateKey = (t: string): string => (isBuiltInAutomationTemplate(t) ? `automations.${t}` : t);
 
 export const AUTOMATION_ACTION_TYPES = ['create_task', 'add_tag', 'remove_tag', 'close_tasks', 'send_email', 'call_webhook'] as const;
 export type AutomationActionType = (typeof AUTOMATION_ACTION_TYPES)[number];
@@ -143,7 +148,7 @@ export const automationActionSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('add_tag'), tagId: uuid }),
   z.strictObject({ type: z.literal('remove_tag'), tagId: uuid }),
   z.strictObject({ type: z.literal('close_tasks'), onlyThisRule: z.boolean().default(false) }),
-  z.strictObject({ type: z.literal('send_email'), template: z.enum(AUTOMATION_EMAIL_TEMPLATES) }),
+  z.strictObject({ type: z.literal('send_email'), template: z.union([z.enum(AUTOMATION_EMAIL_TEMPLATES), z.string().max(CUSTOM_TEMPLATE_KEY_MAX).regex(CUSTOM_TEMPLATE_KEY_PATTERN)]) }),
   z.strictObject({ type: z.literal('call_webhook'), subscriptionId: uuid }),
 ]);
 export type AutomationAction = z.infer<typeof automationActionSchema>;
@@ -199,7 +204,7 @@ export type AutomationStepStatus = (typeof AUTOMATION_STEP_STATUSES)[number];
 export const AUTOMATION_STEP_CODES = [
   'assignee_unavailable', 'recipient_unavailable', 'recipient_suppressed', 'webhook_unavailable', 'tag_unavailable', 'entity_gone',
   'already_tagged', 'not_tagged', 'nothing_to_close', 'action_failed', 'transient_error', 'customer_rate_limited',
-  'marketing_consent_missing',
+  'marketing_consent_missing', 'template_unavailable',
 ] as const;
 export type AutomationStepCode = (typeof AUTOMATION_STEP_CODES)[number];
 

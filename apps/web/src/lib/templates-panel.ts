@@ -1,4 +1,4 @@
-import type { TemplateChannelValue } from '@mt/shared';
+import type { CustomTemplateAudienceValue, TemplateChannelValue } from '@mt/shared';
 
 /**
  * The template editor's rules as plain functions, so they can be tested without a browser. The API checks everything
@@ -15,6 +15,12 @@ export interface TemplateDefinition {
   label: string;
   variables: TemplateVariable[];
   starter: { subject: string; body: string };
+  /** Task 12.2: a template staff created (key custom.<slug>), with its audience, state and lock. */
+  custom?: boolean;
+  id?: string;
+  audience?: CustomTemplateAudienceValue;
+  status?: 'active' | 'archived';
+  version?: number;
 }
 export interface TemplateRow {
   id: string;
@@ -44,3 +50,24 @@ export function actionsFor(row: Pick<TemplateRow, 'status' | 'channel'>): Array<
   if (row.channel === 'document') out.push('pdf');
   return out;
 }
+
+/** Task 12.2: the body that creates a template of your own. The API derives its key from the name. */
+export function customTemplateBody(label: string, audience: CustomTemplateAudienceValue): { label: string; audience: CustomTemplateAudienceValue } {
+  return { label: label.trim(), audience };
+}
+
+/** Task 12.2: the templates staff created, in use first, then by name. */
+export function customTemplates(defs: readonly TemplateDefinition[]): TemplateDefinition[] {
+  return defs.filter((d) => d.custom).sort((a, b) => (a.status === b.status ? a.label.localeCompare(b.label) : a.status === 'active' ? -1 : 1));
+}
+
+/** Task 12.2: a test copy can be sent of any email revision (whatever its state), by someone allowed to. */
+export const canTestSend = (row: Pick<TemplateRow, 'channel'>, allowed: boolean): boolean => allowed && row.channel === 'email';
+
+/** The template shown: the one chosen, else the first one in use (an archived custom template only when chosen). */
+export function pickDefinition(defs: readonly TemplateDefinition[], key: string): TemplateDefinition | undefined {
+  return defs.find((d) => d.key === key) ?? defs.find((d) => d.status !== 'archived') ?? defs[0];
+}
+
+/** Task 12.2: whether the session may send itself a test (both permissions; the API checks again). */
+export const mayTestSend = (permissions: readonly string[]): boolean => permissions.includes('templates.template.testSend') && permissions.includes('templates.template.read');

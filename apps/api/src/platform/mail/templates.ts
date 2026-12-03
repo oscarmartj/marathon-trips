@@ -6,6 +6,8 @@ export interface RenderContext {
   /** The send step's transaction. Mint one-time tokens here: the token and its hash commit (or roll back) with the send. */
   tx: Prisma.TransactionClient;
   email: {
+    /** Task 12.2: the key the email was queued with (a template registered for a prefix renders several keys). */
+    templateKey: string;
     id: string; to: string; locale: string; customerId: string | null; relatedEntityType: string | null; relatedEntityId: string | null;
     /** Task 7.fix-2: how the email was queued, and when (a template may refuse wording put into use after that). */
     category?: 'transactional' | 'marketing'; queuedAt?: Date;
@@ -18,6 +20,8 @@ export interface RenderedMail {
   subject: string;
   text: string;
   html?: string;
+  /** Task 12.2: the revision of the editable wording used, stored with the email (outbound_emails.templateRevision). */
+  revision?: number;
 }
 
 export interface MailTemplate {
@@ -36,14 +40,29 @@ export interface MailTemplate {
 @Injectable()
 export class MailTemplateRegistry {
   private readonly templates = new Map<string, MailTemplate>();
+  /** Task 12.2: one template renders every key under a prefix (custom.<slug>), for every version. */
+  private readonly prefixes = new Map<string, MailTemplate>();
 
   register(t: MailTemplate): void {
     const id = `${t.key}@${t.version}`;
     if (this.templates.has(id)) throw new AppError('mail_template_duplicate', `Template ${id} is already registered`);
+    // Whatever the start-up order: a key may never fall under a prefix registered before it (nor after: registerPrefix).
+    if ([...this.prefixes.keys()].some((p) => t.key.startsWith(p))) throw new AppError('mail_template_overlap', `Template ${t.key} falls under a registered prefix`);
     this.templates.set(id, t);
   }
 
+  /** Registers one template for every key that starts with `prefix` (which ends with a dot). */
+  registerPrefix(prefix: string, t: MailTemplate): void {
+    if (!/^[a-z][a-z0-9_]*\.$/.test(prefix)) throw new AppError('mail_template_prefix_invalid', `Prefix ${prefix} must be a word followed by a dot`);
+    if ([...this.prefixes.keys()].some((p) => p.startsWith(prefix) || prefix.startsWith(p))) throw new AppError('mail_template_duplicate', `Prefix ${prefix} overlaps a registered prefix`);
+    if ([...this.templates.values()].some((x) => x.key.startsWith(prefix))) throw new AppError('mail_template_overlap', `A registered template falls under ${prefix}`);
+    this.prefixes.set(prefix, t);
+  }
+
   get(key: string, version: number): MailTemplate | undefined {
-    return this.templates.get(`${key}@${version}`);
+    const exact = this.templates.get(`${key}@${version}`);
+    if (exact) return exact;
+    for (const [p, t] of this.prefixes) if (key.startsWith(p) && key.length > p.length) return t;
+    return undefined;
   }
 }

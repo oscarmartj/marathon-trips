@@ -163,7 +163,7 @@ describe('double confirmation', () => {
     const [queued] = await mailTo(email);
     // Render twice, as a retry after a failed send would; the first token is gone.
     const render = (id: string) =>
-      t.prisma.$transaction((tx) => t.app.get(AlertsService).renderConfirm({ tx, unsubscribeToken: '', email: { id: queued!.id, to: email, locale: 'en-AU', customerId: null, relatedEntityType: 'AlertSubscription', relatedEntityId: id } }));
+      t.prisma.$transaction((tx) => t.app.get(AlertsService).renderConfirm({ tx, unsubscribeToken: '', email: { templateKey: queued!.templateKey, id: queued!.id, to: email, locale: 'en-AU', customerId: null, relatedEntityType: 'AlertSubscription', relatedEntityId: id } }));
     const id = (await t.prisma.alertSubscription.findFirstOrThrow({ where: { email } })).id;
     const first = tokenIn((await render(id)).text);
     const second = tokenIn((await render(id)).text);

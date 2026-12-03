@@ -2795,10 +2795,57 @@
         "template_revision_conflict": "Someone else just added a revision. Reload and try again.",
         "template_activation_conflict": "Someone else is changing this template. Reload and try again.",
         "template_too_long": "This document would run to more than 50 pages.",
-        "forbidden": "You do not have permission to do this."
+        "forbidden": "You do not have permission to do this.",
+        "custom_template_name_invalid": "A name needs at least one letter or digit.",
+        "custom_template_key_taken": "A template with this name exists, or did. Choose another name.",
+        "custom_template_label_taken": "Another template in use has this name.",
+        "custom_template_limit": "At most 50 of your own templates can be in use. Archive one first.",
+        "custom_template_archived": "This template is archived.",
+        "custom_template_in_use": "Automations that are on still send this template ({rules}). Switch them off or choose another template first.",
+        "template_locale_not_supported": "Your own templates are in English (en-AU) only.",
+        "test_send_unavailable": "A test can only go to an active staff member’s own address, and not to one a customer also uses.",
+        "rate_limited": "You have sent 5 tests in the last hour. Try again later."
       },
       "problemBodyOnly": "The variable {name} can only go in the body: the subject is stored and shown in the panel, and this value is secret.",
-      "problemMissing": "The body must include the variable {name}."
+      "problemMissing": "The body must include the variable {name}.",
+      "testSend": "Send a test to me",
+      "testSendLabel": "Send a test of revision {revision} to my email address",
+      "testSendHint": "A test uses made-up details and goes only to your own email address, at most 5 an hour. While email is not live it goes to the development mailbox, and only if your address is on its allow-list.",
+      "testQueued": "A test of revision {revision} is queued for your email address.",
+      "custom": {
+        "title": "Your own templates",
+        "intro": "Create an email for your automations to send. Choose who receives it: that decides which variables its wording can use. Then write its wording above and put it into use.",
+        "name": "Name",
+        "audience": "Who receives it",
+        "audiences": {
+          "customer": "The customer (a notice about their booking or quote)",
+          "staff": "Staff (the automation’s owner)"
+        },
+        "audienceHints": {
+          "customer": "Can use the customer’s given name, the reference, the trip, the link to their booking or quote page and the business name. Never an amount.",
+          "staff": "Can use the automation’s name, the reference, the link to the record in the panel and the business name. Never the customer’s name, address or an amount."
+        },
+        "create": "Create template",
+        "created": "“{label}” created. Write its wording below and put it into use.",
+        "none": "You have not created any templates yet.",
+        "caption": "Templates you created",
+        "columns": {
+          "name": "Name",
+          "audience": "Who receives it",
+          "status": "Status"
+        },
+        "status": {
+          "active": "Available",
+          "archived": "Archived"
+        },
+        "archive": "Archive",
+        "archiveLabel": "Archive “{label}”",
+        "confirmArchive": "Archive “{label}” for good",
+        "cancel": "Cancel",
+        "archivedOne": "“{label}” is archived. It cannot be chosen or sent any more.",
+        "option": "{label} (your own)",
+        "optionArchived": "{label} (your own, archived)"
+      }
     },
     "complaints": {
       "title": "Complaints",
@@ -3184,7 +3231,8 @@
         "action_failed": "it failed",
         "transient_error": "a temporary problem",
         "customer_rate_limited": "the customer already had the most automation emails allowed in 24 hours",
-        "marketing_consent_missing": "not confirmed as a service message, and the customer has not agreed to marketing emails"
+        "marketing_consent_missing": "not confirmed as a service message, and the customer has not agreed to marketing emails",
+        "template_unavailable": "the email template is archived or no longer exists"
       },
       "errors": {
         "validation_failed": "Some fields are not valid. Check the highlighted values and try again.",
@@ -3207,8 +3255,16 @@
         "version_conflict": "Someone else changed this automation. Reload and try again.",
         "rule_invalid": "This automation uses something that is no longer available. Edit it first.",
         "step_up_required": "Confirm with your authenticator code to continue.",
-        "forbidden": "You do not have permission to do this."
-      }
+        "forbidden": "You do not have permission to do this.",
+        "automation_template_unknown": "That email template does not exist or is archived."
+      },
+      "templateRecipient": {
+        "customer": "to the customer",
+        "staff": "to staff"
+      },
+      "templateOption": "{label}, {recipient}",
+      "templateNotInUse": "{option} (no wording in use)",
+      "templateUnavailable": "Unavailable template (archived or removed)"
     },
     "waitlist": {
       "title": "Waiting list",

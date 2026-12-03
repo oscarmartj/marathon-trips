@@ -44,3 +44,23 @@ export const previewTemplateSchema = z.strictObject({
   subject: subjectSchema.default(''),
   body: bodySchema,
 });
+
+// ---- Task 12.2: email templates staff create (key custom.<slug>, derived by the server from the name) ----
+
+/** Who receives a custom template: the customer (a notice about their booking or quote) or the automation's owner. */
+export const CUSTOM_TEMPLATE_AUDIENCES = ['customer', 'staff'] as const;
+export type CustomTemplateAudienceValue = (typeof CUSTOM_TEMPLATE_AUDIENCES)[number];
+export const CUSTOM_TEMPLATE_KEY_PATTERN = /^custom\.[a-z0-9]+(_[a-z0-9]+)*$/;
+export const CUSTOM_TEMPLATE_KEY_MAX = 55;
+/** At most this many custom templates in use at once. */
+export const MAX_ACTIVE_CUSTOM_TEMPLATES = 50;
+export const isCustomTemplateKey = (key: string): boolean => key.length <= CUSTOM_TEMPLATE_KEY_MAX && CUSTOM_TEMPLATE_KEY_PATTERN.test(key);
+
+// eslint-disable-next-line no-control-regex
+const labelSchema = z.string().trim().min(1).max(120).refine((s) => !/[\u0000-\u001f\u007f]/.test(s), { message: 'A name is a single line of text' });
+
+export const createCustomTemplateSchema = z.strictObject({ label: labelSchema, audience: z.enum(CUSTOM_TEMPLATE_AUDIENCES), reason });
+export const renameCustomTemplateSchema = z.strictObject({ label: labelSchema, version: versionSchema, reason });
+export const archiveCustomTemplateSchema = z.strictObject({ version: versionSchema, reason });
+/** The test send takes nothing: the recipient is always the signed-in staff member, never a field of the request. */
+export const testSendTemplateSchema = z.strictObject({});

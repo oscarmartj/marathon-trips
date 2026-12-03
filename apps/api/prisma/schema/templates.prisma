@@ -42,3 +42,41 @@ model MessageTemplate {
   @@index([channel, key, locale, status])
   @@map("message_templates")
 }
+
+// ---- Task 12.2: email templates staff create (key custom.<slug>) ----
+// CHECKs, the immutability trigger and the active-name index live in migration 0045. A definition holds no customer data:
+// a staff-written name and who receives it. Its wording is ordinary MessageTemplate revisions under the same key. Rows
+// are never deleted and the key is never reused, so old emails and rules keep pointing at the same template.
+
+enum CustomTemplateAudience {
+  customer
+  staff
+}
+
+enum CustomTemplateStatus {
+  active
+  archived
+}
+
+model CustomTemplateDefinition {
+  id         String                 @id @default(uuid(7)) @db.Uuid
+  /// @nopii custom.<slug>, derived by the server from the first name; never changes, never reused
+  key        String                 @unique
+  /// @nopii staff-written name shown in the panel
+  label      String
+  /// @nopii who receives it (the customer, or the automation's owner); decides the variable list; never changes
+  audience   CustomTemplateAudience
+  /// @nopii active or archived
+  status     CustomTemplateStatus   @default(active)
+  /// @nopii optimistic lock for the admin panel
+  version    Int                    @default(0)
+  /// @nopii timestamp
+  archivedAt DateTime?              @db.Timestamptz(3)
+  /// @nopii timestamp
+  createdAt  DateTime               @default(now()) @db.Timestamptz(3)
+  /// @nopii timestamp
+  updatedAt  DateTime               @updatedAt @db.Timestamptz(3)
+
+  @@index([status])
+  @@map("custom_template_definitions")
+}

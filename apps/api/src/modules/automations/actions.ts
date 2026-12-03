@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  AUTOMATION_EMAIL_TEMPLATES, CUSTOMER_NOTICE_WINDOW_MS, MARKETING_WORDING_KEY, MAX_CUSTOMER_NOTICES_PER_WINDOW, automationTemplateKey, isCustomerTemplate,
+  AUTOMATION_EMAIL_TEMPLATES, CUSTOMER_NOTICE_WINDOW_MS, MARKETING_WORDING_KEY, MAX_CUSTOMER_NOTICES_PER_WINDOW, automationTemplateKey, isBuiltInAutomationTemplate,
+  isCustomerTemplate,
 } from '@mt/shared';
 import type { AutomationAction, AutomationActionType, AutomationEntityType, AutomationStep } from '@mt/shared';
 import type { Prisma } from '../../generated/prisma/client';
@@ -12,7 +13,7 @@ import { TasksService } from '../../platform/common/tasks/tasks.service';
 import { COMMON_PERMISSIONS_KEYS } from '../../platform/common/permissions';
 import type { AppConfig } from '../../platform/config/config';
 import { emailHash } from '../../platform/crypto/hmac';
-import { APP_CONFIG } from '../../platform/database/prisma.service';
+import { APP_CONFIG, PrismaService } from '../../platform/database/prisma.service';
 import { EntityRegistry } from '../../platform/entities/entity-registry';
 import { AppError } from '../../platform/errors/safe-error';
 import { assertIdentifiersOnly } from '../../platform/guards/no-personal-data';
@@ -20,12 +21,15 @@ import { unprocessable } from '../../platform/http/api-error';
 import { AUTOMATION_RULE_FIRED, buildOutboundBody } from '../../platform/integrations/webhook-catalogue';
 import { WebhookDeliveryService } from '../../platform/integrations/webhook-delivery.service';
 import { MailService } from '../../platform/mail/mail.service';
-import { TemplatesService } from '../templates';
+import { CustomTemplatesService, TemplatesService } from '../templates';
+import type { CustomAudience } from '../templates';
 import type { LoadedEntity } from './facts';
 import { AUTOMATIONS_PERMISSIONS, ENTITY_READ_PERMISSION } from './manifest';
 
 type Tx = Prisma.TransactionClient;
 type Scope = AutomationEntityType | 'schedule';
+/** Who a send_email action emails, by its template value (task 12.2: custom templates store it in the database). */
+export type Audiences = ReadonlyMap<string, CustomAudience>;
 export type StepResult = Pick<AutomationStep, 'status' | 'code' | 'entityType' | 'entityId'>;
 
 /** What an action knows while it runs: the rule, the run, the record (if any) and whether this is only a test. */
@@ -56,7 +60,7 @@ export interface ActionDef<T extends AutomationAction = AutomationAction> {
   /** Every permission this action can ever ask of the rule's owner. */
   declaredPermissions: readonly string[];
   allowedOn: readonly Scope[];
-  permissions(action: T, scope: Scope): string[];
+  permissions(action: T, scope: Scope, audiences: Audiences): string[];
   validate(action: T, ctx: ActionSaveContext): Promise<void>;
   run(action: T, ctx: ActionRunContext): Promise<StepResult>;
 }
@@ -97,9 +101,9 @@ export class ActionRegistry {
   }
 
   /** The permissions an action asks for here, checked against what it declared. */
-  permissionsOf(action: AutomationAction, scope: Scope): string[] {
+  permissionsOf(action: AutomationAction, scope: Scope, audiences: Audiences): string[] {
     const def = this.get(action.type);
-    const keys = def.permissions(action as never, scope);
+    const keys = def.permissions(action as never, scope, audiences);
     if (keys.some((k) => !def.declaredPermissions.includes(k) || isForbiddenActionPermission(k))) {
       throw new AppError('automation_action_forbidden', `Action ${def.type} asked for a permission it did not declare`);
     }
@@ -111,8 +115,14 @@ const done = (entityType?: string, entityId?: string): StepResult => ({ status: 
 const simulated = (): StepResult => ({ status: 'simulated' });
 const skipped = (code: NonNullable<StepResult['code']>): StepResult => ({ status: 'skipped', code });
 
-/** The template keys of the customer notices: the per-customer cap counts these, whatever rule queued them. */
+/**
+ * The template keys of the built-in customer notices. The per-customer cap counts these and every custom template whose
+ * audience is the customer (task 12.2, read from the database in the same statement), whatever rule queued them.
+ */
 export const CUSTOMER_NOTICE_KEYS: readonly string[] = AUTOMATION_EMAIL_TEMPLATES.filter(isCustomerTemplate).map(automationTemplateKey);
+
+/** The audience of a template value from the resolved map: an unknown one counts as the customer (the stricter case). */
+export const audienceIn = (audiences: Audiences, template: string): CustomAudience => audiences.get(template) ?? 'customer';
 
 /** The record's reference and its customer, for the records that have one (bookings and quotes). */
 function customerOf(entity: LoadedEntity | null) {
@@ -132,6 +142,7 @@ export class AutomationActions {
     @Inject(EntityRegistry) private readonly entities: EntityRegistry,
     @Inject(MailService) private readonly mail: MailService,
     @Inject(TemplatesService) private readonly templates: TemplatesService,
+    @Inject(CustomTemplatesService) private readonly custom: CustomTemplatesService,
     @Inject(WebhookDeliveryService) private readonly webhooks: WebhookDeliveryService,
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -213,9 +224,18 @@ export class AutomationActions {
     const sendEmail: ActionDef<A<'send_email'>> = {
       type: 'send_email', movesMoney: false, changesPermissions: false, allowedOn: all,
       declaredPermissions: ['bookings.customer.read', ...Object.values(ENTITY_READ_PERMISSION)],
-      permissions: (a, scope) => (isCustomerTemplate(a.template) ? ['bookings.customer.read'] : scope === 'schedule' ? [] : [ENTITY_READ_PERMISSION[scope]]),
+      permissions: (a, scope, audiences) => (audienceIn(audiences, a.template) === 'customer' ? ['bookings.customer.read'] : scope === 'schedule' ? [] : [ENTITY_READ_PERMISSION[scope]]),
       validate: async (a, { tx, scope, enabling }) => {
-        if (isCustomerTemplate(a.template) && scope !== 'Booking' && scope !== 'Quote') throw unprocessable('automation_action_not_allowed', 'Customer emails need a booking or quote trigger');
+        // Task 12.2: a custom template must exist and be in use. Read FOR SHARE: an archive running at the same time
+        // either waits and then counts this rule (if it is being switched on), or commits first and is seen here.
+        let audience: CustomAudience;
+        if (isBuiltInAutomationTemplate(a.template)) audience = isCustomerTemplate(a.template) ? 'customer' : 'staff';
+        else {
+          const row = await this.custom.resolve(tx, a.template, { lock: true });
+          if (!row || row.status !== 'active') throw unprocessable('automation_template_unknown', 'That email template does not exist or is archived');
+          audience = row.audience;
+        }
+        if (audience === 'customer' && scope !== 'Booking' && scope !== 'Quote') throw unprocessable('automation_action_not_allowed', 'Customer emails need a booking or quote trigger');
         if (enabling && !(await this.templates.activeWording(tx, 'email', automationTemplateKey(a.template), 'en-AU'))) {
           throw unprocessable('automation_template_not_in_use', 'Put the email template into use before switching this automation on');
         }
@@ -223,7 +243,15 @@ export class AutomationActions {
       run: async (a, ctx) => {
         const key = automationTemplateKey(a.template);
         const dedupeKey = `automation:${ctx.run.id}:${ctx.index}`;
-        if (isCustomerTemplate(a.template)) {
+        // Task 12.2: a custom template archived (or gone) since the rule was saved is skipped, never sent.
+        let audience: CustomAudience;
+        if (isBuiltInAutomationTemplate(a.template)) audience = isCustomerTemplate(a.template) ? 'customer' : 'staff';
+        else {
+          const row = await this.custom.resolve(ctx.tx, a.template);
+          if (!row || row.status !== 'active') return skipped('template_unavailable');
+          audience = row.audience;
+        }
+        if (audience === 'customer') {
           const customer = customerOf(ctx.entity);
           if (!customer || customer.unavailable) return skipped('recipient_unavailable');
           // Task 7.fix-2. The wording is staff text, so a notice counts as a service message only when the rule was
@@ -241,10 +269,9 @@ export class AutomationActions {
           // could email the same customer until this run commits, so the count holds under concurrency. Lock order is
           // always the rule's lock, then the customer's (a rule sends one customer email at most): no deadlock cycle.
           if (!ctx.testMode) await ctx.tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`automation_customer:${customer.id}`}))`;
-          const recent = await ctx.tx.outboundEmail.count({
-            where: { customerId: customer.id, templateKey: { in: [...CUSTOMER_NOTICE_KEYS] }, createdAt: { gt: new Date(ctx.now.getTime() - CUSTOMER_NOTICE_WINDOW_MS) } },
-          });
-          if (recent >= MAX_CUSTOMER_NOTICES_PER_WINDOW) return skipped('customer_rate_limited');
+          if ((await this.customerNoticesSince(ctx.tx, customer.id, new Date(ctx.now.getTime() - CUSTOMER_NOTICE_WINDOW_MS))) >= MAX_CUSTOMER_NOTICES_PER_WINDOW) {
+            return skipped('customer_rate_limited');
+          }
           if (ctx.testMode) return simulated();
           const r = await this.mail.enqueue({
             to: customer.email, templateKey: key, templateVersion: 1, locale: customer.preferredLocale, dedupeKey, category: service ? 'transactional' : 'marketing',
@@ -290,6 +317,26 @@ export class AutomationActions {
     };
 
     return [createTask, tagAction('add'), tagAction('remove'), closeTasks, sendEmail, callWebhook] as unknown as Array<ActionDef<never>>;
+  }
+
+  /** Automation notices queued for a customer since a time: the built-in ones and every customer custom template (task 12.2). */
+  async customerNoticesSince(tx: Tx, customerId: string, since: Date): Promise<number> {
+    const [row] = await tx.$queryRaw<Array<{ n: bigint }>>`
+      SELECT count(*) AS n FROM outbound_emails
+      WHERE "customerId" = ${customerId}::uuid AND "createdAt" > ${since}::timestamptz
+        AND ("templateKey" = ANY(${[...CUSTOMER_NOTICE_KEYS]}::text[])
+          OR "templateKey" IN (SELECT key FROM custom_template_definitions WHERE audience = 'customer'))`;
+    return Number(row?.n ?? 0);
+  }
+
+  /**
+   * Who each send_email action of these emails (task 12.2): built-in notices by name, custom templates from the
+   * database. A custom key that does not exist resolves to the customer, the stricter case; its step is then skipped.
+   */
+  async audiences(db: Tx | PrismaService, actions: readonly AutomationAction[]): Promise<Map<string, CustomAudience>> {
+    const values = [...new Set(actions.flatMap((a) => (a?.type === 'send_email' && typeof a.template === 'string' ? [a.template] : [])))];
+    const custom = await this.custom.audiences(db, values.filter((v) => !isBuiltInAutomationTemplate(v)));
+    return new Map(values.map((v) => [v, isBuiltInAutomationTemplate(v) ? (isCustomerTemplate(v) ? 'customer' : 'staff') : (custom.get(v)?.audience ?? 'customer')]));
   }
 
   /**

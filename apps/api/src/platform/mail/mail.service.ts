@@ -120,7 +120,7 @@ export class MailService {
         const rendered = await template.render({
           tx, unsubscribeToken: token,
           email: {
-            id: email.id, to: email.to, locale: email.locale, customerId: email.customerId, relatedEntityType: email.relatedEntityType, relatedEntityId: email.relatedEntityId,
+            templateKey: email.templateKey, id: email.id, to: email.to, locale: email.locale, customerId: email.customerId, relatedEntityType: email.relatedEntityType, relatedEntityId: email.relatedEntityId,
             category: email.category, queuedAt: email.createdAt,
           },
         });
@@ -133,7 +133,7 @@ export class MailService {
           where: { id: email.id },
           data: {
             status: 'sent', sentAt: new Date(), providerMessageId, attempts: { increment: 1 }, error: null,
-            subject: rendered.subject, bodySha256: sha256Hex(`${rendered.text}\n${rendered.html ?? ''}`),
+            subject: rendered.subject, bodySha256: sha256Hex(`${rendered.text}\n${rendered.html ?? ''}`), templateRevision: rendered.revision ?? null,
           },
         });
         return 'sent';
