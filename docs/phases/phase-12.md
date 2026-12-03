@@ -14,6 +14,7 @@
 | 12.3 | Condiciones (`terms`), privacidad y quejas: borradores completos en inglés australiano, marcados como pendientes de revisión legal. | #106 | Alto | Hecha |
 | 12.4 | Arreglo de una prueba dependiente de la fecha (`travellers.test.ts`), añadido durante la fase. | #108 | Bajo | Hecha |
 | 12.5 | Datos de Oscar en los borradores legales: correo y teléfono de contacto, fecha de efecto inyectada, reembolso lo hace Tabiso Run (2026-12-03). | | Bajo | En curso |
+| 12.6 | Privacy: proveedores de servicio descritos por categoría (alojamiento, correo, pagos, copias, contabilidad), sin nombres ni países; APP 8 y lista actual bajo petición (decisión de Oscar, 2026-12-04). | | Bajo | En curso |
 | 12.close | Cierre de fase 12 y registro de las decisiones de Oscar. | | Bajo | En curso |
 
 **Modelo:** 12.1, 12.2 y 12.3 son de riesgo alto (permisos, ruta caliente del proxy y SEO; correo al cliente y garantías del envío; texto legal y de cobro): Opus con esfuerzo alto, plan en `docs/plans/12.N-*.md` revisado por un subagente Opus independiente antes del código, y revisor Opus independiente antes de fusionar. Ninguna es «arquitectura» (ver el aviso de 12.1). 12.0 y 12.close, Sonnet medio.
@@ -71,6 +72,6 @@
 ## Revisión de Oscar
 
 1. **Textos legales (12.3):** leerlos enteros; confirmarlos con tu padre (contable) o un abogado, en especial las exclusiones y el «no se devuelve nada» frente a la Australian Consumer Law, la lista de encargados del tratamiento y la retención, y la política de reembolso frente a las políticas de cancelación cargadas en cada paquete. Después, publicar `terms` en el panel (sin ella no se cobra), y solo cuando alguien con permiso los dé por revisados, quitar el aviso.
-2. **Encargados del tratamiento por decidir:** proveedor de correo, alojamiento (Sídney), pasarelas y destino de copias; la política de privacidad debe nombrar los reales.
+2. **Encargados del tratamiento (resuelto en 12.6):** la política los describe por categoría, sin nombres ni países; si quieres nombrarlos, hay que cambiar el texto. Tienes que poder dar la lista actual (proveedores y países) a quien la pida.
 3. **Interruptor de `es-ES` (12.1):** probarlo en un entorno de pruebas con la revisión nativa hecha; encenderlo requiere step-up.
 4. **Plantillas propias (12.2):** leer cada plantilla nueva antes de ponerla en uso; el envío de prueba llega solo a tu correo.

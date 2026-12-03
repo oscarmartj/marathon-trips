@@ -48,15 +48,15 @@ export function privacyDraft(b: BusinessDetails, effectiveDate: string): LegalDr
     '5.1 Race organisers: the details they need for your entry, such as each runner’s name, date of birth, emergency contact, expected finish time, race distance and country.',
     '5.2 The suppliers of your booking, such as hotels and transport companies: the details they need to provide their service, such as travellers’ names.',
     '5.3 Payment providers: when you pay by card, your name, email address, phone number and IP address, with the amount, so that the provider can process the payment, check it for fraud and run its security checks.',
-    `5.4 Service providers that process information for us: the companies that host our website and database, send our emails, process payments and store our encrypted backups. ${toConfirm(MARKERS.processors)}`,
+    '5.4 Service providers that process information for us. There are many of them and they can change, so we describe them by type rather than by name: hosting and database providers that run our website and store our records; email delivery providers that send our messages; payment processing providers (see 5.3); providers of encrypted backups; and accounting and bookkeeping providers (see 5.5). They receive only what they need to do that work for us.',
     '5.5 Our accountant, for our financial records.',
     '5.6 Government agencies, courts or others, when the law requires or allows it.',
     '5.7 We do not sell your personal information.',
 
     '6. Sending information outside Australia',
     '6.1 Race organisers and suppliers are usually in the country where the race or the service takes place. When you book a trip abroad, the details listed in section 5 go to organisers and suppliers in that country, which can be any country where you book a trip.',
-    `6.2 Some of our service providers may store or process information outside Australia. ${toConfirm(MARKERS.processors)}`,
-    '6.3 We take reasonable steps so that recipients outside Australia handle your information properly, but they may not be bound by Australian privacy law, and the law of their country may give you different rights.',
+    '6.2 Some of our service providers, and the race organisers and suppliers who fulfil your booking, may store or process information outside Australia, in countries that can change over time. You can ask us at any time, free of charge, for the current list of our service providers and the countries where they handle information. ' + contactSentence(b),
+    '6.3 Where we use service providers outside Australia, we take reasonable steps under Australian Privacy Principle 8 of the Privacy Act 1988 (Cth) so that they handle your information in a way that is consistent with the Australian Privacy Principles. Race organisers and suppliers abroad are different: we cannot control them, and they may not be bound by Australian privacy law, and the law of their country may give you different rights.',
 
     '7. Marketing',
     '7.1 We send marketing emails only if you agree to receive them, separately from your booking.',
