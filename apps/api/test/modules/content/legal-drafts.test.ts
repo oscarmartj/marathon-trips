@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SYSTEM_ACTOR } from '../../../src/platform/audit/audit.service';
 import { ApiError } from '../../../src/platform/http/api-error';
 import { ContentService } from '../../../src/modules/content/content.service';
-import { type LegalDraft, createLegalDrafts, legalDrafts } from '../../../src/modules/content/legal-drafts';
+import { type LegalDraft, createLegalDrafts, formatEffectiveDate, legalDrafts } from '../../../src/modules/content/legal-drafts';
 import { LEGAL_DRAFT_REASON } from '../../../src/modules/content/legal-drafts/create-drafts';
 import { TermsService } from '../../../src/modules/payments/core/terms.service';
 import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
@@ -37,7 +37,7 @@ afterAll(async () => {
 
 const content = () => t.app.get(ContentService);
 /** The real texts under unique addresses, so no other test's pages are touched. */
-const uniqueDrafts = (): LegalDraft[] => legalDrafts().map((d) => ({ ...d, slug: slug(`legal-${d.slug}`) as LegalDraft['slug'] }));
+const uniqueDrafts = (): LegalDraft[] => legalDrafts('3 December 2026').map((d) => ({ ...d, slug: slug(`legal-${d.slug}`) as LegalDraft['slug'] }));
 const rowsOf = (slugs: string[]) => t.prisma.contentPage.findMany({ where: { locale: 'en-AU', slug: { in: slugs } }, orderBy: { slug: 'asc' } });
 const auditCount = (ids: string[]) => t.prisma.auditLog.count({ where: { action: 'content.page.created', entityId: { in: ids } } });
 
@@ -137,7 +137,7 @@ describe('pnpm api:cli content:legal-drafts', () => {
     const rows = await rowsOf([...REAL]);
     expect(rows).toHaveLength(3);
     for (const r of rows) expect(r).toMatchObject({ status: 'draft', kind: 'legal', legalReviewPending: true });
-    const drafted = legalDrafts().find((d) => d.slug === 'terms')!;
+    const drafted = legalDrafts(formatEffectiveDate(new Date())).find((d) => d.slug === 'terms')!;
     expect(rows.find((r) => r.slug === 'terms')).toMatchObject({ title: drafted.title, intro: drafted.intro, body: drafted.body });
 
     const again: string[] = [];

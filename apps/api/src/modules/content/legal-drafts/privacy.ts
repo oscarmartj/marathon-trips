@@ -5,10 +5,10 @@ import { type LegalDraft, MARKERS, contactSentence, identitySentence, joinParagr
  * Draft privacy policy (task 12.3, plan section 5.2), ordered by the Australian Privacy Principles. It describes what the
  * system really holds and who really receives it (plan section 6); providers not chosen yet are markers, never names.
  */
-export function privacyDraft(b: BusinessDetails): LegalDraft {
+export function privacyDraft(b: BusinessDetails, effectiveDate: string): LegalDraft {
   const n = b.tradingName;
   const body = joinParagraphs([
-    `This policy takes effect on ${toConfirm(MARKERS.effectiveDate)}. ${toConfirm(MARKERS.draftNotice)}`,
+    `This policy takes effect on ${effectiveDate}. ${toConfirm(MARKERS.draftNotice)}`,
 
     '1. Who we are and what this policy covers',
     identitySentence(b),

@@ -6,10 +6,10 @@ import { type LegalDraft, MARKERS, contactSentence, identitySentence, joinParagr
  * insurance, refunds only with insurance and an injury within cover), bounded by the law and by clause 15. No amounts,
  * percentages or due dates: those come from the payment plan the API shows in each booking.
  */
-export function termsDraft(b: BusinessDetails): LegalDraft {
+export function termsDraft(b: BusinessDetails, effectiveDate: string): LegalDraft {
   const n = b.tradingName;
   const body = joinParagraphs([
-    `These terms take effect on ${toConfirm(MARKERS.effectiveDate)}. ${toConfirm(MARKERS.draftNotice)}`,
+    `These terms take effect on ${effectiveDate}. ${toConfirm(MARKERS.draftNotice)}`,
 
     '1. Who we are',
     identitySentence(b),

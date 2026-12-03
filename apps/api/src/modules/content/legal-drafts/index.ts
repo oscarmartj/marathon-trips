@@ -5,8 +5,8 @@ import type { LegalDraft } from './support';
 import { termsDraft } from './terms';
 
 export { complaintsDraft, privacyDraft, termsDraft };
-export { MARKERS, pendingMarkers, toConfirm, type LegalDraft } from './support';
+export { MARKERS, formatEffectiveDate, pendingMarkers, toConfirm, type LegalDraft } from './support';
 export { LegalDraftError, createLegalDrafts, type LegalDraftOutcome } from './create-drafts';
 
-/** The three legal drafts (task 12.3), built from the single set of business details. */
-export const legalDrafts = (): LegalDraft[] => [termsDraft(business), privacyDraft(business), complaintsDraft(business)];
+/** The three legal drafts (tasks 12.3 and 12.5), built from the single set of business details and the date they take effect. */
+export const legalDrafts = (effectiveDate: string): LegalDraft[] => [termsDraft(business, effectiveDate), privacyDraft(business, effectiveDate), complaintsDraft(business, effectiveDate)];

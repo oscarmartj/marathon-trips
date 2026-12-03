@@ -8,12 +8,12 @@ import { type LegalDraft, MARKERS, contactSentence, identitySentence, joinParagr
  */
 export const COMPLAINT_TEXT_DAYS = { acknowledge: 2, resolve: 30 } as const;
 
-export function complaintsDraft(b: BusinessDetails): LegalDraft {
+export function complaintsDraft(b: BusinessDetails, effectiveDate: string): LegalDraft {
   const n = b.tradingName;
   const ack = COMPLAINT_TEXT_DAYS.acknowledge;
   const resolve = COMPLAINT_TEXT_DAYS.resolve;
   const body = joinParagraphs([
-    `This policy takes effect on ${toConfirm(MARKERS.effectiveDate)}. ${toConfirm(MARKERS.draftNotice)}`,
+    `This policy takes effect on ${effectiveDate}. ${toConfirm(MARKERS.draftNotice)}`,
 
     '1. Our commitment',
     identitySentence(b),

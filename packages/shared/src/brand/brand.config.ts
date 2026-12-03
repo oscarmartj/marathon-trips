@@ -121,6 +121,8 @@ export interface BusinessDetails {
   tradingName: string;
   address: { street: string; suburb: string; state: string; postcode: string; country: string };
   contactEmail: string | null;
+  /** Contact phone number in international format, such as "+61 4XX XXX XXX". */
+  contactPhone: string | null;
 }
 
 export const business: BusinessDetails = {
@@ -129,12 +131,19 @@ export const business: BusinessDetails = {
   abn: '12 614 022 636',
   tradingName: brand.name,
   address: { street: '403/7 Hope St', suburb: 'South Brisbane', state: 'QLD', postcode: '4101', country: 'Australia' },
-  contactEmail: null,
+  contactEmail: 'hello@tabisorun.com',
+  contactPhone: '+61 451 186 841',
 };
 
 /** The postal address on one line. */
 export const businessAddress = (b: BusinessDetails = business): string =>
   `${b.address.street}, ${b.address.suburb} ${b.address.state} ${b.address.postcode}, ${b.address.country}`;
+
+/** True when a phone number is in the international format with spaces, such as "+61 451 186 841" (country code, then 8 to 10 digits in groups). */
+export const isValidPhone = (phone: string): boolean => /^\+\d{1,3}( \d{1,4}){2,4}$/.test(phone);
+
+/** True when an email address has a plain local part, one "@" and a dotted domain (no spaces). */
+export const isValidContactEmail = (email: string): boolean => /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(email);
 
 /** True when an ABN passes the Australian Business Register check digit rule (weights, modulus 89). */
 export function isValidAbn(abn: string): boolean {
