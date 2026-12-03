@@ -5,10 +5,10 @@ import { type LegalDraft, MARKERS, contactSentence, identitySentence, joinParagr
  * Draft privacy policy (task 12.3, plan section 5.2), ordered by the Australian Privacy Principles. It describes what the
  * system really holds and who really receives it (plan section 6); providers not chosen yet are markers, never names.
  */
-export function privacyDraft(b: BusinessDetails): LegalDraft {
+export function privacyDraft(b: BusinessDetails, effectiveDate: string): LegalDraft {
   const n = b.tradingName;
   const body = joinParagraphs([
-    `This policy takes effect on ${toConfirm(MARKERS.effectiveDate)}. ${toConfirm(MARKERS.draftNotice)}`,
+    `This policy takes effect on ${effectiveDate}. ${toConfirm(MARKERS.draftNotice)}`,
 
     '1. Who we are and what this policy covers',
     identitySentence(b),
@@ -81,7 +81,7 @@ export function privacyDraft(b: BusinessDetails): LegalDraft {
     '11. Access and correction',
     '11.1 You can download a copy of your personal information from the privacy page of your account.',
     '11.2 You can correct traveller details in your booking until the date shown there. For anything else, contact us and we will correct it.',
-    `11.3 You can also ask us for access to, or correction of, any personal information we hold about you. It is free. We reply within 30 days ${toConfirm(MARKERS.responseTimes)}. If we refuse, we tell you why in writing and how to complain.`,
+    `11.3 You can also ask us for access to, or correction of, any personal information we hold about you. It is free. We reply within 30 days. If we refuse, we tell you why in writing and how to complain.`,
 
     '12. Data breaches',
     '12.1 If we suspect a data breach, we act quickly to contain it and assess it. Where the Notifiable Data Breaches scheme requires it, we notify you and the Office of the Australian Information Commissioner.',
@@ -90,7 +90,7 @@ export function privacyDraft(b: BusinessDetails): LegalDraft {
     '13.1 We do not make decisions that significantly affect you using only automated processing of your personal information. Some steps are automatic, such as showing the payment methods available in your country.',
 
     '14. Questions and complaints',
-    `14.1 If you have a question or a complaint about how we handle your personal information, contact us first. ${contactSentence(b)} We reply within 30 days ${toConfirm(MARKERS.responseTimes)}.`,
+    `14.1 If you have a question or a complaint about how we handle your personal information, contact us first. ${contactSentence(b)} We reply within 30 days.`,
     '14.2 If you are not satisfied with our reply, you can complain to the Office of the Australian Information Commissioner (OAIC): www.oaic.gov.au.',
     '14.3 Our complaints policy, on the complaints page of our website, explains how we handle complaints.',
 

@@ -13,6 +13,7 @@
 | 12.2 | Plantillas de correo propias (clave `custom.*`) elegibles por las reglas de automatización, y envío de prueba solo al propio personal. | #109 | Alto | Hecha |
 | 12.3 | Condiciones (`terms`), privacidad y quejas: borradores completos en inglés australiano, marcados como pendientes de revisión legal. | #106 | Alto | Hecha |
 | 12.4 | Arreglo de una prueba dependiente de la fecha (`travellers.test.ts`), añadido durante la fase. | #108 | Bajo | Hecha |
+| 12.5 | Datos de Oscar en los borradores legales: correo y teléfono de contacto, fecha de efecto inyectada, reembolso lo hace Tabiso Run (2026-12-03). | | Bajo | En curso |
 | 12.close | Cierre de fase 12 y registro de las decisiones de Oscar. | | Bajo | En curso |
 
 **Modelo:** 12.1, 12.2 y 12.3 son de riesgo alto (permisos, ruta caliente del proxy y SEO; correo al cliente y garantías del envío; texto legal y de cobro): Opus con esfuerzo alto, plan en `docs/plans/12.N-*.md` revisado por un subagente Opus independiente antes del código, y revisor Opus independiente antes de fusionar. Ninguna es «arquitectura» (ver el aviso de 12.1). 12.0 y 12.close, Sonnet medio.

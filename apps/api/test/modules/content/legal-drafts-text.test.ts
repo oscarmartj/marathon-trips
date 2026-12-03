@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { brand, business, createPageSchema, isValidAbn } from '@mt/shared';
+import { brand, business, createPageSchema, isValidAbn, isValidContactEmail, isValidPhone } from '@mt/shared';
 import { COMPLAINT_SETTINGS } from '../../../src/modules/complaints/settings';
 import { COMPLAINT_TEXT_DAYS } from '../../../src/modules/content/legal-drafts/complaints';
 import { paragraphs } from '../../../src/modules/content/support';
-import { MARKERS, complaintsDraft, legalDrafts, pendingMarkers, privacyDraft, termsDraft } from '../../../src/modules/content/legal-drafts';
+import { MARKERS, complaintsDraft, formatEffectiveDate, legalDrafts, pendingMarkers, privacyDraft, termsDraft } from '../../../src/modules/content/legal-drafts';
 
 // Task 12.3, criterion (f): the drafts' own rules (plan docs/plans/12.3-legal-pages.md, section 7). No database.
 
-const drafts = legalDrafts();
-const terms = termsDraft(business);
-const privacy = privacyDraft(business);
-const complaints = complaintsDraft(business);
+// Task 12.5: the effective date is a parameter (the texts never read the clock), so these tests use a fixed one.
+const EFFECTIVE = '3 December 2026';
+const drafts = legalDrafts(EFFECTIVE);
+const terms = termsDraft(business, EFFECTIVE);
+const privacy = privacyDraft(business, EFFECTIVE);
+const complaints = complaintsDraft(business, EFFECTIVE);
 const all = (d: { title: string; intro: string; body: string; seoTitle: string; seoDescription: string }) => [d.title, d.intro, d.body, d.seoTitle, d.seoDescription].join('\n\n');
 
 describe('content manager rules', () => {
@@ -62,7 +64,9 @@ describe('forbidden phrases', () => {
 
 describe('terms', () => {
   it('fixes no amount, percentage or date: it refers to the payment plan shown in the booking', () => {
-    const text = all(terms);
+    // The only date in the text is the one the document takes effect, which is not a payment date.
+    const text = all(terms).replace(`These terms take effect on ${EFFECTIVE}.`, '');
+    expect(text).not.toContain(EFFECTIVE);
     expect(text).not.toMatch(/\$|\bA\$|\bAUD\b|%|per ?cent/i);
     expect(text).not.toMatch(/\b\d+\s*(calendar\s+|business\s+)?(days?|weeks?|months?)\b/i);
     expect(text).not.toMatch(/\b(19|20)\d\d\b/);
@@ -188,11 +192,20 @@ describe('business details', () => {
 });
 
 describe('markers for what is still to confirm', () => {
+  // Task 12.5: the contact details, the effective date and the refund wording are settled; the rest stays pending.
   it('each draft leaves exactly the expected gaps, never an invented value', () => {
-    const contact = business.contactEmail ? [] : [MARKERS.contact];
-    expect(pendingMarkers(terms.body)).toEqual([MARKERS.effectiveDate, MARKERS.draftNotice, ...contact]);
-    expect(pendingMarkers(privacy.body)).toEqual([MARKERS.effectiveDate, MARKERS.draftNotice, ...contact, MARKERS.customFields, MARKERS.processors, MARKERS.retention, MARKERS.responseTimes]);
-    expect(pendingMarkers(complaints.body)).toEqual([MARKERS.effectiveDate, MARKERS.draftNotice, ...contact, MARKERS.responseTimes]);
+    expect(pendingMarkers(terms.body)).toEqual([MARKERS.draftNotice]);
+    expect(pendingMarkers(privacy.body)).toEqual([MARKERS.draftNotice, MARKERS.customFields, MARKERS.processors, MARKERS.retention]);
+    expect(pendingMarkers(complaints.body)).toEqual([MARKERS.draftNotice]);
+  });
+
+  it('no settled marker remains: contact and effective date are filled in', () => {
+    for (const d of drafts) {
+      const text = all(d);
+      expect(text, d.slug).not.toContain(MARKERS.contact);
+      expect(text, d.slug).not.toMatch(/\[TO CONFIRM: [^\]]*(contact|date this document)/i);
+      expect(text, d.slug).not.toContain('(set it when you publish)');
+    }
   });
 
   it('says it is a draft only inside a marker, so the command reports it and it cannot be missed', () => {
@@ -203,17 +216,56 @@ describe('markers for what is still to confirm', () => {
     }
   });
 
-  it('every response time is marked to be confirmed', () => {
-    for (const d of [privacy, complaints]) {
-      for (const p of paragraphs(d.body).filter((x) => /\bwithin \d+ (calendar )?days\b/.test(x))) expect(p).toContain(`[TO CONFIRM: ${MARKERS.responseTimes}]`);
-    }
+  it('response times carry no marker: privacy keeps "within 30 days" and complaints state our own commitments', () => {
+    for (const d of drafts) expect(all(d), d.slug).not.toMatch(/response times/i);
+    expect(privacy.body).toContain('We reply within 30 days.');
+    expect(paragraphs(privacy.body).filter((x) => /within 30 days/.test(x))).toHaveLength(2);
+    expect(complaints.body).toContain('3.2 We aim to acknowledge your complaint within 2 calendar days of receiving it.');
+    expect(complaints.body).toMatch(/3\.4 We aim to give you our written answer within 30 calendar days/);
+  });
+});
+
+describe('contact details', () => {
+  it('are the confirmed email and phone number, in a valid form', () => {
+    expect(business.contactEmail).toBe('hello@tabisorun.com');
+    expect(business.contactPhone).toBe('+61 451 186 841');
+    expect(isValidContactEmail(business.contactEmail!)).toBe(true);
+    expect(isValidPhone(business.contactPhone!)).toBe(true);
   });
 
-  it('an email given in the business details replaces the contact marker', () => {
-    const withEmail = { ...business, contactEmail: 'hello@example.com' };
-    for (const d of [termsDraft(withEmail), privacyDraft(withEmail), complaintsDraft(withEmail)]) {
-      expect(pendingMarkers(d.body)).not.toContain(MARKERS.contact);
-      expect(d.body).toContain('by email at hello@example.com');
+  it('every document says how to reach us by email, phone and post', () => {
+    const sentence = 'by email at hello@tabisorun.com, by phone on +61 451 186 841, or by post at 403/7 Hope St, South Brisbane QLD 4101, Australia';
+    for (const d of drafts) expect(d.body, d.slug).toContain(`You can contact us ${sentence}.`);
+  });
+
+  it('a missing email or phone brings the contact marker back instead of an invented value', () => {
+    for (const b of [{ ...business, contactEmail: null }, { ...business, contactPhone: null }]) {
+      for (const d of [termsDraft(b, EFFECTIVE), privacyDraft(b, EFFECTIVE), complaintsDraft(b, EFFECTIVE)]) expect(pendingMarkers(d.body)).toContain(MARKERS.contact);
     }
+  });
+});
+
+describe('effective date', () => {
+  it('is the injected date, written in each document, and the texts do not read the clock', () => {
+    expect(terms.body).toContain(`These terms take effect on ${EFFECTIVE}.`);
+    expect(privacy.body).toContain(`This policy takes effect on ${EFFECTIVE}.`);
+    expect(complaints.body).toContain(`This policy takes effect on ${EFFECTIVE}.`);
+    const other = termsDraft(business, '10 January 2027');
+    expect(other.body).toContain('These terms take effect on 10 January 2027.');
+    expect(other.body).not.toContain(EFFECTIVE);
+  });
+
+  it('is formatted as a long Australian date in Brisbane time (UTC+10, no daylight saving)', () => {
+    expect(formatEffectiveDate(new Date('2026-12-03T00:00:00+10:00'))).toBe('3 December 2026');
+    expect(formatEffectiveDate(new Date('2026-12-02T14:30:00Z'))).toBe('3 December 2026'); // 00:30 on the 3rd in Brisbane
+    expect(formatEffectiveDate(new Date('2026-12-03T13:59:00Z'))).toBe('3 December 2026'); // 23:59 in Brisbane
+    expect(formatEffectiveDate(new Date('2027-01-01T14:00:00Z'))).toBe('2 January 2027');
+  });
+});
+
+describe('refund by us', () => {
+  it('clause 12 says that we refund, not the insurer', () => {
+    expect(terms.body).toContain('12.2 After you have paid your deposit, if you cancel because of an injury, we refund the money you have paid us if both of these apply');
+    expect(terms.body).not.toMatch(/insurer (will )?(refund|pay|reimburse)|(refund|pay|reimburse)[^.]*\bby (the|your) insur/i);
   });
 });

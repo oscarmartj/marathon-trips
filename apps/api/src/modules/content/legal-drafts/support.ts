@@ -23,19 +23,29 @@ export function pendingMarkers(text: string): string[] {
 }
 
 export const MARKERS = {
+  /** Only printed when the business details lack an email or a phone number. */
   contact: 'contact email address and phone number',
-  effectiveDate: 'date this document takes effect (set it when you publish)',
   processors: 'names and locations of the service providers that host our website, send our emails, process payments and store our backups',
   retention: 'how long financial and booking records must be kept under tax and other laws (ask the accountant)',
   customFields: 'which extra questions we ask in bookings and customer records, and what our staff notes may contain',
   draftNotice: 'draft pending legal review: delete this note once the text has been reviewed and confirmed',
-  responseTimes: 'response times: confirm them, and keep them equal to the complaint deadlines set in the panel',
 } as const;
 
-/** How to reach the business: the address always, the email when Oscar has given one. */
+/**
+ * How to reach the business: email and phone when the business details have them (a missing one prints the contact
+ * marker instead of both), and the postal address always.
+ */
 export function contactSentence(b: BusinessDetails): string {
-  const email = b.contactEmail ? `by email at ${b.contactEmail}` : `by email or phone ${toConfirm(MARKERS.contact)}`;
-  return `You can contact us ${email}, or by post at ${businessAddress(b)}.`;
+  if (!b.contactEmail || !b.contactPhone) return `You can contact us by email or phone ${toConfirm(MARKERS.contact)}, or by post at ${businessAddress(b)}.`;
+  return `You can contact us by email at ${b.contactEmail}, by phone on ${b.contactPhone}, or by post at ${businessAddress(b)}.`;
+}
+
+/**
+ * The date a document takes effect, in the long Australian form, such as "3 December 2026", in Brisbane time. The
+ * drafts never read the clock: the command passes this in, and tests pass a fixed date.
+ */
+export function formatEffectiveDate(now: Date): string {
+  return new Intl.DateTimeFormat('en-AU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Australia/Brisbane' }).format(now);
 }
 
 /** The business identity line every document opens with. */

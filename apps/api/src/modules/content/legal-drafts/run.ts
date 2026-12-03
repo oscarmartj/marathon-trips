@@ -4,7 +4,7 @@ import { loadConfig } from '../../../platform/config/config';
 import { PrismaService } from '../../../platform/database/prisma.service';
 import { ContentService } from '../content.service';
 import { LegalDraftError, createLegalDrafts } from './create-drafts';
-import { legalDrafts } from './index';
+import { formatEffectiveDate, legalDrafts } from './index';
 import type { LegalDraft } from './support';
 
 /**
@@ -13,14 +13,18 @@ import type { LegalDraft } from './support';
  * Task 12.3: creates the booking terms, privacy policy and complaints policy (en-AU) as draft legal pages, pending legal
  * review, without overwriting a page that already exists. Running it again changes nothing. Publishing the pages and
  * clearing the review notice are done by a person in the panel; replace every "[TO CONFIRM: ...]" first, including the
- * one that says the text is a draft (it is printed with the others).
+ * one that says the text is a draft (it is printed with the others). Task 12.5: the effective date in the texts is the
+ * day the command runs (Brisbane time). The command never overwrites, so if the pages are published on another day, the
+ * date must be corrected in the panel.
  */
-export async function runLegalDrafts(print: (line: string) => void = console.log, drafts: readonly LegalDraft[] = legalDrafts()): Promise<number> {
+export async function runLegalDrafts(print: (line: string) => void = console.log, drafts?: readonly LegalDraft[]): Promise<number> {
+  // The one place the clock is read: the drafts take the effective date as a parameter.
+  const toCreate = drafts ?? legalDrafts(formatEffectiveDate(new Date()));
   process.env.JOBS_WORKERS = 'off';
   loadConfig();
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
   try {
-    const outcomes = await createLegalDrafts(app.get(PrismaService), app.get(ContentService), drafts);
+    const outcomes = await createLegalDrafts(app.get(PrismaService), app.get(ContentService), toCreate);
     for (const o of outcomes) {
       if (o.result === 'created') {
         print(`created ${o.slug} (draft, pending legal review)`);
