@@ -17,8 +17,8 @@ export function termsDraft(b: BusinessDetails, effectiveDate: string): LegalDraf
 
     '2. We act as your agent',
     `2.1 ${n} acts as your agent. We arrange race entries, accommodation, transport and other travel services for you, on your behalf, with race organisers and with the suppliers of those services, such as hotels and transport companies.`,
-    '2.2 The contract for each of those services is between you and the race organiser or the supplier, on their terms. Our own service to you is arranging and managing your booking.',
-    '2.3 We give you, or tell you where to find, the terms of the organiser and of each supplier that matter for your booking.',
+    '2.2 The contract for each travel service we arrange, such as a hotel, transport, a tour or a race entry, is between you and the supplier or race organiser of that service. Our own service to you is arranging and managing your booking.',
+    '2.3 The supplier’s or organiser’s own terms apply to you and bind you once your booking is confirmed. We show you those terms, or link to them, when you book, where we have them.',
 
     '3. Organisers’ and suppliers’ terms',
     '3.1 Each race organiser and each supplier has its own rules, for example entry conditions, cut-off times, medical requirements, rules on transferring an entry, and hotel or transport policies. You agree to follow them.',
@@ -28,17 +28,21 @@ export function termsDraft(b: BusinessDetails, effectiveDate: string): LegalDraf
     '4.1 The race organiser decides whether to accept an entry and may set its own conditions, including a minimum age. We arrange your entry, but the decision is the organiser’s and we cannot promise that an entry will be accepted.',
     '4.2 Nothing in these terms means that a race organiser has endorsed us. Any arrangement we have with an organiser is stated on that race’s page on our website, and only when it is shown there.',
     '4.3 If an organiser refuses or withdraws your entry, we tell you promptly and clauses 10 and 15 apply.',
+    '4.4 Your race entry is governed by the organiser’s entry terms. Many organisers refund an entry only in limited cases, or not at all, and many do not allow an entry to be transferred to another person. Organisers may also change an event, for example its date, course or format, or cancel it.',
+    '4.5 What happens to your entry fee if an event changes, is cancelled, or you cannot take part follows the organiser’s entry terms. Where we hold the money paid for your entry, we pass on to you whatever the organiser returns to us for it.',
+    '4.6 Nothing in this clause limits your rights under clause 15.',
 
     '5. How a booking is made',
     '5.1 You send us a booking request. We review it and, if we can arrange it, approve it. Some packages say that they can be booked instantly; for those, your booking is made when you pay.',
     '5.2 Before your first payment you must read and accept these terms and the cancellation policy shown with your booking. We keep a copy of the exact text you accepted and the date and time you accepted it.',
     '5.3 If an approved booking is not paid by the time shown in it, the approval lapses and the booking ends, at no cost to you.',
-    '5.4 The person who makes the booking accepts these terms for every traveller in it, and confirms that they are authorised to do so, that they may give us the other travellers’ personal information, and that they will show them our privacy policy.',
+    '5.4 The person who makes the booking must be 18 or over. They accept these terms for every traveller in it, and confirm that they have authority to do so, that they may give us the other travellers’ personal information, and that they will show them our privacy policy.',
+    '5.5 Before the trip, the person who makes the booking must tell each other traveller about these terms, the terms of the organisers and suppliers, and the information they need for the trip, such as dates, times, meeting points and any requirements we send.',
 
     '6. Prices and payments',
     '6.1 The price of your booking is the one shown in your booking and confirmed by us. Prices are per person and depend on the options you choose, such as the room and how many people share it.',
     '6.2 The amount and due date of each payment, including any deposit and the balance, are set out in the payment plan shown in your booking before you pay, and in your booking in your account afterwards. You must pay each amount by its due date.',
-    '6.3 If a payment is not made by its due date, your booking may be cancelled. The cancellation policy shown with your booking then applies, subject to clause 15.',
+    '6.3 If we do not receive a payment by the due date shown in your payment plan, we will remind you and give you a further period of 5 days from the reminder, which the reminder states. If the payment is still not received when that period ends, we may treat your booking as cancelled by you, and the cancellation policy shown with your booking and clause 12 then apply, subject to clause 15.',
     '6.4 We do not charge a surcharge for any payment method: you pay the same price whichever method you use.',
     '6.5 Card details are entered on the payment provider’s own page or secure fields. They never reach our systems.',
 
@@ -48,12 +52,13 @@ export function termsDraft(b: BusinessDetails, effectiveDate: string): LegalDraf
 
     '8. Age and travellers under 18',
     '8.1 The minimum age to take part in each race is set by its organiser.',
-    '8.2 The person who makes a booking must be 18 or over.',
+    '8.2 The person who makes a booking must be 18 or over, and confirms under clause 5.4 that they have authority to accept these terms for every traveller on the booking.',
     '8.3 If a traveller in the booking is under 18, the person who makes the booking confirms, by accepting these terms, that they are 18 or over and are that traveller’s parent or legal guardian, and that they authorise that traveller to travel and to take part in the race and the other services booked. An organiser may also ask for its own consent form, signed by a parent or guardian.',
 
     '9. Changes you ask for',
     '9.1 If you want to change your booking, ask us. Whether a change is possible depends on the organiser and the suppliers.',
     '9.2 A change can change the price. Any new price, and any difference to pay, is shown in your booking before you confirm the change.',
+    '9.3 If we charge a fee for a change, we show you that fee before you confirm the change. Any charges made by organisers or suppliers for the change are added, and are shown to you in the same way.',
 
     '10. Changes and cancellations by us, organisers or suppliers',
     `10.1 If we cancel your booking, other than because you did not pay or did not meet these terms, we refund everything you have paid ${n}.`,

@@ -15,6 +15,7 @@
 | 12.4 | Arreglo de una prueba dependiente de la fecha (`travellers.test.ts`), añadido durante la fase. | #108 | Bajo | Hecha |
 | 12.5 | Datos de Oscar en los borradores legales: correo y teléfono de contacto, fecha de efecto inyectada, reembolso lo hace Tabiso Run (2026-12-03). | | Bajo | En curso |
 | 12.6 | Privacy: proveedores de servicio descritos por categoría (alojamiento, correo, pagos, copias, contabilidad), sin nombres ni países; APP 8 y lista actual bajo petición (decisión de Oscar, 2026-12-04). | | Bajo | En curso |
+| 12.7 | Condiciones: cláusulas tomadas de la comparación con otros operadores (contrato con cada proveedor, quien reserva y avisa a los viajeros, recordatorio de pago con 5 días, tarifa de cambio, inscripciones) y frase de compartición acotada en privacy (decisiones de Oscar, 2026-12-04). | | Medio | En curso |
 | 12.close | Cierre de fase 12 y registro de las decisiones de Oscar. | | Bajo | En curso |
 
 **Modelo:** 12.1, 12.2 y 12.3 son de riesgo alto (permisos, ruta caliente del proxy y SEO; correo al cliente y garantías del envío; texto legal y de cobro): Opus con esfuerzo alto, plan en `docs/plans/12.N-*.md` revisado por un subagente Opus independiente antes del código, y revisor Opus independiente antes de fusionar. Ninguna es «arquitectura» (ver el aviso de 12.1). 12.0 y 12.close, Sonnet medio.
