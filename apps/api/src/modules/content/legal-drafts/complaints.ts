@@ -3,7 +3,7 @@ import { type LegalDraft, MARKERS, contactSentence, identitySentence, joinParagr
 
 /**
  * Draft complaints policy (task 12.3, plan section 5.3), consistent with the complaints register (task 7.6). The two
- * deadlines are the register's default settings (complaints/settings.ts, not part of that module's public index); a test
+ * deadlines are Oscar's own commitments (no fixed legal deadline applies to consumer complaints) and the register's default settings (complaints/settings.ts, not part of that module's public index); a test
  * keeps them equal. If the settings are changed in the panel, this text must be changed too.
  */
 export const COMPLAINT_TEXT_DAYS = { acknowledge: 2, resolve: 30 } as const;
@@ -27,9 +27,9 @@ export function complaintsDraft(b: BusinessDetails, effectiveDate: string): Lega
 
     '3. What happens next',
     '3.1 We record your complaint and give it a reference.',
-    `3.2 We acknowledge your complaint within ${ack} calendar days of receiving it ${toConfirm(MARKERS.responseTimes)}.`,
+    `3.2 We aim to acknowledge your complaint within ${ack} calendar days of receiving it.`,
     '3.3 We look into it, and we may ask you, the race organiser or a supplier for more information.',
-    `3.4 We aim to give you our written answer within ${resolve} calendar days of receiving your complaint ${toConfirm(MARKERS.responseTimes)}. If we need longer, we tell you why and when you can expect it.`,
+    `3.4 We aim to give you our written answer within ${resolve} calendar days of receiving your complaint. If we need longer, we tell you why and when you can expect it.`,
 
     '4. Our answer',
     '4.1 We tell you in writing what we found and what we will do. A complaint can be upheld, partly upheld or not upheld, or we may be unable to reach a finding when the facts cannot be established. We explain our reasons in each case.',

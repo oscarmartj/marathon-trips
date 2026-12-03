@@ -195,8 +195,8 @@ describe('markers for what is still to confirm', () => {
   // Task 12.5: the contact details, the effective date and the refund wording are settled; the rest stays pending.
   it('each draft leaves exactly the expected gaps, never an invented value', () => {
     expect(pendingMarkers(terms.body)).toEqual([MARKERS.draftNotice]);
-    expect(pendingMarkers(privacy.body)).toEqual([MARKERS.draftNotice, MARKERS.customFields, MARKERS.processors, MARKERS.retention, MARKERS.responseTimes]);
-    expect(pendingMarkers(complaints.body)).toEqual([MARKERS.draftNotice, MARKERS.responseTimes]);
+    expect(pendingMarkers(privacy.body)).toEqual([MARKERS.draftNotice, MARKERS.customFields, MARKERS.processors, MARKERS.retention]);
+    expect(pendingMarkers(complaints.body)).toEqual([MARKERS.draftNotice]);
   });
 
   it('no settled marker remains: contact and effective date are filled in', () => {
@@ -216,10 +216,12 @@ describe('markers for what is still to confirm', () => {
     }
   });
 
-  it('every response time is marked to be confirmed', () => {
-    for (const d of [privacy, complaints]) {
-      for (const p of paragraphs(d.body).filter((x) => /\bwithin \d+ (calendar )?days\b/.test(x))) expect(p).toContain(`[TO CONFIRM: ${MARKERS.responseTimes}]`);
-    }
+  it('response times carry no marker: privacy keeps "within 30 days" and complaints state our own commitments', () => {
+    for (const d of drafts) expect(all(d), d.slug).not.toMatch(/response times/i);
+    expect(privacy.body).toContain('We reply within 30 days.');
+    expect(paragraphs(privacy.body).filter((x) => /within 30 days/.test(x))).toHaveLength(2);
+    expect(complaints.body).toContain('3.2 We aim to acknowledge your complaint within 2 calendar days of receiving it.');
+    expect(complaints.body).toMatch(/3\.4 We aim to give you our written answer within 30 calendar days/);
   });
 });
 

@@ -29,7 +29,6 @@ export const MARKERS = {
   retention: 'how long financial and booking records must be kept under tax and other laws (ask the accountant)',
   customFields: 'which extra questions we ask in bookings and customer records, and what our staff notes may contain',
   draftNotice: 'draft pending legal review: delete this note once the text has been reviewed and confirmed',
-  responseTimes: 'response times: confirm them, and keep them equal to the complaint deadlines set in the panel',
 } as const;
 
 /**
