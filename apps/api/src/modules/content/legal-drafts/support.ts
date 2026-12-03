@@ -25,7 +25,6 @@ export function pendingMarkers(text: string): string[] {
 export const MARKERS = {
   /** Only printed when the business details lack an email or a phone number. */
   contact: 'contact email address and phone number',
-  processors: 'names and locations of the service providers that host our website, send our emails, process payments and store our backups',
   retention: 'how long financial and booking records must be kept under tax and other laws (ask the accountant)',
   customFields: 'which extra questions we ask in bookings and customer records, and what our staff notes may contain',
   draftNotice: 'draft pending legal review: delete this note once the text has been reviewed and confirmed',

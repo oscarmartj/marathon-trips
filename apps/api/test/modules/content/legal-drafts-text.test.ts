@@ -134,6 +134,35 @@ describe('privacy', () => {
 
   it('says that information goes outside Australia', () => expect(privacy.body).toMatch(/outside Australia/));
 
+  // Task 12.6 (Oscar, 2026-12-04): providers are many, so they are described by category, never by name or country.
+  it('describes service providers by category, with no marker for them', () => {
+    const [p54] = paragraphs(privacy.body).filter((x) => x.startsWith('5.4 '));
+    for (const s of ['hosting and database', 'email delivery', 'payment processing', 'encrypted backups', 'accounting and bookkeeping']) expect(p54, s).toContain(s);
+    expect(privacy.body).not.toMatch(/\[TO CONFIRM: [^\]]*(service providers|processors|hosts|locations)/i);
+    expect(pendingMarkers(privacy.body).some((m) => /service providers/i.test(m))).toBe(false);
+  });
+
+  it('does not invent an analytics category: the site uses no analytics cookies', () => {
+    const [p54] = paragraphs(privacy.body).filter((x) => x.startsWith('5.4 '));
+    expect(p54).not.toMatch(/analytics/i);
+    expect(privacy.body).toContain('We do not use analytics or advertising cookies.');
+  });
+
+  it('states the APP 8 steps, the possible overseas storage and the right to ask for the current list', () => {
+    const [p62] = paragraphs(privacy.body).filter((x) => x.startsWith('6.2 '));
+    const [p63] = paragraphs(privacy.body).filter((x) => x.startsWith('6.3 '));
+    expect(p62).toContain('may store or process information outside Australia');
+    expect(p62).toContain('ask us at any time, free of charge, for the current list of our service providers and the countries');
+    expect(p62).toContain(business.contactEmail!);
+    expect(p63).toContain('Australian Privacy Principle 8 of the Privacy Act 1988 (Cth)');
+    expect(p63).toContain('consistent with the Australian Privacy Principles');
+    expect(p63).not.toMatch(/they they/);
+  });
+
+  it('says we do not sell data, without an absolute "shared with no one else" claim', () => {
+    expect(privacy.body).toContain('5.7 We do not sell your personal information.');
+  });
+
   it('follows the APPs: access, correction, marketing, security, retention, the OAIC and data breaches', () => {
     for (const s of ['Australian Privacy Principles', 'Access and correction', 'one-click unsubscribe', 'How we protect it', 'How long we keep it', 'Office of the Australian Information Commissioner', 'Notifiable Data Breaches']) {
       expect(privacy.body).toContain(s);
@@ -195,7 +224,7 @@ describe('markers for what is still to confirm', () => {
   // Task 12.5: the contact details, the effective date and the refund wording are settled; the rest stays pending.
   it('each draft leaves exactly the expected gaps, never an invented value', () => {
     expect(pendingMarkers(terms.body)).toEqual([MARKERS.draftNotice]);
-    expect(pendingMarkers(privacy.body)).toEqual([MARKERS.draftNotice, MARKERS.customFields, MARKERS.processors, MARKERS.retention]);
+    expect(pendingMarkers(privacy.body)).toEqual([MARKERS.draftNotice, MARKERS.customFields, MARKERS.retention]);
     expect(pendingMarkers(complaints.body)).toEqual([MARKERS.draftNotice]);
   });
 
