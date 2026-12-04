@@ -144,6 +144,13 @@ const SESSION_EVENTS: Readonly<Record<string, ProviderPaymentStatus | undefined>
   'checkout.session.expired': 'cancelled',
 };
 const REFUND_EVENTS = new Set(['refund.created', 'refund.updated', 'refund.failed']);
+/** Task 13.1a: the dispute events the adapter reads (task 4.5); both Stripe guides ask for `charge.dispute.*`. */
+export const STRIPE_DISPUTE_EVENTS: readonly string[] = [...DISPUTE_EVENTS];
+/**
+ * Task 13.1a: every event a Stripe webhook endpoint must send for this adapter, disputes included (without them a
+ * chargeback never arrives and a refund could pay out twice). The setup guides are checked against it.
+ */
+export const STRIPE_WEBHOOK_EVENTS: readonly string[] = [...Object.keys(SESSION_EVENTS), ...REFUND_EVENTS, ...DISPUTE_EVENTS];
 
 /** A Stripe event body (already verified) as our NormalisedEvent; null if it cannot be read. Never throws. */
 export function parseStripeEvent(body: unknown): NormalisedEvent | null {

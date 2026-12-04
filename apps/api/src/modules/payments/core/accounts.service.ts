@@ -13,12 +13,16 @@ import { STRIPE_KEY } from '../adapters/stripe/stripe';
 import { conflict, notFound, unprocessable } from '../../../platform/http/api-error';
 import { runTransaction } from '../../../platform/database/transaction';
 import { checkCredentials, creationBlockReason, secretsChangeAcceptable, webhookSecretValid } from './account-rules';
+import { liveLookingFields } from './account-setup';
 import { ProviderGateway, TEST_ADAPTER_ENVS, credentialsAad, webhookSecretAad } from './gateway';
 import type { ConnectionTestCode } from './gateway';
 import { ManualMethodsService } from './manual-methods.service';
 import { ProviderHealthService } from './provider-health.service';
 import { insertDefaultRules } from './routing-admin.service';
 import { WEBHOOK_PATH_PREFIX, webhookPathTokenHash } from './webhooks.service';
+
+/** Adds the live-looking field keys to a 422's details when there are any (task 13.1a). */
+const withLiveLooking = (details: Record<string, unknown>, fields: string[]): Record<string, unknown> => (fields.length > 0 ? { ...details, liveLooking: fields } : details);
 
 /** What the panel and the console may see of an account: never a secret column. */
 export const ACCOUNT_VIEW_SELECT = {
@@ -54,7 +58,11 @@ export class ProviderAccountsService {
     const refuse = async (code: string, status: 409 | 422, details: Record<string, unknown> = {}): Promise<never> => {
       await this.prisma.$transaction((tx) => this.audit.record(tx, {
         actor, action: 'payments.providerAccount.creationRefused', entityType: 'ProviderAccount', entityId: randomUUID(),
-        context: { code, adapterKey: manifest ? manifest.key : 'unknown', mode: input.mode === 'test' || input.mode === 'live' ? input.mode : 'other' },
+        context: {
+          code, adapterKey: manifest ? manifest.key : 'unknown', mode: input.mode === 'test' || input.mode === 'live' ? input.mode : 'other',
+          // Task 13.1a: whether a field looked like a live key (never which value).
+          ...(Array.isArray(details.liveLooking) && details.liveLooking.length > 0 ? { liveLooking: true } : {}),
+        },
       }));
       throw status === 409 ? conflict(code, 'This payment account cannot be created here', details) : unprocessable(code, 'The account details are not valid', details);
     };
@@ -62,7 +70,7 @@ export class ProviderAccountsService {
     if (blocked) return refuse(blocked, blocked === 'adapter_unknown' ? 422 : 409);
     const setup = manifest!.account;
     const checked = checkCredentials(setup, input.credentials, { partial: false });
-    if (!checked.ok) return refuse('credentials_invalid', 422, { fields: checked.fields });
+    if (!checked.ok) return refuse('credentials_invalid', 422, withLiveLooking({ fields: checked.fields }, liveLookingFields(setup, input.credentials, checked.fields)));
     const credentials: Record<string, string> = { ...checked.values };
     for (const g of setup.generated ?? []) credentials[g.key] = `${g.prefix}${randomBytes(18).toString('hex')}`;
     const webhookSecret = setup.webhookSecret.source === 'generated' ? randomBytes(32).toString('hex') : null;
@@ -101,18 +109,33 @@ export class ProviderAccountsService {
   /** Changes some credential fields (each optional; the rest stay): test then swap (plan 4.1, 4.4 and 15.2). */
   async changeCredentials(id: string, input: { version: number; credentials: unknown }, actor: AuditActor): Promise<{ version: number; connectionTest: ConnectionTestCode }> {
     const manifest = await this.manifestOf(id);
-    if (manifest.account.fields.length === 0) throw unprocessable('no_credentials_to_change', 'This kind of account has no credentials to change');
+    if (manifest.account.fields.length === 0) return this.refuseChange(id, actor, 'credentials', 'no_credentials_to_change', 'This kind of account has no credentials to change');
     const checked = checkCredentials(manifest.account, input.credentials, { partial: true });
-    if (!checked.ok) throw unprocessable('credentials_invalid', 'The account details are not valid', { fields: checked.fields });
+    if (!checked.ok) {
+      const details = withLiveLooking({ fields: checked.fields }, liveLookingFields(manifest.account, input.credentials, checked.fields));
+      return this.refuseChange(id, actor, 'credentials', 'credentials_invalid', 'The account details are not valid', details);
+    }
     return this.storeSecretsChange(id, input.version, { credentials: checked.values }, actor, 'payments.providerAccount.credentialsChanged');
   }
 
-  /** Sets or changes the webhook signing secret the gateway issued (plan 4.1, 15.2). */
+  /** Sets or changes the webhook signing secret the gateway issued (plan 4.1, 15.2). Never reported as live-looking. */
   async setWebhookSecret(id: string, input: { version: number; webhookSecret: unknown }, actor: AuditActor): Promise<{ version: number; connectionTest: ConnectionTestCode }> {
     const manifest = await this.manifestOf(id);
-    if (manifest.account.webhookSecret.source !== 'entered') throw unprocessable('webhook_secret_generated', 'This kind of account makes its own webhook secret');
-    if (!webhookSecretValid(manifest.account, input.webhookSecret)) throw unprocessable('credentials_invalid', 'The account details are not valid', { fields: ['webhookSecret'] });
+    if (manifest.account.webhookSecret.source !== 'entered') return this.refuseChange(id, actor, 'webhookSecret', 'webhook_secret_generated', 'This kind of account makes its own webhook secret');
+    if (!webhookSecretValid(manifest.account, input.webhookSecret)) return this.refuseChange(id, actor, 'webhookSecret', 'credentials_invalid', 'The account details are not valid', { fields: ['webhookSecret'] });
     return this.storeSecretsChange(id, input.version, { webhookSecret: input.webhookSecret }, actor, 'payments.providerAccount.webhookSecretChanged');
+  }
+
+  /**
+   * Task 13.1a (plan 13.1, section 4): a refused change of credentials or of the webhook secret is audited with its code,
+   * which kind of change it was and whether a field looked like a live key. Never a value, never a field's content.
+   */
+  private async refuseChange(id: string, actor: AuditActor, kind: 'credentials' | 'webhookSecret', code: string, message: string, details: Record<string, unknown> = {}, extra: Record<string, string> = {}): Promise<never> {
+    await this.prisma.$transaction((tx) => this.audit.record(tx, {
+      actor, action: 'payments.providerAccount.credentialsRefused', entityType: 'ProviderAccount', entityId: id,
+      context: { code, kind, ...extra, ...(Array.isArray(details.liveLooking) && details.liveLooking.length > 0 ? { liveLooking: true } : {}) },
+    }));
+    throw unprocessable(code, message, details);
   }
 
   private async manifestOf(id: string) {
@@ -128,7 +151,7 @@ export class ProviderAccountsService {
     if (current.version !== version) throw conflict('version_conflict', 'Someone else changed this account. Reload and try again.');
     const prepared = await this.gateway.prepareSecretsChange(id, patch);
     if (!secretsChangeAcceptable(prepared.result, { setsWebhookSecret: patch.webhookSecret !== undefined, hasWebhookSecret: prepared.hadWebhookSecret })) {
-      throw unprocessable('connection_test_failed', 'The new details did not pass the connection test; nothing was changed', { connectionTest: prepared.result });
+      return this.refuseChange(id, actor, patch.webhookSecret !== undefined ? 'webhookSecret' : 'credentials', 'connection_test_failed', 'The new details did not pass the connection test; nothing was changed', { connectionTest: prepared.result }, { connectionTest: prepared.result });
     }
     return runTransaction(this.prisma, async (tx) => {
       const [{ now }] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT now() AS now` as [{ now: Date }];

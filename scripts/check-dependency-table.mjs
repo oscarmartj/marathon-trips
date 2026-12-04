@@ -4,14 +4,15 @@
 // Fails (exit 1) on: unknown task IDs, duplicate rows, tasks missing from either side,
 // malformed dependency tokens, cycles, or an active task depending on a parked one.
 // "fase N cerrada" means every non-parked task of phase N. The risk cell may carry a
-// suffix after " · ": "aparcada (dinero)" (parked) or "parcial: …" (partial scope).
+// suffix after " · ": "aparcada (dinero)" or "bloqueada: …" (both parked: never started from the table) or
+// "parcial: …" (partial scope). A task ID is N.M with an optional lowercase letter (13.1a).
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const errors = [];
-const taskRow = /^\|\s*(\d+\.\d+)\s*\|/;
+const taskRow = /^\|\s*(\d+\.\d+[a-z]?)\s*\|/;
 
 // Tasks declared in phase files. A task may appear more than once in the same phase
 // (phase 9 lists 9.1 and 9.2 under both payment paths); that is intentional.
@@ -47,7 +48,7 @@ for (const line of section.split('\n')) {
   if (rows.some((r) => r.id === id)) errors.push(`autonomous.md: duplicate row ${id}`);
   const [risk, tag] = riskCell.split(' · ');
   if (!risks.has(risk)) errors.push(`autonomous.md: ${id} has unknown risk "${risk}"`);
-  if (tag === 'aparcada (dinero)') parked.add(id);
+  if (tag === 'aparcada (dinero)' || tag?.startsWith('bloqueada: ')) parked.add(id);
   else if (tag !== undefined && !tag.startsWith('parcial: ')) errors.push(`autonomous.md: ${id} has unknown tag "${tag}"`);
   rows.push({ id, depCell });
 }
@@ -62,7 +63,7 @@ for (const { id, depCell } of rows) {
         if (all.length === 0) errors.push(`autonomous.md: ${id} depends on empty phase ${phase}`);
         const members = all.filter((t) => !parked.has(t));
         members.forEach((t) => set.add(t));
-      } else if (/^\d+\.\d+$/.test(token)) {
+      } else if (/^\d+\.\d+[a-z]?$/.test(token)) {
         set.add(token);
       } else {
         errors.push(`autonomous.md: ${id} has malformed dependency "${token}"`);
