@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ApiResult } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
@@ -50,16 +50,29 @@ export function useLoad<T>(path: string | null) {
   return { data, error, reload };
 }
 
+/** What a `custom` field gets: its values, and a way to change several at once (linked fields). */
+export interface CustomFieldContext {
+  id: string;
+  values: Values;
+  update: (patch: Values) => void;
+}
+
 export interface FieldDef {
   key: string;
   label: string;
-  type: 'text' | 'number' | 'date' | 'datetime-local' | 'select' | 'checkbox' | 'textarea';
+  type: 'text' | 'number' | 'date' | 'datetime-local' | 'select' | 'checkbox' | 'textarea' | 'custom';
+  /** `custom` only: draws its own labelled controls (one or several `.field` blocks) and owns their markup. */
+  render?: (ctx: CustomFieldContext) => ReactNode;
+  /** Other values to change when this one changes, for fields that depend on each other. */
+  onChange?: (value: string | boolean, values: Values) => Values;
+  /** The field cannot be edited while this is true (its value comes from another field). */
+  disabledWhen?: (values: Values) => boolean;
   options?: ReadonlyArray<{ value: string; label: string }>;
   required?: boolean;
   maxLength?: number;
   hint?: string;
-  min?: number;
-  max?: number;
+  min?: number | string;
+  max?: number | string;
 }
 export type Values = Record<string, string | boolean>;
 export type Outcome = { ok: true; message?: string } | { ok: false; message: string };
@@ -92,7 +105,10 @@ export function EntityForm({
   const [values, setValues] = useState<Values>(initial);
   const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
   const [busy, setBusy] = useState(false);
-  const set = (key: string, v: string | boolean) => setValues((prev) => ({ ...prev, [key]: v }));
+  const set = (key: string, v: string | boolean) => {
+    const linked = fields.find((f) => f.key === key)?.onChange;
+    setValues((prev) => ({ ...prev, [key]: v, ...(linked ? linked(v, { ...prev, [key]: v }) : {}) }));
+  };
 
   async function handle(e: React.FormEvent) {
     e.preventDefault();
@@ -110,8 +126,11 @@ export function EntityForm({
       {fields.some((f) => (f.required === true)) ? <p className="field__hint">{t('admin.catalogue.common.requiredNote')}</p> : null}
       {fields.map((f) => {
         const fid = `${id}-${f.key}`;
+        if (f.type === 'custom' && f.render) {
+          return <Fragment key={f.key}>{f.render({ id: fid, values, update: (patch) => setValues((prev) => ({ ...prev, ...patch })) })}</Fragment>;
+        }
         const hint = f.hint ? `${fid}-hint` : undefined;
-        const common = { id: fid, 'aria-describedby': hint, required: f.required };
+        const common = { id: fid, 'aria-describedby': hint, required: f.required, disabled: f.disabledWhen?.(values) };
         const v = values[f.key];
         return (
           <div className={f.type === 'checkbox' ? 'field field--check' : 'field'} key={f.key}>

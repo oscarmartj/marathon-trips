@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import type {
   adminRaceQuerySchema, createEditionSchema, createRaceSchema, distanceSchema, setClaimSchema, updateDistanceSchema, updateEditionSchema, updateRaceSchema,
 } from '@mt/shared';
+import { monthOfIsoDate, raceGeoProblem } from '@mt/shared/geo';
 import type { ClaimKind, EditionStatus, RaceStatus } from '@mt/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../../platform/audit/audit.service';
@@ -16,6 +17,14 @@ import { EDITION_TRANSITIONS, RACE_TRANSITIONS, canMove } from './transitions';
 import { Tx, assertVersion, defined, fromDate, orConflict, orInUse, toDate, versionConflict, view } from './support';
 
 type Actor = AuditActor & { id: string };
+
+/** The country and time zone of a race must be a known pair (task 14.2); a 422 with the reason as its code. */
+export function assertRaceGeo(countryCode: string, timeZone: string): void {
+  const problem = raceGeoProblem(countryCode, timeZone);
+  if (problem === 'country_code_unknown') throw unprocessable(problem, 'This country code is not one we can use');
+  if (problem === 'time_zone_unknown') throw unprocessable(problem, 'This is not a known IANA time zone');
+  if (problem === 'time_zone_country_mismatch') throw unprocessable(problem, 'This time zone does not belong to the chosen country');
+}
 
 /** Races, their distances and claims, and their editions (plan 5.2). */
 @Injectable()
@@ -61,10 +70,15 @@ export class RaceService {
 
   /** Creates a draft race in the caller's transaction (also used by the CSV import). `isDemo` is never taken from input. */
   async createIn(tx: Tx, actor: Actor, input: z.infer<typeof createRaceSchema>, context?: AuditContext) {
-    const { reason, customFields, ...data } = input;
+    const { reason, customFields, firstEdition, ...data } = input;
+    assertRaceGeo(data.countryCode, data.timeZone);
+    const edition = firstEdition ? this.firstEditionInput(firstEdition) : null;
     const customValues = await this.customFields.forWrite(tx, 'Race', customFields, null, true);
-    const created = await tx.race.create({ data: { ...data, customFields: customValues, isDemo: false } });
+    // The month of the first date wins over any month sent with it, so the two can never disagree.
+    const typicalMonth = edition?.startDate ? monthOfIsoDate(edition.startDate) : data.typicalMonth;
+    const created = await tx.race.create({ data: { ...data, typicalMonth, customFields: customValues, isDemo: false } });
     await this.audit.record(tx, { actor, action: 'catalogue.race.created', entityType: 'Race', entityId: created.id, reason, after: view(created), context });
+    if (edition) await this.createEditionIn(tx, actor, created.id, edition, context);
     return created;
   }
 
@@ -75,6 +89,10 @@ export class RaceService {
       this.prisma.$transaction(async (tx) => {
         const before = await tx.race.findFirst({ where: { id, deletedAt: null } });
         assertVersion(before, version, 'Race not found');
+        // Only a changed pair is checked, so a race saved before this rule can still be edited.
+        const country = rest.countryCode ?? before.countryCode;
+        const zone = rest.timeZone ?? before.timeZone;
+        if (country !== before.countryCode || zone !== before.timeZone) assertRaceGeo(country, zone);
         const customValues = await this.customFields.forWrite(tx, 'Race', customFields, before.customFields, false);
         const res = await tx.race.updateMany({ where: { id, version }, data: { ...patch, ...(customValues ? { customFields: customValues } : {}), version: { increment: 1 } } });
         if (res.count !== 1) throw versionConflict();
@@ -92,6 +110,9 @@ export class RaceService {
       assertVersion(before, input.version, 'Race not found');
       if (!canMove(RACE_TRANSITIONS, before.status as RaceStatus, input.status)) throw conflict('transition_not_allowed', 'This status change is not allowed');
       if (input.status === 'published' && before.isDemo) throw conflict('demo_cannot_be_published', 'Demo data cannot be published');
+      if (input.status === 'published' && (await tx.raceEdition.count({ where: { raceId: id, startDate: { not: null } } })) === 0) {
+        throw conflict('race_needs_date', 'Add an edition with a start date before publishing this race');
+      }
       const res = await tx.race.updateMany({
         where: { id, version: input.version, status: before.status },
         data: { status: input.status, version: { increment: 1 }, ...(input.status === 'published' ? { publishedAt: new Date() } : {}) },
@@ -202,17 +223,29 @@ export class RaceService {
   }
 
   async createEdition(actor: Actor, raceId: string, input: z.infer<typeof createEditionSchema>) {
-    const { reason, startDate, endDate, ...rest } = input;
-    this.checkEditionDates(startDate, endDate, rest.dateStatus);
     const row = await orConflict('edition_year_taken', 'This race already has an edition for that year', () =>
       this.prisma.$transaction(async (tx) => {
         await this.liveRace(tx, raceId);
-        const created = await tx.raceEdition.create({ data: { ...rest, raceId, startDate: startDate ? toDate(startDate) : null, endDate: endDate ? toDate(endDate) : null } });
-        await this.audit.record(tx, { actor, action: 'catalogue.edition.created', entityType: 'RaceEdition', entityId: created.id, reason, after: view(created) });
-        return created;
+        return this.createEditionIn(tx, actor, raceId, input);
       }),
     );
     return view(row);
+  }
+
+  /** An edition in the caller's transaction: the checks and the audit entry of `createEdition`, shared with race creation. */
+  private async createEditionIn(tx: Tx, actor: Actor, raceId: string, input: z.infer<typeof createEditionSchema>, context?: AuditContext) {
+    const { reason, startDate, endDate, ...rest } = input;
+    this.checkEditionDates(startDate, endDate, rest.dateStatus);
+    const created = await tx.raceEdition.create({ data: { ...rest, raceId, startDate: startDate ? toDate(startDate) : null, endDate: endDate ? toDate(endDate) : null } });
+    await this.audit.record(tx, { actor, action: 'catalogue.edition.created', entityType: 'RaceEdition', entityId: created.id, reason, after: view(created), context });
+    return created;
+  }
+
+  /** The edition input for a race created with a date: the year comes from the date text, the end defaults to the start. */
+  private firstEditionInput(first: NonNullable<z.infer<typeof createRaceSchema>['firstEdition']>): z.infer<typeof createEditionSchema> {
+    const year = Number(first.startDate.slice(0, 4));
+    if (year < 2000 || year > 2200) throw unprocessable('edition_year_out_of_range', 'The race date must be between the years 2000 and 2200');
+    return { year, startDate: first.startDate, endDate: first.endDate ?? first.startDate, dateStatus: first.dateStatus, notes: {} };
   }
 
   async getEdition(id: string) {

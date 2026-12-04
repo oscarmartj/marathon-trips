@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { raceGeoProblem } from '@mt/shared/geo';
 import { MAX_IMPORT_ROWS, createPackageSchema, createRaceSchema, RACE_TYPES, type CustomFieldValues } from '@mt/shared';
 import type { z } from 'zod';
 import type { AuditActor } from '../../platform/audit/audit.service';
@@ -113,6 +114,8 @@ export class CatalogueCsvService {
           typicalMonth: month === null ? null : Number(month), summary: text(c.summary ?? ''), websiteUrl: orNull(c.websiteUrl),
         });
         if (!parsed.success) return { issues: zodIssues(parsed.error, (k) => k) };
+        const geo = raceGeoProblem(parsed.data.countryCode, parsed.data.timeZone);
+        if (geo) return { issues: [{ column: geo === 'country_code_unknown' ? 'countryCode' : 'timeZone', code: 'invalid_value' }] };
         const custom = this.readCustomFields(cf, c);
         return custom.issues.length > 0 ? { issues: custom.issues } : { value: { ...parsed.data, customFields: custom.values }, issues: [] };
       },
