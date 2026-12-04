@@ -190,6 +190,9 @@ Una tarea puede empezar cuando todas las de "Depende de" están hechas. La tarea
 | 12.7 | 12.6 | Medio |
 | 12.8 | 12.7 | Bajo |
 | 12.close | 12.1, 12.2, 12.3, 12.4 | Bajo |
+| 13.1a | 12.8 | Alto |
+| 13.1b | 13.1a | Alto |
+| 13.1c | 13.1a | Alto · bloqueada: sin API documentada de alta de endpoint de webhook; necesita su propio plan revisado |
 
 **Fase N cerrada** significa: todas las tareas de la fase N tienen su `docs/done/N.M.md` en `main` y el PR del hilo de cierre de esa fase está fusionado.
 
