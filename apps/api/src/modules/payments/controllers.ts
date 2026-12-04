@@ -23,6 +23,7 @@ import { ManualMethodsService } from './core/manual-methods.service';
 import { ManualTransfersService } from './core/manual-transfers.service';
 import { PaymentAdminService } from './admin.service';
 import { ProviderAccountsAdminService } from './core/account-admin.service';
+import { AccountSetupService } from './core/account-setup.service';
 import { ProviderAccountsService } from './core/accounts.service';
 import { CollectionCoverageGuard } from './core/coverage-guard';
 
@@ -201,6 +202,7 @@ export class ProviderAccountsAdminController {
   constructor(
     @Inject(ProviderAccountsAdminService) private readonly admin: ProviderAccountsAdminService,
     @Inject(ProviderAccountsService) private readonly accounts: ProviderAccountsService,
+    @Inject(AccountSetupService) private readonly setupGuide: AccountSetupService,
   ) {}
 
   @Get('adapters') @RequirePermission(P.accountRead)
@@ -216,6 +218,18 @@ export class ProviderAccountsAdminController {
   @Get('provider-accounts/warnings') @RequirePermission(P.accountRead)
   async warnings() {
     return { items: await this.admin.warnings() };
+  }
+
+  /** Task 13.1a: what to do at each provider, per adapter (read-only; plan 13.1, sections 2 and 3). */
+  @Get('setup-guides') @RequirePermission(P.accountRead)
+  setupGuides() {
+    return { items: this.setupGuide.guides() };
+  }
+
+  /** Task 13.1a: where one account stands and why it cannot take real payments (read-only; plan 13.1, section 6). */
+  @Get('provider-accounts/:id/setup') @RequirePermission(P.accountRead)
+  setup(@Param('id', uuid()) id: string) {
+    return this.setupGuide.setup(id);
   }
 
   @Post('provider-accounts') @RequirePermission(P.accountManageCredentials) @UseGuards(ProviderAccountRateLimitGuard)
