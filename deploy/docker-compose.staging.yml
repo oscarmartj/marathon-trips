@@ -1,0 +1,22 @@
+# Staging profile (docs/deploy/guide.md, "Entorno de pruebas"): an override applied on top of docker-compose.prod.yml. Not run by CI or
+# by any task: Oscar runs it, with sandbox keys only. Usage, from the repository root:
+#   docker compose --env-file deploy/staging.env -f deploy/docker-compose.prod.yml -f deploy/docker-compose.staging.yml up -d --build
+# What it changes against production (everything else, including TRUST_PROXY, WEB_TRUSTED_PROXY_HOPS, the unpublished API port and
+# Secure cookies, is inherited):
+#  - APP_ENV=staging: the payment setup assistant can create sandbox (test mode) accounts. Production cannot, because production
+#    counts only live money. Staging still has no live mode (the database only accepts mode 'test') and no simulator.
+#  - Mail never reaches real people: MAIL_MODE is fixed to "catch" here and the API ignores "live" outside production anyway.
+#  - The API's public address is https://<SITE_ADDRESS>/api, so the webhook URLs the panel shows are reachable by a gateway,
+#    and Caddyfile.staging sends exactly /api/payments/webhooks/* to the API (the web proxy would drop the signature headers).
+name: marathon-trips-staging
+services:
+  api:
+    environment:
+      APP_ENV: staging
+      API_BASE_URL: https://${SITE_ADDRESS:?set the domain name, without https://}/api
+      MAIL_MODE: catch
+      # Outside production outgoing webhooks go only to these exact origins; empty means none.
+      WEBHOOK_DEV_ALLOWLIST: ${WEBHOOK_DEV_ALLOWLIST:-}
+  caddy:
+    volumes:
+      - ../deploy/Caddyfile.staging:/etc/caddy/Caddyfile:ro

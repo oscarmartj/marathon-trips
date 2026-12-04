@@ -1,0 +1,21 @@
+# Staging only (deploy/docker-compose.staging.yml). Same as Caddyfile plus ONE route to the API: signed gateway webhooks.
+# A gateway posts to https://<site>/api/payments/webhooks/<token>. The web app's /api proxy forwards a fixed list of headers
+# that does not include a gateway's signature header, so this path goes straight to the API (without the /api prefix).
+# Nothing else of the API is reachable from outside, and the API port stays unpublished.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	request_body {
+		max_size 1MB
+	}
+	handle /api/payments/webhooks/* {
+		uri strip_prefix /api
+		reverse_proxy api:4000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
