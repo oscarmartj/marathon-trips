@@ -54,7 +54,22 @@ export function useLoad<T>(path: string | null) {
 export interface CustomFieldContext {
   id: string;
   values: Values;
-  update: (patch: Values) => void;
+  update: UpdateValues;
+}
+
+export interface UpdateValues {
+  (patch: Values): void;
+}
+
+/** Call signatures are interfaces for the same reason as `SubmitFn` below. */
+export interface RenderCustom {
+  (ctx: CustomFieldContext): ReactNode;
+}
+export interface LinkedChange {
+  (value: string | boolean, values: Values): Values;
+}
+export interface DisabledWhen {
+  (values: Values): boolean;
 }
 
 export interface FieldDef {
@@ -62,11 +77,11 @@ export interface FieldDef {
   label: string;
   type: 'text' | 'number' | 'date' | 'datetime-local' | 'select' | 'checkbox' | 'textarea' | 'custom';
   /** `custom` only: draws its own labelled controls (one or several `.field` blocks) and owns their markup. */
-  render?: (ctx: CustomFieldContext) => ReactNode;
+  render?: RenderCustom;
   /** Other values to change when this one changes, for fields that depend on each other. */
-  onChange?: (value: string | boolean, values: Values) => Values;
+  onChange?: LinkedChange;
   /** The field cannot be edited while this is true (its value comes from another field). */
-  disabledWhen?: (values: Values) => boolean;
+  disabledWhen?: DisabledWhen;
   options?: ReadonlyArray<{ value: string; label: string }>;
   required?: boolean;
   maxLength?: number;

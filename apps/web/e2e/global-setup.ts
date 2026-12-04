@@ -60,4 +60,6 @@ export default function globalSetup(): void {
   // The gateway setup assistant (admin-gateway-wizard.spec.ts, task 13.1b): two owners, one per test.
   process.env.E2E_STAFF_36 = create();
   process.env.E2E_STAFF_37 = create();
+  // The race form's linked country, city, time zone and date (race-form-geo.spec.ts, task 14.2): an owner.
+  process.env.E2E_STAFF_38 = create();
 }
