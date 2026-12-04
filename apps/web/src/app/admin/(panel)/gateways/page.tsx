@@ -6,7 +6,7 @@ import { t } from '@/lib/i18n-admin';
 export default function Page() {
   return (
     <AdminPage current="/admin/gateways" title={t('admin.gateways.title')} intro={t('admin.gateways.intro')} placeholder={false}>
-      <p><a href="/admin/gateways/connect">{t('admin.gatewaySetup.openAssistant')}</a></p>
+      <p><a className="link-block" href="/admin/gateways/connect">{t('admin.gatewaySetup.openAssistant')}</a></p>
       <GatewaysPanel />
       <RoutingPanel />
     </AdminPage>

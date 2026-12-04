@@ -63,7 +63,7 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
   const webhook = webhookView(guide);
   return (
     <div className="stack">
-      <p><a href="/admin/gateways/connect">{t('admin.gatewaySetup.backToIndex')}</a></p>
+      <p><a className="link-block" href="/admin/gateways/connect">{t('admin.gatewaySetup.backToIndex')}</a></p>
       <p><strong>{t('admin.gatewaySetup.gatewayLine', { gateway: item.displayName, status: t(`admin.gateways.adapterStatus.${['verified', 'experimental', 'planned'].includes(item.status) ? item.status : 'unknown'}`) })}</strong></p>
       {!guide ? <p className="notice" role="note">{t('admin.gatewaySetup.noGuide')}</p> : null}
       <HumanOnly items={humanOnlyList(guide)} />
@@ -105,8 +105,7 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
             ) : null}
 
             <section className="card stack" aria-labelledby="webhook-title">
-              <h3 id="webhook-title">{t('admin.gatewaySetup.webhook.title')}</h3>
-              <WebhookEvents view={webhook} />
+              <h3 id="webhook-title">{t('admin.gatewaySetup.webhook.accountTitle')}</h3>
               {webhook.kind !== 'none' ? (
                 <>
                   <p>{t('admin.gatewaySetup.webhook.lost')}</p>
@@ -145,6 +144,11 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
             <LiveBlockers reasons={liveBlockerTexts(setup.live.blockers)} sandboxEnv={setup.sandboxEnv} />
           </div>
         ) : null}
+      </section>
+
+      <section className="card stack" aria-labelledby="webhook-events-title">
+        <h2 id="webhook-events-title">{t('admin.gatewaySetup.webhook.title')}</h2>
+        <WebhookEvents view={webhook} />
       </section>
 
       {guide ? (

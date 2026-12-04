@@ -57,4 +57,7 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_34 = create();
   // Custom email templates, a rule that sends one, and the test send to yourself (custom-templates.spec.ts, task 12.2): an owner.
   process.env.E2E_STAFF_35 = create();
+  // The gateway setup assistant (admin-gateway-wizard.spec.ts, task 13.1b): two owners, one per test.
+  process.env.E2E_STAFF_36 = create();
+  process.env.E2E_STAFF_37 = create();
 }

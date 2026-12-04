@@ -44,7 +44,7 @@ export function ConnectIndexView({ guides, accounts }: { guides: SetupGuideItem[
                   <th scope="row">{g.displayName}</th>
                   <td>{t(`admin.gateways.adapterStatus.${['verified', 'experimental', 'planned'].includes(g.status) ? g.status : 'unknown'}`)}</td>
                   <td>{g.creatable ? t('admin.gateways.catalogue.creatable') : notCreatableText(g.creatableReason)}</td>
-                  <td><a href={wizardHref(g.adapterKey)}>{t('admin.gatewaySetup.index.startLink', { gateway: g.displayName })}</a></td>
+                  <td><a className="link-block" href={wizardHref(g.adapterKey)}>{t('admin.gatewaySetup.index.startLink', { gateway: g.displayName })}</a></td>
                 </tr>
               ))}
             </tbody>
@@ -71,7 +71,7 @@ export function ConnectIndexView({ guides, accounts }: { guides: SetupGuideItem[
                     <th scope="row">{a.displayName}</th>
                     <td>{nameOf(guides, a.adapterKey)}</td>
                     <td>{statusText(a.status)}</td>
-                    <td><a href={wizardHref(a.adapterKey, a.id)}>{t('admin.gatewaySetup.index.openLink', { account: a.displayName })}</a></td>
+                    <td><a className="link-block" href={wizardHref(a.adapterKey, a.id)}>{t('admin.gatewaySetup.index.openLink', { account: a.displayName })}</a></td>
                   </tr>
                 ))}
               </tbody>

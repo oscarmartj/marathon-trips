@@ -1820,6 +1820,7 @@
       },
       "webhook": {
         "title": "Webhook",
+        "accountTitle": "This account's webhook",
         "urlTitle": "Webhook address of {account}",
         "urlOnce": "Copy it now and register it with the provider: it will not be shown again.",
         "copy": "Copy the webhook address",
