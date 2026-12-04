@@ -33,11 +33,24 @@ async function signIn(page: Page, s: Staff) {
 
 const step = (page: Page, id: string) => page.locator(`[data-step="${id}"]`);
 
+/** The owner's second factor is made ten minutes old, so the next credential action asks for a fresh code. */
+const staleStepUp = (email: string) =>
+  execFileSync('pnpm', ['exec', 'tsx', 'scripts/e2e-stale-step-up.ts', email], { cwd: apiDir, env: { ...process.env, APP_ENV: process.env.APP_ENV ?? 'test' }, encoding: 'utf8' });
+
+/** Machine-checkable WCAG 2.2 AA (task 8.3). The panel frame has no header or footer landmark on any admin page; that is
+ * the frame's, not the assistant's, so only those two findings are set aside. */
+async function audit(page: Page) {
+  const frame = (f: { rule: string; detail: string }) => f.rule === '1.3.1 landmarks' && /no (banner|contentinfo)/.test(f.detail);
+  expect((await auditPage(page)).filter((f) => !frame(f))).toEqual([]);
+}
+
 test('admin_sets_up_a_simulator_account_with_the_assistant', async ({ page }) => {
   await signIn(page, owner());
   await page.goto('/admin/gateways');
   await page.getByRole('link', { name: 'Set up a gateway step by step' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Set up a payment gateway' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Gateways installed in the code' })).toBeVisible();
+  await audit(page);
   await page.getByRole('link', { name: 'Set up Payment simulator (test only)' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Gateway setup' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'What you still need to do at the provider' })).toBeVisible();
@@ -77,6 +90,12 @@ test('admin_sets_up_a_simulator_account_with_the_assistant', async ({ page }) =>
 
   await page.getByRole('button', { name: 'Test connection' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Connection test: Passed.' })).toBeVisible();
+  // A refused activation shows its real reason, not "someone else changed this" (the API's answer, replayed here).
+  await page.route('**/api/admin/payments/provider-accounts/*/status', (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'connection_test_required', message: 'Run a connection test' }) }));
+  await page.getByRole('button', { name: 'Activate in test mode' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Run a connection test that passes with the current details first.' })).toBeVisible();
+  await expect(page.getByText('Someone else changed this account')).toHaveCount(0);
+  await page.unroute('**/api/admin/payments/provider-accounts/*/status');
   await page.getByRole('button', { name: 'Activate in test mode' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Account active in test mode.' })).toBeVisible();
   await expect(step(page, 'active_test_mode')).toContainText('Done');
@@ -92,10 +111,7 @@ test('admin_sets_up_a_simulator_account_with_the_assistant', async ({ page }) =>
   // The methods table says what we cannot see.
   await expect(page.getByRole('table', { name: 'Payment methods of this gateway and their state' })).toBeVisible();
 
-  // Machine-checkable WCAG 2.2 AA of the assistant (as the public pages, task 8.3). The panel frame has no header or
-  // footer landmark on any admin page; that is the frame's, not this page's, so only those two findings are set aside.
-  const frame = (f: { rule: string; detail: string }) => f.rule === '1.3.1 landmarks' && /no (banner|contentinfo)/.test(f.detail);
-  expect((await auditPage(page)).filter((f) => !frame(f))).toEqual([]);
+  await audit(page);
   // Keyboard: from the account picker, Tab reaches the assistant's buttons, and each stop shows a focus outline.
   await page.locator('#setup-account').focus();
   const reached = new Set<string>();
@@ -110,6 +126,26 @@ test('admin_sets_up_a_simulator_account_with_the_assistant', async ({ page }) =>
     if (f.tag === 'BUTTON') reached.add(f.name);
   }
   expect([...reached]).toEqual(expect.arrayContaining(['Make a new webhook address', 'Test connection']));
+
+  // Lost the address: a new one needs a fresh authenticator code. Cancelled, nothing changes and the page says why.
+  staleStepUp(owner().email);
+  await page.getByRole('button', { name: 'Make a new webhook address' }).click();
+  await expect(page.getByRole('heading', { name: "Confirm it's you" })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'It was not confirmed, so nothing changed.' })).toBeVisible();
+  await expect(page.getByTestId('webhook-url')).toHaveCount(0);
+  // Confirmed: the new address is shown once, differs from the old one, and is gone after a reload.
+  await page.getByRole('button', { name: 'Make a new webhook address' }).click();
+  await page.getByLabel('Authenticator code').fill(code(owner().secret));
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  const fresh = page.getByTestId('webhook-url');
+  await expect(fresh).toContainText(/\/payments\/webhooks\/[A-Za-z0-9_-]{43}/);
+  const second = ((await fresh.textContent()) ?? '').trim();
+  expect(second).not.toBe(address);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Where this account stands' })).toBeVisible();
+  await expect(page.getByTestId('webhook-url')).toHaveCount(0);
+  await expect(page.getByText(second)).toHaveCount(0);
 
   // Leave nothing active for the other suites: pause it again (confirming a coverage loss if this was the last card account).
   const id = new URL(page.url()).searchParams.get('account')!;
@@ -128,6 +164,8 @@ test('a_live_looking_stripe_key_is_refused_on_its_field_and_never_shown', async 
   await expect(page.getByRole('heading', { level: 1, name: 'Gateway setup' })).toBeVisible();
   // Events to subscribe to, disputes included; steps without a documented link are plain text.
   await expect(page.getByTestId('webhook-events').or(page.getByText('charge.dispute.*')).first()).toBeVisible();
+  // The view with no account chosen.
+  await audit(page);
 
   const key = ['sk', 'live', 'x'.repeat(24)].join('_');
   const name = `E2E live-looking ${Date.now().toString(36)}`;
@@ -143,6 +181,8 @@ test('a_live_looking_stripe_key_is_refused_on_its_field_and_never_shown', async 
   await expect(errors).toContainText('looks like a live (real-money) key');
   await expect(errors).toBeFocused();
   await expect(errors.getByRole('link')).toHaveAttribute('href', '#create-secretKey');
+  // The form with its error summary.
+  await audit(page);
   await expect(field).toHaveAttribute('aria-invalid', 'true');
   await expect(field).toHaveValue('');
   expect(await page.content()).not.toContain(key);

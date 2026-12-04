@@ -40,13 +40,21 @@ export function useStepUp() {
     }
     setAsking(false);
     setError(null);
-    const result = await pending.current!();
-    resolver.current?.(result);
+    const action = pending.current!;
+    // Forget the action (and the request body it closes over, which may hold credentials) once it has run.
+    pending.current = null;
+    const result = await action();
+    const resolve = resolver.current;
+    resolver.current = null;
+    resolve?.(result);
   }
 
   function cancel() {
     setAsking(false);
-    resolver.current?.({ status: 403, body: { code: 'step_up_required' } });
+    pending.current = null;
+    const resolve = resolver.current;
+    resolver.current = null;
+    resolve?.({ status: 403, body: { code: 'step_up_required' } });
   }
 
   const prompt = asking ? (

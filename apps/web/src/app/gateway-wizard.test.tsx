@@ -130,6 +130,28 @@ describe('secrets (13.1b criterion 3)', () => {
     expect(change).toMatch(/<input[^>]*id="change-credentials-secretKey"[^>]*aria-invalid="true"/);
   });
 
+  it('if the setup cannot be loaded right after the account was made, the one-time address stays with a way to try again', () => {
+    const url = { account: 'Stripe test', accountId: ID, value: 'https://api.example.test/payments/webhooks/abc' };
+    const html = render(state({ setup: null, url, setupFailed: ID }));
+    expect(html).toContain(url.value);
+    expect(html).toMatch(/role="alert" data-testid="setup-failed"/);
+    expect(text(html)).toContain(t('admin.gatewaySetup.account.retry'));
+  });
+
+  it('no live region inside another: the one-time address is plain text inside its status card', () => {
+    const html = render(state({ url: { account: 'Stripe test', accountId: ID, value: 'https://api.example.test/payments/webhooks/abc' } }));
+    expect(html).not.toContain('<output');
+    const card = /<div class="card stack" role="status" data-testid="webhook-url-once">([\s\S]*?)<\/div><\/div>/.exec(html)![1]!;
+    expect(card).not.toMatch(/role="(status|alert|log)"|aria-live/);
+  });
+
+  it('"enabled at the provider" is said once per method, in its column', () => {
+    const html = render(state());
+    const cardRow = /<tr data-method="card">([\s\S]*?)<\/tr>/.exec(html)![1]!;
+    expect(text(cardRow)).toContain(t('admin.gatewaySetup.methods.providerState.unknown'));
+    expect(text(cardRow)).not.toContain(t('admin.gatewaySetup.notes.enabled_at_provider_unknown'));
+  });
+
   it('the webhook address appears only right after it was made, for that account', () => {
     const url = { account: 'Stripe test', accountId: ID, value: 'https://api.example.test/payments/webhooks/abc' };
     expect(render(state())).not.toContain('data-testid="webhook-url"');

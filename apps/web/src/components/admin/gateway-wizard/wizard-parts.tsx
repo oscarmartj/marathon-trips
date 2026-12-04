@@ -8,7 +8,7 @@ import type { CredentialProblem, MethodRow, ProviderStepItem, SignedEventRow, St
 /** A link to a provider's documentation: a new tab, announced, and with no opener or referrer for the other site. */
 export function ExternalLink({ url, label }: { url: string; label: string }) {
   return (
-    <a href={url} target="_blank" rel="noopener noreferrer">
+    <a className="link-block" href={url} target="_blank" rel="noopener noreferrer">
       {label}
       <span className="visually-hidden"> {t('admin.gatewaySetup.guide.newTab')}</span>
     </a>
@@ -69,12 +69,9 @@ export function ProviderSteps({ gateway, notes, steps, keyPermissions }: { gatew
               <ul aria-label={t('admin.gatewaySetup.guide.stepNotes')}>{s.notes.map((n) => <li key={n}>{n}</li>)}</ul>
             ) : null}
             {s.links.length > 0 ? (
-              <p>
-                {t('admin.gatewaySetup.guide.readMore')}{' '}
-                {s.links.map((l, i) => (
-                  <span key={l.url}>{i > 0 ? ', ' : ''}<ExternalLink url={l.url} label={l.label} /></span>
-                ))}
-              </p>
+              <ul className="plain-list" aria-label={t('admin.gatewaySetup.guide.readMore')}>
+                {s.links.map((l) => <li key={l.url}><ExternalLink url={l.url} label={l.label} /></li>)}
+              </ul>
             ) : null}
           </li>
         ))}

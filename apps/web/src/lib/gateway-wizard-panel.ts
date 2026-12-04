@@ -235,7 +235,7 @@ export interface MethodRow {
 const methodName = (m: string): string => {
   if (m === 'link') return t('admin.gatewaySetup.methods.link');
   const known = ['card', 'apple_pay', 'google_pay', 'payto', 'becs', 'payid_transfer', 'bpay', 'bnpl', 'manual_other'];
-  return known.includes(m) ? t(`admin.gateways.method.${m}`) : m;
+  return known.includes(m) ? t(`admin.gateways.method.${m}`) : t('admin.gatewaySetup.methods.unknownMethod');
 };
 
 /**
@@ -247,7 +247,7 @@ export function methodRows(methods: readonly MethodStatusView[], currency: strin
   return methods.map((m) => {
     const offered = !m.declared ? t(`admin.gatewaySetup.methods.${m.status === 'not_available' ? 'not_available' : 'not_offered'}`) : t('admin.gatewaySetup.methods.declared');
     const sub = (m.subMethods ?? []).map((s) => {
-      const type = ['afterpay_clearpay', 'klarna', 'zip'].includes(s.type) ? t(`admin.gatewaySetup.methods.subTypes.${s.type}`) : s.type;
+      const type = ['afterpay_clearpay', 'klarna', 'zip'].includes(s.type) ? t(`admin.gatewaySetup.methods.subTypes.${s.type}`) : t('admin.gatewaySetup.methods.unknownSubType');
       return currency
         ? t('admin.gatewaySetup.methods.subLimits', { type, min: formatMinor(s.minMinor, currency), max: formatMinor(s.maxMinor, currency) })
         : t('admin.gatewaySetup.methods.subLimitsMinor', { type, min: s.minMinor, max: s.maxMinor });
@@ -259,7 +259,8 @@ export function methodRows(methods: readonly MethodStatusView[], currency: strin
       routing: m.routingRule ? t(`admin.gatewaySetup.methods.routingState.${m.routingRule}`) : null,
       manualSwitch: m.manualSwitch ? t(`admin.gatewaySetup.methods.switchState.${m.manualSwitch}`) : null,
       atProvider: t(`admin.gatewaySetup.methods.providerState.${m.enabledAtProvider === 'not_applicable' ? 'not_applicable' : 'unknown'}`),
-      notes: notesText(m.notes),
+      // "Enabled at the provider" has its own column: the note would only repeat it.
+      notes: notesText(m.notes.filter((n) => n !== 'enabled_at_provider_unknown')),
       subMethods: sub,
     };
   });
@@ -298,11 +299,27 @@ export function credentialProblem(r: { status: number; body: Record<string, unkn
     return out;
   }
   if (code === 'connection_test_failed') out.general = t('admin.gatewaySetup.errors.connection_test_failed', { result: testResultText(String(r.body.connectionTest ?? '')) });
-  else if (r.status === 429) out.general = t('admin.gatewaySetup.errors.rateLimited');
-  else if (r.status === 403) out.general = t('admin.common.forbidden');
-  else if (r.status === 409) out.general = t('admin.common.conflict');
-  else out.general = t('admin.common.error');
+  else out.general = actionProblemText(r);
   return out;
+}
+
+const ACTION_CODES = ['connection_test_required', 'status_transition_not_allowed', 'live_mode_not_available', 'adapter_unknown', 'adapter_unavailable', 'account_mode_not_for_environment', 'test_adapter_blocked_in_environment'];
+
+/** Whether a refusal means someone else changed the account first: only then does the page reload instead of explaining. */
+export const isVersionConflict = (r: { status: number; body: Record<string, unknown> }): boolean => r.status === 409 && r.body.code === 'version_conflict';
+
+/**
+ * The words for a refused action (connection test, activation, new webhook address): the API's own reason where we
+ * know it, a cancelled authenticator prompt as such, and the generic text for its status otherwise. Never the raw code.
+ */
+export function actionProblemText(r: { status: number; body: Record<string, unknown> }): string {
+  const code = String(r.body.code ?? '');
+  if (ACTION_CODES.includes(code)) return t(`admin.gatewaySetup.errors.action.${code}`);
+  if (r.status === 403 && code === 'step_up_required') return t('admin.gatewaySetup.errors.stepUpCancelled');
+  if (r.status === 429) return t('admin.gatewaySetup.errors.rateLimited');
+  if (r.status === 403) return t('admin.common.forbidden');
+  if (r.status === 409) return t('admin.common.conflict');
+  return t('admin.common.error');
 }
 
 /** Why an adapter cannot have an account here, in words (production says so plainly). */

@@ -1876,7 +1876,9 @@
           "afterpay_clearpay": "Afterpay",
           "klarna": "Klarna",
           "zip": "Zip"
-        }
+        },
+        "unknownMethod": "Another method",
+        "unknownSubType": "Another pay-later provider"
       },
       "account": {
         "title": "Account setup",
@@ -1893,7 +1895,9 @@
         "activate": "Activate in test mode",
         "activateIntro": "Activating lets the account take test payments. It does not and cannot switch it to real money.",
         "activated": "Account active in test mode.",
-        "reloaded": "Someone else changed this account. The page now shows the latest state."
+        "reloaded": "Someone else changed this account. The page now shows the latest state.",
+        "setupFailed": "The account's setup could not be loaded.",
+        "retry": "Try again"
       },
       "create": {
         "title": "Add a test account",
@@ -1920,7 +1924,17 @@
         "liveLooking": "{field} looks like a live (real-money) key. Only test-mode keys are accepted here.",
         "unknownField": "A field this gateway does not use was sent.",
         "connection_test_failed": "The details did not pass the connection test, so nothing changed: {result}.",
-        "rateLimited": "Too many changes in a short time. Wait a minute and try again."
+        "rateLimited": "Too many changes in a short time. Wait a minute and try again.",
+        "stepUpCancelled": "This change needs your authenticator code. It was not confirmed, so nothing changed.",
+        "action": {
+          "connection_test_required": "Run a connection test that passes with the current details first. The account was not activated.",
+          "status_transition_not_allowed": "That change is not possible from the account's current status.",
+          "live_mode_not_available": "Real-money accounts are not available.",
+          "adapter_unknown": "This gateway is not installed in the code, so the account cannot take payments here.",
+          "adapter_unavailable": "This gateway is not available yet, so the account cannot take payments here.",
+          "account_mode_not_for_environment": "Test accounts cannot take payments in this environment.",
+          "test_adapter_blocked_in_environment": "This gateway is only for development and testing, so the account cannot take payments here."
+        }
       }
     },
     "customFields": {

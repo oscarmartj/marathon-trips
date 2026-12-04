@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GATEWAY_SETUP_GUIDES, LIVE_BLOCKER_CODES, SETUP_STEP_IDS } from '@mt/shared';
 import type { GatewaySetupGuide } from '@mt/shared';
 import {
-  CONNECTION_TEST_RESULTS, STEP_CODES, accountFromSearch, copyText, credentialProblem, humanOnlyList, liveBlockerTexts, methodRows, noteText, notCreatableText,
+  CONNECTION_TEST_RESULTS, STEP_CODES, accountFromSearch, actionProblemText, isVersionConflict, copyText, credentialProblem, humanOnlyList, liveBlockerTexts, methodRows, noteText, notCreatableText,
   onlyCurrency, providerStepsView, signedEventRows, stepCodeText, stepperView, webhookView, wizardHref,
 } from './gateway-wizard-panel';
 import type { GuideView, MethodStatusView } from './gateway-wizard-panel';
@@ -27,6 +27,7 @@ describe('refused credentials (credentialProblem)', () => {
     ['connection test with a raw provider message', { status: 422, body: { code: 'connection_test_failed', connectionTest: `Invalid API Key provided: ${LIVE_KEY}` } }, {}, t('admin.gatewaySetup.errors.connection_test_failed', { result: t('admin.gateways.test.provider_rejected') })],
     ['rate limited', { status: 429, body: { code: 'rate_limited' } }, {}, t('admin.gatewaySetup.errors.rateLimited')],
     ['no permission', { status: 403, body: { code: 'forbidden' } }, {}, t('admin.common.forbidden')],
+    ['authenticator prompt cancelled', { status: 403, body: { code: 'step_up_required' } }, {}, t('admin.gatewaySetup.errors.stepUpCancelled')],
     ['version conflict', { status: 409, body: { code: 'version_conflict' } }, {}, t('admin.common.conflict')],
     ['server error', { status: 500, body: { code: 'internal', message: LIVE_KEY } }, {}, t('admin.common.error')],
   ])('%s', (_name, r, fields, general) => {
@@ -173,7 +174,8 @@ describe('payment methods (methodRows)', () => {
     expect(r!.offered).toBe(t(`admin.gatewaySetup.methods.${want.offered}`));
     expect(r!.routing).toBe(want.routing ? t(`admin.gatewaySetup.methods.routingState.${want.routing}`) : null);
     expect(r!.atProvider).toBe(t(`admin.gatewaySetup.methods.providerState.${want.atProvider}`));
-    expect(r!.notes).toEqual(m.notes.map((n) => t(`admin.gatewaySetup.notes.${n}`)));
+    // "Enabled at the provider" is its own column, so its note is not repeated among the notes.
+    expect(r!.notes).toEqual(m.notes.filter((n) => n !== 'enabled_at_provider_unknown').map((n) => t(`admin.gatewaySetup.notes.${n}`)));
   });
 
   it('enabled at the provider always reads "we cannot check this"', () => {
@@ -192,6 +194,43 @@ describe('payment methods (methodRows)', () => {
   it('a method or note our code does not know is never shown as a raw note code', () => {
     const [r] = methodRows([row({ method: 'card', notes: ['made_up_note'] })], 'AUD');
     expect(r!.notes).toEqual([]);
+  });
+
+  it('an unknown method or pay-later provider reads as a translated fallback, never the raw code', () => {
+    const [r] = methodRows([row({ method: 'crypto_wallet_x', subMethods: [{ type: 'new_bnpl_x', minMinor: '100', maxMinor: '200', verified: false }] })], 'AUD');
+    expect(r!.name).toBe(t('admin.gatewaySetup.methods.unknownMethod'));
+    expect(r!.subMethods[0]).toBe(t('admin.gatewaySetup.methods.subLimits', { type: t('admin.gatewaySetup.methods.unknownSubType'), min: 'A$1.00', max: 'A$2.00' }));
+    // `method` stays the key of the row (data attribute); none of the words shown carry the raw codes.
+    const { method: _key, ...shown } = r!;
+    expect(JSON.stringify(shown)).not.toMatch(/crypto_wallet_x|new_bnpl_x/);
+  });
+});
+
+describe('refused actions (actionProblemText): only a version conflict means someone else changed the account', () => {
+  it.each([
+    [409, 'connection_test_required', t('admin.gatewaySetup.errors.action.connection_test_required')],
+    [409, 'status_transition_not_allowed', t('admin.gatewaySetup.errors.action.status_transition_not_allowed')],
+    [409, 'live_mode_not_available', t('admin.gatewaySetup.errors.action.live_mode_not_available')],
+    [409, 'adapter_unavailable', t('admin.gatewaySetup.errors.action.adapter_unavailable')],
+    [409, 'account_mode_not_for_environment', t('admin.gatewaySetup.errors.action.account_mode_not_for_environment')],
+    [409, 'test_adapter_blocked_in_environment', t('admin.gatewaySetup.errors.action.test_adapter_blocked_in_environment')],
+    [422, 'adapter_unknown', t('admin.gatewaySetup.errors.action.adapter_unknown')],
+    [403, 'step_up_required', t('admin.gatewaySetup.errors.stepUpCancelled')],
+    [403, 'forbidden', t('admin.common.forbidden')],
+    [429, 'rate_limited', t('admin.gatewaySetup.errors.rateLimited')],
+    [409, 'something_new', t('admin.common.conflict')],
+    [500, LIVE_KEY, t('admin.common.error')],
+  ])('%i %s', (status, code, want) => {
+    const r = { status, body: { code } };
+    expect(actionProblemText(r)).toBe(want);
+    expect(actionProblemText(r)).not.toBe(t('admin.gatewaySetup.account.reloaded'));
+    expect(isVersionConflict(r)).toBe(false);
+  });
+
+  it('version_conflict, and only that, reloads', () => {
+    expect(isVersionConflict({ status: 409, body: { code: 'version_conflict' } })).toBe(true);
+    expect(isVersionConflict({ status: 409, body: { code: 'coverage_loss_unconfirmed' } })).toBe(false);
+    expect(isVersionConflict({ status: 422, body: { code: 'version_conflict' } })).toBe(false);
   });
 });
 

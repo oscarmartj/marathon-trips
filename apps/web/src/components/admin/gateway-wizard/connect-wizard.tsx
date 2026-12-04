@@ -6,7 +6,7 @@ import { t } from '@/lib/i18n-admin';
 import { credentialsFrom, statusText, testResultText } from '@/lib/gateways-panel';
 import type { AccountView, AdapterView } from '@/lib/gateways-panel';
 import {
-  accountFromSearch, credentialProblem, guideNotes, humanOnlyList, keyPermissionTexts, liveBlockerTexts, methodRows, notCreatableText, onlyCurrency,
+  accountFromSearch, actionProblemText, credentialProblem, isVersionConflict, guideNotes, humanOnlyList, keyPermissionTexts, liveBlockerTexts, methodRows, notCreatableText, onlyCurrency,
   providerStepsView, signedEventRows, stepperView, webhookView, wizardHref,
 } from '@/lib/gateway-wizard-panel';
 import type { AccountSetupView, CredentialProblem, SetupGuideItem } from '@/lib/gateway-wizard-panel';
@@ -29,9 +29,12 @@ export interface WizardActions {
   onActivate?: () => void;
   onNewUrl?: () => void;
   onCopy?: () => void;
+  onRetry?: () => void;
 }
 
 export interface WizardState {
+  /** The account whose setup could not be loaded, with a retry that keeps the one-time webhook address on screen. */
+  setupFailed?: string | null;
   guide: SetupGuideItem;
   adapter: AdapterView | undefined;
   accounts: AccountView[];
@@ -68,12 +71,21 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
       {!guide ? <p className="notice" role="note">{t('admin.gatewaySetup.noGuide')}</p> : null}
       <HumanOnly items={humanOnlyList(guide)} />
 
-      {url && setup && url.accountId === setup.accountId ? (
+      {url && (!setup || url.accountId === setup.accountId) ? (
         <div className="card stack" role="status" data-testid="webhook-url-once">
           <p><strong>{t('admin.gatewaySetup.webhook.urlTitle', { account: url.account })}</strong> {t('admin.gatewaySetup.webhook.urlOnce')}</p>
-          <output data-testid="webhook-url"><code>{url.value}</code></output>
+          <p data-testid="webhook-url"><code>{url.value}</code></p>
           <div className="actions">
             <button className="link-button" type="button" onClick={actions.onCopy}>{t('admin.gatewaySetup.webhook.copy')}</button>
+          </div>
+        </div>
+      ) : null}
+
+      {state.setupFailed && !setup ? (
+        <div className="form-error stack" role="alert" data-testid="setup-failed">
+          <p>{t('admin.gatewaySetup.account.setupFailed')}</p>
+          <div className="actions">
+            <button className="btn" type="button" onClick={actions.onRetry}>{t('admin.gatewaySetup.account.retry')}</button>
           </div>
         </div>
       ) : null}
@@ -205,6 +217,7 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
   const [adapters, setAdapters] = useState<AdapterView[]>([]);
   const [accounts, setAccounts] = useState<AccountView[]>([]);
   const [setup, setSetup] = useState<AccountSetupView | null>(null);
+  const [setupFailed, setSetupFailed] = useState<string | null>(null);
   const [url, setUrl] = useState<WizardState['url']>(null);
   const [problems, setProblems] = useState<Problems>(NO_PROBLEMS);
   const [error, setError] = useState<string | null>(null);
@@ -226,12 +239,14 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
   }, [announced]);
 
   const loadSetup = useCallback(async (id: string | null) => {
+    setSetupFailed(null);
     if (!id) return setSetup(null);
-    const r = await api(`/admin/payments/provider-accounts/${encodeURIComponent(id)}/setup`);
+    const r = await api(`/admin/payments/provider-accounts/${encodeURIComponent(id)}/setup`).catch(() => ({ status: 0, body: {} }) as ApiResult);
     if (r.status === 200 && (r.body as unknown as AccountSetupView).adapterKey === adapterKey) setSetup(r.body as unknown as AccountSetupView);
     else {
       setSetup(null);
-      if (r.status !== 200) setError(errorMessage(r));
+      // Kept apart from the action messages: an answer announced after it must not hide the way to try again.
+      if (r.status !== 200) setSetupFailed(id);
     }
   }, [adapterKey]);
 
@@ -260,7 +275,7 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
 
   /** A 409 means someone else changed the account: show the latest state rather than retrying with an old version. */
   async function reloadAfterConflict(r: ApiResult) {
-    if (r.status !== 409 || r.body.code === 'coverage_loss_unconfirmed') return false;
+    if (!isVersionConflict(r)) return false;
     await load(setup?.accountId ?? null);
     announce({ notice: t('admin.gatewaySetup.account.reloaded') });
     return true;
@@ -316,7 +331,7 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
     if (r.status === 200) {
       await load(setup.accountId);
       announce({ notice: t('admin.gatewaySetup.account.tested', { result: testResultText(String(r.body.result)) }) });
-    } else announce({ error: errorMessage(r) });
+    } else announce({ error: actionProblemText(r) });
   }
 
   async function activate() {
@@ -326,7 +341,7 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
     if (r.status === 200) {
       await load(setup.accountId);
       announce({ notice: t('admin.gatewaySetup.account.activated') });
-    } else if (!(await reloadAfterConflict(r))) announce({ error: errorMessage(r) });
+    } else if (!(await reloadAfterConflict(r))) announce({ error: actionProblemText(r) });
   }
 
   async function newUrl() {
@@ -336,7 +351,7 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
       setUrl({ account: setup.displayName, accountId: setup.accountId, value: String(r.body.webhookUrl) });
       await load(setup.accountId);
       announce({});
-    } else if (!(await reloadAfterConflict(r))) announce({ error: errorMessage(r) });
+    } else if (!(await reloadAfterConflict(r))) announce({ error: actionProblemText(r) });
   }
 
   async function copy() {
@@ -359,7 +374,7 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
       </div>
       {prompt}
       <WizardView
-        state={{ guide: item, adapter, accounts, setup, url, problems }}
+        state={{ guide: item, adapter, accounts, setup, url, problems, setupFailed }}
         actions={{
           onCreate: (e) => void create(e),
           onChoose: choose,
@@ -369,6 +384,7 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
           onActivate: () => void activate(),
           onNewUrl: () => void newUrl(),
           onCopy: () => void copy(),
+          onRetry: () => void loadSetup(setupFailed),
         }}
       />
     </div>
