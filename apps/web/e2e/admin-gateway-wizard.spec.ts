@@ -141,6 +141,8 @@ test('a_live_looking_stripe_key_is_refused_on_its_field_and_never_shown', async 
   const errors = page.getByTestId('create-errors');
   await expect(errors).toBeVisible();
   await expect(errors).toContainText('looks like a live (real-money) key');
+  await expect(errors).toBeFocused();
+  await expect(errors.getByRole('link')).toHaveAttribute('href', '#create-secretKey');
   await expect(field).toHaveAttribute('aria-invalid', 'true');
   await expect(field).toHaveValue('');
   expect(await page.content()).not.toContain(key);

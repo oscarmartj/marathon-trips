@@ -219,7 +219,7 @@ export function SecretForm({ id, title, intro, fields, required, problem, submit
       <h3 id={`${id}-title`}>{title}</h3>
       <p>{intro} {t('admin.gatewaySetup.secrets.neverShown')}</p>
       {problem && (errors.length > 0 || problem.general) ? (
-        <div className="form-error" role="alert" data-testid={`${id}-errors`}>
+        <div className="form-error" role="alert" data-testid={`${id}-errors`} data-error-summary tabIndex={-1}>
           {errors.length > 0 ? <p>{t('admin.gatewaySetup.errors.summary')}</p> : null}
           {errors.length > 0 ? (
             <ul>{errors.map(([key, e]) => <li key={key}><a href={`#${id}-${key}`}>{e.message}</a></li>)}</ul>

@@ -169,7 +169,7 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
             <p>{t('admin.gatewaySetup.create.intro')}</p>
             <form className="card stack form" onSubmit={actions.onCreate} aria-labelledby="create-title" autoComplete="off">
               {problems.create?.general || (problems.create && Object.keys(problems.create.fields).length > 0) ? (
-                <div className="form-error" role="alert" data-testid="create-errors">
+                <div className="form-error" role="alert" data-testid="create-errors" data-error-summary tabIndex={-1}>
                   {Object.keys(problems.create.fields).length > 0 ? <p>{t('admin.gatewaySetup.errors.summary')}</p> : null}
                   <ul>{Object.entries(problems.create.fields).map(([k, e]) => <li key={k}><a href={`#create-${k}`}>{e.message}</a></li>)}</ul>
                   {problems.create.general ? <p>{problems.create.general}</p> : null}
@@ -213,11 +213,17 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
   const { run, prompt } = useStepUp();
 
   /** After each answer, focus moves to the messages so a keyboard or screen reader user hears what happened. */
+  const [announced, setAnnounced] = useState(0);
   const announce = (message: { error?: string | null; notice?: string | null }) => {
     setError(message.error ?? null);
     setNotice(message.notice ?? null);
-    requestAnimationFrame(() => result.current?.focus());
+    setAnnounced((n) => n + 1);
   };
+  // Once the answer is on screen: a refused form focuses its error summary, which names and links each field;
+  // anything else focuses the messages above.
+  useEffect(() => {
+    if (announced > 0) (document.querySelector<HTMLElement>('[data-error-summary]') ?? result.current)?.focus();
+  }, [announced]);
 
   const loadSetup = useCallback(async (id: string | null) => {
     if (!id) return setSetup(null);

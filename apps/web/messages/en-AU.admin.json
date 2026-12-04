@@ -1869,7 +1869,6 @@
           "unknown": "We cannot check this",
           "not_applicable": "Not needed"
         },
-        "notShown": "Shown for an account",
         "link": "Stripe Link",
         "subLimits": "{type}: {min} to {max} (unverified)",
         "subLimitsMinor": "{type}: {min} to {max} in minor units (unverified)",
@@ -1884,7 +1883,6 @@
         "choose": "Account",
         "chooseNone": "Choose an account",
         "none": "No accounts with this gateway yet. Add one below.",
-        "show": "Show setup",
         "summary": "{account}: test mode, {status}.",
         "testTitle": "Connection test",
         "testLast": "Last result: {result}.",
