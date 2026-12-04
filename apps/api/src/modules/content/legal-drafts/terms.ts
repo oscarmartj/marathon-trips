@@ -1,5 +1,5 @@
 import type { BusinessDetails } from '@mt/shared';
-import { type LegalDraft, MARKERS, contactSentence, identitySentence, joinParagraphs, toConfirm } from './support';
+import { type LegalDraft, contactSentence, identitySentence, joinParagraphs } from './support';
 
 /**
  * Draft booking terms (task 12.3, plan section 5.1). Pending legal review: Oscar's policy as he stated it (agent, optional
@@ -9,7 +9,7 @@ import { type LegalDraft, MARKERS, contactSentence, identitySentence, joinParagr
 export function termsDraft(b: BusinessDetails, effectiveDate: string): LegalDraft {
   const n = b.tradingName;
   const body = joinParagraphs([
-    `These terms take effect on ${effectiveDate}. ${toConfirm(MARKERS.draftNotice)}`,
+    `These terms take effect on ${effectiveDate}.`,
 
     '1. Who we are',
     identitySentence(b),
@@ -116,7 +116,7 @@ export function termsDraft(b: BusinessDetails, effectiveDate: string): LegalDraf
   return {
     slug: 'terms',
     title: 'Terms of booking',
-    intro: `The terms that apply when you book a trip with ${n}. Please read them before you pay. ${toConfirm(MARKERS.draftNotice)}`,
+    intro: `The terms that apply when you book a trip with ${n}. Please read them before you pay.`,
     body,
     seoTitle: `Terms of booking | ${n}`,
     seoDescription: `The terms that apply to bookings with ${n}: how we act as your agent, payments, cancellations, travel insurance and your rights under the Australian Consumer Law.`,

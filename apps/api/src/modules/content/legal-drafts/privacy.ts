@@ -1,5 +1,5 @@
 import type { BusinessDetails } from '@mt/shared';
-import { type LegalDraft, MARKERS, contactSentence, identitySentence, joinParagraphs, toConfirm } from './support';
+import { type LegalDraft, contactSentence, identitySentence, joinParagraphs } from './support';
 
 /**
  * Draft privacy policy (task 12.3, plan section 5.2), ordered by the Australian Privacy Principles. It describes what the
@@ -8,7 +8,7 @@ import { type LegalDraft, MARKERS, contactSentence, identitySentence, joinParagr
 export function privacyDraft(b: BusinessDetails, effectiveDate: string): LegalDraft {
   const n = b.tradingName;
   const body = joinParagraphs([
-    `This policy takes effect on ${effectiveDate}. ${toConfirm(MARKERS.draftNotice)}`,
+    `This policy takes effect on ${effectiveDate}.`,
 
     '1. Who we are and what this policy covers',
     identitySentence(b),
@@ -25,7 +25,7 @@ export function privacyDraft(b: BusinessDetails, effectiveDate: string): LegalDr
     '2.7 Messages: the emails we send you and their delivery status, and what you tell us when you write to us or make a complaint.',
     '2.8 Race alerts: the email address you give us and the race or edition you ask about. Waiting lists: your email address and the country of residence you give us.',
     '2.9 Your marketing choices: whether you agreed to receive marketing emails, and when you withdrew.',
-    `2.10 Extra questions we may add to a booking or a customer record, and notes our staff write about a booking or a request. ${toConfirm(MARKERS.customFields)}`,
+    '2.10 At the moment we do not ask any extra questions in bookings or customer records. If we add some, we will update this policy first. Notes our staff write about a booking or a request must not include health, passport or identity details.',
     '2.11 We do not ask for passport or identity document numbers, or for health or dietary information. Please do not include them in free text unless we need them for your trip and tell you so.',
 
     '3. How we collect it',
@@ -73,7 +73,7 @@ export function privacyDraft(b: BusinessDetails, effectiveDate: string): LegalDr
 
     '10. How long we keep it',
     '10.1 We keep personal information only while we need it for the purposes in section 4 or the law requires us to keep it.',
-    `10.2 We keep financial and booking records for as long as tax and other laws require. ${toConfirm(MARKERS.retention)}`,
+    '10.2 We keep financial and booking records for 5 years from the date of the record or the transaction, or for longer where tax or other laws require.',
     '10.3 You can ask us to delete your personal information from your account. We then remove your name, contact details and messages, and keep only the records the law requires, such as payments and booking dates, without your name. We cannot do this while you have a trip or a payment that is not finished.',
     '10.4 The full messages that payment providers send us about payments are cleared after 180 days.',
     '10.5 Backups expire on a schedule. If we ever restore a backup, we apply your deletion again.',
@@ -100,7 +100,7 @@ export function privacyDraft(b: BusinessDetails, effectiveDate: string): LegalDr
   return {
     slug: 'privacy',
     title: 'Privacy policy',
-    intro: `How ${n} collects, uses, shares and protects your personal information, and how to access or correct it. ${toConfirm(MARKERS.draftNotice)}`,
+    intro: `How ${n} collects, uses, shares and protects your personal information, and how to access or correct it.`,
     body,
     seoTitle: `Privacy policy | ${n}`,
     seoDescription: `How ${n} handles personal information under the Australian Privacy Principles: what we collect, who we share it with, overseas disclosure, retention, and your rights.`,

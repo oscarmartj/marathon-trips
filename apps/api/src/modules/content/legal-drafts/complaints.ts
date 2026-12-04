@@ -1,5 +1,5 @@
 import type { BusinessDetails } from '@mt/shared';
-import { type LegalDraft, MARKERS, contactSentence, identitySentence, joinParagraphs, toConfirm } from './support';
+import { type LegalDraft, contactSentence, identitySentence, joinParagraphs } from './support';
 
 /**
  * Draft complaints policy (task 12.3, plan section 5.3), consistent with the complaints register (task 7.6). The two
@@ -13,7 +13,7 @@ export function complaintsDraft(b: BusinessDetails, effectiveDate: string): Lega
   const ack = COMPLAINT_TEXT_DAYS.acknowledge;
   const resolve = COMPLAINT_TEXT_DAYS.resolve;
   const body = joinParagraphs([
-    `This policy takes effect on ${effectiveDate}. ${toConfirm(MARKERS.draftNotice)}`,
+    `This policy takes effect on ${effectiveDate}.`,
 
     '1. Our commitment',
     identitySentence(b),
@@ -52,7 +52,7 @@ export function complaintsDraft(b: BusinessDetails, effectiveDate: string): Lega
   return {
     slug: 'complaints',
     title: 'Complaints policy',
-    intro: `How to make a complaint to ${n}, what happens next, and where you can go if you are not satisfied. ${toConfirm(MARKERS.draftNotice)}`,
+    intro: `How to make a complaint to ${n}, what happens next, and where you can go if you are not satisfied.`,
     body,
     seoTitle: `Complaints policy | ${n}`,
     seoDescription: `How ${n} handles complaints: how to complain, our timeframes, our answer, and the bodies you can contact if you are not satisfied.`,
