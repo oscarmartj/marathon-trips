@@ -2,6 +2,15 @@
 
 Todo lo que en modo autónomo se decidió, se dejó sin verificar o necesita tus ojos. Lo actualiza el hilo de cierre de cada fase. Nada de esta lista detuvo el trabajo, pero **nada se abre al público ni cobra dinero real hasta haberla repasado.**
 
+## Prioridad al cerrar la fase 13 (2026-12-04)
+
+Fase 13 = asistente de conexión de pasarelas en el panel: 13.1a API (#117) y 13.1b web (#118), con plan y código revisados por Opus (dos rondas cada uno) y verificador Haiku; 13.1c bloqueada. Detalle en `docs/done/13.1a.md`, `docs/done/13.1b.md` y `docs/plans/13.1-gateway-connect-wizard.md`.
+
+1. **El asistente no permite cobrar dinero real:** solo cuentas de prueba; no hay control ni ruta al modo real. Cobrar de verdad exige una tarea futura de modo real, un adaptador `verified` (con `test:sandbox`) y tu aprobación expresa con step-up.
+2. **Hueco abierto antes de cobrar:** nada comprueba que el endpoint de Stripe o PayPal esté suscrito a los eventos de disputa (ver BLOCKED); sin eso un contracargo podría no llegar.
+3. Crear la cuenta en cada proveedor, aceptar sus términos y la verificación de identidad los haces tú en su web; el asistente da los pasos y enlaces oficiales ya documentados.
+4. **Proceso:** el script e2e `apps/api/scripts/e2e-simulator-event.ts` descifra el secreto de webhook de una cuenta de simulador (solo `test` y `ci`, solo simulador): revisado por Opus.
+
 ## Prioridad al cerrar la fase 12 (2026-12-03)
 
 Fase 12 = tres encargos de Oscar (2026-12-02) y un arreglo: 12.1 (#107), 12.2 (#109, migración 0045), 12.3 (#106), 12.4 (#108), 12.5 (#111), 12.6 (#112), 12.7 (#113) y 12.8 (#115), fusionadas en `main`; detalle en `docs/done/12.*.md`, `docs/done/12.close.md` y las decisiones en `docs/decisions.md`. Por importancia:

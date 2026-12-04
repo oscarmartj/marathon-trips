@@ -12,6 +12,8 @@ Fase 12 cerrada (2026-12-03) y ampliada hasta 12.8 (2026-12-04). Migraciones en 
 - **Ninguna pasarela es `verified`:** sin modo real, claves reales ni cuentas externas. **Antes de cobrar:** publicar `terms` y resolver sus `[TO CONFIRM]` (ya no queda ninguno desde 12.8; falta correr la orden en el entorno real, quitar `legalReviewPending` en el panel y publicar) (orden `pnpm api:cli content:legal-drafts`, revisión legal).
 - **Espera a Oscar:** `docs/BLOCKED.md` (lo externo) y `docs/FINAL-REVIEW.md` (sección de la fase 12 y bombas de tiempo de fechas fijas). Sigue abierto de la fase 9: criterio 4 PARCIAL y seguimientos 9.x.
 
+- **Fase 13 (2026-12-04):** asistente de conexión de pasarelas en el panel (`/admin/gateways/connect`): 13.1a API (#117) y 13.1b web (#118) fusionadas; 13.1c (registro automático del webhook) bloqueada. El asistente solo trabaja con cuentas de prueba: el modo real sigue sin existir y exige un adaptador `verified`.
+
 ## Pendiente de Oscar
 
 - Todo está en `docs/BLOCKED.md` (lo externo) y `docs/FINAL-REVIEW.md` (lo que revisar); no se abre al público nada sin repasarlos. Antes de cobrar: publicar la página `terms` (borrador de 12.3 por la orden de consola).
