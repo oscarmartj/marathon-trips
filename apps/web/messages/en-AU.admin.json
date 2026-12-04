@@ -45,6 +45,8 @@
       "reports": "Reports",
       "waitlist": "Waiting list",
       "gateways": "Payment gateways",
+      "gatewaysConnect": "Set up a payment gateway",
+      "gatewayConnect": "Gateway setup",
       "cancellationPolicies": "Cancellation policies",
       "cancellationPolicy": "Cancellation policy",
       "reconciliation": "Reconciliation",
@@ -1594,6 +1596,332 @@
         "version_conflict": "Someone else changed this account. Reload and try again.",
         "live_mode_not_available": "Real-money accounts are not available yet.",
         "unknownField": "an unknown field"
+      }
+    },
+    "gatewaySetup": {
+      "indexTitle": "Set up a payment gateway",
+      "indexIntro": "A guided setup for each gateway: what to do on the gateway's own website, what to copy into this panel, and where each account stands. Accounts here are test accounts only: no real money can be taken.",
+      "openAssistant": "Set up a gateway step by step",
+      "backToIndex": "All gateways",
+      "wizardTitle": "Gateway setup",
+      "gatewayLine": "Gateway: {gateway} ({status}).",
+      "wizardIntro": "Follow the steps in order. The panel shows each step's state from what the system has recorded; it never does anything at the gateway for you.",
+      "unknownAdapter": "This gateway is not installed in the code.",
+      "noGuide": "There is no setup guide for this gateway yet.",
+      "production": "This is the live environment. Accounts are not added here until real-money mode is built and approved, so there is no form to add one. Use a development or staging environment to practise connecting a gateway's test sandbox.",
+      "index": {
+        "gatewaysTitle": "Gateways",
+        "gatewaysCaption": "Gateways installed in the code",
+        "gateway": "Gateway",
+        "status": "Status",
+        "here": "Here",
+        "start": "Set up",
+        "startLink": "Set up {gateway}",
+        "accountsTitle": "Your accounts",
+        "accountsCaption": "Your gateway accounts and their setup",
+        "account": "Account",
+        "open": "Open",
+        "openLink": "Open the setup of {account}",
+        "none": "No accounts yet."
+      },
+      "humanOnly": {
+        "title": "What you still need to do at the provider",
+        "intro": "Only you can do these, on the provider's own website. This panel never signs up, accepts terms or verifies identity for you, and does not record that you did.",
+        "createAccount": "Create the account with the provider yourself.",
+        "acceptTerms": "Read and accept the provider's terms yourself.",
+        "identity": "Complete the provider's business and identity checks yourself.",
+        "steps": "Then follow the provider steps below.",
+        "noProvider": "Nothing to do at a provider: this gateway is set up entirely in this panel."
+      },
+      "guide": {
+        "title": "Steps at {gateway}",
+        "intro": "Do these on the provider's website. They are not recorded here: the progress above comes only from what the system can see.",
+        "notesTitle": "Before you start",
+        "readMore": "Read more:",
+        "newTab": "(opens in a new tab)",
+        "copiesLabel": "What to copy:",
+        "copyField": "{field}, into this panel",
+        "copyWebhookUrl": "the webhook address from this panel, to the provider",
+        "copyWebhookSecret": "the webhook secret from the provider, into this panel",
+        "keyPermissionsTitle": "Permissions the API key needs",
+        "stepNotes": "Notes:"
+      },
+      "links": {
+        "testing": "Stripe: testing",
+        "restrictedBusinesses": "Stripe: restricted businesses",
+        "pricing": "Pricing",
+        "payouts": "Stripe: payouts",
+        "afterpay": "Stripe: Afterpay",
+        "zip": "Stripe: Zip",
+        "klarnaCompliance": "Stripe: Klarna compliance",
+        "acceptableUse": "Acceptable use policy",
+        "fees": "PayPal: business fees",
+        "apiReference": "eWAY: API reference",
+        "whoCanApply": "eWAY: who can apply",
+        "sandbox": "Airwallex: sandbox environment",
+        "webhooks": "Airwallex: listen for webhook events"
+      },
+      "keyPermissions": {
+        "checkoutSession": "Checkout Session",
+        "payments": "Payments"
+      },
+      "simulator": {
+        "steps": {}
+      },
+      "stripe": {
+        "steps": {
+          "openAccount": "Open a Stripe account in Australia. Check the restricted businesses list, the pricing and how payouts work before you rely on it.",
+          "askWrittenConfirmation": "Ask Stripe in writing whether it accepts prepaid travel packages with a deposit and a balance, from a sole trader with an ABN. Keep the answer.",
+          "copyTestSecretKey": "In test mode, copy a secret key (sk_test_…) or a restricted key (rk_test_…) and paste it into this panel.",
+          "createWebhookEndpoint": "In Stripe's dashboard, add a webhook endpoint with this account's webhook address and subscribe it to every event listed below, disputes included.",
+          "copyWebhookSecret": "Copy the endpoint's signing secret (whsec_…) and paste it into this panel.",
+          "runSandboxSuite": "To move the adapter towards verified, a developer runs the sandbox test suite with the variables listed below and opens a reviewed pull request. Connecting an account here does not do that."
+        }
+      },
+      "stripe_bnpl": {
+        "steps": {
+          "openSecondAccount": "Open a second Stripe account, used only for pay later.",
+          "askWrittenConfirmation": "Ask Stripe, and Afterpay, Klarna and Zip through it, in writing whether they accept prepaid travel packages. Keep the answer.",
+          "enablePayLaterMethods": "In that account's dashboard, switch on Afterpay, Klarna and Zip.",
+          "copyTestSecretKey": "In test mode, copy that account's secret key (sk_test_…) and paste it into this panel.",
+          "createWebhookEndpoint": "Add a webhook endpoint with this account's webhook address and subscribe it to every event listed below, disputes included.",
+          "copyWebhookSecret": "Copy the endpoint's signing secret (whsec_…) and paste it into this panel.",
+          "runSandboxSuite": "To move the adapter towards verified, a developer runs the sandbox test suite with the variables listed below and opens a reviewed pull request."
+        }
+      },
+      "paypal": {
+        "steps": {
+          "openAccount": "Open a PayPal business account in Australia. Check the acceptable use policy and the fees.",
+          "askWrittenConfirmation": "Ask PayPal in writing how its rule on prepayment for future delivery applies to travel packages. Keep the answer.",
+          "createSandboxApp": "In PayPal's developer website, create a sandbox REST app (Australian business account, AUD) and copy its client ID and secret into this panel.",
+          "createSandboxBuyer": "Create a sandbox buyer account to pay with in tests.",
+          "createWebhook": "Add a webhook to the sandbox app with this account's webhook address and subscribe it to every event listed below, reversals and disputes included.",
+          "copyWebhookId": "Copy the webhook's ID and paste it into this panel as the webhook secret.",
+          "runSandboxSuite": "To move the adapter towards verified, a developer runs the sandbox test suite with the variables listed below and opens a reviewed pull request."
+        }
+      },
+      "pin_payments": {
+        "steps": {
+          "openAccount": "Open a Pin Payments test account. Check the pricing.",
+          "askWrittenConfirmation": "Ask Pin Payments in writing whether it accepts prepaid travel packages from a sole trader with an ABN. Keep the answer.",
+          "copyKeys": "In Pin Payments' dashboard, copy the test secret key and publishable key into this panel.",
+          "createWebhookEndpoint": "Add a webhook endpoint with this account's webhook address.",
+          "copyWebhookKey": "Copy the endpoint's key and paste it into this panel as the webhook secret.",
+          "turnOffReceiptsAndSurcharges": "Turn off the provider's own receipts and any surcharge.",
+          "runSandboxSuite": "To move the adapter towards verified, a developer runs the sandbox test suite with the variables listed below and opens a reviewed pull request."
+        }
+      },
+      "eway": {
+        "steps": {
+          "openPartnerAccount": "Apply for an eWAY account. Check the API reference and who can apply.",
+          "askWrittenConfirmation": "Ask eWAY in writing whether it accepts prepaid travel packages from a sole trader with an ABN. Keep the answer.",
+          "copyKeys": "In the eWAY sandbox (MYeWAY), copy the API key, API password and public API key into this panel.",
+          "setSandboxResponses": "In the sandbox settings, switch on \"Use Cents Value\" so test amounts give the documented responses.",
+          "turnOffSurcharges": "Turn off any surcharge.",
+          "runSandboxSuite": "A developer can run the sandbox test suite with the variables listed below, but this adapter cannot become verified as it is."
+        }
+      },
+      "airwallex": {
+        "steps": {
+          "openSandbox": "Open an Airwallex sandbox (self-service). Check the acceptable use policy.",
+          "askWrittenConfirmation": "Ask Airwallex in writing whether it accepts prepaid travel packages from a sole trader with an ABN. Keep the answer.",
+          "createApiKey": "In the sandbox, create an API key with the permissions listed below and copy the client ID and API key into this panel.",
+          "createWebhookSubscription": "Create one webhook subscription with this account's webhook address and every event listed below, plus every dispute, chargeback and reversal event.",
+          "copyWebhookSecret": "Copy the subscription's secret and paste it into this panel.",
+          "turnOffSurcharges": "Turn off any surcharge.",
+          "runSandboxSuite": "To move the adapter towards verified, a developer runs the sandbox test suite with the variables listed below and opens a reviewed pull request."
+        }
+      },
+      "manual": {
+        "steps": {
+          "setUpPaymentMethods": "Enter your bank details and PayID under payment methods. Nothing is set up at a provider."
+        }
+      },
+      "notes": {
+        "travel_restricted": "The provider lists travel bookings among businesses that it restricts or reviews more closely.",
+        "travel_prohibited_preorders": "Afterpay lists pre-orders among prohibited businesses; a prepaid trip may count as one.",
+        "travel_unconfirmed": "We have not confirmed this provider's policy on travel businesses.",
+        "prepayment_policy_unclear": "PayPal's rule on prepayment for future delivery may apply to travel packages; how is not confirmed.",
+        "sole_trader_unconfirmed": "We have not confirmed that this provider accepts a sole trader with an ABN.",
+        "facts_unverified": "What we know about this provider has not been checked against its real sandbox yet.",
+        "needs_separate_stripe_account": "Pay later needs its own Stripe account, separate from the card account.",
+        "written_confirmation_required": "No provider has confirmed in writing that it accepts this business. Ask first, and keep the answer.",
+        "no_gateway_events": "This gateway never sends events to the server: payments and refunds are read from the gateway instead.",
+        "cannot_be_verified_yet": "This adapter cannot become verified as it is.",
+        "no_surcharge": "No surcharge: since 1 October 2026, surcharges on eftpos, Mastercard and Visa cards are not allowed in Australia, so the gateway's cost goes into the price.",
+        "link_not_yet_documented": "No link yet: we have not recorded the address of this page. Find it in the provider's dashboard.",
+        "wallets_offered_by_checkout_card": "Offered by Stripe Checkout's card method on devices that support it.",
+        "link_not_offered_needs_code_task": "Stripe Link is not offered: adding it needs a code change.",
+        "wallets_not_available_through_adapter": "Not available through this adapter.",
+        "bnpl_limits_unverified": "The limits below are unverified until the sandbox run.",
+        "bnpl_off_by_default": "Pay later starts switched off.",
+        "enabled_at_provider_unknown": "We cannot check whether this is switched on in the provider's dashboard.",
+        "test_only": "The simulator is for development and testing only. It never takes real money.",
+        "dispute_events_required": "Subscribe to every dispute event too. Without them a chargeback never reaches us and a refund could be paid twice."
+      },
+      "stepper": {
+        "title": "Where this account stands",
+        "intro": "Each step's state comes from what the system has recorded for this account.",
+        "current": "Next step"
+      },
+      "stepNames": {
+        "credentials_saved": "Credentials saved",
+        "connection_tested": "Connection tested",
+        "signed_event_received": "Signed webhook event received",
+        "active_test_mode": "Active in test mode",
+        "sandbox_evidence": "Sandbox test evidence",
+        "adapter_verified": "Adapter verified",
+        "live_eligible": "Could take real payments",
+        "live": "Taking real payments"
+      },
+      "stepStates": {
+        "done": "Done",
+        "todo": "To do",
+        "waiting": "Waiting",
+        "blocked": "Blocked",
+        "not_applicable": "Not needed"
+      },
+      "stepCodes": {
+        "not_tested": "Run a connection test.",
+        "test_not_current": "The details changed since the last test: run it again.",
+        "webhook_secret_missing": "Set the webhook secret first.",
+        "no_signed_event_yet": "No signed event has arrived since the details last changed. Send a test event from the provider.",
+        "bad_signature_since_change": "A delivery was rejected for a bad signature since the details last changed. Check the webhook secret.",
+        "bad_signature_after_last_event": "A delivery was rejected for a bad signature after the last good event. Check the webhook secret, then wait for a new event.",
+        "paused": "Paused. Activate it once the connection test passes.",
+        "staff": "Paused by staff. Activate it once the connection test passes.",
+        "boot_adapter_missing": "Paused because its gateway is missing from the code.",
+        "boot_adapter_planned": "Paused because its gateway is only planned.",
+        "retired": "Retired: it takes no new payments.",
+        "archived": "Archived.",
+        "adapter_test_only": "Not for this adapter: it is for testing only.",
+        "run_test_sandbox": "A developer runs the sandbox test suite with the variables below.",
+        "adapter_cannot_be_verified": "This adapter cannot become verified as it is.",
+        "reviewed_pr_with_sandbox_evidence": "Needs a reviewed pull request with the sandbox evidence.",
+        "live_mode_not_built": "Real-money mode is not built.",
+        "unknown": "See the details below."
+      },
+      "live": {
+        "title": "Why this account can't take real payments yet",
+        "intro": "All of these apply. There is no way to switch an account to real money in this panel: a real-money account would be a different account, after a separate task that you approve.",
+        "sandboxTitle": "Sandbox test variables",
+        "sandboxIntro": "A developer sets these environment variables to run the sandbox test suite for this gateway. Their values are never typed into this panel.",
+        "noSandbox": "This gateway has no sandbox test suite.",
+        "blockers": {
+          "live_mode_not_built": "Real-money mode is not built yet: the database only accepts test accounts.",
+          "environment_not_production": "This is not the live environment.",
+          "adapter_not_verified": "The adapter is not verified against the provider's real sandbox.",
+          "adapter_test_only": "The adapter is for testing only.",
+          "adapter_cannot_be_verified": "The adapter cannot become verified as it is.",
+          "gateway_identity_not_bound": "Nothing yet ties this account to its identity at the provider.",
+          "provider_approval_not_recorded": "No written approval from the provider is recorded.",
+          "unknown": "Another reason the system reported."
+        }
+      },
+      "webhook": {
+        "title": "Webhook",
+        "urlTitle": "Webhook address of {account}",
+        "urlOnce": "Copy it now and register it with the provider: it will not be shown again.",
+        "copy": "Copy the webhook address",
+        "copied": "Webhook address copied.",
+        "copyFailed": "Could not copy. Select the address and copy it by hand.",
+        "lost": "Lost the address? Make a new one. The old one stops working at once, and you will need your authenticator code.",
+        "regenerate": "Make a new webhook address",
+        "eventsTitle": "Events to subscribe to",
+        "eventsIntro": "Subscribe the webhook to each of these. A name ending in * means every event that starts with it.",
+        "anySigned": "Any signed event counts: this provider has no fixed list to subscribe to.",
+        "generated": "This gateway's webhook secret is made by the system: there is nothing to paste.",
+        "none": "This gateway sends no events, so there is no webhook to register."
+      },
+      "signed": {
+        "title": "Signed webhook events since the details last changed",
+        "caption": "Events to subscribe to, and whether one has arrived",
+        "event": "Event",
+        "seen": "Arrived",
+        "seenAt": "Yes, {at}",
+        "notSeen": "Not yet",
+        "lastBadSignature": "Last delivery rejected for a bad signature: {at}."
+      },
+      "methods": {
+        "title": "Payment methods",
+        "caption": "Payment methods of this gateway and their state",
+        "method": "Method",
+        "offered": "Through this adapter",
+        "routing": "Routing rule",
+        "manualSwitch": "Switch",
+        "atProvider": "Enabled at the provider",
+        "notes": "Notes",
+        "declared": "Offered",
+        "not_offered": "Not offered",
+        "not_available": "Not available",
+        "routingState": {
+          "enabled": "On",
+          "disabled": "Off",
+          "none": "No rule"
+        },
+        "switchState": {
+          "enabled": "On",
+          "disabled": "Off",
+          "not_configured": "Not set up"
+        },
+        "providerState": {
+          "unknown": "We cannot check this",
+          "not_applicable": "Not needed"
+        },
+        "notShown": "Shown for an account",
+        "link": "Stripe Link",
+        "subLimits": "{type}: {min} to {max} (unverified)",
+        "subLimitsMinor": "{type}: {min} to {max} in minor units (unverified)",
+        "subTypes": {
+          "afterpay_clearpay": "Afterpay",
+          "klarna": "Klarna",
+          "zip": "Zip"
+        }
+      },
+      "account": {
+        "title": "Account setup",
+        "choose": "Account",
+        "chooseNone": "Choose an account",
+        "none": "No accounts with this gateway yet. Add one below.",
+        "show": "Show setup",
+        "summary": "{account}: test mode, {status}.",
+        "testTitle": "Connection test",
+        "testLast": "Last result: {result}.",
+        "testCurrent": "It covers the current details.",
+        "testStale": "The details changed since: run it again.",
+        "test": "Test connection",
+        "tested": "Connection test: {result}.",
+        "activate": "Activate in test mode",
+        "activateIntro": "Activating lets the account take test payments. It does not and cannot switch it to real money.",
+        "activated": "Account active in test mode.",
+        "reloaded": "Someone else changed this account. The page now shows the latest state."
+      },
+      "create": {
+        "title": "Add a test account",
+        "intro": "The account starts paused. Its details are tested before anything is saved. Credentials are encrypted and never shown again.",
+        "name": "Account name",
+        "submit": "Add test account",
+        "created": "Test account added. Connection test: {result}.",
+        "notCreatable": "You cannot add an account with this gateway here: {reason}."
+      },
+      "secrets": {
+        "credentialsTitle": "Credentials",
+        "credentialsIntro": "Paste test-mode values only. Fill in only what changes. The new details are tested first; if the test fails nothing changes.",
+        "credentialsSubmit": "Save and test credentials",
+        "credentialsSaved": "Credentials changed and tested.",
+        "webhookSecretTitle": "Webhook secret",
+        "webhookSecretIntro": "Paste the secret the provider gave you for this account's webhook.",
+        "webhookSecretSubmit": "Save webhook secret",
+        "webhookSecretSaved": "Webhook secret saved.",
+        "neverShown": "Saved values are never shown here."
+      },
+      "errors": {
+        "summary": "Nothing was saved. Check these fields:",
+        "field": "{field} was not accepted. Check that you copied the whole test-mode value.",
+        "liveLooking": "{field} looks like a live (real-money) key. Only test-mode keys are accepted here.",
+        "unknownField": "A field this gateway does not use was sent.",
+        "connection_test_failed": "The details did not pass the connection test, so nothing changed: {result}.",
+        "rateLimited": "Too many changes in a short time. Wait a minute and try again."
       }
     },
     "customFields": {
