@@ -213,3 +213,11 @@ Página "Payment gateways" (`/admin/gateways`), con los permisos `payments.provi
 - Cambiar credenciales o secreto: se prueban antes y, si la prueba falla, no cambia nada. Nunca se vuelven a enseñar.
 - Pausar o retirar la última cuenta que atiende un método en un país de venta pide confirmación (`coverage_loss_unconfirmed`); apagar un método manual también.
 - Archivar exige que no queden cobros vivos ni reembolsos en curso y que haya pasado `paymentDisputeWindowDays` (180) desde el último cobro o reembolso. No se borra ninguna cuenta.
+
+## Asistente de conexión (13.1a)
+
+Lecturas para el asistente del panel (la web llega en 13.1b): `GET /admin/payments/setup-guides` (qué hacer en cada proveedor, métodos y por qué no puede ir a real) y `GET /admin/payments/provider-accounts/:id/setup` (pasos de una cuenta). Solo lectura, permiso `payments.providerAccount.read`, `no-store`. Plan: `docs/plans/13.1-gateway-connect-wizard.md`.
+
+- **Un adaptador nuevo necesita su guía** en `packages/shared/src/payments/gateway-setup-guides.ts`: pasos, enlaces, notas, eventos del webhook, métodos y variables de `test:sandbox`. Sin textos (van en `en-AU.admin.json`). `account-setup.unit.test.ts` falla si falta, si un enlace no está ya en `docs/research/payment-providers.md` o en esta guía, si una nota no cita su fuente o si los eventos no coinciden con los que lee el adaptador.
+- **Nada de esto lleva a real.** `live_eligible` y `live` salen siempre bloqueados mientras exista `CHECK (mode = 'test')`. `sandbox_evidence` y `verified` solo cambian con `test:sandbox` y un PR revisado; conectar un sandbox en el panel no los cambia.
+- **Clave real:** si una credencial rechazada empieza por un prefijo de clave real de las muestras rechazadas de su campo, el 422 añade `liveLooking: [campo]`. Los cambios de credenciales o de secreto rechazados se auditan como `payments.providerAccount.credentialsRefused`.
