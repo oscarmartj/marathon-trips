@@ -4,12 +4,14 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { RACE_STATUSES, RACE_TYPES } from '@mt/shared';
 import { api } from '@/lib/api-client';
+import { firstEditionFrom } from '@/lib/race-geo';
 import { enAU, slugify, wholeNumber, withEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
 import { RaceCsv } from './catalogue-csv';
 import { CustomFieldFilter } from '../custom-fields/custom-field-filter';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
 import { EntityForm, type FieldDef, Section, catalogueError, useLoad } from './kit';
+import { RaceGeoFields } from './race-geo-fields';
 import { LowStockNotice } from './low-stock-notice';
 import { Status } from '../../auth/field';
 
@@ -38,9 +40,8 @@ export function raceFields(): FieldDef[] {
   return [
     { key: 'name', label: t('admin.catalogue.races.fields.name'), type: 'text', required: true, maxLength: 150 },
     { key: 'slug', label: t('admin.catalogue.races.fields.slug'), type: 'text', maxLength: 80, hint: t('admin.catalogue.races.fields.slugHint') },
-    { key: 'countryCode', label: t('admin.catalogue.races.fields.countryCode'), type: 'text', required: true, maxLength: 2, hint: t('admin.catalogue.races.fields.countryHint') },
-    { key: 'city', label: t('admin.catalogue.races.fields.city'), type: 'text', required: true, maxLength: 100 },
-    { key: 'timeZone', label: t('admin.catalogue.races.fields.timeZone'), type: 'text', required: true, maxLength: 60, hint: t('admin.catalogue.races.fields.timeZoneHint') },
+    // Country, city and time zone are linked, so one field draws the three (values: countryCode, city, timeZone).
+    { key: 'countryCode', label: t('admin.catalogue.races.fields.countryCode'), type: 'custom', required: true, render: (ctx) => <RaceGeoFields {...ctx} /> },
     { key: 'raceType', label: t('admin.catalogue.races.fields.raceType'), type: 'select', options: options(RACE_TYPES, 'admin.catalogue.raceTypes') },
     {
       key: 'typicalMonth', label: t('admin.catalogue.races.fields.typicalMonth'), type: 'select',
@@ -49,6 +50,22 @@ export function raceFields(): FieldDef[] {
     { key: 'summary', label: t('admin.catalogue.races.fields.summary'), type: 'textarea', required: true, maxLength: 2000 },
     { key: 'websiteUrl', label: t('admin.catalogue.races.fields.websiteUrl'), type: 'text', maxLength: 300, hint: t('admin.catalogue.races.fields.websiteHint') },
   ];
+}
+
+/** The create form: the shared fields plus the race date, which creates the first edition. Usual month then follows the date. */
+export function newRaceFields(): FieldDef[] {
+  const dateFields: FieldDef[] = [
+    {
+      key: 'raceDate', label: t('admin.catalogue.races.fields.raceDate'), type: 'date', min: '2000-01-01', max: '2200-12-31', hint: t('admin.catalogue.races.fields.raceDateHint'),
+      onChange: (value): Record<string, string> => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? { typicalMonth: String(Number(value.slice(5, 7))) } : {}),
+    },
+    { key: 'raceEndDate', label: t('admin.catalogue.races.fields.raceEndDate'), type: 'date', min: '2000-01-01', max: '2200-12-31', hint: t('admin.catalogue.races.fields.raceEndDateHint') },
+    { key: 'dateConfirmed', label: t('admin.catalogue.races.fields.dateConfirmed'), type: 'checkbox', hint: t('admin.catalogue.races.fields.dateConfirmedHint') },
+  ];
+  return raceFields().flatMap((f) => [
+    f.key === 'typicalMonth' ? { ...f, hint: t('admin.catalogue.races.fields.typicalMonthAuto'), disabledWhen: (v: Record<string, string | boolean>) => String(v.raceDate ?? '') !== '' } : f,
+    ...(f.key === 'countryCode' ? dateFields : []),
+  ]);
 }
 
 /** The API body for a race form. Languages other than en-AU already on the record are kept. */
@@ -67,7 +84,7 @@ export function raceBody(v: Record<string, string | boolean>, previous?: { name?
   };
 }
 
-export const newRaceValues = { name: '', slug: '', countryCode: 'AU', city: '', timeZone: 'Australia/Brisbane', raceType: 'road', typicalMonth: '', summary: '', websiteUrl: '' };
+export const newRaceValues = { name: '', slug: '', countryCode: 'AU', city: '', timeZone: '', raceType: 'road', typicalMonth: '', summary: '', websiteUrl: '', raceDate: '', raceEndDate: '', dateConfirmed: false };
 
 /** Confirmed alert subscribers per race id, or null when the staff member may not see them. */
 function useSubscriberCounts(): Map<string, number> | null {
@@ -181,14 +198,17 @@ export function RacesPanel() {
       <Section id="races-new" title={t('admin.catalogue.races.newTitle')}>
         <EntityForm
           id="new-race"
-          fields={raceFields()}
+          fields={newRaceFields()}
           initial={newRaceValues}
           submit={t('admin.catalogue.races.create')}
           extra={newCf.extra}
           onSubmit={async (v) => {
             const custom = newCf.body();
             if (custom.problem) return { ok: false, message: problemMessage(custom.problem) };
-            const r = await api<{ id: string }>('/admin/catalogue/races', { method: 'POST', body: { ...raceBody(v), ...custom.body } });
+            if (!String(v.countryCode) || !String(v.timeZone)) return { ok: false, message: t('admin.catalogue.errors.geoIncomplete') };
+            const edition = firstEditionFrom(v);
+            if (!edition.ok) return { ok: false, message: t(`admin.catalogue.errors.${edition.problem}`) };
+            const r = await api<{ id: string }>('/admin/catalogue/races', { method: 'POST', body: { ...raceBody(v), ...(edition.firstEdition ? { firstEdition: edition.firstEdition } : {}), ...custom.body } });
             if (r.status === 201) {
               window.location.assign(`/admin/races/${r.body.id}`);
               return { ok: true, message: t('admin.catalogue.races.created') };

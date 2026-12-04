@@ -33,6 +33,17 @@
     "./locales": {
       "types": "./dist/locales.d.ts",
       "default": "./dist/locales.js"
+    },
+    "./geo": {
+      "types": "./dist/geo/index.d.ts",
+      "default": "./dist/geo/index.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "geo": [
+        "dist/geo/index.d.ts"
+      ]
     }
   }
 }

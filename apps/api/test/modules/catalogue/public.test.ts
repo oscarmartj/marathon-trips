@@ -69,7 +69,7 @@ describe('search filters combine (API side of the 1.3 criterion)', () => {
     };
     const a = await make({ countryCode: 'AU', raceType: 'road', city: 'Gold Coast' }, 2027, '07');
     const b = await make({ countryCode: 'AU', raceType: 'trail', city: 'Gold Coast' }, 2028, '07');
-    const c = await make({ countryCode: 'NZ', raceType: 'road', city: 'Auckland' }, 2027, '10');
+    const c = await make({ countryCode: 'NZ', timeZone: 'Pacific/Auckland', raceType: 'road', city: 'Auckland' }, 2027, '10');
     const slugs = async (qs: string) => ((await pub().get(`/catalogue/races?q=${tag}&${qs}`)).body.items as Array<{ slug: string }>).map((r) => r.slug).sort();
     expect(await slugs('')).toEqual([a, b, c].sort());
     expect(await slugs('country=AU')).toEqual([a, b].sort());

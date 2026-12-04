@@ -9,6 +9,7 @@
 | # | Tarea | PR | Riesgo | Estado |
 |---|---|---|---|---|
 | 14.1 | Arranque de despliegue para Oscar: perfil `staging`, script `scripts/deploy/bootstrap.sh`, pruebas y guía. | | Medio | En curso |
+| 14.2 | Alta de carreras más rápida en el panel: país, ciudad y zona horaria enlazados, y fecha exacta que crea la primera edición. | | Medio | En curso |
 
 **Modelo:** 14.1 es de riesgo medio: Sonnet con esfuerzo medio, plan en `docs/plans/14.1-deploy-bootstrap.md`, verificador antes de fusionar (sin revisor: no toca pagos, precios ni permisos de la API).
 
@@ -23,6 +24,15 @@
   6. **Pruebas.** `scripts/deploy/bootstrap.test.mjs` (parte de `pnpm lint`) con un `docker` falso: modo seco, rechazos, archivo existente intacto, longitudes de claves, ningún secreto en la salida ni en la línea de órdenes de `docker`, fallos (sin Docker, pila que no llega a sana).
   7. **Guía.** `docs/deploy/guide.md` empieza con "Arranque rápido" (qué comprar, DNS, clonar, script, primer owner, qué comprobar), tiene una sección "Entorno de pruebas (staging)" y la lista de lo que solo puede hacer Oscar; se mantienen las secciones y hechos anteriores, y sigue diciendo que nadie la ha ejecutado todavía. Documenta el nombre de prueba `<ip-con-guiones>.sslip.io` solo para ensayos.
   8. **Constancia.** `docs/done/14.1.md` dice cómo se comprobó cada criterio; `docs/autonomous.md` tiene la fila 14.1 y `scripts/check-dependency-table.mjs` pasa.
+- **14.2 (riesgo medio; Sonnet; depende de 14.1; sin migración ni dependencias).** Plan: `docs/plans/14.2-race-form-geo-date.md`.
+  1. **País.** El formulario de nueva carrera elige el país en una lista por nombre en inglés (`Intl.DisplayNames`) y guarda el código ISO. Datos en `packages/shared/src/geo`, cargados solo en ese formulario (importación diferida).
+  2. **Zona horaria enlazada.** Solo se ofrecen las zonas IANA del país elegido; con una sola zona se preselecciona. Cambiar el país borra la ciudad y nunca deja una pareja incoherente. Los datos salen de `zone.tab` con `scripts/generate-geo-zones.mjs`, sin dependencia.
+  3. **Ciudad.** Sugerencias de ciudades conocidas del país con texto libre permitido; elegir una ciudad sugerida fija su zona.
+  4. **Validación en la API.** `timeZone` debe ser una zona IANA válida y del `countryCode`, con los códigos `country_code_unknown`, `time_zone_unknown` y `time_zone_country_mismatch` (422); minúsculas y vacío dan `validation_failed`. En la edición solo se comprueba una pareja que cambia. La importación CSV informa de la fila.
+  5. **Fecha exacta.** "Race date" (opcional en borrador), "End date" y "Date confirmed" crean la primera edición en la misma transacción que la carrera (año de la fecha, fin igual al inicio por defecto, `provisional` salvo confirmada, estado `draft`) y rellenan el mes habitual. Fechas de calendario sin desplazamiento de zona (31 dic y 1 ene, zonas lejos de UTC).
+  6. **Publicar.** Una carrera solo se publica con una edición con fecha de inicio (`race_needs_date`, 409); un borrador no la necesita.
+  7. **Accesibilidad y copia.** Controles nativos con etiqueta, pista enlazada, teclado y foco visibles; todo el texto por `en-AU.admin.json`.
+  8. **Pruebas.** Datos (códigos, zonas por `Intl`, cada zona en un país), API en tablas con caminos de fallo, componentes web y e2e (Australia, Brisbane, fecha). `docs/done/14.2.md` lo documenta y `scripts/check-dependency-table.mjs` pasa.
 
 ## Revisión de Oscar
 

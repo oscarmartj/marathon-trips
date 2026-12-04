@@ -65,9 +65,17 @@ const raceFields = {
   customFields: customFieldValuesSchema,
 };
 
+/** The first edition, created with the race when the admin already knows the date (task 14.2). Calendar dates, no time zone. */
+export const firstEditionSchema = z.strictObject({
+  startDate: isoDateSchema,
+  endDate: isoDateSchema.nullable().default(null),
+  dateStatus: z.enum(['provisional', 'confirmed']).default('provisional'),
+});
+
 export const createRaceSchema = z
   .strictObject({
     ...raceFields,
+    firstEdition: firstEditionSchema.optional(),
     typicalMonth: raceFields.typicalMonth.default(null),
     websiteUrl: raceFields.websiteUrl.default(null),
     latitudeE7: raceFields.latitudeE7.default(null),
