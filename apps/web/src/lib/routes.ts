@@ -91,6 +91,8 @@ export const adminRoutes: readonly RouteDef[] = [
   { path: '/admin/flags', file: 'admin/(panel)/flags/page.tsx', labelKey: 'admin.nav.flags', nav: true },
   { path: '/admin/integrations', file: 'admin/(panel)/integrations/page.tsx', labelKey: 'admin.nav.integrations', nav: true },
   { path: '/admin/gateways', file: 'admin/(panel)/gateways/page.tsx', labelKey: 'admin.nav.gateways', nav: true },
+  { path: '/admin/gateways/connect', file: 'admin/(panel)/gateways/connect/page.tsx', labelKey: 'admin.nav.gatewaysConnect' },
+  { path: '/admin/gateways/connect/[adapterKey]', file: 'admin/(panel)/gateways/connect/[adapterKey]/page.tsx', labelKey: 'admin.nav.gatewayConnect' },
   { path: '/admin/reconciliation', file: 'admin/(panel)/reconciliation/page.tsx', labelKey: 'admin.nav.reconciliation', nav: true },
   { path: '/admin/customer-money', file: 'admin/(panel)/customer-money/page.tsx', labelKey: 'admin.nav.customerMoney', nav: true },
   { path: '/admin/trip-results', file: 'admin/(panel)/trip-results/page.tsx', labelKey: 'admin.nav.tripResults', nav: true },
