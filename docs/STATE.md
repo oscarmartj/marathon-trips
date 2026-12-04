@@ -6,10 +6,10 @@ En modo autónomo (`docs/autonomous.md`) lo actualiza solo el hilo de cierre de 
 
 ## Ahora
 
-Cierre de la fase 12 (2026-12-03). Migraciones en `main`: 0001 a 0045 (la 0046 es la siguiente libre).
+Fase 12 cerrada (2026-12-03) y ampliada hasta 12.7 (2026-12-04). Migraciones en `main`: 0001 a 0045 (la 0046 es la siguiente libre).
 
-- **Fases 0 a 12 completas; no hay siguiente tarea automática** (`phase-12.md` no define fase 13). La 12: interruptor de `es-ES` en el panel (12.1), plantillas de correo propias y envío de prueba (12.2), borradores de `terms`, `privacy` y `complaints` (12.3) y arreglo de una prueba dependiente de la fecha (12.4).
-- **Ninguna pasarela es `verified`:** sin modo real, claves reales ni cuentas externas. **Antes de cobrar:** publicar `terms` y resolver sus `[TO CONFIRM]` (orden `pnpm api:cli content:legal-drafts`, revisión legal).
+- **Fases 0 a 12 completas; no hay siguiente tarea automática** (`phase-12.md` no define fase 13). La 12: interruptor de `es-ES` en el panel (12.1), plantillas de correo propias y envío de prueba (12.2), borradores de `terms`, `privacy` y `complaints` (12.3) y arreglo de una prueba dependiente de la fecha (12.4). Después: datos de contacto, fecha y plazos en los textos (12.5), proveedores de privacidad por categoría (12.6) y cláusulas de `terms` tras comparar con otros operadores (12.7).
+- **Ninguna pasarela es `verified`:** sin modo real, claves reales ni cuentas externas. **Antes de cobrar:** publicar `terms` y resolver sus `[TO CONFIRM]` (quedan tres, en `privacy`: conservación, campos personalizados y aviso de borrador) (orden `pnpm api:cli content:legal-drafts`, revisión legal).
 - **Espera a Oscar:** `docs/BLOCKED.md` (lo externo) y `docs/FINAL-REVIEW.md` (sección de la fase 12 y bombas de tiempo de fechas fijas). Sigue abierto de la fase 9: criterio 4 PARCIAL y seguimientos 9.x.
 
 ## Pendiente de Oscar
