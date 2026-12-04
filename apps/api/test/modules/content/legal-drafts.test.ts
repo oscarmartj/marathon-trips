@@ -1,11 +1,12 @@
 // Task 12.3: the console command that creates the legal drafts (plan docs/plans/12.3-legal-pages.md, sections 4 and 7).
 // Creation, idempotency and no-overwrite run on unique slugs; one case runs the real command on terms, privacy and
 // complaints, whose en-AU rows are saved first and restored exactly afterwards.
+import { business } from '@mt/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SYSTEM_ACTOR } from '../../../src/platform/audit/audit.service';
 import { ApiError } from '../../../src/platform/http/api-error';
 import { ContentService } from '../../../src/modules/content/content.service';
-import { type LegalDraft, createLegalDrafts, formatEffectiveDate, legalDrafts } from '../../../src/modules/content/legal-drafts';
+import { type LegalDraft, MARKERS, complaintsDraft, createLegalDrafts, formatEffectiveDate, legalDrafts, termsDraft } from '../../../src/modules/content/legal-drafts';
 import { LEGAL_DRAFT_REASON } from '../../../src/modules/content/legal-drafts/create-drafts';
 import { TermsService } from '../../../src/modules/payments/core/terms.service';
 import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
@@ -53,8 +54,17 @@ describe('createLegalDrafts', () => {
       expect(audit).toHaveLength(1);
       expect(audit[0]).toMatchObject({ actorType: 'system', actorId: null });
     }
-    const created = out.filter((o) => o.result === 'created');
-    expect(created[0]!.result === 'created' && created[0]!.markers.length).toBeGreaterThan(0);
+    // Task 12.8: the confirmed texts leave no marker to report.
+    for (const o of out) expect(o.result === 'created' && o.markers).toEqual([]);
+  });
+
+  it('still reports the contact marker (and still sets legalReviewPending) when the business has no email', async () => {
+    const [terms] = uniqueDrafts().map((d) => ({ ...d }));
+    const lacking = { ...termsDraft({ ...business, contactEmail: null }, '3 December 2026'), slug: terms!.slug };
+    const out = await createLegalDrafts(t.prisma, content(), [lacking]);
+    expect(out).toEqual([expect.objectContaining({ slug: lacking.slug, result: 'created', markers: [MARKERS.contact] })]);
+    const row = await t.prisma.contentPage.findUniqueOrThrow({ where: { locale_slug: { locale: 'en-AU', slug: lacking.slug } } });
+    expect(row).toMatchObject({ status: 'draft', legalReviewPending: true });
   });
 
   it('is idempotent: a second run leaves the three pages and writes nothing', async () => {
@@ -110,6 +120,15 @@ describe('createLegalDrafts', () => {
 });
 
 describe('pnpm api:cli content:legal-drafts', () => {
+  it('prints the remaining contact marker for a draft that lacks an email, and nothing for the confirmed texts', async () => {
+    const { runLegalDrafts } = await import('../../../src/modules/content/legal-drafts/run');
+    const [ok, , c] = uniqueDrafts();
+    const lacking = { ...complaintsDraft({ ...business, contactPhone: null }, '3 December 2026'), slug: c!.slug };
+    const lines: string[] = [];
+    expect(await runLegalDrafts((l) => lines.push(l), [ok!, lacking])).toBe(0);
+    expect(lines).toEqual([`created ${ok!.slug} (draft, pending legal review)`, `created ${lacking.slug} (draft, pending legal review)`, `  to confirm before publishing: ${MARKERS.contact}`]);
+  });
+
   it('exits 1 naming the page when a draft breaks the content rules, and writes nothing for it', async () => {
     const { runLegalDrafts } = await import('../../../src/modules/content/legal-drafts/run');
     const [d] = uniqueDrafts();
@@ -133,7 +152,7 @@ describe('pnpm api:cli content:legal-drafts', () => {
     const lines: string[] = [];
     expect(await runCli(['content:legal-drafts'], (l) => lines.push(l))).toBe(0);
     expect(lines.filter((l) => l.startsWith('created '))).toEqual(REAL.map((s) => `created ${s} (draft, pending legal review)`));
-    expect(lines.some((l) => l.includes('to confirm before publishing'))).toBe(true);
+    expect(lines.some((l) => l.includes('to confirm before publishing'))).toBe(false); // task 12.8: no marker left
     const rows = await rowsOf([...REAL]);
     expect(rows).toHaveLength(3);
     for (const r of rows) expect(r).toMatchObject({ status: 'draft', kind: 'legal', legalReviewPending: true });

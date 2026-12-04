@@ -12,8 +12,8 @@ import type { LegalDraft } from './support';
  *
  * Task 12.3: creates the booking terms, privacy policy and complaints policy (en-AU) as draft legal pages, pending legal
  * review, without overwriting a page that already exists. Running it again changes nothing. Publishing the pages and
- * clearing the review notice are done by a person in the panel; replace every "[TO CONFIRM: ...]" first, including the
- * one that says the text is a draft (it is printed with the others). Task 12.5: the effective date in the texts is the
+ * clearing the review notice are done by a person in the panel; replace any "[TO CONFIRM: ...]" first (task 12.8: the
+ * only one left is the contact marker, printed when the business details lack an email or a phone number). Task 12.5: the effective date in the texts is the
  * day the command runs (Brisbane time). The command never overwrites, so if the pages are published on another day, the
  * date must be corrected in the panel.
  */

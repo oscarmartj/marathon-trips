@@ -293,11 +293,20 @@ describe('business details', () => {
 });
 
 describe('markers for what is still to confirm', () => {
-  // Task 12.5: the contact details, the effective date and the refund wording are settled; the rest stays pending.
-  it('each draft leaves exactly the expected gaps, never an invented value', () => {
-    expect(pendingMarkers(terms.body)).toEqual([MARKERS.draftNotice]);
-    expect(pendingMarkers(privacy.body)).toEqual([MARKERS.draftNotice, MARKERS.customFields, MARKERS.retention]);
-    expect(pendingMarkers(complaints.body)).toEqual([MARKERS.draftNotice]);
+  // Task 12.8: Oscar confirmed the texts on 2026-12-04 and answered the last open points, so no marker is left.
+  it('each draft has no pending marker left, never an invented value', () => {
+    for (const d of drafts) expect(pendingMarkers(`${d.intro}\n\n${d.body}`), d.slug).toEqual([]);
+  });
+
+  it('keeps financial and booking records for 5 years, with no marker (privacy 10.2)', () => {
+    expect(paragraphs(privacy.body)).toContain('10.2 We keep financial and booking records for 5 years from the date of the record or the transaction, or for longer where tax or other laws require.');
+    expect(privacy.body).not.toMatch(/ask the accountant/i);
+  });
+
+  it('says no extra questions are asked and what staff notes must not contain (privacy 2.10), consistent with 2.11', () => {
+    const p210 = paragraphs(privacy.body).find((x) => x.startsWith('2.10 '))!;
+    expect(p210).toBe('2.10 At the moment we do not ask any extra questions in bookings or customer records. If we add some, we will update this policy first. Notes our staff write about a booking or a request must not include health, passport or identity details.');
+    expect(paragraphs(privacy.body).find((x) => x.startsWith('2.11 '))).toMatch(/We do not ask for passport or identity document numbers, or for health or dietary information/);
   });
 
   it('no settled marker remains: contact and effective date are filled in', () => {
@@ -309,11 +318,10 @@ describe('markers for what is still to confirm', () => {
     }
   });
 
-  it('says it is a draft only inside a marker, so the command reports it and it cannot be missed', () => {
+  it('no longer says it is a draft or pending legal review anywhere in the text', () => {
     for (const d of drafts) {
-      expect(pendingMarkers(d.intro), d.slug).toEqual([MARKERS.draftNotice]);
-      const withoutMarkers = all(d).replace(/\[TO CONFIRM: [^\]]+\]/g, '');
-      expect(withoutMarkers, d.slug).not.toMatch(/draft|pending legal review/i);
+      expect(all(d), d.slug).not.toMatch(/draft|pending legal review/i);
+      expect(all(d), d.slug).not.toContain('[TO CONFIRM');
     }
   });
 
