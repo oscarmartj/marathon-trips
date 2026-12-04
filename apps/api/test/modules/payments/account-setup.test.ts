@@ -197,7 +197,7 @@ describe('signed events since the last change (plan 13.1, section 5.2; review I2
     const seen = Object.fromEntries(s.signedEvents!.required.map((r) => [r.event, r.seenAt !== null]));
     expect(seen).toEqual({
       'checkout.session.completed': false, 'checkout.session.async_payment_succeeded': false, 'checkout.session.async_payment_failed': false, 'checkout.session.expired': true,
-      'refund.created': false, 'refund.updated': false, 'refund.failed': false,
+      'refund.created': false, 'refund.updated': false, 'refund.failed': false, 'charge.dispute.*': false,
     });
   });
 

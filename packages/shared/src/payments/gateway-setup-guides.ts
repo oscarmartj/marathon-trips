@@ -25,6 +25,7 @@ export const SETUP_NOTE_CODES = [
   'bnpl_off_by_default',
   'enabled_at_provider_unknown',
   'test_only',
+  'dispute_events_required',
 ] as const;
 export type SetupNoteCode = (typeof SETUP_NOTE_CODES)[number];
 
@@ -67,8 +68,15 @@ export const SETUP_NOTE_SOURCES: Readonly<Record<SetupNoteCode, readonly { file:
   ],
   bnpl_limits_unverified: [{ file: 'apps/api/src/modules/payments/adapters/stripe/bnpl.ts', fragment: 'UNVERIFIED until the sandbox run.' }],
   bnpl_off_by_default: [{ file: 'docs/adding-a-payment-adapter.md', fragment: '**Nace apagado.**' }],
-  enabled_at_provider_unknown: [{ file: 'docs/plans/13.1-gateway-connect-wizard.md', fragment: "**siempre** `enabledAtProvider: 'unknown'`" }],
+  enabled_at_provider_unknown: [
+    { file: 'docs/BLOCKED.md', fragment: '**F8** capacidades de pago aplazado en `testConnection`' },
+    { file: 'docs/plans/13.1-gateway-connect-wizard.md', fragment: "**siempre** `enabledAtProvider: 'unknown'`" },
+  ],
   test_only: [{ file: 'docs/adding-a-payment-adapter.md', fragment: 'Es el adaptador `simulator`: `testOnly`' }],
+  dispute_events_required: [
+    { file: 'docs/adding-a-payment-adapter.md', fragment: '**todos** los eventos de disputas (todo lo que lleve `dispute`, `chargeback` o `reversal`)' },
+    { file: 'docs/plans/4.5-refunds-disputes.md', fragment: '**No second payout through a retry.**' },
+  ],
 };
 
 /** What a step asks the person to copy: a credential field (into our panel), the webhook URL (to the provider), the secret. */
@@ -104,10 +112,13 @@ export interface GatewaySetupGuide {
   sandboxEnv: readonly string[];
 }
 
-/** Stripe events read by the card adapter (apps/api …/stripe/mapping.ts, STRIPE_WEBHOOK_EVENTS; checked by a test). */
+/**
+ * Stripe events read by both Stripe adapters (apps/api …/stripe/mapping.ts, STRIPE_WEBHOOK_EVENTS; checked by a test),
+ * disputes included (task 4.5): without them a chargeback never arrives and a refund could pay out twice.
+ */
 const STRIPE_EVENTS = [
   'checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed', 'checkout.session.expired',
-  'refund.created', 'refund.updated', 'refund.failed',
+  'refund.created', 'refund.updated', 'refund.failed', 'charge.dispute.*',
 ] as const;
 
 const STRIPE_LINKS = [
@@ -135,12 +146,12 @@ export const GATEWAY_SETUP_GUIDES: readonly GatewaySetupGuide[] = [
       { id: 'openAccount', linkIds: ['restrictedBusinesses', 'pricing', 'payouts'] },
       { id: 'askWrittenConfirmation', linkIds: ['restrictedBusinesses'], notes: ['travel_restricted', 'written_confirmation_required'] },
       { id: 'copyTestSecretKey', linkIds: ['testing'], copies: ['field:secretKey'] },
-      { id: 'createWebhookEndpoint', copies: ['webhookUrl'], notes: NO_LINK },
+      { id: 'createWebhookEndpoint', copies: ['webhookUrl'], notes: ['link_not_yet_documented', 'dispute_events_required'] },
       { id: 'copyWebhookSecret', copies: ['webhookSecret'], notes: NO_LINK },
       { id: 'runSandboxSuite' },
     ],
     links: STRIPE_LINKS,
-    notes: ['travel_restricted', 'sole_trader_unconfirmed', 'written_confirmation_required', 'no_surcharge'],
+    notes: ['travel_restricted', 'sole_trader_unconfirmed', 'written_confirmation_required', 'no_surcharge', 'dispute_events_required'],
     webhook: { kind: 'entered', events: STRIPE_EVENTS },
     methods: [
       { method: 'card', notes: [] },
@@ -155,9 +166,9 @@ export const GATEWAY_SETUP_GUIDES: readonly GatewaySetupGuide[] = [
     providerSteps: [
       { id: 'openSecondAccount', notes: ['needs_separate_stripe_account'] },
       { id: 'askWrittenConfirmation', linkIds: ['afterpay', 'zip', 'klarnaCompliance'], notes: ['travel_prohibited_preorders', 'written_confirmation_required'] },
-      { id: 'enablePayLaterMethods', linkIds: ['afterpay', 'zip', 'klarnaCompliance'], notes: NO_LINK },
+      { id: 'enablePayLaterMethods', notes: NO_LINK },
       { id: 'copyTestSecretKey', copies: ['field:secretKey'], notes: NO_LINK },
-      { id: 'createWebhookEndpoint', copies: ['webhookUrl'], notes: NO_LINK },
+      { id: 'createWebhookEndpoint', copies: ['webhookUrl'], notes: ['link_not_yet_documented', 'dispute_events_required'] },
       { id: 'copyWebhookSecret', copies: ['webhookSecret'], notes: NO_LINK },
       { id: 'runSandboxSuite' },
     ],
@@ -167,8 +178,8 @@ export const GATEWAY_SETUP_GUIDES: readonly GatewaySetupGuide[] = [
       { id: 'klarnaCompliance', url: 'https://docs.stripe.com/payments/klarna/compliance' },
       { id: 'pricing', url: 'https://stripe.com/au/pricing/local-payment-methods' },
     ],
-    notes: ['needs_separate_stripe_account', 'travel_prohibited_preorders', 'written_confirmation_required', 'facts_unverified', 'no_surcharge', 'bnpl_off_by_default'],
-    webhook: { kind: 'entered', events: [...STRIPE_EVENTS, 'charge.dispute.*'] },
+    notes: ['needs_separate_stripe_account', 'travel_prohibited_preorders', 'written_confirmation_required', 'facts_unverified', 'no_surcharge', 'bnpl_off_by_default', 'dispute_events_required'],
+    webhook: { kind: 'entered', events: STRIPE_EVENTS },
     methods: [{
       method: 'bnpl',
       notes: ['bnpl_limits_unverified', 'bnpl_off_by_default', 'needs_separate_stripe_account', 'written_confirmation_required', 'travel_prohibited_preorders'],
@@ -182,7 +193,7 @@ export const GATEWAY_SETUP_GUIDES: readonly GatewaySetupGuide[] = [
       { id: 'askWrittenConfirmation', linkIds: ['acceptableUse'], notes: ['prepayment_policy_unclear', 'written_confirmation_required'] },
       { id: 'createSandboxApp', copies: ['field:clientId', 'field:clientSecret'], notes: NO_LINK },
       { id: 'createSandboxBuyer', notes: NO_LINK },
-      { id: 'createWebhook', copies: ['webhookUrl'], notes: NO_LINK },
+      { id: 'createWebhook', copies: ['webhookUrl'], notes: ['link_not_yet_documented', 'dispute_events_required'] },
       { id: 'copyWebhookId', copies: ['webhookSecret'], notes: NO_LINK },
       { id: 'runSandboxSuite' },
     ],
@@ -190,10 +201,11 @@ export const GATEWAY_SETUP_GUIDES: readonly GatewaySetupGuide[] = [
       { id: 'acceptableUse', url: 'https://www.paypal.com/au/webapps/mpp/ua/acceptableuse-full' },
       { id: 'fees', url: 'https://www.paypal.com/au/business/paypal-business-fees' },
     ],
-    notes: ['prepayment_policy_unclear', 'sole_trader_unconfirmed', 'written_confirmation_required', 'no_surcharge'],
+    notes: ['prepayment_policy_unclear', 'sole_trader_unconfirmed', 'written_confirmation_required', 'no_surcharge', 'dispute_events_required'],
     webhook: {
       kind: 'entered',
-      events: ['CHECKOUT.ORDER.APPROVED', 'PAYMENT.CAPTURE.COMPLETED', 'PAYMENT.CAPTURE.PENDING', 'PAYMENT.CAPTURE.DECLINED', 'PAYMENT.CAPTURE.REFUNDED', 'PAYMENT.REFUND.PENDING', 'PAYMENT.REFUND.FAILED'],
+      // REQUIRED_EVENT_TYPES (checked by the connection test) and REVIEW_EVENT_TYPES (reversals and disputes: review tasks).
+      events: ['CHECKOUT.ORDER.APPROVED', 'PAYMENT.CAPTURE.COMPLETED', 'PAYMENT.CAPTURE.PENDING', 'PAYMENT.CAPTURE.DECLINED', 'PAYMENT.CAPTURE.REFUNDED', 'PAYMENT.REFUND.PENDING', 'PAYMENT.REFUND.FAILED', 'PAYMENT.CAPTURE.REVERSED', 'CUSTOMER.DISPUTE.CREATED'],
     },
     methods: [{ method: 'card', notes: [] }],
     sandboxEnv: ['PAYPAL_SANDBOX_CLIENT_ID', 'PAYPAL_SANDBOX_CLIENT_SECRET', 'PAYPAL_SANDBOX_WEBHOOK_ID', 'PAYPAL_SANDBOX_BUYER_EMAIL', 'PAYPAL_SANDBOX_BUYER_PASSWORD', 'PAYPAL_SANDBOX_RECORDED_DELIVERY'],
@@ -246,10 +258,11 @@ export const GATEWAY_SETUP_GUIDES: readonly GatewaySetupGuide[] = [
   {
     adapterKey: 'airwallex',
     providerSteps: [
-      { id: 'openSandbox', linkIds: ['sandbox', 'acceptableUse'], notes: NO_LINK },
+      { id: 'openSandbox', linkIds: ['sandbox', 'acceptableUse'] },
       { id: 'askWrittenConfirmation', linkIds: ['acceptableUse'], notes: ['travel_restricted', 'written_confirmation_required'] },
       { id: 'createApiKey', copies: ['field:clientId', 'field:apiKey'], notes: NO_LINK },
-      { id: 'createWebhookSubscription', linkIds: ['webhooks'], copies: ['webhookUrl'] },
+      // Dispute, chargeback and reversal events have no fixed names to list: the note asks for all of them.
+      { id: 'createWebhookSubscription', linkIds: ['webhooks'], copies: ['webhookUrl'], notes: ['dispute_events_required'] },
       { id: 'copyWebhookSecret', copies: ['webhookSecret'], notes: NO_LINK },
       { id: 'turnOffSurcharges', notes: ['no_surcharge'] },
       { id: 'runSandboxSuite' },
@@ -259,7 +272,7 @@ export const GATEWAY_SETUP_GUIDES: readonly GatewaySetupGuide[] = [
       { id: 'webhooks', url: 'https://www.airwallex.com/docs/developer-tools/webhooks/listen-for-webhook-events.md' },
       { id: 'acceptableUse', url: 'https://www.airwallex.com/en-au/terms/acceptable-use-policy' },
     ],
-    notes: ['facts_unverified', 'travel_restricted', 'sole_trader_unconfirmed', 'written_confirmation_required', 'no_surcharge'],
+    notes: ['facts_unverified', 'travel_restricted', 'sole_trader_unconfirmed', 'written_confirmation_required', 'no_surcharge', 'dispute_events_required'],
     webhook: { kind: 'entered', events: ['checkout_session.created', 'checkout_session.cancelled', 'payment_intent.*', 'refund.*'] },
     keyPermissions: ['checkoutSession', 'payments'],
     methods: [

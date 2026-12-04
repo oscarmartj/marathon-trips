@@ -9,7 +9,7 @@ import type { AppEnv, GatewaySetupGuide } from '@mt/shared';
 import { adapterOptions, createAdapters } from '../../../src/modules/payments/adapters';
 import { ManualProvider } from '../../../src/modules/payments/adapters/manual/manual';
 import { PLANNED_ADAPTERS } from '../../../src/modules/payments/adapters/planned';
-import { REQUIRED_EVENT_TYPES } from '../../../src/modules/payments/adapters/paypal/mapping';
+import { REQUIRED_EVENT_TYPES, REVIEW_EVENT_TYPES, parsePayPalEvent } from '../../../src/modules/payments/adapters/paypal/mapping';
 import { STRIPE_DISPUTE_EVENTS, STRIPE_WEBHOOK_EVENTS } from '../../../src/modules/payments/adapters/stripe/mapping';
 import { BNPL_METHODS } from '../../../src/modules/payments/adapters/stripe/bnpl';
 import { stripeManifest } from '../../../src/modules/payments/adapters/stripe/stripe';
@@ -47,6 +47,8 @@ describe('setup guides are data the repository already documents (plan 13.1, sec
         if (!DOCUMENTED.includes(l.url)) wrong.push(`${g.adapterKey}: ${l.url} is not documented`);
       }
       for (const s of g.providerSteps) for (const id of s.linkIds ?? []) if (!ids.includes(id)) wrong.push(`${g.adapterKey}.${s.id}: unknown link ${id}`);
+      // A step that says its link is not documented yet carries no link (phase 13, 13.1a criterion 2).
+      for (const s of g.providerSteps) if (s.notes?.includes('link_not_yet_documented') && (s.linkIds ?? []).length > 0) wrong.push(`${g.adapterKey}.${s.id}: link and link_not_yet_documented`);
     }
     // Only in plan 9.2, not in the research: never linked (review I1).
     expect(JSON.stringify(GATEWAY_SETUP_GUIDES)).not.toContain('www.sandbox.airwallex.com/app');
@@ -68,12 +70,28 @@ describe('setup guides are data the repository already documents (plan 13.1, sec
     expect(wrong).toEqual([]);
   });
 
-  it('setup_guide_events_match_adapters: Stripe, Stripe pay later and PayPal ask for exactly what their adapters read', () => {
+  it('setup_guide_events_match_adapters: both Stripe guides cover every event the adapter reads, disputes included; PayPal too (review B1)', () => {
     const events = (k: string) => { const w = gatewaySetupGuide(k)!.webhook; return w.kind === 'entered' ? [...w.events] : []; };
-    expect(events('stripe').sort()).toEqual([...STRIPE_WEBHOOK_EVENTS].sort());
-    expect(events('stripe_bnpl').sort()).toEqual([...STRIPE_WEBHOOK_EVENTS, 'charge.dispute.*'].sort());
-    for (const d of STRIPE_DISPUTE_EVENTS) expect(setupEventMatches('charge.dispute.*', d)).toBe(true);
-    expect(events('paypal').sort()).toEqual([...REQUIRED_EVENT_TYPES].sort());
+    // Disputes are part of what the Stripe adapters read (task 4.5): without them a chargeback never arrives.
+    expect(STRIPE_DISPUTE_EVENTS.length).toBeGreaterThan(0);
+    for (const d of STRIPE_DISPUTE_EVENTS) expect(STRIPE_WEBHOOK_EVENTS).toContain(d);
+    for (const k of ['stripe', 'stripe_bnpl']) {
+      const guide = events(k);
+      // Every event the adapter reads is asked for, and the guide asks for nothing the adapter does not read.
+      for (const e of STRIPE_WEBHOOK_EVENTS) expect([k, e, guide.some((p) => setupEventMatches(p, e))]).toEqual([k, e, true]);
+      for (const p of guide) expect([k, p, STRIPE_WEBHOOK_EVENTS.some((e) => setupEventMatches(p, e))]).toEqual([k, p, true]);
+      for (const d of STRIPE_DISPUTE_EVENTS) expect([k, d, guide.some((p) => setupEventMatches(p, d))]).toEqual([k, d, true]);
+    }
+    // PayPal: what the connection test checks plus the reversal and dispute events the adapter turns into review tasks.
+    expect(events('paypal').sort()).toEqual([...REQUIRED_EVENT_TYPES, ...REVIEW_EVENT_TYPES].sort());
+    for (const type of REVIEW_EVENT_TYPES) {
+      const body = { id: 'WH-1', event_type: type, create_time: '2026-12-04T00:00:00Z', resource: {} };
+      expect([type, parsePayPalEvent(body, 'https://api-m.sandbox.paypal.com')?.review]).toEqual([type, type.includes('DISPUTE') ? 'dispute' : 'reversal']);
+    }
+    // Airwallex's dispute, chargeback and reversal events have no fixed names: the subscription step asks for all of them.
+    const subscription = gatewaySetupGuide('airwallex')!.providerSteps.find((s) => s.id === 'createWebhookSubscription')!;
+    expect(subscription.notes).toContain('dispute_events_required');
+    for (const k of ['stripe', 'stripe_bnpl', 'paypal', 'airwallex']) expect([k, gatewaySetupGuide(k)!.notes.includes('dispute_events_required')]).toEqual([k, true]);
     // The webhook kind follows the manifest: entered secret, generated secret, or no events at all (eWAY).
     for (const m of manifests) {
       const w = gatewaySetupGuide(m.key)!.webhook.kind;

@@ -8,7 +8,7 @@
 
 | # | Tarea | PR | Riesgo | Estado |
 |---|---|---|---|---|
-| 13.1a | API del asistente: guía por pasarela con datos, recorrido por cuenta, métodos, aviso de clave real y auditoría de rechazos. | | Alto | En curso |
+| 13.1a | API del asistente: guía por pasarela con datos, recorrido por cuenta, métodos, aviso de clave real y auditoría de rechazos. | #117 | Alto | En curso |
 | 13.1b | Web del asistente: páginas `/admin/gateways/connect…`, textos en `en-AU.admin.json`, accesibilidad y e2e. | | Alto | Pendiente |
 | 13.1c | Registro automático del endpoint de webhook donde la API del proveedor lo permita. **Bloqueada:** el repo no documenta ninguna API de alta de endpoint. | | Alto | Bloqueada |
 
@@ -18,9 +18,9 @@
 
 - **13.1a (riesgo alto; Opus; sin migración).**
   1. **Guías.** `packages/shared/src/payments/gateway-setup-guides.ts` tiene una guía por cada adaptador registrado (y ninguna de `planned`), solo datos y sin textos: pasos en el proveedor, enlaces, qué copiar, notas, webhook (eventos), permisos de clave documentados, métodos y variables de `test:sandbox`. Prueba de cobertura.
-  2. **Enlaces.** Cada URL es `https` y aparece literalmente en `docs/research/payment-providers.md` o `docs/adding-a-payment-adapter.md`; donde no hay URL documentada, el paso lleva la nota `link_not_yet_documented` y ningún enlace.
+  2. **Enlaces.** Cada URL es `https` y aparece literalmente en `docs/research/payment-providers.md` o `docs/adding-a-payment-adapter.md`; donde no hay URL documentada, el paso lleva la nota `link_not_yet_documented` y ningún enlace (prueba: nunca las dos cosas en un paso).
   3. **Notas con fuente.** Cada código de nota (viajes, sole trader, hechos sin verificar, métodos…) cita un archivo del repo y un fragmento literal que está en él (prueba).
-  4. **Eventos.** Los eventos de la guía de `stripe`, `stripe_bnpl` y `paypal` coinciden con los que leen sus adaptadores (constantes exportadas, sin cambio de comportamiento).
+  4. **Eventos.** Las guías de `stripe` y `stripe_bnpl` piden todos los eventos que lee el adaptador, **disputas incluidas** (`charge.dispute.*`), y nada más; la de `paypal`, los de la prueba de conexión más reversiones y disputas; la de `airwallex` pide además todos los de disputa, contracargo y reversión (nota con fuente). Constantes exportadas, sin cambio de comportamiento.
   5. **Métodos.** `methods` sale solo de lo que el repo declara: Stripe `card`, `apple_pay`, `google_pay` (ofrecidos por la tarjeta de Checkout) sin paso de dominio de Apple Pay; Link `not_offered` (necesita una tarea de código); Pin y eWAY sin Apple ni Google Pay (`not_available`); `stripe_bnpl` con `afterpay_clearpay`, `klarna`, `zip` y los límites de `BNPL_METHODS` marcados sin verificar, segunda cuenta de Stripe, confirmación escrita y prohibición de "Pre-orders" de Afterpay. Por cuenta: declarado, regla de enrutado (`enabled`/`disabled`/`none`), interruptor manual y `enabledAtProvider: 'unknown'`. Prueba en tabla `method_status_table`.
   6. **Lecturas.** `GET /admin/payments/setup-guides` y `GET /admin/payments/provider-accounts/:id/setup`, con `payments.providerAccount.read`, `Cache-Control: no-store`, solo GET, sin ningún secreto en respuesta, registro ni auditoría (captura de stdout/stderr).
   7. **Recorrido.** Pasos `credentials_saved`, `connection_tested`, `signed_event_received`, `active_test_mode`, `sandbox_evidence`, `adapter_verified`, `live_eligible`, `live`, derivados sin estado propio; cada código de prueba de conexión tiene su estado (tabla).

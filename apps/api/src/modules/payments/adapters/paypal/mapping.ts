@@ -156,6 +156,8 @@ const PAYMENT_EVENTS = ['PAYMENT.CAPTURE.COMPLETED', 'PAYMENT.CAPTURE.PENDING', 
 const REFUND_EVENTS = ['PAYMENT.CAPTURE.REFUNDED', 'PAYMENT.REFUND.PENDING', 'PAYMENT.REFUND.FAILED'];
 /** The events a PayPal webhook must be subscribed to (guide and connection test). */
 export const REQUIRED_EVENT_TYPES: readonly string[] = ['CHECKOUT.ORDER.APPROVED', ...PAYMENT_EVENTS, ...REFUND_EVENTS];
+/** Task 13.1a: events read only to open a review task (money moved without us); the setup guide asks for them too. */
+export const REVIEW_EVENT_TYPES: readonly string[] = ['PAYMENT.CAPTURE.REVERSED', 'CUSTOMER.DISPUTE.CREATED'];
 
 /** A PayPal event (plan 7.1), or null if it is not one we can read. Statuses come from the resource, not the name. */
 export function parsePayPalEvent(e: unknown, origin: string): NormalisedEvent | null {
