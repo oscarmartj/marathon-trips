@@ -2,7 +2,45 @@
 
 Para Oscar. Sigue la combinación B de `docs/research/hosting.md` (recomendada en la tarea 0.7): un servidor Linux en AWS Lightsail, región Sídney, con Docker Compose y Caddy. **Esta guía no despliega nada; nadie la ha ejecutado todavía.** Precios y límites: ver la investigación (Lightsail 2 GB, US$12/mes, precio de lista de 2026-11-11, sin convertir a AUD). Alternativa sin servidor propio: combinación A de la investigación; esta guía no la cubre.
 
-Archivos: `deploy/docker-compose.prod.yml`, `deploy/Caddyfile`, `deploy/production.env.example`, `deploy/db-init-prod.sql`, `scripts/backup/` (copias y restauración, tarea 8.6). `pnpm lint` ejecuta `scripts/check-deploy-config.mjs`, que falla si alguien publica el puerto de la API o quita `TRUST_PROXY`/`WEB_TRUSTED_PROXY_HOPS`.
+Archivos: `deploy/docker-compose.prod.yml`, `deploy/Caddyfile`, `deploy/production.env.example`, `deploy/db-init-prod.sql`, el perfil de pruebas (`deploy/docker-compose.staging.yml`, `deploy/Caddyfile.staging`, `deploy/staging.env.example`), `scripts/deploy/bootstrap.sh`, `scripts/backup/` (copias y restauración, tarea 8.6). `pnpm lint` ejecuta `scripts/check-deploy-config.mjs`, que falla si alguien publica el puerto de la API o quita `TRUST_PROXY`/`WEB_TRUSTED_PROXY_HOPS` (también en el perfil de pruebas), y las pruebas de `scripts/deploy/bootstrap.test.mjs`.
+
+## Arranque rápido (un comando)
+
+Para ejecutar todo el sistema en un servidor tuyo. **Empieza siempre por `staging`**: es el único entorno donde el asistente de pasarelas (`/admin/gateways/connect`) puede crear cuentas con claves de sandbox (ver "Entorno de pruebas (staging)" más abajo). Lo que solo puedes hacer tú está en la lista del final de esa sección.
+
+1. **Qué comprar.** Cualquier VPS con Ubuntu 24.04 LTS y 2 GB de RAM (por ejemplo Lightsail en Sídney, como en el resto de la guía), con IPv4 fija, y un dominio o subdominio (por ejemplo `staging.tudominio.com.au`). Cortafuegos: abre solo 22, 80 y 443.
+2. **DNS.** Un registro `A` del nombre hacia la IP del servidor. *Solo para ensayos, sin dominio:* usa `<ip-con-guiones>.sslip.io` (para la IP `203.0.113.10`, `203-0-113-10.sslip.io`): Caddy consigue un certificado real para ese nombre. No lo uses para nada que vayan a ver clientes.
+3. **Docker y código.** Instala Docker Engine y el plugin Compose (paso 2 de "Pasos") y `git clone` del repositorio en `/opt/marathon-trips`; anota el commit.
+4. **Ejecutar.** Desde la raíz del repositorio:
+   `bash scripts/deploy/bootstrap.sh --domain staging.tudominio.com.au --env staging`
+   Con `--dry-run` solo cuenta lo que haría. El script crea `deploy/staging.env` si no existe (modo 600, claves generadas con `openssl rand -base64 32`, **sin mostrarlas**), levanta la base, crea los roles, construye y arranca todo, espera a que esté sano e imprime los pasos siguientes. Se niega con `localhost`, una IP o `http://`, y nunca sobrescribe un `.env` existente. Se puede repetir sin riesgo. La primera construcción tarda varios minutos.
+5. **Primer owner.** `docker compose --env-file deploy/staging.env -f deploy/docker-compose.prod.yml -f deploy/docker-compose.staging.yml exec api pnpm api:cli staff:create --email <tu correo> --owner` imprime un enlace de un solo uso: ábrelo y configura contraseña y autenticador.
+6. **Guarda `deploy/staging.env` fuera del servidor** (gestor de contraseñas), sobre todo `APP_ENCRYPTION_KEY`: sin ella los secretos de segundo factor y las credenciales de pasarela guardados no se pueden leer.
+7. **Qué comprobar.** `https://<dominio>/` responde con certificado válido y `http://` redirige a `https://`; `docker compose ... ps` con db, api y web `healthy`; entras en `/admin`; desde fuera `curl -m 5 http://<IP>:4000/health` falla.
+
+Para producción el comando es el mismo con `--env production --i-understand-production` (y los pasos 5 a 9 de "Pasos" que el script no hace: copias, restauración probada, `userland-proxy`). El script lo exige porque producción **no tiene modo real de pagos todavía** y su asistente de pasarelas no crea cuentas de prueba.
+
+## Entorno de pruebas (staging)
+
+`APP_ENV=staging` es el entorno donde se ensayan las pasarelas. Qué cambia respecto a producción (verificado en el código, `docs/plans/14.1-deploy-bootstrap.md`):
+
+- **Asistente de pasarelas.** En producción el entorno solo cuenta dinero real y rechaza cuentas de prueba, así que el asistente no crea ninguna. En `staging` sí: se conectan con **claves de sandbox, nunca claves reales**. No hay modo real en ningún entorno (la base solo acepta `mode = 'test'`) ni se puede activar uno que no esté `verified`.
+- **Sin simulador.** El simulador de pagos solo existe en desarrollo, pruebas y CI: en `staging` hacen falta las claves de sandbox de cada pasarela (guía de cada una en el asistente). Conectar un sandbox aquí sirve para ensayar; **no** convierte un adaptador en `verified` (eso exige `test:sandbox` y un PR revisado).
+- **Correo.** `MAIL_MODE=catch` fijo: no sale ningún correo a personas reales (la API ignora `live` fuera de producción y descarta los destinatarios que no estén en `MAIL_DEV_ALLOWLIST`). Los webhooks salientes solo van a los orígenes de `WEBHOOK_DEV_ALLOWLIST`.
+- **Seguridad igual que producción.** Cookies `Secure`, todas las claves obligatorias (las de desarrollo se rechazan), `WEB_ORIGIN` con `https://`, puerto 4000 sin publicar, `TRUST_PROXY` y `WEB_TRUSTED_PROXY_HOPS` heredados. `pnpm lint` lo comprueba.
+- **Sin datos de demostración ni owner de demostración**: el primer owner se crea con `staff:create`.
+- **Webhooks.** Las pasarelas necesitan una URL pública por HTTPS. En `staging` la API publica su dirección como `https://<dominio>/api` y `deploy/Caddyfile.staging` envía a la API **solo** `/api/payments/webhooks/*` (el proxy `/api` de la web no reenvía las cabeceras de firma). La URL que enseña el asistente al crear la cuenta es la que se pega en el proveedor. Producción todavía no tiene esa ruta: es parte de la tarea del modo real.
+- **Copias.** No son obligatorias en `staging` (el monitor no avisa de `backup_unknown`); los datos de pruebas se pueden perder.
+
+Para cambiar de `staging` a `production` en el mismo servidor, no reutilices la base ni el `.env`: usa otro servidor o borra los volúmenes a conciencia (`docker compose ... down -v` destruye los datos).
+
+### Lo que solo puede hacer Oscar
+
+1. Comprar o abrir el servidor y el dominio (o usar el nombre `sslip.io` para ensayar) y crear el registro DNS.
+2. Instalar Docker y ejecutar `scripts/deploy/bootstrap.sh`; el repositorio nunca lo ha ejecutado contra Docker, Caddy ni Let's Encrypt reales.
+3. Crear el primer owner con `staff:create` y guardar `deploy/<env>.env` fuera del servidor.
+4. Crear las cuentas de sandbox de cada pasarela y aceptar sus condiciones (el asistente solo enlaza); pegar las claves de sandbox en el panel y la URL del webhook en el proveedor.
+5. Para producción: copias de seguridad con restauración probada, correo real (SMTP), `userland-proxy`, la aprobación escrita de cada proveedor y la tarea del modo real (que hoy no existe).
 
 ## Antes de empezar
 
@@ -17,7 +55,7 @@ Archivos: `deploy/docker-compose.prod.yml`, `deploy/Caddyfile`, `deploy/producti
 2. **Docker.** Instala Docker Engine y el plugin Compose desde el repositorio oficial de Docker (https://docs.docker.com/engine/install/ubuntu/). Comprueba `docker compose version`.
 3. **DNS.** Crea un registro `A` del dominio hacia la IP estática. Caddy no podrá obtener el certificado hasta que resuelva.
 4. **Código.** `git clone` del repositorio en `/opt/marathon-trips` y `git checkout` de la etiqueta o commit que se despliega (anota cuál).
-5. **Variables.** `cp deploy/production.env.example deploy/production.env`, `chmod 600 deploy/production.env` y rellena todo. Genera cada secreto con `openssl rand -base64 32`; `APP_ENCRYPTION_KEY` debe ser exactamente base64 de 32 bytes. **Guarda una copia de estas claves fuera del servidor** (gestor de contraseñas): perder `APP_ENCRYPTION_KEY` deja ilegibles los secretos TOTP ya guardados. `WEB_ORIGIN` es `https://` + `SITE_ADDRESS`; se usa al construir la imagen de la web (canónicas, Open Graph, hreflang y JSON-LD de las páginas estáticas) y al ejecutarla, así que fíjala antes del primer `up --build` y, si la cambias, reconstruye con `up -d --build`. Nunca `localhost` ni `http://`. **Idiomas (12.1):** no hay variable. `es-ES` está apagado por defecto y lo enciende o apaga un owner en el panel (`/admin/settings/languages`, con el código del autenticador), sin reconstruir nada: la web lo ve al momento (si la purga falla, en 30 s el proxy y el mapa del sitio, y las páginas ya generadas en un minuto más su primera visita). Enciéndelo solo tras la revisión por un hablante nativo. Si un `production.env` antiguo aún tiene una línea `ENABLED_LOCALES`, ya no hace nada (`--env-file` solo rellena las variables que nombra el compose, y el compose ya no la nombra): bórrala para no confundirte.
+5. **Variables.** `cp deploy/production.env.example deploy/production.env`, `chmod 600 deploy/production.env` y rellena todo. Genera cada secreto con `openssl rand -base64 32`; `APP_ENCRYPTION_KEY` debe ser exactamente base64 de 32 bytes. Las tres contraseñas de la base van dentro de una URL: usa `openssl rand -base64 32 | tr -d '\n=' | tr '+/' '-_'` para que no lleven `/` ni `+` (el script de arranque rápido ya lo hace). **Guarda una copia de estas claves fuera del servidor** (gestor de contraseñas): perder `APP_ENCRYPTION_KEY` deja ilegibles los secretos TOTP ya guardados. `WEB_ORIGIN` es `https://` + `SITE_ADDRESS`; se usa al construir la imagen de la web (canónicas, Open Graph, hreflang y JSON-LD de las páginas estáticas) y al ejecutarla, así que fíjala antes del primer `up --build` y, si la cambias, reconstruye con `up -d --build`. Nunca `localhost` ni `http://`. **Idiomas (12.1):** no hay variable. `es-ES` está apagado por defecto y lo enciende o apaga un owner en el panel (`/admin/settings/languages`, con el código del autenticador), sin reconstruir nada: la web lo ve al momento (si la purga falla, en 30 s el proxy y el mapa del sitio, y las páginas ya generadas en un minuto más su primera visita). Enciéndelo solo tras la revisión por un hablante nativo. Si un `production.env` antiguo aún tiene una línea `ENABLED_LOCALES`, ya no hace nada (`--env-file` solo rellena las variables que nombra el compose, y el compose ya no la nombra): bórrala para no confundirte.
 6. **Base de datos.** Arranca solo la base y crea los roles con las contraseñas reales (no las `_dev`):
    `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml up -d db`
    `set -a; . deploy/production.env; set +a` (carga las contraseñas en tu shell, sin escribirlas en comandos)

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkDeployConfig } from './check-deploy-config.mjs';
+import { checkDeployConfig, checkStagingConfig } from './check-deploy-config.mjs';
 
 const compose = readFileSync(new URL('../deploy/docker-compose.prod.yml', import.meta.url), 'utf8');
 const caddy = readFileSync(new URL('../deploy/Caddyfile', import.meta.url), 'utf8');
@@ -86,4 +86,48 @@ test('task 12.1: production never sets ENABLED_LOCALES (languages are switched i
   assert.match(problems(compose, caddy, dockerfile.replace(at, `${at}ENV ENABLED_LOCALES=es-ES\n`)), /never switch es-ES on/);
   // A comment that mentions it is fine.
   assert.deepEqual(checkDeployConfig(compose.replace(runAt, `${runAt}      # ENABLED_LOCALES is not used here\n`), caddy, dockerfile), []);
+});
+
+// Task 14.1: the staging profile (override compose + Caddyfile.staging) is as strict as production except for APP_ENV.
+const stagingCompose = readFileSync(new URL('../deploy/docker-compose.staging.yml', import.meta.url), 'utf8');
+const stagingCaddy = readFileSync(new URL('../deploy/Caddyfile.staging', import.meta.url), 'utf8');
+const stagingProblems = (c = stagingCompose, f = stagingCaddy) => checkStagingConfig(c, f).join('|');
+
+test('task 14.1: the shipped staging configuration passes, and the production files still pass on their own', () => {
+  assert.deepEqual(checkStagingConfig(stagingCompose, stagingCaddy), []);
+  assert.deepEqual(checkDeployConfig(compose, caddy, dockerfile), []);
+  // The production Caddyfile still has no route to the API at all.
+  assert.ok(!/api:4000|reverse_proxy\s+api/.test(caddy));
+});
+
+test('task 14.1: staging api must be APP_ENV staging, never another environment', () => {
+  for (const env of ['production', 'development', 'test', 'ci']) assert.match(stagingProblems(stagingCompose.replace('APP_ENV: staging', `APP_ENV: ${env}`)), /APP_ENV must be exactly "staging"/, env);
+  assert.match(stagingProblems(stagingCompose.replace('      APP_ENV: staging\n', '')), /APP_ENV must be exactly/);
+});
+
+test('task 14.1: staging mail stays in catch and is not taken from the env file', () => {
+  assert.match(stagingProblems(stagingCompose.replace('MAIL_MODE: catch', 'MAIL_MODE: live')), /MAIL_MODE/);
+  assert.match(stagingProblems(stagingCompose.replace('MAIL_MODE: catch', 'MAIL_MODE: ${MAIL_MODE:-catch}')), /MAIL_MODE/);
+  assert.match(stagingProblems(stagingCompose.replace('      MAIL_MODE: catch\n', '')), /MAIL_MODE/);
+});
+
+test('task 14.1: staging cannot loosen cookies or proxy trust, publish ports, touch other services or use plain http', () => {
+  const at = '      MAIL_MODE: catch\n';
+  assert.match(stagingProblems(stagingCompose.replace(at, `${at}      COOKIE_SECURE: "false"\n`)), /COOKIE_SECURE/);
+  assert.match(stagingProblems(stagingCompose.replace(at, `${at}      TRUST_PROXY: "true"\n`)), /TRUST_PROXY/);
+  assert.match(stagingProblems(stagingCompose.replace('  api:\n', '  api:\n    ports: ["4000:4000"]\n')), /publish ports/);
+  assert.match(stagingProblems(`${stagingCompose}  web:\n    environment:\n      WEB_TRUSTED_PROXY_HOPS: "0"\n`), /must not change/);
+  assert.match(stagingProblems(stagingCompose.replace('https://${SITE_ADDRESS', 'http://${SITE_ADDRESS')), /API_BASE_URL|http:\/\//);
+  assert.match(stagingProblems(stagingCompose.replace(/API_BASE_URL: .*/, 'API_BASE_URL: https://localhost/api')), /API_BASE_URL|localhost/);
+  assert.match(stagingProblems(stagingCompose.replace('/api\n', '\n')), /API_BASE_URL/);
+  assert.match(stagingProblems(stagingCompose.replace(/ {2}caddy:[\s\S]*$/, '')), /caddy must mount/);
+});
+
+test('task 14.1: Caddyfile.staging reaches the API only through the webhook path', () => {
+  assert.match(stagingProblems(stagingCompose, stagingCaddy.replace('handle /api/payments/webhooks/*', 'handle /api/*')), /only from "handle \/api\/payments\/webhooks\/\*"/);
+  assert.match(stagingProblems(stagingCompose, stagingCaddy.replace('reverse_proxy web:3000', 'reverse_proxy api:4000')), /API|web:3000/);
+  assert.match(stagingProblems(stagingCompose, stagingCaddy.replace('\t\turi strip_prefix /api\n', '')), /strip the \/api prefix/);
+  assert.match(stagingProblems(stagingCompose, `${stagingCaddy}\nx.example {\n\treverse_proxy api:4000\n}\n`), /anything else|once/);
+  assert.match(stagingProblems(stagingCompose, stagingCaddy.replace(/request_body\s*\{[^}]*\}/, '')), /request_body/);
+  assert.match(stagingProblems(stagingCompose, stagingCaddy.replace('reverse_proxy web:3000', '')), /web:3000/);
 });

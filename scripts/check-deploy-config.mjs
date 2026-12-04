@@ -88,6 +88,48 @@ export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   return errors;
 }
 
+/**
+ * Task 14.1: the staging profile (deploy/docker-compose.staging.yml, an override on top of the production compose, and
+ * deploy/Caddyfile.staging). Staging is where the payment setup assistant can create sandbox accounts, so it has
+ * APP_ENV=staging, but it must stay as strict as production on everything else: nothing published but Caddy, the same proxy
+ * trust, Secure cookies, no real mail, no development environment, and no door to the API except signed gateway webhooks.
+ */
+export const STAGING_WEBHOOK_MATCHER = '/api/payments/webhooks/*';
+export function checkStagingConfig(stagingCompose, stagingCaddyfile) {
+  const errors = [];
+  const s = serviceBlocks(stagingCompose);
+  const lines = stagingCompose.split('\n').filter((l) => !/^\s*#/.test(l));
+  const live = lines.join('\n');
+  for (const name of Object.keys(s)) if (!['api', 'caddy'].includes(name)) errors.push(`staging override must not change service "${name}"`);
+  if (!s.api) { errors.push('staging override must configure the api service'); return errors; }
+  if (/^\s+ports:/m.test(live)) errors.push('staging override must not publish ports (only the production compose publishes 80 and 443, through caddy)');
+  const appEnv = value(s.api, 'APP_ENV');
+  if (appEnv !== 'staging') errors.push('staging api APP_ENV must be exactly "staging" (never development, test, ci or production)');
+  if (value(s.api, 'MAIL_MODE') !== 'catch') errors.push('staging api MAIL_MODE must be the literal "catch" (not taken from the env file)');
+  // Hardening keys may be restated, never loosened.
+  const cookie = value(s.api, 'COOKIE_SECURE');
+  if (cookie !== null && cookie !== 'true') errors.push('staging api COOKIE_SECURE must stay "true"');
+  const trust = value(s.api, 'TRUST_PROXY');
+  if (trust !== null && (!trust || trust === 'false' || trust === 'true')) errors.push('staging api TRUST_PROXY must name the web container\'s network (not false or true)');
+  if (s.web !== undefined) errors.push('staging override must not change the web service');
+  // A webhook URL a gateway can reach: the API's public address is the https site address plus /api.
+  if (!/^https:\/\/\$\{SITE_ADDRESS:\?[^}]*\}\/api$/.test(value(s.api, 'API_BASE_URL') ?? '')) errors.push('staging api API_BASE_URL must be https://${SITE_ADDRESS:?...}/api');
+  if (/(localhost|127\.0\.0\.1)/.test(live) || /http:\/\//.test(live)) errors.push('staging override must not use localhost or http:// addresses');
+  if (/_dev\b|postgres_dev/.test(live)) errors.push('development passwords appear in the staging override');
+  if (!s.caddy || !/\.\.\/deploy\/Caddyfile\.staging:\/etc\/caddy\/Caddyfile:ro\b/.test(s.caddy)) errors.push('staging caddy must mount deploy/Caddyfile.staging read-only over /etc/caddy/Caddyfile');
+
+  // Caddyfile.staging: the only API route is the webhook path.
+  const blocks = [...stagingCaddyfile.matchAll(/\bhandle\s+(\S+)\s*\{([^}]*)\}/g)];
+  const toApi = blocks.filter((b) => /\bapi:4000\b|reverse_proxy\s+api\b/.test(b[2]));
+  if (toApi.length !== 1 || toApi[0][1] !== STAGING_WEBHOOK_MATCHER) errors.push(`Caddyfile.staging may proxy to the API only from "handle ${STAGING_WEBHOOK_MATCHER}", once`);
+  else if (!/uri\s+strip_prefix\s+\/api\b/.test(toApi[0][2])) errors.push('Caddyfile.staging webhook route must strip the /api prefix');
+  const rest = blocks.reduce((t, b) => t.replace(b[0], ''), stagingCaddyfile);
+  if (/\bapi:4000\b|reverse_proxy\s+api\b/.test(rest)) errors.push('Caddyfile.staging must not proxy anything else to the API');
+  if (!/reverse_proxy\s+web:3000/.test(stagingCaddyfile)) errors.push('Caddyfile.staging must reverse_proxy to web:3000');
+  if (!/request_body\s*\{[^}]*max_size\s+\d+(kB|KB|MB)/.test(stagingCaddyfile)) errors.push('Caddyfile.staging must set request_body max_size');
+  return errors;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const errors = checkDeployConfig(
@@ -95,6 +137,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     readFileSync(join(root, 'deploy/Caddyfile'), 'utf8'),
     readFileSync(join(root, 'docker/Dockerfile'), 'utf8'),
   );
+  errors.push(...checkStagingConfig(
+    readFileSync(join(root, 'deploy/docker-compose.staging.yml'), 'utf8'),
+    readFileSync(join(root, 'deploy/Caddyfile.staging'), 'utf8'),
+  ));
   if (errors.length > 0) {
     console.error(`check-deploy-config: ${errors.length} problem(s)\n- ${errors.join('\n- ')}`);
     process.exit(1);
