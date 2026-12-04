@@ -9,7 +9,7 @@
 | # | Tarea | PR | Riesgo | Estado |
 |---|---|---|---|---|
 | 13.1a | API del asistente: guía por pasarela con datos, recorrido por cuenta, métodos, aviso de clave real y auditoría de rechazos. | #117 | Alto | En curso |
-| 13.1b | Web del asistente: páginas `/admin/gateways/connect…`, textos en `en-AU.admin.json`, accesibilidad y e2e. | | Alto | Pendiente |
+| 13.1b | Web del asistente: páginas `/admin/gateways/connect…`, textos en `en-AU.admin.json`, accesibilidad y e2e. | #118 | Alto | Hecha (PR #118) |
 | 13.1c | Registro automático del endpoint de webhook donde la API del proveedor lo permita. **Bloqueada:** el repo no documenta ninguna API de alta de endpoint. | | Alto | Bloqueada |
 
 **Modelo:** las tres son de riesgo alto (pagos, credenciales, permisos): Opus con esfuerzo alto, plan revisado por un Opus independiente y revisor Opus antes de fusionar. 13.1c necesita **su propio plan revisado** antes de cualquier código.
