@@ -18,11 +18,13 @@ import { HumanOnly, LiveBlockers, MethodsTable, ProviderSteps, SecretForm, Setup
 type Problems = { create: CredentialProblem | null; credentials: CredentialProblem | null; webhookSecret: CredentialProblem | null };
 const NO_PROBLEMS: Problems = { create: null, credentials: null, webhookSecret: null };
 
+type FormHandler = (e: FormEvent<HTMLFormElement>) => void;
+
 export interface WizardActions {
-  onCreate?: (e: FormEvent<HTMLFormElement>) => void;
+  onCreate?: FormHandler;
+  onCredentials?: FormHandler;
+  onWebhookSecret?: FormHandler;
   onChoose?: (id: string) => void;
-  onCredentials?: (e: FormEvent<HTMLFormElement>) => void;
-  onWebhookSecret?: (e: FormEvent<HTMLFormElement>) => void;
   onTest?: () => void;
   onActivate?: () => void;
   onNewUrl?: () => void;
@@ -39,6 +41,12 @@ export interface WizardState {
   problems: Problems;
 }
 
+const when = (iso: string): string => formatInstant(iso);
+
+function accountOf(accounts: AccountView[], setup: AccountSetupView | null): AccountView | undefined {
+  return setup ? accounts.find((a) => a.id === setup.accountId) : undefined;
+}
+
 /**
  * One gateway's setup assistant (task 13.1b). Everything it shows comes from the API; every change goes through the
  * routes of task 4.1, with the authenticator code where the API asks for it. It offers no way to real money: accounts
@@ -50,10 +58,9 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
   const fields = item.credentialFields;
   const secretLabel = adapter?.webhookSecret.source === 'entered' ? adapter.webhookSecret.label : t('admin.gatewaySetup.secrets.webhookSecretTitle');
   const currency = onlyCurrency(adapter?.currencies);
-  const account = setup ? accounts.find((a) => a.id === setup.accountId) : undefined;
+  const account = accountOf(accounts, setup);
   const canActivate = !!account && account.allowedTransitions.includes('active');
   const webhook = webhookView(guide);
-  const when = (iso: string) => formatInstant(iso);
   return (
     <div className="stack">
       <p><a href="/admin/gateways/connect">{t('admin.gatewaySetup.backToIndex')}</a></p>
@@ -242,7 +249,7 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
   const adapter = adapters.find((x) => x.key === adapterKey);
 
   /** A 409 means someone else changed the account: show the latest state rather than retrying with an old version. */
-  async function reloadAfterConflict(r: ApiResult): Promise<boolean> {
+  async function reloadAfterConflict(r: ApiResult) {
     if (r.status !== 409 || r.body.code === 'coverage_loss_unconfirmed') return false;
     await load(setup?.accountId ?? null);
     announce({ notice: t('admin.gatewaySetup.account.reloaded') });

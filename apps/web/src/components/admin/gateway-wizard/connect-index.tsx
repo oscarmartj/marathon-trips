@@ -10,10 +10,18 @@ import type { SetupGuideItem } from '@/lib/gateway-wizard-panel';
 import { Status } from '../../auth/field';
 import { errorMessage } from '../step-up';
 
+/** Production: no test accounts are added there (the API's own reason). */
+function isProduction(guides: SetupGuideItem[]): boolean {
+  return guides.some((g) => g.creatableReason === 'account_mode_not_for_environment');
+}
+
+function nameOf(guides: SetupGuideItem[], key: string): string {
+  return guides.find((g) => g.adapterKey === key)?.displayName ?? key;
+}
+
 /** The gateways and accounts, each with a link to its setup. Reads only; the API checks `payments.providerAccount.read`. */
 export function ConnectIndexView({ guides, accounts }: { guides: SetupGuideItem[]; accounts: AccountView[] }) {
-  const production = guides.some((g) => g.creatableReason === 'account_mode_not_for_environment');
-  const nameOf = (key: string) => guides.find((g) => g.adapterKey === key)?.displayName ?? key;
+  const production = isProduction(guides);
   return (
     <div className="stack">
       {production ? <p className="notice" role="note">{t('admin.gatewaySetup.production')}</p> : null}
@@ -61,7 +69,7 @@ export function ConnectIndexView({ guides, accounts }: { guides: SetupGuideItem[
                 {accounts.map((a) => (
                   <tr key={a.id}>
                     <th scope="row">{a.displayName}</th>
-                    <td>{nameOf(a.adapterKey)}</td>
+                    <td>{nameOf(guides, a.adapterKey)}</td>
                     <td>{statusText(a.status)}</td>
                     <td><a href={wizardHref(a.adapterKey, a.id)}>{t('admin.gatewaySetup.index.openLink', { account: a.displayName })}</a></td>
                   </tr>
