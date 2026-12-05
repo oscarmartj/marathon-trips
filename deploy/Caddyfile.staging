@@ -2,18 +2,56 @@
 # A gateway posts to https://<site>/api/payments/webhooks/<token>. The web app's /api proxy forwards a fixed list of headers
 # that does not include a gateway's signature header, so this path goes straight to the API (without the /api prefix).
 # Nothing else of the API is reachable from outside, and the API port stays unpublished.
+# Task 15.2a: the media and upload blocks are the same as in Caddyfile; the body limit lives inside each block.
 {$SITE_ADDRESS} {
 	encode zstd gzip
-	request_body {
-		max_size 1MB
+
+	@media {
+		method GET HEAD
+		path_regexp ^/media/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{32}-(full|hero|card|og)-[0-9]{1,5}\.(webp|jpg)$
 	}
+	handle @media {
+		root * /srv/public
+		header {
+			Cache-Control "public, max-age=31536000, immutable"
+			X-Content-Type-Options "nosniff"
+			Content-Security-Policy "default-src 'none'; sandbox"
+			Cross-Origin-Resource-Policy "same-site"
+			-Set-Cookie
+		}
+		file_server
+	}
+	@mediaOther path /media /media/*
+	handle @mediaOther {
+		respond 404
+	}
+
+	@upload {
+		method POST
+		path_regexp ^/api/admin/catalogue/races/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/media/images$
+	}
+	handle @upload {
+		request_body {
+			max_size 21MB
+		}
+		reverse_proxy web:3000
+	}
+
 	handle /api/payments/webhooks/* {
+		request_body {
+			max_size 1MB
+		}
 		uri strip_prefix /api
 		reverse_proxy api:4000
 	}
+
 	handle {
+		request_body {
+			max_size 1MB
+		}
 		reverse_proxy web:3000
 	}
+
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		-Server

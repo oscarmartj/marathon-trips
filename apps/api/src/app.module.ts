@@ -12,6 +12,7 @@ import { CsrfGuard } from './platform/http/csrf.guard';
 import { AuthRateLimitGuard } from './platform/http/rate-limit.guard';
 import { MaintenanceGuard } from './platform/http/maintenance.guard';
 import { SystemController } from './platform/monitor/system.controller';
+import { PublicMediaController } from './platform/media/public-media.controller';
 import { PlatformModule } from './platform/platform.module';
 
 // Platform pieces load through PlatformModule; business modules are added to modules.registry.ts (see plan 0.1, section 2).
@@ -20,7 +21,7 @@ import { PlatformModule } from './platform/platform.module';
 // limit, then access marks (sessions, permissions, step-up).
 @Module({
   imports: [PlatformModule, AuthModule, CommonModule, IntegrationsModule, ...MODULES],
-  controllers: [HealthController, SystemController],
+  controllers: [HealthController, SystemController, PublicMediaController],
   providers: [
     { provide: APP_GUARD, useExisting: MaintenanceGuard },
     { provide: APP_GUARD, useExisting: RequiresModuleGuard },

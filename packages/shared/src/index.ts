@@ -34,3 +34,4 @@ export * from './schemas/finance-reports';
 export * from './locales';
 export * from './schemas/site-locales';
 export * from './payments/gateway-setup-guides';
+export * from './schemas/media';

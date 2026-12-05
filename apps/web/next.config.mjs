@@ -30,6 +30,15 @@ export function headerRules() {
   ];
 }
 
+/**
+ * Task 15.2a: approved race images live at /media/<asset>/<file>. Without Caddy (pnpm dev, unit and e2e tests) the web app
+ * passes /media to the API's development route; in staging and production Caddy answers /media from its read-only volume
+ * before the web app is reached, and that API route is 404 there.
+ */
+export function mediaRewrites(apiBase = process.env.API_BASE_URL ?? 'http://localhost:4000') {
+  return [{ source: '/media/:path*', destination: `${apiBase.replace(/\/$/, '')}/public/media/:path*` }];
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
@@ -38,6 +47,9 @@ const nextConfig = {
   experimental: { globalNotFound: true },
   async headers() {
     return headerRules();
+  },
+  async rewrites() {
+    return mediaRewrites();
   },
 };
 export default nextConfig;

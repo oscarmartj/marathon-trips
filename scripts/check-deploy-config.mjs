@@ -27,6 +27,102 @@ const value = (block, key) => {
   return m ? m[1].trim() : null;
 };
 
+
+/**
+ * Task 15.2a: a small Caddyfile reader that understands nested braces (one directive per line, "{" at the end of an
+ * opening line, "}" alone on a closing line, as our files are written). Returns the handle blocks with their full bodies,
+ * the named matchers, and the blocks written directly at site level.
+ */
+export function parseCaddyfile(text) {
+  const lines = text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  const handles = [];
+  const matchers = {};
+  const siteBlocks = [];
+  let depth = 0;
+  let current = null;
+  for (const line of lines) {
+    const opens = line.endsWith('{');
+    const closes = line === '}';
+    if (depth === 1 && !current) {
+      if (closes) { depth--; continue; }
+      const h = /^handle(?:\s+(\S+))?\s*\{$/.exec(line);
+      const m = /^(@\S+)\s*(.*?)\s*$/.exec(line);
+      if (h) current = { kind: 'handle', matcher: h[1] ?? null, body: [] };
+      else if (m && opens) current = { kind: 'matcher', name: m[1], body: [] };
+      else if (m) { matchers[m[1]] = m[2]; continue; }
+      else if (opens) current = { kind: 'block', name: line.replace(/\s*\{$/, ''), body: [] };
+      else { siteBlocks.push({ name: line, body: [] }); continue; }
+      depth++;
+      continue;
+    }
+    if (closes) {
+      depth--;
+      if (current && depth === 1) {
+        const body = current.body.join('\n');
+        if (current.kind === 'handle') handles.push({ matcher: current.matcher, body });
+        else if (current.kind === 'matcher') matchers[current.name] = body;
+        else siteBlocks.push({ name: current.name, body });
+        current = null;
+      } else if (current) current.body.push(line);
+      continue;
+    }
+    if (opens) depth++;
+    if (current) current.body.push(line);
+  }
+  return { handles, matchers, siteBlocks };
+}
+
+const UUID_RE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+/** The only request with a body over 1 MB: an image upload to one race (docs/plans/15.2-race-media.md, section 2.2). */
+export const UPLOAD_PATH_REGEXP = `^/api/admin/catalogue/races/${UUID_RE}/media/images$`;
+export const MEDIA_PATH_REGEXP = `^/media/${UUID_RE}/[0-9a-f]{32}-(full|hero|card|og)-[0-9]{1,5}\\.(webp|jpg)$`;
+const sizesIn = (body) => [...body.matchAll(/max_size\s+(\S+)/g)].map((m) => m[1]);
+
+/** Task 15.2a rules for a Caddyfile (production and staging alike): body limits per handle, /media, the upload route. */
+export function checkCaddyMedia(caddyfile, label) {
+  const errors = [];
+  const { handles, matchers, siteBlocks } = parseCaddyfile(caddyfile);
+  if (siteBlocks.some((b) => b.name === 'request_body')) errors.push(`${label}: request_body must be inside each handle, not at site level (two request_body max_size limits would chain)`);
+  const fallback = handles.filter((h) => h.matcher === null);
+  if (fallback.length !== 1 || sizesIn(fallback[0].body).join() !== '1MB' || !/reverse_proxy\s+web:3000/.test(fallback[0].body)) {
+    errors.push(`${label}: the default handle (no matcher) must set request_body max_size 1MB and reverse_proxy web:3000`);
+  }
+  const named = (h) => (h.matcher && h.matcher.startsWith('@') ? matchers[h.matcher] ?? '' : null);
+  const upload = handles.filter((h) => sizesIn(h.body).includes('21MB'));
+  const allSizes = handles.flatMap((h) => sizesIn(h.body));
+  if (allSizes.filter((x) => x === '21MB').length !== 1 || upload.length !== 1) errors.push(`${label}: the upload handle must set request_body max_size 21MB, and only it`);
+  else {
+    const def = named(upload[0]) ?? '';
+    if (!/\bmethod\s+POST\s*$/m.test(def) || def.split('\n').find((l) => l.startsWith('path_regexp'))?.replace(/^path_regexp\s+/, '') !== UPLOAD_PATH_REGEXP) {
+      errors.push(`${label}: the 21MB request_body max_size must be in a handle matched by "method POST" and "path_regexp ${UPLOAD_PATH_REGEXP}" only`);
+    }
+    if (!/reverse_proxy\s+web:3000/.test(upload[0].body) || /api:4000/.test(upload[0].body)) errors.push(`${label}: the upload handle must reverse_proxy web:3000 (the web proxy checks the session before reading)`);
+  }
+  for (const size of allSizes) if (!['1MB', '21MB'].includes(size)) errors.push(`${label}: request_body max_size ${size} is not allowed (1MB, or 21MB for the upload handle)`);
+  for (const h of handles) {
+    if (/reverse_proxy/.test(h.body) && sizesIn(h.body).length === 0) errors.push(`${label}: handle ${h.matcher ?? '(default)'} proxies without a request_body max_size`);
+  }
+  const media = handles.filter((h) => /\bfile_server\b/.test(h.body));
+  if (media.length !== 1) errors.push(`${label}: exactly one handle may serve files (/media)`);
+  else {
+    const def = named(media[0]) ?? '';
+    if (def.split('\n').find((l) => l.startsWith('path_regexp'))?.replace(/^path_regexp\s+/, '') !== MEDIA_PATH_REGEXP || !/\bmethod\s+GET\s+HEAD\s*$/m.test(def)) {
+      errors.push(`${label}: the /media handle must match "method GET HEAD" and "path_regexp ${MEDIA_PATH_REGEXP}" only`);
+    }
+    if (!/^root\s+\*\s+\/srv\/public$/m.test(media[0].body)) errors.push(`${label}: the /media handle must serve root * /srv/public (the read-only public volume)`);
+    if (/\bbrowse\b/.test(media[0].body) || /reverse_proxy/.test(media[0].body)) errors.push(`${label}: the /media handle must not browse or proxy`);
+    for (const header of ['Cache-Control "public, max-age=31536000, immutable"', 'X-Content-Type-Options "nosniff"', 'Content-Security-Policy "default-src \'none\'; sandbox"', 'Cross-Origin-Resource-Policy "same-site"', '-Set-Cookie']) {
+      if (!media[0].body.split('\n').includes(header)) errors.push(`${label}: the /media handle must set ${header}`);
+    }
+  }
+  const other = handles.find((h) => /^respond\s+404$/m.test(h.body));
+  if (!other || !/^path\s+\/media\s+\/media\/\*$/.test(matchers[other.matcher] ?? '')) errors.push(`${label}: every other /media address must answer 404 (path /media /media/* -> respond 404)`);
+  return errors;
+}
+
+/** Task 15.2a: a service's volume lines ("- name:/path[:ro]"). */
+const mounts = (block) => [...(block ?? '').matchAll(/^\s+-\s+([^\s:]+):([^\s:]+)(:ro)?\s*$/gm)].map((m) => ({ source: m[1], target: m[2], ro: !!m[3] }));
+
 /** Returns a list of problems (empty when the configuration is acceptable). */
 export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   const errors = [];
@@ -85,6 +181,17 @@ export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   // Task 8.5 (S-09): Caddy caps request bodies, so a huge upload never reaches the web app.
   if (!/request_body\s*\{[^}]*max_size\s+\d+(kB|KB|MB)/.test(caddyfile)) errors.push('Caddyfile must set request_body max_size');
   if (/_dev\b|postgres_dev/.test(compose)) errors.push('development passwords appear in the production compose file');
+  // Task 15.2a: the public image volume. Caddy reads it (read-only) and nothing else of ours; the API writes it.
+  errors.push(...checkCaddyMedia(caddyfile, 'Caddyfile'));
+  const caddyMounts = mounts(s.caddy);
+  const pub = caddyMounts.filter((m) => m.source === 'publicmedia');
+  if (pub.length !== 1 || !pub[0].ro || pub[0].target !== '/srv/public') errors.push('caddy must mount publicmedia read-only at /srv/public');
+  if (caddyMounts.some((m) => ['filedata', 'backups', 'dbdata'].includes(m.source))) errors.push('caddy must never mount filedata, backups or dbdata');
+  const apiPub = mounts(s.api).filter((m) => m.source === 'publicmedia');
+  if (apiPub.length !== 1 || apiPub[0].ro) errors.push('api must mount publicmedia writable (it writes approved images)');
+  else if (value(s.api, 'PUBLIC_MEDIA_DIR') !== apiPub[0].target) errors.push('api PUBLIC_MEDIA_DIR must be where publicmedia is mounted');
+  if (mounts(s.web).length > 0) errors.push('web must not mount volumes (it streams uploads to the API)');
+  if (!/^volumes:[\s\S]*^\s{2}publicmedia:\s*$/m.test(compose)) errors.push('the publicmedia volume must be declared');
   return errors;
 }
 
@@ -118,15 +225,18 @@ export function checkStagingConfig(stagingCompose, stagingCaddyfile) {
   if (/_dev\b|postgres_dev/.test(live)) errors.push('development passwords appear in the staging override');
   if (!s.caddy || !/\.\.\/deploy\/Caddyfile\.staging:\/etc\/caddy\/Caddyfile:ro\b/.test(s.caddy)) errors.push('staging caddy must mount deploy/Caddyfile.staging read-only over /etc/caddy/Caddyfile');
 
-  // Caddyfile.staging: the only API route is the webhook path.
-  const blocks = [...stagingCaddyfile.matchAll(/\bhandle\s+(\S+)\s*\{([^}]*)\}/g)];
-  const toApi = blocks.filter((b) => /\bapi:4000\b|reverse_proxy\s+api\b/.test(b[2]));
-  if (toApi.length !== 1 || toApi[0][1] !== STAGING_WEBHOOK_MATCHER) errors.push(`Caddyfile.staging may proxy to the API only from "handle ${STAGING_WEBHOOK_MATCHER}", once`);
-  else if (!/uri\s+strip_prefix\s+\/api\b/.test(toApi[0][2])) errors.push('Caddyfile.staging webhook route must strip the /api prefix');
-  const rest = blocks.reduce((t, b) => t.replace(b[0], ''), stagingCaddyfile);
-  if (/\bapi:4000\b|reverse_proxy\s+api\b/.test(rest)) errors.push('Caddyfile.staging must not proxy anything else to the API');
+  // Caddyfile.staging: the only API route is the webhook path (brace-aware, so nested request_body blocks count).
+  const { handles } = parseCaddyfile(stagingCaddyfile);
+  const toApi = handles.filter((h) => /\bapi:4000\b|reverse_proxy\s+api\b/.test(h.body));
+  if (toApi.length !== 1 || toApi[0].matcher !== STAGING_WEBHOOK_MATCHER) errors.push(`Caddyfile.staging may proxy to the API only from "handle ${STAGING_WEBHOOK_MATCHER}", once`);
+  else if (!/uri\s+strip_prefix\s+\/api\b/.test(toApi[0].body)) errors.push('Caddyfile.staging webhook route must strip the /api prefix');
+  const liveCaddy = stagingCaddyfile.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  if ((liveCaddy.match(/\bapi:4000\b|reverse_proxy\s+api\b/g) ?? []).length > 1) errors.push('Caddyfile.staging must not proxy anything else to the API');
   if (!/reverse_proxy\s+web:3000/.test(stagingCaddyfile)) errors.push('Caddyfile.staging must reverse_proxy to web:3000');
   if (!/request_body\s*\{[^}]*max_size\s+\d+(kB|KB|MB)/.test(stagingCaddyfile)) errors.push('Caddyfile.staging must set request_body max_size');
+  // Task 15.2a: the same media and body-limit rules as production; the override never widens Caddy's volumes.
+  errors.push(...checkCaddyMedia(stagingCaddyfile, 'Caddyfile.staging'));
+  if (mounts(s.caddy).some((m) => ['filedata', 'backups', 'dbdata'].includes(m.source) || (m.source === 'publicmedia' && !m.ro))) errors.push('staging caddy must not mount filedata, backups or dbdata, nor publicmedia writable');
   return errors;
 }
 

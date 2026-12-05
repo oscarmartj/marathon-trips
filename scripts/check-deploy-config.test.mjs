@@ -131,3 +131,57 @@ test('task 14.1: Caddyfile.staging reaches the API only through the webhook path
   assert.match(stagingProblems(stagingCompose, stagingCaddy.replace(/request_body\s*\{[^}]*\}/, '')), /request_body/);
   assert.match(stagingProblems(stagingCompose, stagingCaddy.replace('reverse_proxy web:3000', '')), /web:3000/);
 });
+
+// Task 15.2a (plan 15.2, test 28): body limits per handle, /media from a read-only volume, in both Caddyfiles.
+const both = [['Caddyfile', caddy, (f) => problems(compose, f)], ['Caddyfile.staging', stagingCaddy, (f) => stagingProblems(stagingCompose, f)]];
+
+for (const [name, file, check] of both) {
+  test(`task 15.2a: ${name} keeps 1 MB by default and 21 MB only for the upload handle`, () => {
+    assert.equal(check(file), '');
+    // A site-level limit again (it would chain with the handle limits).
+    assert.match(check(file.replace('\tencode zstd gzip\n', '\tencode zstd gzip\n\trequest_body {\n\t\tmax_size 1MB\n\t}\n')), /not at site level/);
+    // The default handle without its 1 MB limit, or with a bigger one.
+    const def = '\thandle {\n\t\trequest_body {\n\t\t\tmax_size 1MB\n\t\t}\n';
+    assert.ok(file.includes(def));
+    assert.match(check(file.replace(def, '\thandle {\n')), /default handle .* max_size 1MB/);
+    assert.match(check(file.replace(def, def.replace('1MB', '21MB'))), /only it/);
+    assert.match(check(file.replace(def, def.replace('1MB', '50MB'))), /max_size 50MB is not allowed/);
+    // The upload limit moved to a broader matcher, or the upload handle widened to every POST.
+    const up = 'path_regexp ^/api/admin/catalogue/races/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/media/images$';
+    assert.ok(file.includes(up));
+    assert.match(check(file.replace(up, 'path_regexp ^/api/.*$')), /21MB request_body max_size must be in a handle matched/);
+    assert.match(check(file.replace('\t\tmethod POST\n', '')), /21MB request_body max_size must be in a handle matched/);
+    assert.match(check(file.replace(/(@upload \{[\s\S]*?max_size )21MB/, '$11MB')), /upload handle must set request_body max_size 21MB/);
+    // The upload handle sent straight to the API (skipping the web proxy's checks).
+    assert.match(check(file.replace(/(max_size 21MB\n\t\t\}\n\t\treverse_proxy )web:3000/, '$1api:4000')), /upload handle must reverse_proxy web:3000|API/);
+  });
+
+  test(`task 15.2a: ${name} serves only generated image names from /srv/public, with the media headers`, () => {
+    const media = 'path_regexp ^/media/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{32}-(full|hero|card|og)-[0-9]{1,5}\\.(webp|jpg)$';
+    assert.ok(file.includes(media));
+    assert.match(check(file.replace(media, 'path /media/*')), /\/media handle must match/);
+    assert.match(check(file.replace('(webp|jpg)$', '(webp|jpg|svg|html)$')), /\/media handle must match/);
+    assert.match(check(file.replace('root * /srv/public', 'root * /data/files')), /root \* \/srv\/public/);
+    assert.match(check(file.replace('\t\tfile_server\n', '\t\tfile_server browse\n')), /must not browse/);
+    for (const header of ['X-Content-Type-Options "nosniff"', 'Cross-Origin-Resource-Policy "same-site"', '-Set-Cookie']) {
+      assert.match(check(file.replace(`\t\t\t${header}\n`, '')), /the \/media handle must set/, header);
+    }
+    assert.match(check(file.replace('\t\trespond 404\n', '\t\treverse_proxy web:3000\n')), /must answer 404|proxies without/);
+  });
+}
+
+test('task 15.2a: caddy mounts publicmedia read-only and never filedata; the api writes publicmedia', () => {
+  const ro = '      - publicmedia:/srv/public:ro\n';
+  assert.ok(compose.includes(ro));
+  assert.match(problems(compose.replace(ro, '      - publicmedia:/srv/public\n')), /caddy must mount publicmedia read-only/);
+  assert.match(problems(compose.replace(ro, '')), /caddy must mount publicmedia read-only/);
+  assert.match(problems(compose.replace(ro, `${ro}      - filedata:/srv/files:ro\n`)), /never mount filedata/);
+  assert.match(problems(compose.replace('      - publicmedia:/data/public-media\n', '      - publicmedia:/data/public-media:ro\n')), /api must mount publicmedia writable/);
+  assert.match(problems(compose.replace('PUBLIC_MEDIA_DIR: /data/public-media', 'PUBLIC_MEDIA_DIR: /data/files/public')), /PUBLIC_MEDIA_DIR/);
+  assert.match(problems(compose.replace(/\n {2}publicmedia:\n/, '\n')), /publicmedia volume must be declared/);
+  // The staging override may not widen what Caddy sees.
+  const at = '      - ../deploy/Caddyfile.staging:/etc/caddy/Caddyfile:ro\n';
+  assert.ok(stagingCompose.includes(at));
+  assert.match(stagingProblems(stagingCompose.replace(at, `${at}      - filedata:/srv/files:ro\n`)), /staging caddy must not mount/);
+  assert.match(stagingProblems(stagingCompose.replace(at, `${at}      - publicmedia:/srv/public\n`)), /staging caddy must not mount/);
+});

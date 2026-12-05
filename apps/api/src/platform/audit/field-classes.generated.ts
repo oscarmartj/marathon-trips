@@ -635,6 +635,31 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     expiresAt: 'pii',
     createdAt: 'pii'
   },
+  ImageAsset: {
+    id: 'nopii',
+    status: 'nopii',
+    masterKey: 'nopii',
+    width: 'nopii',
+    height: 'nopii',
+    focusXBp: 'nopii',
+    focusYBp: 'nopii',
+    checksumSha256: 'nopii',
+    derivatives: 'nopii',
+    altText: 'nopii',
+    decorative: 'nopii',
+    credit: 'pii',
+    licence: 'nopii',
+    licenceUrl: 'nopii',
+    rightsConfirmedAt: 'nopii',
+    rightsConfirmedById: 'nopii',
+    uploadedById: 'nopii',
+    ownerModule: 'nopii',
+    ownerId: 'nopii',
+    version: 'nopii',
+    createdAt: 'nopii',
+    updatedAt: 'nopii',
+    retiredAt: 'nopii'
+  },
   InventoryClaim: {
     id: 'nopii',
     bookingId: 'nopii',
@@ -739,6 +764,16 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     version: 'nopii',
     createdAt: 'nopii',
     updatedAt: 'nopii'
+  },
+  MediaPurgeEntry: {
+    id: 'nopii',
+    key: 'nopii',
+    area: 'nopii',
+    dueAt: 'nopii',
+    doneAt: 'nopii',
+    reason: 'nopii',
+    assetId: 'nopii',
+    createdAt: 'nopii'
   },
   MessageTemplate: {
     id: 'nopii',
@@ -1143,6 +1178,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     deletedAt: 'nopii',
     deletedById: 'nopii',
     featuredRank: 'nopii',
+    mainImageId: 'nopii',
     createdAt: 'nopii',
     updatedAt: 'nopii'
   },
@@ -1181,6 +1217,24 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     dateStatus: 'nopii',
     status: 'nopii',
     notes: 'nopii',
+    version: 'nopii',
+    createdAt: 'nopii',
+    updatedAt: 'nopii'
+  },
+  RaceMediaItem: {
+    id: 'nopii',
+    raceId: 'nopii',
+    position: 'nopii',
+    kind: 'nopii',
+    imageId: 'nopii',
+    videoProvider: 'nopii',
+    videoId: 'nopii',
+    videoUnlistedCode: 'nopii',
+    videoTitle: 'nopii',
+    posterImageId: 'nopii',
+    transcriptUrl: 'nopii',
+    hasCaptions: 'nopii',
+    caption: 'nopii',
     version: 'nopii',
     createdAt: 'nopii',
     updatedAt: 'nopii'

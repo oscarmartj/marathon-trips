@@ -3,7 +3,13 @@ import type { z } from 'zod';
 import type { publicRaceQuerySchema } from '@mt/shared';
 import { Prisma } from '../../generated/prisma/client';
 import { CustomFieldsService, type PublicCustomField } from '../../platform/common/custom-fields/custom-fields.service';
-import { PrismaService } from '../../platform/database/prisma.service';
+import type { AppConfig } from '../../platform/config/config';
+import { APP_CONFIG, PrismaService } from '../../platform/database/prisma.service';
+import { FeatureFlagService } from '../../platform/flags/flags.service';
+import type { ImageAsset } from '../../generated/prisma/client';
+import { VIDEO_EMBEDS_FLAG } from './manifest';
+import { publicGallery, publicImage } from './media-public';
+import { enabledMediaClaims } from './media-claims';
 import { notFound } from '../../platform/http/api-error';
 import { FeaturedRacesService } from './featured.service';
 import { stockOf } from './inventory.service';
@@ -83,6 +89,8 @@ export class PublicCatalogueService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CustomFieldsService) private readonly customFields: CustomFieldsService,
     @Inject(FeaturedRacesService) private readonly featured: FeaturedRacesService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(FeatureFlagService) private readonly flags: FeatureFlagService,
   ) {}
 
   /** The customer-visible custom fields of a package, for the public view and for the panel preview. */
@@ -104,7 +112,7 @@ export class PublicCatalogueService {
       this.prisma.race.count({ where }),
       this.prisma.race.findMany({
         where, orderBy: [{ slug: 'asc' }], skip: (q.page - 1) * q.pageSize, take: q.pageSize,
-        include: { distances: { orderBy: { distanceMetres: 'desc' } }, claims: { where: { enabled: true } }, editions: { where: VISIBLE_EDITION, orderBy: { year: 'desc' } } },
+        include: { distances: { orderBy: { distanceMetres: 'desc' } }, claims: { where: { enabled: true } }, editions: { where: VISIBLE_EDITION, orderBy: { year: 'desc' } }, mainImage: true },
       }),
     ]);
     return { items: rows.map((r) => this.raceSummary(r)), page: q.page, pageSize: q.pageSize, total };
@@ -115,13 +123,17 @@ export class PublicCatalogueService {
     distances: Array<{ id: string; kind: string; distanceMetres: number; name: unknown }>;
     claims: Array<{ kind: string }>;
     editions: Array<{ year: number; startDate: Date | null; endDate: Date | null; dateStatus: string; status: string }>;
+    mainImage: ImageAsset | null;
   }) {
+    const name = localised(r.name);
     return {
       slug: r.slug, name: localised(r.name), countryCode: r.countryCode, city: r.city, raceType: r.raceType, typicalMonth: r.typicalMonth, summary: localised(r.summary), websiteUrl: r.websiteUrl,
       distances: r.distances.map((d) => ({ id: d.id, kind: d.kind, distanceMetres: d.distanceMetres, name: localised(d.name) })),
       // guaranteed_entry is never a race-level badge: it depends on confirmed stock and is reported per package.
       claims: r.claims.map((c) => c.kind).filter((k) => k !== 'guaranteed_entry'),
       editions: r.editions.map((e) => ({ year: e.year, startDate: fromDate(e.startDate), endDate: fromDate(e.endDate), dateStatus: e.dateStatus, dateConfirmed: e.dateStatus === 'confirmed', status: e.status })),
+      // Task 15.2a: the approved main image (null shows a placeholder); claims are checked again on read (plan 15.2, section 8).
+      mainImage: publicImage(r.mainImage, this.config.PUBLIC_MEDIA_BASE_URL, name['en-AU'] ?? r.slug, enabledMediaClaims(r.claims)),
     };
   }
 
@@ -131,7 +143,7 @@ export class PublicCatalogueService {
     if (ids.length === 0) return { items: [] };
     const rows = await this.prisma.race.findMany({
       where: { ...PUBLIC_RACE, id: { in: ids } },
-      include: { distances: { orderBy: { distanceMetres: 'desc' } }, claims: { where: { enabled: true } }, editions: { where: VISIBLE_EDITION, orderBy: { year: 'desc' } } },
+      include: { distances: { orderBy: { distanceMetres: 'desc' } }, claims: { where: { enabled: true } }, editions: { where: VISIBLE_EDITION, orderBy: { year: 'desc' } }, mainImage: true },
     });
     const byId = new Map(rows.map((r) => [r.id, r]));
     return { items: ids.flatMap((id) => (byId.has(id) ? [this.raceSummary(byId.get(id)!)] : [])) };
@@ -141,14 +153,18 @@ export class PublicCatalogueService {
     const race = await this.prisma.race.findFirst({
       where: { ...PUBLIC_RACE, slug },
       include: {
-        distances: { orderBy: { distanceMetres: 'desc' } }, claims: { where: { enabled: true } },
+        distances: { orderBy: { distanceMetres: 'desc' } }, claims: { where: { enabled: true } }, mainImage: true,
+        mediaItems: { orderBy: { position: 'asc' }, include: { image: true, posterImage: true } },
         editions: { where: VISIBLE_EDITION, orderBy: { year: 'desc' }, include: { packages: { where: VISIBLE_PACKAGE, orderBy: { slug: 'asc' }, include: { entryOptions: { include: { entryPool: true } } } } } },
       },
     });
     if (!race) throw notFound('race_not_found', 'Race not found');
     const guaranteedClaim = race.claims.some((c) => c.kind === 'guaranteed_entry');
+    const raceName = localised(race.name)['en-AU'] ?? race.slug;
+    const videos = await this.flags.isEnabled(VIDEO_EMBEDS_FLAG);
     return {
       ...this.raceSummary(race),
+      gallery: publicGallery(race.mediaItems, this.config.PUBLIC_MEDIA_BASE_URL, raceName, enabledMediaClaims(race.claims), videos),
       customFields: await this.customFields.publicView('Race', race.customFields),
       editions: race.editions.map((e) => ({
         year: e.year, startDate: fromDate(e.startDate), endDate: fromDate(e.endDate), dateStatus: e.dateStatus, dateConfirmed: e.dateStatus === 'confirmed', status: e.status, notes: localised(e.notes),

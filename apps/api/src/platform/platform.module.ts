@@ -33,6 +33,9 @@ import { NumberSequenceService } from './sequences/number-sequence.service';
 import { FILE_STORAGE, FileStorage } from './storage/file-storage';
 import { FilesystemFileStorage } from './storage/filesystem-storage';
 import { StoredFileService } from './storage/stored-file.service';
+import { ImageAssetService } from './media/image-asset.service';
+import { IMAGE_PROCESSOR, type ImageProcessor, SharpImageProcessor, loadSharp, switchedOffProcessor } from './media/image-processor';
+import { type MediaStore, PRIVATE_MEDIA_STORE, PUBLIC_MEDIA_STORE } from './media/media-storage';
 
 export const QUEUE_DEFS = Symbol('QUEUE_DEFS');
 
@@ -46,6 +49,7 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
     @Inject(JobsService) private readonly jobs: JobsService,
     @Inject(EventsService) private readonly events: EventsService,
     @Inject(MailService) private readonly mail: MailService,
+    @Inject(ImageAssetService) private readonly media: ImageAssetService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -55,6 +59,8 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
     await this.jobs.work<{ outboundEmailId: string }>(QUEUES.mailSend, async (d) => void (await this.mail.processSend(d.outboundEmailId)));
     await this.jobs.work(QUEUES.eventsMaintenance, async () => this.events.maintenance());
     await this.jobs.schedule(QUEUES.eventsMaintenance, '*/5 * * * *');
+    // Task 15.2a: due media purges, stuck uploads and the orphan sweep, every 15 minutes.
+    await this.media.startWorkers();
     let running = false;
     this.timer = setInterval(() => {
       if (running) return;
@@ -86,6 +92,28 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
         new FilesystemFileStorage({ rootDir: c.FILE_STORAGE_DIR, signingKey: c.FILE_SIGNING_KEY, baseUrl: c.API_BASE_URL }),
       inject: [APP_CONFIG],
     },
+    // Task 15.2a: race images. The private area is the same volume as other files; the public area is the one Caddy serves.
+    {
+      provide: PRIVATE_MEDIA_STORE,
+      useFactory: (c: AppConfig): MediaStore => new FilesystemFileStorage({ rootDir: c.FILE_STORAGE_DIR, signingKey: c.FILE_SIGNING_KEY, baseUrl: c.API_BASE_URL }),
+      inject: [APP_CONFIG],
+    },
+    {
+      provide: PUBLIC_MEDIA_STORE,
+      useFactory: (c: AppConfig): MediaStore => new FilesystemFileStorage({ rootDir: c.PUBLIC_MEDIA_DIR, signingKey: c.FILE_SIGNING_KEY, baseUrl: c.API_BASE_URL }),
+      inject: [APP_CONFIG],
+    },
+    {
+      provide: IMAGE_PROCESSOR,
+      // If sharp's native library cannot load, uploads are switched off with a reason; nothing is stored unprocessed.
+      useFactory: async (c: AppConfig): Promise<ImageProcessor> => {
+        if (c.MEDIA_PROCESSING === 'off') return switchedOffProcessor();
+        const { sharp, reason } = await loadSharp();
+        return new SharpImageProcessor(sharp, reason);
+      },
+      inject: [APP_CONFIG],
+    },
+    ImageAssetService,
     { provide: MAIL_SENDER, useFactory: (c: AppConfig): MailSender => new SmtpMailSender(c.SMTP_HOST, c.SMTP_PORT), inject: [APP_CONFIG] },
     PlatformLifecycle,
   ],
@@ -93,7 +121,7 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
     APP_CONFIG, PrismaService, JobsService, ConsumerRegistry, OutboxService, EventsService, FeatureFlagService, SettingsService,
     RequiresModuleGuard, IdempotencyService, NumberSequenceService, EntityRegistry, MailTemplateRegistry, MailService, StoredFileService, FILE_STORAGE,
     AuditService, PermissionRegistry, AccessService, SessionService, CustomerStepUpPolicy, FlagRegistry, RequiresFlagGuard, CsrfGuard, AuthRateLimitGuard, AccessGuard, MaintenanceGuard, SystemMonitorService,
-    ApiKeyAuthService, RawBodyRoutes,
+    ApiKeyAuthService, RawBodyRoutes, ImageAssetService, IMAGE_PROCESSOR, PRIVATE_MEDIA_STORE, PUBLIC_MEDIA_STORE,
   ],
 })
 export class PlatformModule {}
