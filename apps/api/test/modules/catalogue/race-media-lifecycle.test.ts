@@ -7,6 +7,9 @@ import { VIDEO_EMBEDS_FLAG } from '../../../src/modules/catalogue/manifest';
 import { ImageAssetService, derivativesOf } from '../../../src/platform/media/image-asset.service';
 import { PRIVATE_MEDIA_STORE, type MediaStore } from '../../../src/platform/media/media-storage';
 import { FeatureFlagService } from '../../../src/platform/flags/flags.service';
+import { IMAGE_PROCESSOR, type ImageProcessor } from '../../../src/platform/media/image-processor';
+import { AuditService } from '../../../src/platform/audit/audit.service';
+import { runCli } from '../../../src/cli';
 import type { TestApp } from '../../support/auth';
 import { anonymous, closeCatalogue } from '../../support/catalogue';
 import * as fx from '../../support/media';
@@ -399,7 +402,7 @@ describe('takedown and restore (test 26)', () => {
       c.release();
     }
     const media = t.app.get(RaceMediaService);
-    const out = await assets.retirementsReapply(list.filter((x) => x.id === img.id), (tx, a) => media.auditReapplied(tx, a, { type: 'system', id: null }));
+    const out = await assets.retirementsReapply(list.filter((x) => x.id === img.id), (tx, a, reason) => media.auditReapplied(tx, a, { type: 'system', id: null }, reason));
     expect(out).toEqual([{ id: img.id, result: 'retired_again' }]);
     expect((await assetRow(img.id)).status).toBe('retired');
     expect((await t.prisma.race.findUniqueOrThrow({ where: { id: r.id } })).mainImageId).toBeNull();
@@ -512,5 +515,191 @@ describe('migration 0047 constraints (test of section 4)', () => {
     await expect(t.prisma.$executeRaw`DELETE FROM media_purge_queue WHERE "assetId" = ${img.id}::uuid`).rejects.toThrow();
     const priv = await ownerDb.query(`SELECT has_table_privilege('mt_app', 'image_assets', 'DELETE') d, has_table_privilege('mt_app', 'media_purge_queue', 'TRUNCATE') t`);
     expect(priv.rows[0]).toEqual({ d: false, t: false });
+  });
+});
+
+describe('review round 1: races between a focal point change and other changes', () => {
+  /** Holds the focal point's rendering until `release` is called; resolves `started` when it begins. */
+  function holdRender() {
+    const processor = t.app.get<ImageProcessor>(IMAGE_PROCESSOR);
+    const real = processor.render.bind(processor);
+    let release!: () => void;
+    const hold = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const begun = new Promise<void>((r) => (started = r));
+    let first = true;
+    const spy = vi.spyOn(processor, 'render').mockImplementation(async (m, p) => {
+      if (first) {
+        first = false;
+        started();
+        await hold;
+      }
+      return real(m, p);
+    });
+    return { release, begun, restore: () => spy.mockRestore() };
+  }
+  const pendingPublicPurges = (id: string) => t.prisma.mediaPurgeEntry.count({ where: { assetId: id, area: 'public', doneAt: null } });
+
+  it('an image published while its crops render: the focal change is refused (409) and the public files stay, none queued', async () => {
+    const r = await publishedRace(owner);
+    const img = await approvedImage(owner, r.id, await fx.jpeg(2000, 1200, '#123abc'));
+    const h = holdRender();
+    try {
+      const focus = owner.put(`${base(r.id)}/media/images/${img.id}/focus`, { version: img.version, focusXBp: 1000, focusYBp: 1000 }).then((x) => x);
+      await h.begun;
+      // "Use as main image" publishes the private derivatives meanwhile.
+      expect((await setMain(r.id, img.id, img.version)).status).toBe(200);
+      h.release();
+      const res = await focus;
+      expect([res.status, res.body.code]).toEqual([409, 'version_conflict']);
+    } finally {
+      h.restore();
+    }
+    const row = await assetRow(img.id);
+    const pub = derivativesOf(row).filter((d) => d.area === 'public');
+    expect(pub.length).toBe(derivativesOf(row).length);
+    for (const d of pub) expect(existsSync(join(dirs.pub, d.key))).toBe(true);
+    expect(await pendingPublicPurges(img.id)).toBe(0);
+    expect((await anonymous(t).get(`/catalogue/races/${r.slug}`)).body.mainImage).not.toBeNull();
+    // Nothing of the refused change is left behind.
+    expect(filesUnder(dirs.files).filter((f) => f.includes(img.id)).length).toBe(derivativesOf(row).length + 1);
+  });
+
+  it('the crops follow the locked row: a published image gets public crops even if it was private when rendering began', async () => {
+    const r = await newRace(owner);
+    const img = await approvedImage(owner, r.id, await fx.jpeg(2000, 1200, '#abc123'));
+    const assetsSvc = t.app.get(ImageAssetService);
+    const h = holdRender();
+    let focus: Promise<unknown>;
+    try {
+      focus = assetsSvc.setFocus({ ownerModule: 'catalogue', ownerId: r.id }, img.id, { focusXBp: 2000, focusYBp: 2000, version: img.version });
+      await h.begun;
+      // Published without a version bump (as an older caller would): the transaction still sees the public row.
+      await t.prisma.$transaction(async (tx) => {
+        const a = (await assetsSvc.lock(tx, img.id))!;
+        const published = await assetsSvc.publish(tx, a);
+        await tx.imageAsset.update({ where: { id: img.id }, data: { version: published.version - 1 } });
+      });
+      h.release();
+      await focus;
+    } finally {
+      h.restore();
+    }
+    const row = await assetRow(img.id);
+    for (const d of derivativesOf(row)) {
+      expect(d.area).toBe('public');
+      expect(existsSync(join(dirs.pub, d.key))).toBe(true);
+    }
+  });
+
+  it('a race deleted while the crops render: the new public crops are queued as race_deleted and removed at once', async () => {
+    const r = await newRace(owner);
+    const img = await approvedImage(owner, r.id, await fx.jpeg(2000, 1200, '#c0ffee'));
+    expect((await setMain(r.id, img.id, img.version)).status).toBe(200);
+    const v = (await assetRow(img.id)).version;
+    const h = holdRender();
+    try {
+      const focus = owner.put(`${base(r.id)}/media/images/${img.id}/focus`, { version: v, focusXBp: 9000, focusYBp: 9000 }).then((x) => x);
+      await h.begun;
+      expect((await owner.delete(`/admin/catalogue/races/${r.id}`)).status).toBe(204);
+      h.release();
+      expect((await focus).status).toBe(200);
+    } finally {
+      h.restore();
+    }
+    expect(pubFiles(img.id)).toEqual([]);
+    const fresh = derivativesOf(await assetRow(img.id)).filter((d) => ['hero', 'card', 'og'].includes(d.kind));
+    expect(await t.prisma.mediaPurgeEntry.count({ where: { assetId: img.id, reason: 'race_deleted', key: { in: fresh.map((d) => d.key) } } })).toBe(fresh.length);
+  });
+});
+
+describe('review round 1: audit in the same transaction', () => {
+  it('if the audit line of an upload cannot be written, the image is not ready and no file is left', async () => {
+    const r = await newRace(owner);
+    const audit = t.app.get(AuditService);
+    const real = audit.record.bind(audit);
+    const spy = vi.spyOn(audit, 'record').mockImplementation(async (tx, input) => {
+      if (input.action === 'catalogue.media.uploaded') throw new Error('audit down');
+      return real(tx, input);
+    });
+    try {
+      const res = await owner.upload(r.id, await fx.jpeg(1600, 900, '#0f0f0f'));
+      expect(res.status).toBe(503);
+    } finally {
+      spy.mockRestore();
+    }
+    const rows = await t.prisma.imageAsset.findMany({ where: { ownerId: r.id } });
+    expect(rows.map((a) => a.status)).toEqual(['retired']);
+    expect(privFiles(rows[0]!.id)).toEqual([]);
+  });
+
+  it('if the audit line of a focal change cannot be written, the row and the files are unchanged', async () => {
+    const r = await newRace(owner);
+    const img = await approvedImage(owner, r.id, await fx.jpeg(2000, 1200, '#1e1e1e'));
+    const before = await assetRow(img.id);
+    const files = filesUnder(dirs.files);
+    const audit = t.app.get(AuditService);
+    const real = audit.record.bind(audit);
+    const spy = vi.spyOn(audit, 'record').mockImplementation(async (tx, input) => {
+      if (input.action === 'catalogue.media.updated') throw new Error('audit down');
+      return real(tx, input);
+    });
+    try {
+      expect((await owner.put(`${base(r.id)}/media/images/${img.id}/focus`, { version: img.version, focusXBp: 100, focusYBp: 100 })).status).toBe(503);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await assetRow(img.id)).toEqual(before);
+    expect(filesUnder(dirs.files)).toEqual(files);
+    expect(await t.prisma.auditLog.count({ where: { entityId: img.id, action: 'catalogue.media.updated' } })).toBe(1); // the details only
+  });
+});
+
+describe('review round 1: takedown of a deleted race, CLI, and re-applied reasons', () => {
+  it('a takedown works for an image of a deleted race, from the panel and from the command line', async () => {
+    const r = await newRace(owner);
+    const a = await approvedImage(owner, r.id);
+    const b = await approvedImage(owner, r.id);
+    expect((await setMain(r.id, a.id, a.version)).status).toBe(200);
+    expect((await owner.delete(`/admin/catalogue/races/${r.id}`)).status).toBe(204);
+    const res = await owner.post(`${base(r.id)}/media/images/${a.id}/takedown`, { reason: 'Privacy complaint from a runner' });
+    expect(res.status).toBe(200);
+    expect(res.body.detached).toEqual(['main_image']);
+    expect((await assetRow(a.id)).status).toBe('retired');
+    const media = t.app.get(RaceMediaService);
+    const out = await media.takedownById({ type: 'system', id: null }, b.id, 'Photographer asked us to remove it');
+    expect(out.id).toBe(b.id);
+    expect((await assetRow(b.id)).status).toBe('retired');
+    expect(await t.prisma.auditLog.count({ where: { entityId: b.id, action: 'catalogue.media.taken_down', actorType: 'system' } })).toBe(1);
+    const lines: string[] = [];
+    expect(await runCli(['media:takedown'], (l) => lines.push(l))).toBe(2);
+    expect(await runCli(['media:takedown', '--image', b.id, '--reason', 'x'], (l) => lines.push(l))).toBe(2);
+    expect(lines.join('\n')).toMatch(/Usage: media:takedown/);
+  });
+
+  it('re-applying after a restore keeps the original reason: a deletion is audited as a deletion, a takedown as a takedown', async () => {
+    const r = await newRace(owner);
+    const del = await approvedImage(owner, r.id);
+    const down = await approvedImage(owner, r.id);
+    expect((await owner.delete(`${base(r.id)}/media/images/${del.id}?version=${del.version}`)).status).toBe(204);
+    expect((await owner.post(`${base(r.id)}/media/images/${down.id}/takedown`, { reason: 'Copyright complaint' })).status).toBe(200);
+    const list = (await assets.retirementsList()).filter((x) => [del.id, down.id].includes(x.id));
+    expect(Object.fromEntries(list.map((x) => [x.id, x.reason]))).toEqual({ [del.id]: 'retired', [down.id]: 'takedown' });
+    // Simulated restore: both live again.
+    const c = await ownerDb.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query('ALTER TABLE image_assets DISABLE TRIGGER image_assets_in_use');
+      await c.query(`UPDATE image_assets SET status = 'ready', "retiredAt" = NULL WHERE id = ANY($1::uuid[])`, [[del.id, down.id]]);
+      await c.query('ALTER TABLE image_assets ENABLE TRIGGER image_assets_in_use');
+      await c.query('COMMIT');
+    } finally {
+      c.release();
+    }
+    const media = t.app.get(RaceMediaService);
+    await assets.retirementsReapply(list, (tx, a, reason) => media.auditReapplied(tx, a, { type: 'system', id: null }, reason));
+    const actions = async (id: string) => (await t.prisma.auditLog.findMany({ where: { entityId: id, actorType: 'system' } })).map((x) => x.action);
+    expect(await actions(del.id)).toEqual(['catalogue.media.deleted']);
+    expect(await actions(down.id)).toEqual(['catalogue.media.taken_down']);
   });
 });

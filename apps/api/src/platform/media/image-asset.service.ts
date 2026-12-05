@@ -18,6 +18,7 @@ import { DECLARED_TYPES, sniffImage } from './sniff';
 
 type Tx = Prisma.TransactionClient;
 type PurgeReason = 'replaced' | 'retired' | 'takedown' | 'race_deleted' | 'stale_processing';
+export type RetireReason = 'retired' | 'takedown' | 'stale_processing';
 
 const HOUR = 3_600_000;
 /** Section 4: unreferenced keys wait longer than page revalidation, so a cached page never points at a missing file. */
@@ -35,6 +36,11 @@ export interface MediaOwnerHooks {
   detach(tx: Tx, assetId: string): Promise<void>;
   /** Whether the owner's images may be public now (false for a deleted race). */
   publicAllowed(ownerId: string): Promise<boolean>;
+  /**
+   * Locks the owner row in the caller's transaction (taken before the asset lock: one lock order) and says whether its
+   * images may be public now. Used by changes that write files outside the transaction (focal point).
+   */
+  lockOwner(tx: Tx, ownerId: string): Promise<{ publicAllowed: boolean }>;
   /** Owner upkeep run by the media maintenance job (the catalogue retires the images of races deleted long ago). */
   maintenance?(now: Date): Promise<void>;
 }
@@ -121,7 +127,8 @@ export class ImageAssetService implements OnApplicationBootstrap {
 
   // ---- Upload ----
 
-  async ingest(input: IngestInput, now: Date = new Date()): Promise<{ asset: ImageAsset; duplicate: boolean }> {
+  /** `onReady` runs in the transaction that marks the asset ready (the owner's audit line). */
+  async ingest(input: IngestInput, now: Date = new Date(), onReady?: (tx: Tx, asset: ImageAsset) => Promise<void>): Promise<{ asset: ImageAsset; duplicate: boolean }> {
     if (!this.processor.status.available) throw mediaErrors.unavailable();
     const declared = DECLARED_TYPES[input.contentType];
     const sniffed = sniffImage(input.bytes);
@@ -170,14 +177,19 @@ export class ImageAssetService implements OnApplicationBootstrap {
         await this.privateStore.put(d.key, rendered.files[i]!.data, { contentType: contentTypeOf(d.key) });
         written.push(d.key);
       }
-    } catch {
+      const asset = await this.prisma.$transaction(async (tx) => {
+        const ready = await tx.imageAsset.update({ where: { id }, data: { status: 'ready' } });
+        await onReady?.(tx, ready);
+        return ready;
+      });
+      return { asset, duplicate: false };
+    } catch (err) {
       // No half state: the files go, and the row that never became usable is retired.
       for (const k of written) await this.privateStore.delete(k).catch(() => undefined);
       await this.prisma.imageAsset.update({ where: { id }, data: { status: 'retired', retiredAt: now, version: { increment: 1 } } }).catch(() => undefined);
+      if (err instanceof AppError) throw err;
       throw mediaErrors.storeFailed();
     }
-    const asset = await this.prisma.imageAsset.update({ where: { id }, data: { status: 'ready' } });
-    return { asset, duplicate: false };
   }
 
   // ---- Details, approval and publication ----
@@ -230,19 +242,26 @@ export class ImageAssetService implements OnApplicationBootstrap {
       for (const k of copied) await this.publicStore.delete(k).catch(() => undefined);
       throw mediaErrors.storeFailed();
     }
-    return tx.imageAsset.update({ where: { id: asset.id }, data: { derivatives: asJson(derivatives.map((d) => ({ ...d, area: 'public' as const }))) } });
+    // The version moves on: a change prepared on the private copy (a focal point being rendered) must not commit over it.
+    return tx.imageAsset.update({ where: { id: asset.id }, data: { derivatives: asJson(derivatives.map((d) => ({ ...d, area: 'public' as const }))), version: { increment: 1 } } });
   }
 
   /**
    * New focal point: the cropped derivatives are made again under new keys; the old keys are queued for 24 h later in
-   * the same transaction. On any failure the new files are deleted and the row is unchanged (section 3).
+   * the same transaction. On any failure the new files are deleted and the row is unchanged (section 3). Whether the new
+   * files are public is decided inside the transaction, from the locked owner and asset rows: an image published or a race
+   * deleted while the crops were rendering is honoured. `onCommit` runs in that transaction (the owner's audit line).
    */
-  async setFocus(owner: { ownerModule: string; ownerId: string }, id: string, input: { focusXBp: number; focusYBp: number; version: number }, now: Date = new Date()): Promise<ImageAsset> {
+  async setFocus(
+    owner: { ownerModule: string; ownerId: string }, id: string, input: { focusXBp: number; focusYBp: number; version: number },
+    now: Date = new Date(), onCommit?: (tx: Tx, before: ImageAsset, after: ImageAsset) => Promise<void>,
+  ): Promise<ImageAsset> {
     if (!this.processor.status.available) throw mediaErrors.unavailable();
+    const hooks = this.owners.get(owner.ownerModule);
+    if (!hooks) throw notFound('media_not_found', 'Image not found');
     const asset = await this.getOwned(owner.ownerModule, owner.ownerId, id);
     if (asset.status !== 'ready') throw conflict('media_not_ready', 'This image cannot be changed');
     if (asset.version !== input.version) throw conflict('version_conflict', 'Someone else changed this. Reload and try again.');
-    const isPublic = derivativesOf(asset).some((d) => d.area === 'public');
     const master = await this.privateStore.get(asset.masterKey);
     const plans = planDerivatives(asset.width, asset.height, input.focusXBp, input.focusYBp).filter((p) => CROPPED_KINDS.includes(p.kind));
     const files = await this.gate.run(async () => {
@@ -250,29 +269,45 @@ export class ImageAssetService implements OnApplicationBootstrap {
       for (const plan of plans) out.push({ plan, data: await this.processor.render(master, plan) });
       return out;
     });
-    const fresh: StoredDerivative[] = files.map((f) => ({ kind: f.plan.kind, width: f.plan.width, height: f.plan.height, key: derivativeKey(asset.id, f.plan.kind, f.plan.width, f.plan.format), area: isPublic ? 'public' : 'private' }));
+    const keyed = files.map((f) => ({ ...f, key: derivativeKey(asset.id, f.plan.kind, f.plan.width, f.plan.format) }));
     const written: Array<[MediaAreaName, string]> = [];
+    let raceGone = false;
     try {
-      for (const [i, d] of fresh.entries()) {
-        await this.privateStore.put(d.key, files[i]!.data, { contentType: contentTypeOf(d.key) });
-        written.push(['private', d.key]);
-        if (isPublic) {
-          await this.publicStore.put(d.key, files[i]!.data, { contentType: contentTypeOf(d.key) });
-          written.push(['public', d.key]);
-        }
+      for (const f of keyed) {
+        await this.privateStore.put(f.key, f.data, { contentType: contentTypeOf(f.key) });
+        written.push(['private', f.key]);
       }
-      return await this.prisma.$transaction(async (tx) => {
+      const result = await this.prisma.$transaction(async (tx) => {
+        const { publicAllowed } = await hooks.lockOwner(tx, owner.ownerId);
         const locked = await this.lock(tx, asset.id);
         if (!locked || locked.status !== 'ready') throw conflict('media_not_ready', 'This image cannot be changed');
         if (locked.version !== input.version) throw conflict('version_conflict', 'Someone else changed this. Reload and try again.');
         const current = derivativesOf(locked);
+        // Decided now, under the locks: the crops follow the rest of the image.
+        const isPublic = current.some((d) => d.area === 'public');
+        if (isPublic) {
+          for (const f of keyed) {
+            await this.publicStore.put(f.key, f.data, { contentType: contentTypeOf(f.key) });
+            written.push(['public', f.key]);
+          }
+        }
+        const fresh: StoredDerivative[] = keyed.map((f) => ({ kind: f.plan.kind, width: f.plan.width, height: f.plan.height, key: f.key, area: isPublic ? 'public' : 'private' }));
         const replaced = current.filter((d) => CROPPED_KINDS.includes(d.kind));
         await this.queue(tx, asset.id, keysOf(replaced, false), 'replaced', new Date(now.getTime() + PURGE_DELAY_MS));
-        return tx.imageAsset.update({
+        if (isPublic && !publicAllowed) {
+          // The race was deleted meanwhile: its public files go now, like the rest of its images.
+          await this.queue(tx, asset.id, fresh.map((d): [MediaAreaName, string] => ['public', d.key]), 'race_deleted', now);
+          raceGone = true;
+        }
+        const after = await tx.imageAsset.update({
           where: { id: asset.id },
           data: { focusXBp: input.focusXBp, focusYBp: input.focusYBp, derivatives: asJson([...current.filter((d) => !CROPPED_KINDS.includes(d.kind)), ...fresh]), version: { increment: 1 } },
         });
+        await onCommit?.(tx, locked, after);
+        return after;
       });
+      if (raceGone) await this.runDue(now);
+      return result;
     } catch (err) {
       for (const [area, k] of written) await this.store(area).delete(k).catch(() => undefined);
       if (err instanceof AppError) throw err;
@@ -286,7 +321,7 @@ export class ImageAssetService implements OnApplicationBootstrap {
    * Retires an asset the caller has locked and detached (the database refuses to retire an image in use). Its keys are
    * queued: 24 h later normally; for a takedown, the public and staging files now and the master after 30 days.
    */
-  async retire(tx: Tx, asset: ImageAsset, reason: 'retired' | 'takedown' | 'stale_processing', now: Date = new Date()): Promise<ImageAsset> {
+  async retire(tx: Tx, asset: ImageAsset, reason: RetireReason, now: Date = new Date()): Promise<ImageAsset> {
     const later = new Date(now.getTime() + PURGE_DELAY_MS);
     const takedown = reason === 'takedown';
     const derivatives = derivativesOf(asset);
@@ -431,16 +466,22 @@ export class ImageAssetService implements OnApplicationBootstrap {
   }
 
   /** Ids and checksums of retired assets, kept with the server files so a restore cannot bring taken-down images back. */
-  async retirementsList(): Promise<Array<{ id: string; checksumSha256: string; retiredAt: string | null }>> {
+  async retirementsList(): Promise<Array<{ id: string; checksumSha256: string; retiredAt: string | null; reason: RetireReason }>> {
     const rows = await this.prisma.imageAsset.findMany({ where: { status: 'retired' }, select: { id: true, checksumSha256: true, retiredAt: true }, orderBy: { id: 'asc' } });
-    return rows.map((r) => ({ id: r.id, checksumSha256: r.checksumSha256, retiredAt: r.retiredAt?.toISOString() ?? null }));
+    const reasons = await this.prisma.mediaPurgeEntry.findMany({ where: { assetId: { in: rows.map((r) => r.id) }, reason: { in: ['takedown', 'retired', 'stale_processing'] } }, select: { assetId: true, reason: true } });
+    // A takedown wins: it is the reason the image must never come back.
+    const reasonOf = (id: string): RetireReason => {
+      const mine = reasons.filter((r) => r.assetId === id).map((r) => r.reason);
+      return mine.includes('takedown') ? 'takedown' : mine.includes('stale_processing') && !mine.includes('retired') ? 'stale_processing' : 'retired';
+    };
+    return rows.map((r) => ({ id: r.id, checksumSha256: r.checksumSha256, retiredAt: r.retiredAt?.toISOString() ?? null, reason: reasonOf(r.id) }));
   }
 
   /**
    * After a restore: retires again every listed asset that the restored database has live (detached from its owner first),
    * and deletes its public files at once. Returns what happened to each id.
    */
-  async retirementsReapply(list: Array<{ id: string; checksumSha256: string }>, onRetired: (tx: Tx, asset: ImageAsset) => Promise<void>, now: Date = new Date()): Promise<Array<{ id: string; result: 'retired_again' | 'already_retired' | 'not_found' | 'checksum_differs' }>> {
+  async retirementsReapply(list: Array<{ id: string; checksumSha256: string; reason?: RetireReason }>, onRetired: (tx: Tx, asset: ImageAsset, reason: RetireReason) => Promise<void>, now: Date = new Date()): Promise<Array<{ id: string; result: 'retired_again' | 'already_retired' | 'not_found' | 'checksum_differs' }>> {
     const out: Array<{ id: string; result: 'retired_again' | 'already_retired' | 'not_found' | 'checksum_differs' }> = [];
     for (const item of list) {
       const a = await this.prisma.imageAsset.findUnique({ where: { id: item.id } });
@@ -452,8 +493,10 @@ export class ImageAssetService implements OnApplicationBootstrap {
         await hooks?.detach(tx, a.id);
         const locked = await this.lock(tx, a.id);
         if (locked && locked.status !== 'retired') {
-          const retired = await this.retire(tx, locked, 'takedown', now);
-          await onRetired(tx, retired);
+          // The original reason is kept: a takedown is retired as one (public files now), a deletion as a deletion.
+          const reason: RetireReason = item.reason === 'takedown' || item.reason === 'stale_processing' ? item.reason : 'retired';
+          const retired = await this.retire(tx, locked, reason, now);
+          await onRetired(tx, retired, reason);
         }
       });
       out.push({ id: item.id, result: 'retired_again' });

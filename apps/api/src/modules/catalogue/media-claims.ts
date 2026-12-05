@@ -6,15 +6,23 @@ import { unprocessable } from '../../platform/http/api-error';
  * accreditation or guaranteed entry unless that claim is switched on for the race. The same vocabulary the web and legal
  * text tests forbid. Checked on write (422 media_claim_text) and again on read, because a claim can be switched off later.
  */
-const CLAIM_PATTERNS: ReadonlyArray<[ClaimKind, RegExp]> = [
+// The vocabulary of the web tests (apps/web/src/lib/i18n-parity.test.ts, card-page.test.ts): /official|accredit|guarantee/i.
+// "official…" is allowed only with official_partner on; "accredit…" only with accredited_agent on; "guarantee…" never,
+// because guaranteed_entry is not a race-level claim (it depends on confirmed stock and is reported per package).
+const CLAIM_PATTERNS: ReadonlyArray<[ClaimKind | null, RegExp]> = [
+  ['official_partner', /official/i],
   ['accredited_agent', /accredit/i],
-  ['official_partner', /official\s+(tour\s+)?(operator|partner|agent|travel)/i],
-  ['guaranteed_entry', /guarantee(d|s)?\s+(an?\s+)?(race\s+)?(entry|entries|place|places|start|bib)/i],
+  [null, /guarantee/i],
 ];
+
+/** The race's switched-on claims that media text may repeat (never guaranteed_entry). */
+export function enabledMediaClaims(claims: ReadonlyArray<{ kind: string }>): Set<string> {
+  return new Set(claims.map((c) => c.kind).filter((k) => k !== 'guaranteed_entry'));
+}
 
 /** Whether `text` makes a claim the race does not have switched on. */
 export function makesUnapprovedClaim(text: string, enabled: ReadonlySet<string>): boolean {
-  return CLAIM_PATTERNS.some(([kind, re]) => re.test(text) && !enabled.has(kind));
+  return CLAIM_PATTERNS.some(([kind, re]) => re.test(text) && (kind === null || !enabled.has(kind)));
 }
 
 const valuesOf = (v: unknown): string[] => {

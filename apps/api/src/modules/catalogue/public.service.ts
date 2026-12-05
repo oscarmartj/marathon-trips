@@ -9,6 +9,7 @@ import { FeatureFlagService } from '../../platform/flags/flags.service';
 import type { ImageAsset } from '../../generated/prisma/client';
 import { VIDEO_EMBEDS_FLAG } from './manifest';
 import { publicGallery, publicImage } from './media-public';
+import { enabledMediaClaims } from './media-claims';
 import { notFound } from '../../platform/http/api-error';
 import { FeaturedRacesService } from './featured.service';
 import { stockOf } from './inventory.service';
@@ -132,7 +133,7 @@ export class PublicCatalogueService {
       claims: r.claims.map((c) => c.kind).filter((k) => k !== 'guaranteed_entry'),
       editions: r.editions.map((e) => ({ year: e.year, startDate: fromDate(e.startDate), endDate: fromDate(e.endDate), dateStatus: e.dateStatus, dateConfirmed: e.dateStatus === 'confirmed', status: e.status })),
       // Task 15.2a: the approved main image (null shows a placeholder); claims are checked again on read (plan 15.2, section 8).
-      mainImage: publicImage(r.mainImage, this.config.PUBLIC_MEDIA_BASE_URL, name['en-AU'] ?? r.slug, new Set(r.claims.map((c) => c.kind))),
+      mainImage: publicImage(r.mainImage, this.config.PUBLIC_MEDIA_BASE_URL, name['en-AU'] ?? r.slug, enabledMediaClaims(r.claims)),
     };
   }
 
@@ -163,7 +164,7 @@ export class PublicCatalogueService {
     const videos = await this.flags.isEnabled(VIDEO_EMBEDS_FLAG);
     return {
       ...this.raceSummary(race),
-      gallery: publicGallery(race.mediaItems, this.config.PUBLIC_MEDIA_BASE_URL, raceName, new Set(race.claims.map((c) => c.kind)), videos),
+      gallery: publicGallery(race.mediaItems, this.config.PUBLIC_MEDIA_BASE_URL, raceName, enabledMediaClaims(race.claims), videos),
       customFields: await this.customFields.publicView('Race', race.customFields),
       editions: race.editions.map((e) => ({
         year: e.year, startDate: fromDate(e.startDate), endDate: fromDate(e.endDate), dateStatus: e.dateStatus, dateConfirmed: e.dateStatus === 'confirmed', status: e.status, notes: localised(e.notes),

@@ -8,7 +8,9 @@ import { PUBLIC_MEDIA_KEY } from '../../src/platform/media/media-headers';
 import { sniffImage } from '../../src/platform/media/sniff';
 import { assertValidKey } from '../../src/platform/storage/file-storage';
 import { embedUrl, parseVideoUrl } from '../../src/modules/catalogue/video-url';
-import { makesUnapprovedClaim } from '../../src/modules/catalogue/media-claims';
+import { assertNoClaimText, enabledMediaClaims, makesUnapprovedClaim, withoutClaims } from '../../src/modules/catalogue/media-claims';
+import { isMediaRace } from '../../src/modules/catalogue/race-media.service';
+import { Prisma } from '../../src/generated/prisma/client';
 import * as fx from '../support/media';
 
 // Task 15.2a (plan docs/plans/15.2-race-media.md, section 9): the pipeline without HTTP or a database. Failure paths first.
@@ -274,18 +276,53 @@ describe('video links: provider and id only (section 5, allow-list table)', () =
   });
 });
 
-describe('claim text (section 8)', () => {
-  it.each([
-    ['Official partner of the race', 'official_partner'],
-    ['We are the official tour operator', 'official_partner'],
-    ['An accredited agent', 'accredited_agent'],
-    ['Guaranteed entry with every package', 'guaranteed_entry'],
-    ['guarantees a place', 'guaranteed_entry'],
-  ])('"%s" needs %s switched on', (text, kind) => {
-    expect(makesUnapprovedClaim(text, new Set())).toBe(true);
-    expect(makesUnapprovedClaim(text, new Set([kind]))).toBe(false);
+describe('claim text (section 8): the web tests\' vocabulary, on write and on read', () => {
+  const OFFICIAL = ['Official partner of the race', 'We are the official tour operator', 'Official Sydney Marathon travel partner', 'Officially partnered with the organisers'];
+  const ACCREDITED = ['An accredited agent', 'Accreditation from the organisers'];
+  const GUARANTEED = ['Guaranteed entry with every package', 'guarantees a place', 'Entry guaranteed for every runner', 'Your place is guaranteed'];
+  const none = enabledMediaClaims([]);
+  const all = enabledMediaClaims([{ kind: 'official_partner' }, { kind: 'accredited_agent' }, { kind: 'guaranteed_entry' }]);
+
+  it.each([...OFFICIAL, ...ACCREDITED, ...GUARANTEED])('"%s" is refused on write and left out on read when no claim is on', (text) => {
+    expect(makesUnapprovedClaim(text, none)).toBe(true);
+    expect(() => assertNoClaimText(none, { 'en-AU': text })).toThrow(expect.objectContaining({ code: 'media_claim_text' }));
+    expect(withoutClaims({ 'en-AU': text, 'es-ES': 'Corredores en el puente' }, none)).toEqual({ 'es-ES': 'Corredores en el puente' });
   });
+
+  it.each([...OFFICIAL, ...ACCREDITED])('"%s" is allowed when the race has that claim switched on', (text) => {
+    expect(makesUnapprovedClaim(text, all)).toBe(false);
+    expect(withoutClaims({ 'en-AU': text }, all)).toEqual({ 'en-AU': text });
+  });
+
+  it('official needs official_partner and accreditation needs accredited_agent, not the other one', () => {
+    expect(makesUnapprovedClaim('Official partner', enabledMediaClaims([{ kind: 'accredited_agent' }]))).toBe(true);
+    expect(makesUnapprovedClaim('Accredited agent', enabledMediaClaims([{ kind: 'official_partner' }]))).toBe(true);
+  });
+
+  it.each(GUARANTEED)('"%s" stays blocked even with guaranteed_entry switched on (never a race-level claim)', (text) => {
+    expect(all.has('guaranteed_entry')).toBe(false);
+    expect(makesUnapprovedClaim(text, all)).toBe(true);
+    expect(makesUnapprovedClaim(text, new Set(['guaranteed_entry']))).toBe(true);
+    expect(withoutClaims({ 'en-AU': text }, all)).toEqual({});
+  });
+
   it('ordinary captions pass', () => {
-    expect(makesUnapprovedClaim('Runners crossing the Story Bridge at sunrise', new Set())).toBe(false);
+    expect(makesUnapprovedClaim('Runners crossing the Story Bridge at sunrise', none)).toBe(false);
   });
+});
+
+describe('which database errors are a 409 media_conflict (review: only the expected ones)', () => {
+  const known = (message: string, meta: Record<string, unknown> = {}) => new Prisma.PrismaClientKnownRequestError(message, { code: 'P2002', clientVersion: 'x', meta });
+  it.each([
+    ['the deferred gallery position unique', new Error('duplicate key value violates unique constraint "race_media_items_position_key"')],
+    ['the approval trigger', new Error('race media: image 0190a0b0-0000-7000-8000-000000000001 is not approved for this race')],
+    ['the in-use trigger', new Error('image_assets: image 0190a0b0-0000-7000-8000-000000000001 is in use')],
+  ])('%s: conflict', (_n, err) => expect(isMediaRace(err)).toBe(true));
+  it.each([
+    ['another unique (P2002)', known('Unique constraint failed', { target: ['slug'] })],
+    ['another check (23514)', new Error('new row for relation "image_assets" violates check constraint "image_assets_focus_check" 23514')],
+    ['a deadlock (40P01)', new Error('deadlock detected 40P01')],
+    ['a plain error', new Error('disk full')],
+    ['the "retired stays retired" trigger', new Error('image_assets: a retired image stays retired')],
+  ])('%s: not a conflict (it stays a 500)', (_n, err) => expect(isMediaRace(err)).toBe(false));
 });

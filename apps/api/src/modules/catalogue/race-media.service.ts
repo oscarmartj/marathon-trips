@@ -10,8 +10,8 @@ import type { AppConfig } from '../../platform/config/config';
 import { APP_CONFIG, PrismaService } from '../../platform/database/prisma.service';
 import { ApiError, conflict, notFound, unprocessable } from '../../platform/http/api-error';
 import { MAIN_MIN } from '../../platform/media/derivatives';
-import { ImageAssetService, derivativesOf } from '../../platform/media/image-asset.service';
-import { assertNoClaimText } from './media-claims';
+import { ImageAssetService, type RetireReason, derivativesOf } from '../../platform/media/image-asset.service';
+import { assertNoClaimText, enabledMediaClaims } from './media-claims';
 import { Tx, versionConflict, view } from './support';
 import { parseVideoUrl } from './video-url';
 
@@ -20,11 +20,14 @@ export const MEDIA_OWNER = 'catalogue';
 /** Section 4: images of a race deleted this long ago are retired. */
 export const DELETED_RACE_MEDIA_RETIRE_DAYS = 90;
 
-/** Postgres refusals that a concurrent change can cause (deferred unique at commit, approval triggers): 409, never 500. */
+/**
+ * The refusals a concurrent change can cause, and only those: the deferred gallery-position unique (checked at commit) and
+ * the two approval triggers of migration 0047. They become 409 media_conflict; any other database error stays a 500.
+ */
 export function isMediaRace(err: unknown): boolean {
-  if (err instanceof Prisma.PrismaClientKnownRequestError && (err.code === 'P2002' || err.code === 'P2034')) return true;
-  const text = `${(err as Error)?.message ?? ''} ${JSON.stringify((err as { cause?: unknown })?.cause ?? '')}`;
-  return /23505|23514|40001|40P01|race_media_items_position_key|race media:|image_assets: image/.test(text);
+  const meta = err instanceof Prisma.PrismaClientKnownRequestError ? JSON.stringify(err.meta ?? {}) : '';
+  const text = `${(err as Error)?.message ?? ''} ${meta} ${JSON.stringify((err as { cause?: unknown })?.cause ?? '')}`;
+  return /race_media_items_position_key/.test(text) || /race media: image [0-9a-f-]{36} is not approved for this race|image_assets: image [0-9a-f-]{36} is (in use|a main image)/.test(text);
 }
 
 const mediaConflict = () => conflict('media_conflict', 'Someone else changed the images of this race. Reload and try again.');
@@ -60,6 +63,7 @@ export class RaceMediaService {
     this.assets.registerOwner(MEDIA_OWNER, {
       detach: async (tx, assetId) => void (await this.detachEverywhere(tx, assetId)),
       publicAllowed: async (raceId) => (await this.prisma.race.count({ where: { id: raceId, deletedAt: null } })) === 1,
+      lockOwner: async (tx, raceId) => ({ publicAllowed: !(await this.lockRace(tx, raceId, { includeDeleted: true })).deletedAt }),
       maintenance: async (now) => void (await this.retireMediaOfLongDeletedRaces(now)),
     });
   }
@@ -73,7 +77,7 @@ export class RaceMediaService {
     await tx.$queryRaw`SELECT 1 FROM races WHERE id = ${raceId}::uuid FOR UPDATE`;
     const race = await tx.race.findUnique({ where: { id: raceId }, include: { claims: { where: { enabled: true } } } });
     if (!race || (!opts.includeDeleted && race.deletedAt)) throw notFound('race_not_found', 'Race not found');
-    return { ...race, enabledClaims: new Set<string>(race.claims.map((c) => c.kind)) };
+    return { ...race, enabledClaims: enabledMediaClaims(race.claims) };
   }
 
   private async lockOwnedAsset(tx: Tx, raceId: string, id: string): Promise<ImageAsset> {
@@ -139,13 +143,11 @@ export class RaceMediaService {
 
   async upload(actor: Actor, raceId: string, contentType: string, bytes: Buffer) {
     await this.assertRace(raceId);
-    const { asset, duplicate } = await this.assets.ingest({ ownerModule: MEDIA_OWNER, ownerId: raceId, uploadedById: actor.id, contentType, bytes });
-    if (!duplicate) {
-      await this.prisma.$transaction((tx) => this.audit.record(tx, {
-        actor, action: 'catalogue.media.uploaded', entityType: 'ImageAsset', entityId: asset.id, fieldClasses: { sizeBytes: 'nopii', raceId: 'nopii' },
-        after: { raceId, checksumSha256: asset.checksumSha256, sizeBytes: bytes.length, width: asset.width, height: asset.height },
-      }));
-    }
+    // The audit line is written in the transaction that makes the image ready (no image without its record).
+    const { asset, duplicate } = await this.assets.ingest({ ownerModule: MEDIA_OWNER, ownerId: raceId, uploadedById: actor.id, contentType, bytes }, new Date(), (tx, ready) => this.audit.record(tx, {
+      actor, action: 'catalogue.media.uploaded', entityType: 'ImageAsset', entityId: ready.id, fieldClasses: { sizeBytes: 'nopii', raceId: 'nopii' },
+      after: { raceId, checksumSha256: ready.checksumSha256, sizeBytes: bytes.length, width: ready.width, height: ready.height },
+    }).then(() => undefined));
     return { ...assetView(asset, duplicate ? await this.usesOf(this.prisma, asset.id) : []), duplicate };
   }
 
@@ -171,12 +173,11 @@ export class RaceMediaService {
 
   async setFocus(actor: Actor, raceId: string, id: string, input: z.infer<typeof imageFocusSchema>) {
     await this.assertRace(raceId);
-    const before = await this.assets.getOwned(MEDIA_OWNER, raceId, id);
-    const after = await this.assets.setFocus({ ownerModule: MEDIA_OWNER, ownerId: raceId }, id, input);
-    await this.prisma.$transaction((tx) => this.audit.record(tx, {
+    // The race is locked inside the focal point's transaction (lockOwner hook), and the audit line is written there too.
+    const after = await this.assets.setFocus({ ownerModule: MEDIA_OWNER, ownerId: raceId }, id, input, new Date(), (tx, before, changed) => this.audit.record(tx, {
       actor, action: 'catalogue.media.updated', entityType: 'ImageAsset', entityId: id,
-      before: { focusXBp: before.focusXBp, focusYBp: before.focusYBp }, after: { focusXBp: after.focusXBp, focusYBp: after.focusYBp },
-    }));
+      before: { focusXBp: before.focusXBp, focusYBp: before.focusYBp }, after: { focusXBp: changed.focusXBp, focusYBp: changed.focusYBp },
+    }).then(() => undefined));
     return assetView(after, await this.usesOf(this.prisma, id));
   }
 
@@ -344,7 +345,7 @@ export class RaceMediaService {
   }
 
   /** Removes every use of an asset (main image, gallery image, poster) under the race lock, then the asset lock. */
-  private async detachEverywhere(tx: Tx, assetId: string, actor?: Actor): Promise<string[]> {
+  private async detachEverywhere(tx: Tx, assetId: string, actor?: AuditActor): Promise<string[]> {
     const a = await tx.imageAsset.findUnique({ where: { id: assetId } });
     if (!a || a.ownerModule !== MEDIA_OWNER) return [];
     await this.lockRace(tx, a.ownerId, { includeDeleted: true });
@@ -369,9 +370,10 @@ export class RaceMediaService {
    * its public files are queued for now; the purge runs at once, so /media stops serving them immediately. The master is
    * kept 30 days as evidence.
    */
-  async takedown(actor: Actor, raceId: string, id: string, reason: string, now: Date = new Date()) {
+  async takedown(actor: AuditActor, raceId: string, id: string, reason: string, now: Date = new Date()) {
     const detached = await this.run(async (tx) => {
-      await this.lockRace(tx, raceId);
+      // A complaint can be about an image of a deleted race: the takedown still applies.
+      await this.lockRace(tx, raceId, { includeDeleted: true });
       const a = await this.lockOwnedAsset(tx, raceId, id);
       if (a.status === 'retired') throw notFound('media_not_found', 'Image not found');
       const uses = await this.detachEverywhere(tx, id, actor);
@@ -412,8 +414,19 @@ export class RaceMediaService {
     return assets.length;
   }
 
-  /** Audit line for a retirement re-applied after a restore (CLI). */
-  async auditReapplied(tx: Tx, asset: ImageAsset, actor: AuditActor): Promise<void> {
-    await this.audit.record(tx, { actor, action: 'catalogue.media.taken_down', entityType: 'ImageAsset', entityId: asset.id, reason: 'Retirement re-applied after a restore', after: { status: 'retired', raceId: asset.ownerId } });
+  /** Takedown from the command line (media:takedown): the same path as the panel, found by image id, audited as system. */
+  async takedownById(actor: AuditActor, imageId: string, reason: string, now: Date = new Date()) {
+    const a = await this.prisma.imageAsset.findUnique({ where: { id: imageId } });
+    if (!a || a.ownerModule !== MEDIA_OWNER) throw notFound('media_not_found', 'Image not found');
+    return this.takedown(actor, a.ownerId, imageId, reason, now);
+  }
+
+  /** Audit line for a retirement re-applied after a restore (CLI), with its original meaning: a takedown or a deletion. */
+  async auditReapplied(tx: Tx, asset: ImageAsset, actor: AuditActor, reason: RetireReason): Promise<void> {
+    const takedown = reason === 'takedown';
+    await this.audit.record(tx, {
+      actor, action: takedown ? 'catalogue.media.taken_down' : 'catalogue.media.deleted', entityType: 'ImageAsset', entityId: asset.id,
+      reason: takedown ? 'Takedown re-applied after a restore' : 'Deletion re-applied after a restore', after: { status: 'retired', raceId: asset.ownerId, original: reason },
+    });
   }
 }

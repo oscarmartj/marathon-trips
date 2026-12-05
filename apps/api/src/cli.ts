@@ -33,6 +33,7 @@ import { AppError } from './platform/errors/safe-error';
  *   pnpm api:cli media:rebuild [--race <race id>]
  *   pnpm api:cli media:retirements-list > media-retirements.json
  *   pnpm api:cli media:retirements-reapply media-retirements.json
+ *   pnpm api:cli media:takedown --image <image id> --reason "<complaint>"
  *
  * The media commands (task 15.2a) belong to a restore (docs/deploy/guide.md): the public image area is derived data, so
  * after a restore run media:retirements-reapply with the list kept beside the server files, then media:rebuild.
@@ -61,6 +62,7 @@ export async function runCli(argv: string[], print: (line: string) => void = con
   if (command === 'media:rebuild') return runMediaRebuild(value('race'), print);
   if (command === 'media:retirements-list') return runMediaRetirementsList(print);
   if (command === 'media:retirements-reapply') return runMediaRetirementsReapply(rest[0], print);
+  if (command === 'media:takedown') return runMediaTakedown(value('image'), value('reason'), print);
   if (command === 'content:legal-drafts') return (await import('./modules/content/legal-drafts/run')).runLegalDrafts(print);
   if (command !== 'staff:create' && command !== 'staff:reset') {
     print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel]');
@@ -393,8 +395,32 @@ async function runMediaRetirementsReapply(file: string | undefined, print: (line
   try {
     const { RaceMediaService } = await import('./modules/catalogue/race-media.service');
     const media = app.get(RaceMediaService, { strict: false });
-    const results = await assets.retirementsReapply(list, (tx, asset) => media.auditReapplied(tx, asset, SYSTEM_ACTOR));
+    const results = await assets.retirementsReapply(list, (tx, asset, reason) => media.auditReapplied(tx, asset, SYSTEM_ACTOR, reason));
     for (const r of results) print(`${r.id}: ${r.result.replace(/_/g, ' ')}`);
+    return 0;
+  } catch (e) {
+    print(e instanceof Error ? e.message : 'Failed');
+    return 1;
+  } finally {
+    await app.close();
+  }
+}
+
+/**
+ * Takedown without the panel (task 15.2a review): the same service path as the panel button (detach, retire, public files
+ * deleted now, master kept 30 days), audited as system; works for an image of a deleted race too.
+ */
+async function runMediaTakedown(imageId: string | undefined, reason: string | undefined, print: (line: string) => void): Promise<number> {
+  if (!imageId || !/^[0-9a-f-]{36}$/i.test(imageId) || !reason || reason.trim().length < 3) {
+    print('Usage: media:takedown --image <image id> --reason "<why, at least 3 characters>"');
+    return 2;
+  }
+  const { app } = await mediaContext();
+  try {
+    const { RaceMediaService } = await import('./modules/catalogue/race-media.service');
+    const r = await app.get(RaceMediaService, { strict: false }).takedownById(SYSTEM_ACTOR, imageId, reason.trim().slice(0, 500));
+    print(`Taken down ${r.id}; removed from: ${r.detached.join(', ') || 'nothing'}. Public files deleted; browsers and crawlers may keep cached copies.`);
+    print('Run media:retirements-list again and keep the file with the server files (docs/deploy/guide.md).');
     return 0;
   } catch (e) {
     print(e instanceof Error ? e.message : 'Failed');
