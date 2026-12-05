@@ -472,3 +472,45 @@ describe('deleted races (test 27) and maintenance', () => {
     expect((await t.prisma.race.findUniqueOrThrow({ where: { id: gone.id } })).mainImageId).toBeNull();
   });
 });
+
+describe('migration 0047 constraints (test of section 4)', () => {
+  const rejects = async (sql: string, params: unknown[] = []) => {
+    try {
+      await ownerDb.query(sql, params);
+    } catch (e) {
+      return (e as { code?: string }).code;
+    }
+    return 'accepted';
+  };
+
+  it('gallery rows: image needs an image and no video fields; video needs provider, a valid id and a title; position 1 to 24', async () => {
+    const r = await newRace(owner);
+    const insert = (cols: string, vals: string) => rejects(`INSERT INTO race_media_items (id, "raceId", "updatedAt", ${cols}) VALUES (gen_random_uuid(), $1, now(), ${vals})`, [r.id]);
+    expect(await insert('position, kind', `1, 'image'`)).toBe('23514');
+    expect(await insert('position, kind, "videoProvider", "videoId"', `1, 'video', 'youtube', 'dQw4w9WgXcQ'`)).toBe('23514'); // no title
+    expect(await insert('position, kind, "videoProvider", "videoId", "videoTitle"', `1, 'video', 'youtube', 'javascript:x', '{"en-AU":"t"}'`)).toBe('23514');
+    expect(await insert('position, kind, "videoProvider", "videoId", "videoTitle"', `1, 'video', 'vimeo', '12345', '{"en-AU":"t"}'`)).toBe('23514');
+    expect(await insert('position, kind, "videoProvider", "videoId", "videoTitle", "videoUnlistedCode"', `1, 'video', 'youtube', 'dQw4w9WgXcQ', '{"en-AU":"t"}', 'abcdef0123'`)).toBe('23514');
+    expect(await insert('position, kind, "videoProvider", "videoId", "videoTitle", "transcriptUrl"', `1, 'video', 'youtube', 'dQw4w9WgXcQ', '{"en-AU":"t"}', 'http://x'`)).toBe('23514');
+    expect(await insert('position, kind, "videoProvider", "videoId", "videoTitle"', `25, 'video', 'youtube', 'dQw4w9WgXcQ', '{"en-AU":"t"}'`)).toBe('23514');
+    expect(await insert('position, kind, "videoProvider", "videoId", "videoTitle"', `1, 'video', 'youtube', 'dQw4w9WgXcQ', '{"en-AU":"t"}'`)).toBe('accepted');
+    const { rows } = await ownerDb.query(`SELECT condeferrable, condeferred FROM pg_constraint WHERE conname = 'race_media_items_position_key'`);
+    expect(rows).toEqual([{ condeferrable: true, condeferred: true }]);
+  });
+
+  it('assets: focal point range, checksum and key shapes, licence rules; rows and purge entries are never deleted', async () => {
+    const r = await newRace(owner);
+    const img = await approvedImage(owner, r.id);
+    const upd = (set: string) => rejects(`UPDATE image_assets SET ${set} WHERE id = $1`, [img.id]);
+    expect(await upd('"focusXBp" = 10001')).toBe('23514');
+    expect(await upd(`"licence" = 'creative_commons'`)).toBe('23514');
+    expect(await upd(`"licence" = 'permission', credit = ''`)).toBe('23514');
+    expect(await upd(`"licenceUrl" = 'http://x'`)).toBe('23514');
+    expect(await upd(`"masterKey" = 'media/../x'`)).toBe('23514');
+    expect(await upd(`"ownerId" = gen_random_uuid()`)).toBe('23514');
+    expect(await rejects(`DELETE FROM image_assets WHERE id = $1`, [img.id])).not.toBe('accepted');
+    await expect(t.prisma.$executeRaw`DELETE FROM media_purge_queue WHERE "assetId" = ${img.id}::uuid`).rejects.toThrow();
+    const priv = await ownerDb.query(`SELECT has_table_privilege('mt_app', 'image_assets', 'DELETE') d, has_table_privilege('mt_app', 'media_purge_queue', 'TRUNCATE') t`);
+    expect(priv.rows[0]).toEqual({ d: false, t: false });
+  });
+});
