@@ -79,7 +79,7 @@ export const contentGuide = (over: Partial<PublicGuide> = {}): PublicGuide => ({
 });
 
 /** Stubs the global fetch with the public catalogue API and the public content API; `calls` records the URLs asked for. */
-export function stubCatalogue(options: { search?: RaceSearchResult; race?: RaceDetail | null; status?: number; pkg?: PackageDetail | null; content?: ContentStub } = {}) {
+export function stubCatalogue(options: { search?: RaceSearchResult; race?: RaceDetail | null; status?: number; pkg?: PackageDetail | null; content?: ContentStub; featured?: RaceSummary[] | 'down' } = {}) {
   const calls: string[] = [];
   const search = options.search ?? { items: [summary()], page: 1, pageSize: 12, total: 1 };
   const race = options.race === undefined ? detail() : options.race;
@@ -107,6 +107,7 @@ export function stubCatalogue(options: { search?: RaceSearchResult; race?: RaceD
       return json({}, 404);
     }
     if (options.status) return new Response('{}', { status: options.status });
+    if (/\/catalogue\/featured-races$/.test(url)) return options.featured === 'down' ? json({}, 503) : json({ items: options.featured ?? [] });
     if (/\/catalogue\/races\?/.test(url)) return json(search);
     if (/\/editions\/\d+\/packages\/[^/?]+$/.test(url)) return options.pkg === null ? json({ code: 'package_not_found' }, 404) : json(options.pkg ?? packageDetail());
     if (/\/catalogue\/races\/[^/?]+$/.test(url)) return race ? json(race) : json({ code: 'race_not_found' }, 404);

@@ -81,10 +81,10 @@ export class CatalogueUnavailableError extends Error {}
 
 const REVALIDATE_SECONDS = 60;
 
-async function getJson<T>(path: string): Promise<T | null> {
+async function getJson<T>(path: string, tags: string[] = []): Promise<T | null> {
   let res: Response;
   try {
-    res = await fetch(`${apiBase()}${path}`, { headers: { accept: 'application/json' }, next: { revalidate: REVALIDATE_SECONDS } });
+    res = await fetch(`${apiBase()}${path}`, { headers: { accept: 'application/json' }, next: { revalidate: REVALIDATE_SECONDS, ...(tags.length ? { tags } : {}) } });
   } catch (e) {
     throw new CatalogueUnavailableError(`Catalogue API unreachable: ${(e as Error).message}`);
   }
@@ -97,6 +97,15 @@ export async function searchRaces(filters: RaceFilters): Promise<RaceSearchResul
   const result = await getJson<RaceSearchResult>(`/catalogue/races?${filtersToSearch(filters, { pageSize: PAGE_SIZE })}`);
   if (!result) throw new CatalogueUnavailableError('Catalogue search returned 404');
   return result;
+}
+
+/** The cache tag of the featured list: the panel purges it after a change (task 15.1). */
+export const FEATURED_RACES_TAG = 'featured-races';
+
+/** The races the owner features on the home page, in order. Empty when none is set; throws when the API is unreachable. */
+export async function getFeaturedRaces(): Promise<RaceSummary[]> {
+  const result = await getJson<{ items: RaceSummary[] }>('/catalogue/featured-races', [FEATURED_RACES_TAG]);
+  return result?.items ?? [];
 }
 
 export const getRace = (slug: string): Promise<RaceDetail | null> => getJson<RaceDetail>(`/catalogue/races/${encodeURIComponent(slug)}`);

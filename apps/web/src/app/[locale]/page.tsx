@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { PlaceholderImage } from '@/components/placeholder-image';
 import { RaceCard } from '@/components/catalogue/race-card';
-import { searchRaces, type RaceSummary } from '@/lib/catalogue';
+import { getFeaturedRaces, searchRaces, type RaceSummary } from '@/lib/catalogue';
 import { pageMetadata } from '@/lib/seo';
 import { localeFromParams } from '@/lib/locale-server';
 import { lp, t } from '@/lib/i18n';
@@ -18,17 +18,24 @@ export async function generateMetadata({ params }: Props = {}): Promise<Metadata
   return pageMetadata({ title: brand.name, description: t('home.tagline'), path: '/', locale });
 }
 
-async function featuredRaces(): Promise<RaceSummary[]> {
+/** The races the owner picked, in their order; with none picked (or the list unreachable), the first upcoming races, so the home is never empty. */
+async function featuredRaces(): Promise<{ races: RaceSummary[]; chosen: boolean }> {
   try {
-    return (await searchRaces({})).items.slice(0, 3);
+    const chosen = await getFeaturedRaces();
+    if (chosen.length > 0) return { races: chosen, chosen: true };
   } catch {
-    return []; // the home page still works when the catalogue is unreachable
+    // fall through to the automatic list
+  }
+  try {
+    return { races: (await searchRaces({})).items.slice(0, 3), chosen: false };
+  } catch {
+    return { races: [], chosen: false }; // the home page still works when the catalogue is unreachable
   }
 }
 
 export default async function Home({ params }: Props = {}) {
   await localeFromParams(params);
-  const featured = await featuredRaces();
+  const { races: featured, chosen } = await featuredRaces();
   return (
     <>
       <section className="hero on-night">
@@ -52,8 +59,8 @@ export default async function Home({ params }: Props = {}) {
       </section>
       {featured.length > 0 ? (
         <section className="section container stack" aria-labelledby="featured-heading">
-          <h2 id="featured-heading">{t('home.upcomingHeading')}</h2>
-          <p>{t('home.upcomingIntro')}</p>
+          <h2 id="featured-heading">{t(chosen ? 'home.featuredHeading' : 'home.upcomingHeading')}</h2>
+          <p>{t(chosen ? 'home.featuredIntro' : 'home.upcomingIntro')}</p>
           <div className="grid grid--3">
             {featured.map((race) => (
               <RaceCard key={race.slug} race={race} />

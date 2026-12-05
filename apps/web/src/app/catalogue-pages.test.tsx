@@ -149,6 +149,41 @@ describe('home page', () => {
   });
 });
 
+describe('home page featured races (15.1)', () => {
+  const named = (slug: string, name: string) => summary({ slug, name: { 'en-AU': name } });
+  const at = (html: string, text: string) => html.indexOf(text);
+
+  it('shows the races the owner picked, in their order, under the featured heading', async () => {
+    stubCatalogue({ featured: [named('b-race', 'Bravo Marathon'), named('a-race', 'Alpha Marathon')], search: { items: [named('z-race', 'Zulu Marathon')], page: 1, pageSize: 12, total: 1 } });
+    const html = renderToStaticMarkup(await Home());
+    expect(html).toContain('Featured races');
+    expect(at(html, 'Bravo Marathon')).toBeGreaterThan(-1);
+    expect(at(html, 'Bravo Marathon')).toBeLessThan(at(html, 'Alpha Marathon'));
+    expect(html).not.toContain('Zulu Marathon');
+    expect(html).not.toContain('Upcoming races');
+  });
+
+  it.each([
+    ['nothing is featured', []],
+    ['the featured list cannot be read', 'down' as const],
+  ])('falls back to the upcoming races when %s', async (_n, featured) => {
+    stubCatalogue({ featured, search: { items: [named('z-race', 'Zulu Marathon')], page: 1, pageSize: 12, total: 1 } });
+    const html = renderToStaticMarkup(await Home());
+    expect(html).toContain('Upcoming races');
+    expect(html).toContain('Zulu Marathon');
+    expect(html).not.toContain('Featured races');
+  });
+
+  it('asks the API for the featured list with a cache tag the panel can purge', async () => {
+    const fetchSpy = stubCatalogue({ featured: [named('a-race', 'Alpha Marathon')] });
+    await Home();
+    expect(fetchSpy.some((u) => u.endsWith('/catalogue/featured-races'))).toBe(true);
+    const mock = (globalThis.fetch as unknown as { mock: { calls: Array<[string, { next?: { tags?: string[]; revalidate?: number } }]> } }).mock.calls;
+    const call = mock.find(([u]) => String(u).endsWith('/catalogue/featured-races'))!;
+    expect(call[1].next).toEqual({ revalidate: 60, tags: ['featured-races'] });
+  });
+});
+
 describe('no prices in the browser', () => {
   it('renders no price on the catalogue pages (prices belong to the pricing service)', async () => {
     stubCatalogue();
