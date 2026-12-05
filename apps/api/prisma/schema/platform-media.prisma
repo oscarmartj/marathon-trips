@@ -29,7 +29,7 @@ enum MediaPurgeReason {
 }
 
 /// One uploaded image: a re-encoded master in the private area and its derivatives (section 3). The original bytes are
-/// never kept. Not @appendOnly: staff edit the details; the audit log is append-only.
+/// never kept. Staff edit the details, so rows are not append-only; the audit log is.
 model ImageAsset {
   id                  String            @id @default(uuid(7)) @db.Uuid
   /// @nopii lifecycle state
