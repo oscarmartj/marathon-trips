@@ -13,6 +13,7 @@ import { PrismaService } from '../../platform/database/prisma.service';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict, notFound, unprocessable } from '../../platform/http/api-error';
 import { CatalogueChangeGuards } from './open-gates';
+import { compactFeatured, lockFeatured } from './featured.service';
 import { EDITION_TRANSITIONS, RACE_TRANSITIONS, canMove } from './transitions';
 import { Tx, assertVersion, defined, fromDate, orConflict, orInUse, toDate, versionConflict, view } from './support';
 
@@ -113,13 +114,21 @@ export class RaceService {
       if (input.status === 'published' && (await tx.raceEdition.count({ where: { raceId: id, startDate: { not: null } } })) === 0) {
         throw conflict('race_needs_date', 'Add an edition with a start date before publishing this race');
       }
+      // A race that leaves `published` leaves the home page's featured list with it, and the list closes up (task 15.1).
+      const wasFeatured = (before as { featuredRank?: number | null }).featuredRank != null;
+      const leaving = wasFeatured && input.status !== 'published';
+      if (leaving) await lockFeatured(tx);
       const res = await tx.race.updateMany({
         where: { id, version: input.version, status: before.status },
-        data: { status: input.status, version: { increment: 1 }, ...(input.status === 'published' ? { publishedAt: new Date() } : {}) },
+        data: { status: input.status, version: { increment: 1 }, ...(leaving ? { featuredRank: null } : {}), ...(input.status === 'published' ? { publishedAt: new Date() } : {}) },
       });
       if (res.count !== 1) throw versionConflict();
+      if (leaving) await compactFeatured(tx);
       const after = await tx.race.findUniqueOrThrow({ where: { id } });
-      await this.audit.record(tx, { actor, action: 'catalogue.race.status_changed', entityType: 'Race', entityId: id, reason: input.reason, before: { status: before.status }, after: { status: after.status } });
+      await this.audit.record(tx, {
+        actor, action: 'catalogue.race.status_changed', entityType: 'Race', entityId: id, reason: input.reason,
+        before: { status: before.status, ...(leaving ? { featuredRank: (before as { featuredRank?: number | null }).featuredRank } : {}) }, after: { status: after.status, ...(leaving ? { featuredRank: null } : {}) },
+      });
       if (input.status === 'published') {
         await this.outbox.publish(tx, { type: 'catalogue.race.published', aggregateType: 'Race', aggregateId: id, aggregateVersion: after.version, actorType: actor.type, actorId: actor.id });
       }

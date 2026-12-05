@@ -148,6 +148,8 @@ model Race {
   /// @nopii soft delete
   deletedAt      DateTime?           @db.Timestamptz(3)
   deletedById    String?             @db.Uuid
+  /// @nopii position on the home page (1 = first); null = not featured. Unique, published races only (migration 0046)
+  featuredRank   Int?
   /// @nopii timestamp
   createdAt      DateTime            @default(now()) @db.Timestamptz(3)
   /// @nopii timestamp

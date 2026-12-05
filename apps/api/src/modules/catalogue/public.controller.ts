@@ -22,6 +22,12 @@ export class CataloguePublicController {
     return this.catalogue.searchRaces(query);
   }
 
+  @Get('featured-races')
+  @Public('the races the owner features on the home page, in order, same summary as the race list')
+  featured() {
+    return this.catalogue.featuredRaces();
+  }
+
   @Get('races/:slug')
   @Public('one published race with its visible editions and packages')
   race(@Param('slug') slug: string) {

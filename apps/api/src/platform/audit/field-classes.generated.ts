@@ -1142,6 +1142,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     version: 'nopii',
     deletedAt: 'nopii',
     deletedById: 'nopii',
+    featuredRank: 'nopii',
     createdAt: 'nopii',
     updatedAt: 'nopii'
   },

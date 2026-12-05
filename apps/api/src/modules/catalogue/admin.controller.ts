@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, ParseUUIDPipe, 
 import type { Response } from 'express';
 import {
   addPackageHotelSchema, adminPackageQuerySchema, adminRaceQuerySchema, catalogueExportBodySchema, csvImportSchema, duplicatePackageSchema, createEditionSchema, createExtraSchema, createHotelSchema, createPackageSchema, createPoolSchema, createRaceSchema, distanceSchema,
-  editionStatusChangeSchema, entryOptionSchema, raceStatusChangeSchema, roomOptionSchema, saleStatusChangeSchema, setClaimSchema, setInstantBookingSchema, setParticipationSchema, updateDistanceSchema,
+  editionStatusChangeSchema, entryOptionSchema, raceStatusChangeSchema, reorderFeaturedRacesSchema, roomOptionSchema, setRaceFeaturedSchema, saleStatusChangeSchema, setClaimSchema, setInstantBookingSchema, setParticipationSchema, updateDistanceSchema,
   updateEditionSchema, updateExtraSchema, updateRoomOptionSchema, updateHotelSchema, updatePackageSchema, updatePoolSchema, updateRaceSchema, CLAIM_KINDS,
 } from '@mt/shared';
 import type { ClaimKind } from '@mt/shared';
@@ -13,6 +13,7 @@ import type { ApiRequest } from '../../platform/http/request-context';
 import { notFound } from '../../platform/http/api-error';
 import { ZodPipe } from '../../platform/http/zod.pipe';
 import { CatalogueCsvService } from './csv.service';
+import { FeaturedRacesService } from './featured.service';
 import { InventoryService } from './inventory.service';
 import { CATALOGUE_PERMISSIONS as P } from './manifest';
 import { CataloguePanelService } from './panel.service';
@@ -33,6 +34,7 @@ export class CatalogueAdminController {
   constructor(
     @Inject(RaceService) private readonly races: RaceService,
     @Inject(PackageService) private readonly packages: PackageService,
+    @Inject(FeaturedRacesService) private readonly featured: FeaturedRacesService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(CataloguePanelService) private readonly panel: CataloguePanelService,
     @Inject(CatalogueCsvService) private readonly csv: CatalogueCsvService,
@@ -59,6 +61,16 @@ export class CatalogueAdminController {
 
   @Post('races/:id/status') @HttpCode(200) @RequirePermission(P.raceManage)
   raceStatus(@Param('id', uuid()) id: string, @Body(new ZodPipe(raceStatusChangeSchema)) b: In<typeof raceStatusChangeSchema>, @Req() req: ApiRequest) { return this.races.setStatus(actorOf(req), id, b); }
+
+  // Task 15.1: the races the home page features, and their order. Same permission as publishing a race.
+  @Get('featured-races') @RequirePermission(P.raceRead)
+  listFeatured() { return this.featured.list(); }
+
+  @Put('featured-races/order') @RequirePermission(P.raceManage)
+  reorderFeatured(@Body(new ZodPipe(reorderFeaturedRacesSchema)) b: In<typeof reorderFeaturedRacesSchema>, @Req() req: ApiRequest) { return this.featured.reorder(actorOf(req), b); }
+
+  @Put('races/:id/featured') @RequirePermission(P.raceManage)
+  setFeatured(@Param('id', uuid()) id: string, @Body(new ZodPipe(setRaceFeaturedSchema)) b: In<typeof setRaceFeaturedSchema>, @Req() req: ApiRequest) { return this.featured.setFeatured(actorOf(req), id, b); }
 
   @Delete('races/:id') @HttpCode(204) @RequirePermission(P.raceManage)
   async deleteRace(@Param('id', uuid()) id: string, @Req() req: ApiRequest) { await this.races.remove(actorOf(req), id); }

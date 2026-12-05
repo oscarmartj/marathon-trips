@@ -93,6 +93,11 @@ export const raceStatusChangeSchema = statusChangeSchema(RACE_STATUSES);
 export const editionStatusChangeSchema = statusChangeSchema(EDITION_STATUSES);
 export const saleStatusChangeSchema = statusChangeSchema(SALE_STATUSES);
 
+/** The most races the home page features at once (task 15.1). */
+export const MAX_FEATURED_RACES = 6;
+export const setRaceFeaturedSchema = z.strictObject({ featured: z.boolean(), version: versionSchema, reason });
+export const reorderFeaturedRacesSchema = z.strictObject({ raceIds: z.array(z.uuid()).min(1).max(MAX_FEATURED_RACES), reason });
+
 export const distanceSchema = z.strictObject({
   kind: z.enum(DISTANCE_KINDS),
   distanceMetres: z.number().int().min(1).max(1_000_000),
