@@ -51,8 +51,8 @@ export default async function Races({ params, searchParams }: Props) {
               <p aria-live="polite">{result.total === 1 ? t('races.resultsCountOne') : t('races.resultsCount', { count: result.total })}</p>
               {result.items.length === 0 ? <p>{t('races.noResults')}</p> : null}
               <div className="grid grid--2">
-                {result.items.map((race) => (
-                  <RaceCard key={race.slug} race={race} />
+                {result.items.map((race, i) => (
+                  <RaceCard key={race.slug} race={race} eager={i < 2} />
                 ))}
               </div>
               {pages > 1 ? (

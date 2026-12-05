@@ -189,7 +189,21 @@
       "accredited_agent": "Accredited agent",
       "other": "Recognised by the organiser"
     },
-    "guaranteedEntry": "Guaranteed entry"
+    "guaranteedEntry": "Guaranteed entry",
+    "media": {
+      "galleryHeading": "Photos and video",
+      "photoCredit": "Photo: {credit}",
+      "licence": "Licence",
+      "playVideo": "Play video: {title} (loads {provider})",
+      "watchOn": "Watch on {provider}: {title}",
+      "videoNotice": "Pressing play loads this video from {provider}, which may set its own cookies.",
+      "captionsAvailable": "Captions available",
+      "transcript": "Transcript",
+      "providers": {
+        "youtube": "YouTube",
+        "vimeo": "Vimeo"
+      }
+    }
   },
   "checkout": {
     "title": "Checkout",
