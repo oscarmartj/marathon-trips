@@ -49,6 +49,7 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
     @Inject(JobsService) private readonly jobs: JobsService,
     @Inject(EventsService) private readonly events: EventsService,
     @Inject(MailService) private readonly mail: MailService,
+    @Inject(ImageAssetService) private readonly media: ImageAssetService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -58,6 +59,8 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
     await this.jobs.work<{ outboundEmailId: string }>(QUEUES.mailSend, async (d) => void (await this.mail.processSend(d.outboundEmailId)));
     await this.jobs.work(QUEUES.eventsMaintenance, async () => this.events.maintenance());
     await this.jobs.schedule(QUEUES.eventsMaintenance, '*/5 * * * *');
+    // Task 15.2a: due media purges, stuck uploads and the orphan sweep, every 15 minutes.
+    await this.media.startWorkers();
     let running = false;
     this.timer = setInterval(() => {
       if (running) return;

@@ -84,11 +84,14 @@ export class ImageAssetService implements OnApplicationBootstrap {
     @Inject(JobsService) private readonly jobs: JobsService,
   ) {}
 
-  async onApplicationBootstrap(): Promise<void> {
-    if (!this.processor.status.available) this.logger.warn(`image uploads are off: ${this.processor.status.reason}`);
-    if (this.config.JOBS_WORKERS !== 'on') return;
+  /** Called by PlatformLifecycle after pg-boss has started (workers on). */
+  async startWorkers(): Promise<void> {
     await this.jobs.work(QUEUES.mediaMaintenance, async () => void (await this.runMaintenance(new Date())));
     await this.jobs.schedule(QUEUES.mediaMaintenance, '*/15 * * * *');
+  }
+
+  onApplicationBootstrap(): void {
+    if (!this.processor.status.available) this.logger.warn(`image uploads are off: ${this.processor.status.reason}`);
   }
 
   registerOwner(module: string, hooks: MediaOwnerHooks): void {
