@@ -31,7 +31,7 @@ async function setSuppliers(page: Page, on: boolean) {
   }
 }
 
-/** The owner's second factor is made ten minutes old (as if signed in a while ago).
+/** The owner's second factor is made ten minutes old (as if signed in a while ago). */
 const staleStepUp = (email: string) =>
   execFileSync('pnpm', ['exec', 'tsx', 'scripts/e2e-stale-step-up.ts', email], { cwd: join(__dirname, '..', '..', 'api'), env: { ...process.env, APP_ENV: process.env.APP_ENV ?? 'test' }, encoding: 'utf8' });
 

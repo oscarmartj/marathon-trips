@@ -27,7 +27,7 @@ async function signIn(page: Page, s: Staff) {
   await expect(page).toHaveURL(/\/admin$/);
 }
 
-/** Second factor ten minutes old (signed in a while ago): an owner is still not asked on this non-critical switch.
+/** Second factor ten minutes old (signed in a while ago): an owner is still not asked on this non-critical switch. */
 const staleStepUp = (email: string) =>
   execFileSync('pnpm', ['exec', 'tsx', 'scripts/e2e-stale-step-up.ts', email], { cwd: join(__dirname, '..', '..', 'api'), env: { ...process.env, APP_ENV: process.env.APP_ENV ?? 'test' }, encoding: 'utf8' });
 
