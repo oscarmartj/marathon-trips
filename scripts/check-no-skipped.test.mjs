@@ -81,20 +81,81 @@ test('fails when a test file ran in two shards', () => {
   assert.match(r.stderr, /ran in both/);
 });
 
-test('fails on a skipped, todo or failed test', () => {
+test('fails on a skipped, todo or failed test, naming it', () => {
   for (const key of ['numPendingTests', 'numTodoTests', 'numFailedTests']) {
     const r = run(setup({ mutate: (x) => (x['web.json'][key] = 1) }));
     assert.notEqual(r.status, 0, key);
+    assert.match(r.stderr, /web\.json: .*(skipped\/todo|failed tests)/, key);
   }
+});
+
+test('fails on failed suites and on success=false', () => {
+  let r = run(setup({ mutate: (x) => (x['web.json'].numFailedTestSuites = 1) }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /1 failed suites/);
+  r = run(setup({ mutate: (x) => (x['web.json'].success = false) }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /success=false/);
 });
 
 test('fails when the shard count in the reports differs from the expected one', () => {
   const r = run(setup({ shards: 3 }));
   assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /unexpected report files|missing report/);
 });
 
 test('fails with no reports and with a bad --expect', () => {
-  assert.notEqual(run(mkdtempSync(join(tmpdir(), 'nsk-'))).status, 0);
-  assert.notEqual(run(setup(), 'api=0').status, 0);
-  assert.notEqual(spawnSync('node', [script, '--dir', setup()], { encoding: 'utf8' }).status, 0);
+  let r = run(mkdtempSync(join(tmpdir(), 'nsk-')));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /missing report/);
+  r = run(setup(), 'api=0');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Bad --expect/);
+  r = spawnSync('node', [script, '--dir', setup()], { encoding: 'utf8' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /needs --expect/);
+});
+
+test('fails on a malformed report', () => {
+  const dir = setup();
+  writeFileSync(join(dir, 'web.json'), '{ not json');
+  const r = run(dir);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /web\.json: not valid JSON/);
+});
+
+test('fails on an empty report', () => {
+  const r = run(setup({ mutate: (x) => (x['shared.json'] = report([])) }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no tests ran/);
+});
+
+test('fails when a reported file is not in the repository', () => {
+  const r = run(setup({ mutate: (x) => x['web.json'].testResults.push({ name: '/w/apps/web/src/ghost.test.ts' }) }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /not found on disk/);
+});
+
+test('fails on an extra report next to a complete set', () => {
+  const r = run(setup({ mutate: (x) => (x['extra.json'] = report([])) }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /unexpected report files extra\.json/);
+});
+
+test('fails when a package with tests is not covered by --expect', () => {
+  const root2 = mkdtempSync(join(tmpdir(), 'nsk-root-'));
+  const files = { api: 'apps/api/test/a.test.ts', web: 'apps/web/src/b.test.tsx', shared: 'packages/shared/src/c.test.ts' };
+  const dir = mkdtempSync(join(tmpdir(), 'nsk-'));
+  for (const [pkg, f] of Object.entries(files)) {
+    mkdirSync(dirname(join(root2, f)), { recursive: true });
+    writeFileSync(join(root2, f), '');
+    writeFileSync(join(dir, `${pkg}.json`), JSON.stringify(report([join(root2, f)])));
+  }
+  const args = [script, '--root', root2, '--dir', dir, '--expect', 'api=1,web=1,shared=1'];
+  assert.equal(spawnSync('node', args, { encoding: 'utf8' }).status, 0);
+  mkdirSync(join(root2, 'packages/pricing-core'), { recursive: true });
+  writeFileSync(join(root2, 'packages/pricing-core/package.json'), JSON.stringify({ scripts: { test: 'vitest run' } }));
+  const r = spawnSync('node', args, { encoding: 'utf8' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /packages\/pricing-core has tests but is not covered/);
 });
