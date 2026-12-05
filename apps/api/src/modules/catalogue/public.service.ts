@@ -5,6 +5,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { CustomFieldsService, type PublicCustomField } from '../../platform/common/custom-fields/custom-fields.service';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { notFound } from '../../platform/http/api-error';
+import { FeaturedRacesService } from './featured.service';
 import { stockOf } from './inventory.service';
 import { depositView } from './package.service';
 import { PUBLIC_SALE_STATUSES } from './transitions';
@@ -81,6 +82,7 @@ export class PublicCatalogueService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CustomFieldsService) private readonly customFields: CustomFieldsService,
+    @Inject(FeaturedRacesService) private readonly featured: FeaturedRacesService,
   ) {}
 
   /** The customer-visible custom fields of a package, for the public view and for the panel preview. */
@@ -121,6 +123,18 @@ export class PublicCatalogueService {
       claims: r.claims.map((c) => c.kind).filter((k) => k !== 'guaranteed_entry'),
       editions: r.editions.map((e) => ({ year: e.year, startDate: fromDate(e.startDate), endDate: fromDate(e.endDate), dateStatus: e.dateStatus, dateConfirmed: e.dateStatus === 'confirmed', status: e.status })),
     };
+  }
+
+  /** The home page's featured races in the owner's order (task 15.1): the same filters and summary as the race list. */
+  async featuredRaces() {
+    const ids = await this.featured.publicIds();
+    if (ids.length === 0) return { items: [] };
+    const rows = await this.prisma.race.findMany({
+      where: { ...PUBLIC_RACE, id: { in: ids } },
+      include: { distances: { orderBy: { distanceMetres: 'desc' } }, claims: { where: { enabled: true } }, editions: { where: VISIBLE_EDITION, orderBy: { year: 'desc' } } },
+    });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return { items: ids.flatMap((id) => (byId.has(id) ? [this.raceSummary(byId.get(id)!)] : [])) };
   }
 
   async getRace(slug: string) {

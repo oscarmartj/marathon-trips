@@ -13,6 +13,7 @@ import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-fiel
 import { EntityForm, type FieldDef, Section, catalogueError, useLoad } from './kit';
 import { RaceGeoFields } from './race-geo-fields';
 import { LowStockNotice } from './low-stock-notice';
+import { FeaturedRacesPanel } from './featured-races-panel';
 import { Status } from '../../auth/field';
 
 interface RaceRow {
@@ -114,6 +115,7 @@ export function RacesPanel() {
   return (
     <div className="stack">
       <LowStockNotice />
+      <FeaturedRacesPanel />
       <Section id="races-list" title={t('admin.catalogue.races.listTitle')}>
         <form
           className="inline-form"

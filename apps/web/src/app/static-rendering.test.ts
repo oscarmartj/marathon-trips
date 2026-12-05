@@ -40,3 +40,20 @@ describe('public pages stay incrementally generated (12.1 i)', () => {
     expect(src).toMatch(/export async function generateStaticParams/);
   });
 });
+
+// Task 15.1: the home page reads the featured races from the cache the panel purges, and stays generated.
+describe('the home page refreshes after the featured races change (15.1)', () => {
+  it('reads the featured list through a cache tag, never per request', () => {
+    expect(read('app/[locale]/page.tsx')).toMatch(/getFeaturedRaces/);
+    const catalogue = read('lib/catalogue.ts');
+    expect(catalogue).toMatch(/FEATURED_RACES_TAG = 'featured-races'/);
+    expect(catalogue).toMatch(/revalidate: REVALIDATE_SECONDS, \.\.\.\(tags\.length/);
+  });
+
+  it('the purge route expires that tag at once and regenerates the home page in every language', () => {
+    const route = read('app/admin/(panel)/races/featured/refresh/route.ts');
+    expect(route).toMatch(/revalidateTag\(FEATURED_RACES_TAG, \{ expire: 0 \}\)/);
+    expect(route).toMatch(/revalidatePath\('\/\[locale\]', 'page'\)/);
+    expect(route).toMatch(/POST/);
+  });
+});

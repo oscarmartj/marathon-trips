@@ -4,6 +4,7 @@ import { CommonModule } from '../../platform/common/common.module';
 import { EntityRegistry } from '../../platform/entities/entity-registry';
 import { CatalogueAdminController } from './admin.controller';
 import { CatalogueCsvService } from './csv.service';
+import { FeaturedRacesService } from './featured.service';
 import { InventoryService } from './inventory.service';
 import { catalogueManifest } from './manifest';
 import { CataloguePanelService } from './panel.service';
@@ -17,7 +18,7 @@ import { RaceService } from './race.service';
 @Module({
   imports: [CommonModule],
   controllers: [CatalogueAdminController, CataloguePublicController],
-  providers: [RaceService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, CatalogueChangeGuards, PackagePricingReader, CataloguePanelService, CatalogueCsvService],
+  providers: [RaceService, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, CatalogueChangeGuards, PackagePricingReader, CataloguePanelService, CatalogueCsvService],
   exports: [InventoryService, PublicCatalogueService, PackageOpenGates, CatalogueChangeGuards, PackagePricingReader],
 })
 export class CatalogueModule implements OnModuleInit {

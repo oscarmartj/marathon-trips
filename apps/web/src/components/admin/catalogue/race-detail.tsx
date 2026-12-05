@@ -9,6 +9,7 @@ import { Status } from '../../auth/field';
 import { useStepUp } from '../step-up';
 import { ActionButton, type BodySubmit, EntityForm, Section, catalogueError, formatDay, outcome, useLoad } from './kit';
 import { raceBody, raceFields } from './races-panel';
+import { FeaturedToggle, purgeHome } from './featured-races-panel';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
 
 interface Distance {
@@ -44,6 +45,7 @@ export interface RaceView {
   status: string;
   version: number;
   isDemo: boolean;
+  featuredRank?: number | null;
   distances: Distance[];
   claims: Claim[];
   editions: EditionRow[];
@@ -79,10 +81,12 @@ export function RaceDetail({ id }: { id: string }) {
         <p>{t('admin.catalogue.races.statusHelp')}</p>
         <div className="actions">
           {RACE_STATUSES.filter((s) => s !== race.status).map((s) => (
-            <ActionButton key={s} text={t(`admin.catalogue.raceStatusActions.${s}`)} run={() => api(`/admin/catalogue/races/${id}/status`, { method: 'POST', body: { status: s, version: race.version } })} onDone={() => void reload()} />
+            <ActionButton key={s} text={t(`admin.catalogue.raceStatusActions.${s}`)} run={() => api(`/admin/catalogue/races/${id}/status`, { method: 'POST', body: { status: s, version: race.version } })} onDone={() => { if (race.featuredRank != null) void purgeHome(); void reload(); }} />
           ))}
         </div>
       </Section>
+
+      <FeaturedToggle race={race} onChange={() => void reload()} />
 
       <Section id="race-details" title={t('admin.catalogue.races.detailsTitle')}>
         <EntityForm
