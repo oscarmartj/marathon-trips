@@ -319,3 +319,12 @@ Sección «Revisión de Oscar» de `docs/phases/phase-9.md`: pedir el sandbox de
 - Playwright reutiliza servidores existentes fuera de CI: varias ejecuciones e2e locales de distintos hilos se enganchan a los servidores de otros y fallan sin motivo. Manda la e2e de CI.
 - `ubuntu-latest` pasó a 26.04 y su `pg_restore` rechaza `transaction_timeout`: `ci.yml` queda en `ubuntu-24.04` (PR #48).
 - Una prueba que solo lee el texto de un flujo de Actions no detecta un YAML inválido: `weekly.test.ts` solo leía texto y dejó pasar el YAML inválido de #85; el flujo llevó rojo en cada push y nadie lo vio porque CI no ejecuta ese archivo. Corregido con parseo real en `9.fix-1`. Los cierres de fase deben mirar `gh run list` de todos los flujos, no solo de `CI`.
+
+### Fases 14 y 15 (2026-12-05)
+
+- **14.1 staging:** `docs/deploy/guide.md` («Arranque rápido» y «Entorno de pruebas»); sin verificar con Docker ni Caddy reales. Oscar ya lo ejecutó en su servidor de pruebas.
+- **14.2 formulario de carrera:** países, ciudades y zonas salen de `zone.tab` (`@mt/shared/geo`); `race_needs_date` bloquea publicar sin fecha. Sin verificar con lector de pantalla.
+- **15.1 destacadas:** migración 0046; la lista se ordena en el panel. La auditoría de accesibilidad de la tabla de carreras del panel falla por problemas anteriores (puntos de referencia y enlaces de 20 px).
+- **15.2 imágenes:** reglas completas en `docs/plans/15.2-race-media.md` y `docs/done/15.2a.md`, `15.2b.md`, `15.2c.md`. Revisores Opus: 3 rondas en 15.2a (carrera entre publicar y guardar el foco, filtro de afirmaciones en inglés y español), aprobado en 15.2c con tres menores. Sin verificar: Caddy y Docker reales, imagen con `sharp` fuera de CI, lector de pantalla, reproductor real, arrastrar desde el sistema de archivos.
+- **15.3 CI:** `checks` en paralelo; la revisión encontró y cerró un hueco (un paquete nuevo con pruebas no se ejecutaría). Cada commit tiene ahora 9 comprobaciones.
+- **Proceso:** un verificador volvió a ejecutar sentencias de esquema en la base `postgres` del servidor local (sin tocar datos); desde entonces el encargo prohíbe ejecutarlas fuera de su base. El servidor de los hilos se reinició una vez y mató a un hilo tras subir su commit; se recuperó por GitHub.
