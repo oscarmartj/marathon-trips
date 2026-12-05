@@ -1,3 +1,4 @@
+import { isUploadRoute, proxyUpload } from '@/lib/upload-proxy';
 import { BodyTooLarge, apiBase, apiUrl, forwardHeaders, proxyError, readCappedBody, responseHeaders, trustedHops } from '@/lib/api-proxy';
 
 export const dynamic = 'force-dynamic';
@@ -6,6 +7,8 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
   const { path } = await ctx.params;
   const url = apiUrl(apiBase(), path, new URL(req.url).search);
   if (!url) return proxyError(404, 'not_found', 'Not found');
+  // Task 15.2a: an image upload is checked before reading and streamed, never buffered (src/lib/upload-proxy.ts).
+  if (isUploadRoute(req.method, path)) return proxyUpload(req, url);
   let body: ArrayBuffer | undefined;
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     try {

@@ -185,6 +185,8 @@ const NOT_FOR_PEOPLE = new Set([
   'lib/csp.ts',
   'lib/i18n.ts',
   'lib/redirects.ts',
+  // Task 15.2a: the API proxy's streamed upload route; its answers are codes the panel translates, like route.ts.
+  'lib/upload-proxy.ts',
 ]);
 
 describe('no fixed text in the code', () => {

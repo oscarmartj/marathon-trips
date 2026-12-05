@@ -13,7 +13,8 @@ export const IMAGE_LICENCES = ['own', 'permission', 'creative_commons', 'other']
 export const VIDEO_PROVIDERS = ['youtube', 'vimeo'] as const;
 export type VideoProviderName = (typeof VIDEO_PROVIDERS)[number];
 
-const noControl = (max: number) => z.string().max(max).refine((s) => !/[\u0000-\u001f\u007f]/.test(s), { message: 'No control characters' });
+const isControl = (c: string) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f;
+const noControl = (max: number) => z.string().max(max).refine((s) => ![...s].some(isControl), { message: 'No control characters' });
 const httpsUrl = z.string().trim().max(500).url().refine((s) => s.startsWith('https://'), { message: 'Must be an https:// address' });
 
 /** The panel's details form (section 7): what the image shows, who owns it, and the rights confirmation. */

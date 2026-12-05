@@ -196,7 +196,9 @@ Una tarea puede empezar cuando todas las de "Depende de" están hechas. La tarea
 | 14.1 | fase 13 cerrada | Medio |
 | 14.2 | 14.1 | Medio |
 | 15.1 | 14.2 | Medio |
-| 15.2 | 15.1 | Alto |
+| 15.2a | 15.1 | Alto |
+| 15.2b | 15.2a | Medio |
+| 15.2c | 15.2a | Alto |
 
 **Fase N cerrada** significa: todas las tareas de la fase N tienen su `docs/done/N.M.md` en `main` y el PR del hilo de cierre de esa fase está fusionado.
 
