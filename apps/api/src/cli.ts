@@ -30,6 +30,12 @@ import { AppError } from './platform/errors/safe-error';
  *   pnpm api:cli privacy:erasures-list > erasures.json
  *   pnpm api:cli privacy:erasures-reapply erasures.json
  *   pnpm api:cli customer:2fa-reset --email someone@example.com [--cancel]
+ *   pnpm api:cli media:rebuild [--race <race id>]
+ *   pnpm api:cli media:retirements-list > media-retirements.json
+ *   pnpm api:cli media:retirements-reapply media-retirements.json
+ *
+ * The media commands (task 15.2a) belong to a restore (docs/deploy/guide.md): the public image area is derived data, so
+ * after a restore run media:retirements-reapply with the list kept beside the server files, then media:rebuild.
  *
  * customer:2fa-reset (task 10.3) never removes anything at once: it schedules the removal of a customer's two-step
  * verification in 7 days, emails the account, and a sign-in with the second factor cancels it. Nothing in the mailbox
@@ -52,6 +58,9 @@ export async function runCli(argv: string[], print: (line: string) => void = con
   if (command === 'privacy:erasures-list') return runErasuresList(print);
   if (command === 'privacy:erasures-reapply') return runErasuresReapply(rest[0], print);
   if (command === 'customer:2fa-reset') return runCustomerTwoFactorReset(value('email'), flag('cancel'), print);
+  if (command === 'media:rebuild') return runMediaRebuild(value('race'), print);
+  if (command === 'media:retirements-list') return runMediaRetirementsList(print);
+  if (command === 'media:retirements-reapply') return runMediaRetirementsReapply(rest[0], print);
   if (command === 'content:legal-drafts') return (await import('./modules/content/legal-drafts/run')).runLegalDrafts(print);
   if (command !== 'staff:create' && command !== 'staff:reset') {
     print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel]');
@@ -323,6 +332,73 @@ async function runErasuresReapply(file: string | undefined, print: (line: string
       }
     }
     return failed > 0 ? 1 : 0;
+  } finally {
+    await app.close();
+  }
+}
+
+/** Task 15.2a: a Nest context for the media commands, with workers off. */
+async function mediaContext() {
+  process.env.JOBS_WORKERS = 'off';
+  loadConfig();
+  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
+  const { ImageAssetService } = await import('./platform/media/image-asset.service');
+  return { app, assets: app.get(ImageAssetService) };
+}
+
+/** Writes every public and private file of the live images again from their masters (same keys). Non-zero if a master is missing. */
+async function runMediaRebuild(raceId: string | undefined, print: (line: string) => void): Promise<number> {
+  const { app, assets } = await mediaContext();
+  try {
+    const r = await assets.rebuild(raceId ? { ownerModule: 'catalogue', ownerId: raceId } : {});
+    print(`Rebuilt ${r.rebuilt} image(s).`);
+    for (const id of r.missing) print(`${id}: master file missing (restore the files backup, then run again)`);
+    return r.missing.length > 0 ? 1 : 0;
+  } catch (e) {
+    print(e instanceof Error ? e.message : 'Failed');
+    return 1;
+  } finally {
+    await app.close();
+  }
+}
+
+async function runMediaRetirementsList(print: (line: string) => void): Promise<number> {
+  const { app, assets } = await mediaContext();
+  try {
+    print(JSON.stringify(await assets.retirementsList()));
+    return 0;
+  } catch (e) {
+    print(e instanceof Error ? e.message : 'Failed');
+    return 1;
+  } finally {
+    await app.close();
+  }
+}
+
+async function runMediaRetirementsReapply(file: string | undefined, print: (line: string) => void): Promise<number> {
+  if (!file) {
+    print('Usage: media:retirements-reapply <file from media:retirements-list>');
+    return 2;
+  }
+  const { readFileSync } = await import('node:fs');
+  let list: Array<{ id: string; checksumSha256: string }>;
+  try {
+    list = JSON.parse(readFileSync(file, 'utf8')) as typeof list;
+    if (!Array.isArray(list) || list.some((x) => typeof x?.id !== 'string' || typeof x?.checksumSha256 !== 'string')) throw new Error('not a list');
+  } catch {
+    print('The file is not a list from media:retirements-list');
+    return 2;
+  }
+  const { app, assets } = await mediaContext();
+  try {
+    const { RaceMediaService } = await import('./modules/catalogue/race-media.service');
+    const media = app.get(RaceMediaService, { strict: false });
+    const results = await assets.retirementsReapply(list, (tx, asset) => media.auditReapplied(tx, asset, SYSTEM_ACTOR));
+    for (const r of results) print(`${r.id}: ${r.result.replace(/_/g, ' ')}`);
+    return 0;
+  } catch (e) {
+    print(e instanceof Error ? e.message : 'Failed');
+    return 1;
   } finally {
     await app.close();
   }

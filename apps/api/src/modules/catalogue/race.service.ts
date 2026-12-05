@@ -13,6 +13,7 @@ import { PrismaService } from '../../platform/database/prisma.service';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict, notFound, unprocessable } from '../../platform/http/api-error';
 import { CatalogueChangeGuards } from './open-gates';
+import { RaceMediaService } from './race-media.service';
 import { compactFeatured, lockFeatured } from './featured.service';
 import { EDITION_TRANSITIONS, RACE_TRANSITIONS, canMove } from './transitions';
 import { Tx, assertVersion, defined, fromDate, orConflict, orInUse, toDate, versionConflict, view } from './support';
@@ -36,6 +37,7 @@ export class RaceService {
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(CatalogueChangeGuards) private readonly changeGuards: CatalogueChangeGuards,
     @Inject(CustomFieldsService) private readonly customFields: CustomFieldsService,
+    @Inject(RaceMediaService) private readonly media: RaceMediaService,
   ) {}
 
   // ---- Races ----
@@ -146,7 +148,10 @@ export class RaceService {
       const res = await tx.race.updateMany({ where: { id, status: 'draft', deletedAt: null }, data: { deletedAt: new Date(), deletedById: actor.id, version: { increment: 1 } } });
       if (res.count !== 1) throw versionConflict();
       await this.audit.record(tx, { actor, action: 'catalogue.race.deleted', entityType: 'Race', entityId: id, reason, before: { deletedAt: null }, after: { deletedAt: new Date() } });
+      // Task 15.2a: the race is hidden, so its images stop being reachable at /media (queued for now, deleted below).
+      await this.media.onRaceDeleted(tx, id);
     });
+    await this.media.purgeNow();
   }
 
   private async liveRace(tx: Tx, id: string) {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { access, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { AppError } from '../errors/safe-error';
 import { hmacHex, safeEqualHex } from '../crypto/hmac';
 import { FileStorage, assertValidKey } from './file-storage';
@@ -58,6 +58,31 @@ export class FilesystemFileStorage implements FileStorage {
 
   async delete(key: string): Promise<void> {
     await rm(this.pathFor(key), { force: true });
+  }
+
+  /**
+   * Task 15.2a: every file under a key prefix (a folder such as `media`), with its modification time, for the media
+   * orphan sweep. Leftover `.tmp` files of an interrupted write are listed too (they are never referenced).
+   */
+  async list(prefix: string): Promise<Array<{ key: string; modifiedAt: Date }>> {
+    const dir = this.pathFor(prefix);
+    const out: Array<{ key: string; modifiedAt: Date }> = [];
+    const walk = async (d: string): Promise<void> => {
+      let entries;
+      try {
+        entries = await readdir(d, { withFileTypes: true });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+        throw err;
+      }
+      for (const e of entries) {
+        const full = join(d, e.name);
+        if (e.isDirectory()) await walk(full);
+        else if (e.isFile()) out.push({ key: relative(this.root, full).split(sep).join('/'), modifiedAt: (await stat(full)).mtime });
+      }
+    };
+    await walk(dir);
+    return out;
   }
 
   private sign(key: string, expires: number): string {

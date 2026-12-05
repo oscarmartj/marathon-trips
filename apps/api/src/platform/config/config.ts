@@ -26,6 +26,14 @@ const configSchema = z.object({
   // Files (plan 4.6): the filesystem adapter's root and the size limit.
   FILE_STORAGE_DIR: z.string().min(1).default('./var/files'),
   FILE_MAX_BYTES: z.coerce.number().int().min(1).default(10 * 1024 * 1024),
+  // Task 15.2a: race images. The largest upload (the web proxy and Caddy use the same limit), the public area Caddy serves
+  // read-only at /media, the base of public image addresses (keys only are stored), an off switch for image processing,
+  // and uploads per staff account per 10 minutes.
+  MEDIA_MAX_BYTES: z.coerce.number().int().min(1).max(20 * 1024 * 1024).default(20 * 1024 * 1024),
+  PUBLIC_MEDIA_DIR: z.string().min(1).default('./var/public-media'),
+  PUBLIC_MEDIA_BASE_URL: z.string().regex(/^(\/[a-z0-9-]+)+$|^https:\/\/[^\s?#]+[^/\s?#]$/).default('/media'),
+  MEDIA_PROCESSING: z.enum(['on', 'off']).default('on'),
+  MEDIA_UPLOADS_PER_10_MIN: z.coerce.number().int().min(1).default(30),
 
   // Auth (task 0.3). The browser talks only to the web app, which proxies /api; WEB_ORIGIN is the only accepted Origin.
   // Required outside development, test and ci (no default that could point at the wrong site).

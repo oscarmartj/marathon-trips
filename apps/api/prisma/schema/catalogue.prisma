@@ -150,6 +150,9 @@ model Race {
   deletedById    String?             @db.Uuid
   /// @nopii position on the home page (1 = first); null = not featured. Unique, published races only (migration 0046)
   featuredRank   Int?
+  /// Task 15.2a: the image used wherever customers find the race. Only a ready, approved asset of this race (migration 0047)
+  mainImageId    String?             @db.Uuid
+  mainImage      ImageAsset?         @relation(fields: [mainImageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// @nopii timestamp
   createdAt      DateTime            @default(now()) @db.Timestamptz(3)
   /// @nopii timestamp
@@ -160,6 +163,7 @@ model Race {
   dailyStats     RaceDailyStat[]
   alerts         AlertSubscription[]
   contentGuides  ContentGuide[]
+  mediaItems     RaceMediaItem[]
 
   @@unique([externalSource, externalId])
   @@index([status])
@@ -529,4 +533,56 @@ model InventoryMovement {
   @@index([poolId, createdAt])
   @@index([bookingId])
   @@map("inventory_movements")
+}
+
+// ---- Task 15.2a: the race gallery (plan docs/plans/15.2-race-media.md, section 4) ----
+
+enum RaceMediaKind {
+  image
+  video
+}
+
+enum VideoProvider {
+  youtube
+  vimeo
+}
+
+/// One gallery entry: an approved image or a YouTube/Vimeo video stored as provider + id only (never a URL or HTML).
+/// (raceId, position) is unique and DEFERRABLE INITIALLY DEFERRED (migration 0047), so a reorder rewrites positions in
+/// one transaction. At most 24 per race (service check under the race lock).
+model RaceMediaItem {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  raceId            String         @db.Uuid
+  race              Race           @relation(fields: [raceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// @nopii order in the gallery, from 1
+  position          Int
+  /// @nopii image or video
+  kind              RaceMediaKind
+  imageId           String?        @db.Uuid
+  image             ImageAsset?    @relation("RaceMediaItemImage", fields: [imageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// @nopii video host
+  videoProvider     VideoProvider?
+  /// @nopii the provider's public video id
+  videoId           String?
+  /// @nopii Vimeo's code for an unlisted video (10 hex characters), part of its public embed address
+  videoUnlistedCode String?
+  /// @nopii LocalizedText title written by staff
+  videoTitle        Json?
+  posterImageId     String?        @db.Uuid
+  posterImage       ImageAsset?    @relation("RaceMediaItemPoster", fields: [posterImageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// @nopii https link to a transcript
+  transcriptUrl     String?
+  /// @nopii the video has captions
+  hasCaptions       Boolean        @default(false)
+  /// @nopii LocalizedText caption written by staff
+  caption           Json           @default("{}")
+  /// @nopii optimistic lock for the admin panel
+  version           Int            @default(0)
+  /// @nopii timestamp
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+  /// @nopii timestamp
+  updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
+
+  @@index([raceId])
+  @@map("race_media_items")
 }
