@@ -6,7 +6,7 @@ En modo autónomo (`docs/autonomous.md`) lo actualiza solo el hilo de cierre de 
 
 ## Ahora
 
-Fase 12 cerrada (2026-12-03) y ampliada hasta 12.8 (2026-12-04). Migraciones en `main`: 0001 a 0045 (la 0046 es la siguiente libre).
+Fases 0 a 13 cerradas; fases 14 y 15 (2026-12-05) en `main`. Migraciones en `main`: 0001 a 0047 (la 0048 es la siguiente libre).
 
 - **Fases 0 a 12 completas; no hay siguiente tarea automática** (`phase-12.md` no define fase 13). La 12: interruptor de `es-ES` en el panel (12.1), plantillas de correo propias y envío de prueba (12.2), borradores de `terms`, `privacy` y `complaints` (12.3) y arreglo de una prueba dependiente de la fecha (12.4). Después: datos de contacto, fecha y plazos en los textos (12.5), proveedores de privacidad por categoría (12.6) y cláusulas de `terms` tras comparar con otros operadores (12.7).
 - **Ninguna pasarela es `verified`:** sin modo real, claves reales ni cuentas externas. **Antes de cobrar:** publicar `terms` y resolver sus `[TO CONFIRM]` (ya no queda ninguno desde 12.8; falta correr la orden en el entorno real, quitar `legalReviewPending` en el panel y publicar) (orden `pnpm api:cli content:legal-drafts`, revisión legal).
@@ -14,13 +14,16 @@ Fase 12 cerrada (2026-12-03) y ampliada hasta 12.8 (2026-12-04). Migraciones en 
 
 - **Fase 13 (2026-12-04):** asistente de conexión de pasarelas en el panel (`/admin/gateways/connect`): 13.1a API (#117) y 13.1b web (#118) fusionadas; 13.1c (registro automático del webhook) bloqueada. El asistente solo trabaja con cuentas de prueba: el modo real sigue sin existir y exige un adaptador `verified`.
 
+- **Fase 14 (2026-12-05):** 14.1 arranque de staging (`scripts/deploy/bootstrap.sh`, `deploy/docker-compose.staging.yml`, guía; #120) y 14.2 formulario de carrera con país, ciudad y zona horaria enlazados y fecha exacta (#121).
+- **Fase 15 (2026-12-05):** 15.1 carreras destacadas en la portada (#123, migración 0046); 15.2a datos e API de imágenes con `sharp` (#124, migración 0047), 15.2b panel de imágenes (#126) y 15.2c imágenes y fachada de vídeo en la web pública (#125); 15.3 `checks` de CI dividido en trabajos paralelos (#127; 9 comprobaciones por commit). Vídeos apagados (`catalogue.video_embeds`) hasta que Oscar apruebe el texto de privacidad.
+
 ## Pendiente de Oscar
 
 - Todo está en `docs/BLOCKED.md` (lo externo) y `docs/FINAL-REVIEW.md` (lo que revisar); no se abre al público nada sin repasarlos. Antes de cobrar: publicar la página `terms` (borrador de 12.3 por la orden de consola).
 
 ## Hecho
 
-Fases 0 a 12 completas (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
+Fases 0 a 15 completas (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
 
 ## Sin verificar
 
