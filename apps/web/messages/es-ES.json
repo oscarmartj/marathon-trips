@@ -189,7 +189,21 @@
       "accredited_agent": "Agente acreditado",
       "other": "Reconocido por la organización"
     },
-    "guaranteedEntry": "Entrada garantizada"
+    "guaranteedEntry": "Entrada garantizada",
+    "media": {
+      "galleryHeading": "Fotos y vídeo",
+      "photoCredit": "Foto: {credit}",
+      "licence": "Licencia",
+      "playVideo": "Reproducir vídeo: {title} (se carga desde {provider})",
+      "watchOn": "Ver en {provider}: {title}",
+      "videoNotice": "Al pulsar reproducir, el vídeo se carga desde {provider}, que puede instalar sus propias cookies.",
+      "captionsAvailable": "Con subtítulos",
+      "transcript": "Transcripción",
+      "providers": {
+        "youtube": "YouTube",
+        "vimeo": "Vimeo"
+      }
+    }
   },
   "checkout": {
     "title": "Pago",

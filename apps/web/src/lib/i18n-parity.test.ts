@@ -33,6 +33,9 @@ const spanish = new Map(leaves(esES as Json));
  */
 const SAME_AS_ENGLISH = new Set([
   'common.legal',
+  // Task 15.2c: product names of the two video providers.
+  'races.media.providers.youtube',
+  'races.media.providers.vimeo',
   'races.distanceKinds.ten_k',
   'races.distanceKinds.five_k',
   'races.distanceKinds.ultra',

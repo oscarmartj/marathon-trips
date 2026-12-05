@@ -5,6 +5,7 @@ import { localePath, DEFAULT_LOCALE, type Locale } from '@/lib/locales';
 import { siteLocales } from '@/lib/site-locales';
 import { publicRoutes } from '@/lib/routes';
 import { absoluteUrl } from '@/lib/site';
+import { absoluteMediaUrl } from '@/lib/race-media';
 
 // Rendered per request so a published race appears (and an unpublished one goes) without a rebuild; the catalogue
 // reads behind it are cached for a minute. If the catalogue cannot be read this throws, so crawlers get an error and
@@ -36,7 +37,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   );
   // Only what the public catalogue API returns: draft and demo races and draft packages never reach the web app.
   // Race pages are the only catalogue pages listed; the package builder is an interactive tool and is marked noindex.
-  const races = (await listAllRaces()).flatMap((r) => entriesFor(`/races/${r.slug}`, enabled));
+  // Task 15.2c: a race with a main image lists its share image (absolute) on each of its entries.
+  const races = (await listAllRaces()).flatMap((r) => {
+    const image = r.mainImage ? absoluteMediaUrl(r.mainImage.sources.og.url) : null;
+    return entriesFor(`/races/${r.slug}`, enabled).map((e) => (image ? { ...e, images: [image] } : e));
+  });
   // Pages staff publish in the content manager, in the languages they were written in. A content outage leaves them out for
   // a minute; it does not fail the sitemap. Pages with a route of their own in the code (about, terms...) are listed above.
   const bySlug = new Map<string, Locale[]>();

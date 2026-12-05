@@ -243,3 +243,20 @@ fieldset { border: 1px solid var(--color-border); border-radius: var(--radius); 
 .media-dialog { max-width: min(32rem, calc(100% - 2rem)); padding: var(--space-6); border: 2px solid var(--color-ink); border-radius: var(--radius); color: var(--color-ink); background: var(--color-surface); }
 .media-dialog::backdrop { background: rgb(0 0 0 / 0.6); }
 progress { width: min(32rem, 100%); height: 1.25rem; }
+
+/* Task 15.2c: race images and the video facade. The frame keeps the image's shape before it loads (no layout shift) and
+   shows brand colours behind it, so a missing file looks like the placeholder rather than a broken image. */
+.media-frame { position: relative; overflow: hidden; border-radius: var(--radius); background: linear-gradient(160deg, var(--color-night) 55%, var(--color-primary) 55%, var(--color-primary) 75%, var(--color-accent) 75%); }
+.media-frame--card { aspect-ratio: 4 / 3; }
+.media-frame--hero, .media-frame--video { aspect-ratio: 16 / 9; }
+.media-frame > .media-image, .media-frame > .media-placeholder { display: block; width: 100%; height: 100%; object-fit: cover; }
+.media-frame--full > .media-image { height: auto; }
+.media-frame--full { background: var(--color-surface-muted); }
+.media-credit { color: var(--color-ink); }
+.race-hero { margin: 0; }
+.gallery { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-6); }
+@media (min-width: 48rem) { .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.gallery__item { margin: 0; }
+.video-facade { position: relative; }
+.video-facade__play { position: absolute; inset-inline-start: var(--space-4); inset-block-end: var(--space-4); max-width: calc(100% - 2 * var(--space-4)); }
+.video-facade--playing iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: var(--radius); }

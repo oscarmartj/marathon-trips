@@ -1,3 +1,4 @@
+import type { PublicGalleryItem, PublicImage } from '@mt/shared';
 import { currentLocale } from './i18n';
 import { apiBase } from './api-proxy';
 
@@ -7,10 +8,16 @@ export interface EditionSummary { year: number; startDate: string | null; endDat
 export interface RaceSummary {
   slug: string; name: Record<string, string>; countryCode: string; city: string; raceType: string; typicalMonth: number | null;
   summary: Record<string, string>; websiteUrl: string | null; distances: Distance[]; claims: string[]; editions: EditionSummary[];
+  /** Task 15.2a/15.2c: the approved main image, or null (the page shows a placeholder). */
+  mainImage: PublicImage | null;
 }
 export interface PackageSummary { id: string; slug: string; name: Record<string, string>; saleStatus: string; checkInDate: string; checkOutDate: string; currency: string; guaranteedEntry: boolean }
 export interface EditionDetail extends EditionSummary { notes: Record<string, string>; packages: PackageSummary[] }
-export interface RaceDetail extends Omit<RaceSummary, 'editions'> { editions: EditionDetail[] }
+export interface RaceDetail extends Omit<RaceSummary, 'editions'> {
+  editions: EditionDetail[];
+  /** Task 15.2c: images and (only while catalogue.video_embeds is on) videos, in order, claim-checked by the API. */
+  gallery: PublicGalleryItem[];
+}
 export type Availability = 'available' | 'low' | 'none';
 export interface PackageRoom { id: string; roomType: string; name: Record<string, string>; minOccupancy: number; maxOccupancy: number; availability: Availability }
 export interface PackageHotel { id: string; name: string; address: string; city: string; countryCode: string; starRating: number | null; description: Record<string, string>; rooms: PackageRoom[] }

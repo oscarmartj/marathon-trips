@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { brand } from '@mt/shared/brand';
 import { absoluteUrl } from './site';
+import { structuredImagesOf } from './race-media';
 import { localisedText, type RaceDetail } from './catalogue';
 import { countryName } from './catalogue-format';
 import { currentLocale, t } from './i18n';
@@ -26,16 +27,26 @@ export function pageAlternates(path: string, locale: Locale, locales: readonly L
   return { canonical: absoluteUrl(localePath(path, locale)), languages };
 }
 
-/** Title, description, canonical, `hreflang`, Open Graph and Twitter card for a page. The share image comes from the segment's `opengraph-image`. */
-export async function pageMetadata(input: { title: string; description?: string; path: string; locale?: Locale; locales?: readonly Locale[] }): Promise<Metadata> {
-  const { title, description, path } = input;
+/** An absolute share image (task 15.2c: a race's main image, `og` crop). */
+export interface ShareImage { url: string; width: number; height: number; alt: string }
+
+/**
+ * Title, description, canonical, `hreflang`, Open Graph and Twitter card for a page. The share image comes from the
+ * segment's `opengraph-image`, unless `image` is given (task 15.2c): then Open Graph and Twitter name that image, and
+ * Next.js does not add the drawn one (it stays the fallback for races without an image).
+ */
+export async function pageMetadata(input: { title: string; description?: string; path: string; locale?: Locale; locales?: readonly Locale[]; image?: ShareImage | null }): Promise<Metadata> {
+  const { title, description, path, image } = input;
   const locale = input.locale ?? pageLocale();
   return {
     title,
     ...(description ? { description } : {}),
     alternates: pageAlternates(path, locale, input.locales, await siteLocales()),
-    openGraph: { type: 'website', siteName: brand.name, locale: openGraphLocale(locale), url: absoluteUrl(localePath(path, locale)), title, ...(description ? { description } : {}) },
-    twitter: { card: 'summary_large_image', title, ...(description ? { description } : {}) },
+    openGraph: {
+      type: 'website', siteName: brand.name, locale: openGraphLocale(locale), url: absoluteUrl(localePath(path, locale)), title, ...(description ? { description } : {}),
+      ...(image ? { images: [{ url: image.url, width: image.width, height: image.height, alt: image.alt }] } : {}),
+    },
+    twitter: { card: 'summary_large_image', title, ...(description ? { description } : {}), ...(image ? { images: [{ url: image.url, alt: image.alt }] } : {}) },
   };
 }
 
@@ -70,14 +81,17 @@ const EVENT_STATUS: Record<string, string> = {
  * catalogue carries no prices yet (they come from the pricing engine), and an offer without a price is not valid.
  * No organiser, partner or accreditation is stated.
  */
-export function raceEventsJsonLd(race: Pick<RaceDetail, 'slug' | 'name' | 'summary' | 'city' | 'countryCode' | 'editions'>): JsonLd[] {
+export function raceEventsJsonLd(race: Pick<RaceDetail, 'slug' | 'name' | 'summary' | 'city' | 'countryCode' | 'editions'> & Partial<Pick<RaceDetail, 'mainImage'>>): JsonLd[] {
   const name = localisedText(race.name);
   const description = localisedText(race.summary);
+  // Task 15.2c: the main image's share and header crops, absolute; no `image` at all when the race has none.
+  const images = structuredImagesOf(race.mainImage);
   return race.editions.flatMap((e) => (e.dateConfirmed && e.startDate ? [{ ...e, startDate: e.startDate }] : [])).map((e) => ({
     '@context': 'https://schema.org',
     '@type': 'SportsEvent',
     name: `${name} ${e.year}`,
     ...(description ? { description } : {}),
+    ...(images.length > 0 ? { image: images } : {}),
     startDate: e.startDate.slice(0, 10),
     ...(e.endDate ? { endDate: e.endDate.slice(0, 10) } : {}),
     eventStatus: EVENT_STATUS[e.status] ?? 'https://schema.org/EventScheduled',

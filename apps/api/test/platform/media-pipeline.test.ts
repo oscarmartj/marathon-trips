@@ -8,6 +8,7 @@ import { PUBLIC_MEDIA_KEY } from '../../src/platform/media/media-headers';
 import { sniffImage } from '../../src/platform/media/sniff';
 import { assertValidKey } from '../../src/platform/storage/file-storage';
 import { embedUrl, parseVideoUrl } from '../../src/modules/catalogue/video-url';
+import { addGalleryImageSchema, addGalleryVideoSchema, updateGalleryItemSchema } from '@mt/shared';
 import { assertNoClaimText, enabledMediaClaims, makesUnapprovedClaim, withoutClaims } from '../../src/modules/catalogue/media-claims';
 import { isMediaRace } from '../../src/modules/catalogue/race-media.service';
 import { Prisma } from '../../src/generated/prisma/client';
@@ -331,6 +332,48 @@ describe('claim text (section 8): the web tests\' vocabulary, on write and on re
     expect(() => assertNoClaimText(all, { 'es-ES': text })).toThrow(expect.objectContaining({ code: 'media_claim_text' }));
     expect(withoutClaims({ 'es-ES': text }, all)).toEqual({});
   });
+
+  // Task 15.2c (minor items of the 15.2a review): Unicode forms and languages the site does not serve.
+  it.each([
+    ['garantía, decomposed (NFD)', 'Garantía de plaza'.normalize('NFD')],
+    ['garantía, composed (NFC)', 'Garantía de plaza'.normalize('NFC')],
+    ['GARANTÍA in capitals, decomposed', 'GARANTÍA DE DORSAL'.normalize('NFD')],
+    ['acreditación, decomposed', 'Acreditación oficial'.normalize('NFD')],
+  ])('%s is caught on write and on read', (_n, text) => {
+    expect(makesUnapprovedClaim(text, none)).toBe(true);
+    expect(() => assertNoClaimText(none, { 'en-AU': 'Start line', 'es-ES': text })).toThrow(expect.objectContaining({ code: 'media_claim_text' }));
+    expect(withoutClaims({ 'en-AU': 'Start line', 'es-ES': text }, none)).toEqual({ 'en-AU': 'Start line' });
+  });
+
+  it.each([
+    [{ 'fr-FR': 'Partenaire officiel' }, {}],
+    [{ 'pt-BR': 'Inscrição garantida' }, {}],
+    [{ 'en-AU': 'Start line', 'de-DE': 'Offizieller Partner' }, { 'en-AU': 'Start line' }],
+    [{ 'en-AU': 'Start line', 'es-ES': 'Salida' }, { 'en-AU': 'Start line', 'es-ES': 'Salida' }],
+    [{ 'en-au': 'lower-case tag' }, {}],
+    [{ __proto__: 'x', 'en-AU': 'Start line' }, { 'en-AU': 'Start line' }],
+  ])('on read only the site languages are kept: %j', (input, expected) => {
+    expect(withoutClaims(input, none)).toEqual(expected);
+    expect(withoutClaims(input, all)).toEqual(expected);
+  });
+});
+
+describe('media text accepts only the site languages on write (15.2a review, fixed in 15.2c)', () => {
+  const title = (v: Record<string, string>) => addGalleryVideoSchema.safeParse({ url: 'https://youtu.be/dQw4w9WgXcQ', title: v }).success;
+  const caption = (v: Record<string, string>) => addGalleryImageSchema.safeParse({ imageId: '0190a0b0-0000-7000-8000-000000000001', imageVersion: 1, caption: v }).success;
+  const update = (v: Record<string, string>) => updateGalleryItemSchema.safeParse({ version: 1, caption: v, title: { 'en-AU': 'x', ...v } }).success;
+  it.each([
+    [{ 'en-AU': 'Course' }, true],
+    [{ 'en-AU': 'Course', 'es-ES': 'Recorrido' }, true],
+    [{ 'en-AU': 'Course', 'fr-FR': 'Parcours' }, false],
+    [{ 'en-AU': 'Course', 'pt-BR': 'Inscrição garantida' }, false],
+    [{ 'en-AU': 'Course', 'en-GB': 'Course' }, false],
+  ])('%j → accepted: %s', (v, ok) => {
+    expect(title(v)).toBe(ok);
+    expect(caption(v)).toBe(ok);
+    expect(update(v)).toBe(ok);
+  });
+  it('an empty caption is still allowed', () => expect(caption({})).toBe(true));
 });
 
 describe('which database errors are a 409 media_conflict (review: only the expected ones)', () => {

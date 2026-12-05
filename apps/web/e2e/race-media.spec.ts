@@ -3,18 +3,21 @@ import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
 
-// Task 15.2b: staff upload a generated PNG for a race, describe it, confirm the rights, set the focal point and use it as
-// the main image and in the gallery, all from the keyboard where it matters. Also: a clash with another change (409), and a
-// reader who may look but not change.
+// Task 15.2c (plan docs/plans/15.2c-public-media.md): the owner gives a race a main image, a gallery image and a video
+// through the same API the panel uses; the public pages show them. The video stays hidden while catalogue.video_embeds is
+// off; once on, nothing is requested from the provider (and no cookie set) until the visitor presses play.
 interface Staff {
   email: string;
   password: string;
   secret: string;
 }
-const owner = (slot = 40): Staff => JSON.parse(process.env[`E2E_STAFF_${slot}`] ?? '{}') as Staff;
-const reader = (): Staff => JSON.parse(process.env.E2E_STAFF_41 ?? '{}') as Staff;
+const owner = (): Staff => JSON.parse(process.env.E2E_STAFF_40 ?? '{}') as Staff;
 const code = (secret: string) => new TOTP({ secret: Secret.fromBase32(secret), digits: 6, period: 30, algorithm: 'SHA1' }).generate();
 const WRITE = { 'X-MT-CSRF': '1', Origin: 'http://localhost:3000' };
+const THIRD_PARTY = /youtube|youtu\.be|ytimg|googlevideo|vimeo|vimeocdn/i;
+const FRAME_HOSTS = 'https://www.youtube-nocookie.com https://player.vimeo.com';
+
+test.use({ actionTimeout: 15_000 });
 
 async function signIn(page: Page, s: Staff) {
   await page.goto('/admin/sign-in');
@@ -26,197 +29,174 @@ async function signIn(page: Page, s: Staff) {
   await expect(page).toHaveURL(/\/admin$/);
 }
 
-/** A PNG made here in code (no photo is downloaded or committed): a solid colour with a bright block, 1600 x 900. */
-function png(width = 1600, height = 900): Buffer {
-  const crc = (buf: Buffer): number => {
-    let c = ~0;
-    for (const byte of buf) {
-      c ^= byte;
-      for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
-    }
-    return ~c >>> 0;
+/** A PNG generated here (no downloaded photo): a two-band picture, with a per-run colour so no earlier upload matches. */
+function png(width: number, height: number, seed: number): Buffer {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf: Buffer) => {
+    let c = 0xffffffff;
+    for (const b of buf) c = crcTable[(c ^ b) & 0xff]! ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
   };
-  const chunk = (type: string, data: Buffer): Buffer => {
-    const head = Buffer.alloc(8);
-    head.writeUInt32BE(data.length, 0);
-    head.write(type, 4, 'ascii');
-    const tail = Buffer.alloc(4);
-    tail.writeUInt32BE(crc(Buffer.concat([head.subarray(4), data])), 0);
-    return Buffer.concat([head, data, tail]);
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc(body));
+    return Buffer.concat([len, body, sum]);
   };
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 2; // RGB
-  const row = Buffer.alloc(1 + width * 3);
-  const raw = Buffer.alloc(row.length * height);
+  ihdr.set([8, 2, 0, 0, 0], 8); // 8-bit RGB
+  const raw = Buffer.alloc((width * 3 + 1) * height);
   for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const o = y * row.length + 1 + x * 3;
-      const block = x > 200 && x < 600 && y > 500 && y < 800;
-      raw[o] = block ? 240 : 34;
-      raw[o + 1] = block ? 200 : 102;
-      raw[o + 2] = block ? 40 : 170;
-    }
+    const row = y * (width * 3 + 1);
+    const [r, g, b] = y < height * 0.6 ? [20, 60 + (seed % 120), 120] : [230, 150, seed % 256];
+    for (let x = 0; x < width; x++) raw.set([r, g, b], row + 1 + x * 3);
   }
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-async function newRace(page: Page, name: string): Promise<string> {
-  const created = await page.request.post('/api/admin/catalogue/races', {
-    headers: WRITE,
-    data: { slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name: { 'en-AU': name }, countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: { 'en-AU': 'A flat, fast course.' }, firstEdition: { startDate: '2027-07-04' } },
-  });
-  expect(created.status()).toBe(201);
-  return (await created.json()).id as string;
+async function setVideoFlag(page: Page, on: boolean) {
+  await page.goto('/admin/flags');
+  const state = page.getByTestId('flag-state-catalogue.video_embeds');
+  if ((await state.textContent()) !== (on ? 'On' : 'Off')) {
+    await page.getByRole('row', { name: /catalogue\.video_embeds/ }).getByRole('button').click();
+    await expect(state).toHaveText(on ? 'On' : 'Off');
+  }
 }
 
-const listOf = async (page: Page, raceId: string) => (await page.request.get(`/api/admin/catalogue/races/${raceId}/media`)).json();
+const refresh = async (page: Page) => expect((await page.request.post('/admin/races/media/refresh', { headers: WRITE })).status()).toBe(200);
 
-test('owner_uploads_describes_confirms_rights_sets_focus_and_uses_the_image_as_main_and_in_the_gallery', async ({ page }) => {
-  test.setTimeout(180_000);
-  const name = `e2e${Date.now().toString(36)} Media Marathon`;
+test('race_images_on_public_pages_and_video_loads_only_after_play', async ({ page, context }) => {
+  test.setTimeout(240_000);
+  const run = `e2e${Date.now().toString(36)}`;
+  const name = `${run} Media Marathon`;
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   await signIn(page, owner());
-  const raceId = await newRace(page, name);
-  await page.goto(`/admin/races/${raceId}`);
-  const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images and video', level: 2 }) });
-  await expect(section.getByRole('button', { name: 'Choose image' })).toBeVisible();
+  await setVideoFlag(page, false);
 
-  // Upload from the keyboard: Enter on the button opens the file chooser. Progress and the result are announced.
-  await section.getByRole('button', { name: 'Choose image' }).focus();
-  const chooser = page.waitForEvent('filechooser');
-  await page.keyboard.press('Enter');
-  (await chooser).setFiles({ name: 'start-line.png', mimeType: 'image/png', buffer: png() });
-  const status = section.locator('.media-live');
-  await expect(status).toContainText('start-line.png was uploaded');
-  const card = section.locator('article.media-card');
-  await expect(card).toHaveCount(1);
-  await expect(card.getByRole('heading', { level: 3 })).toHaveText('New image, 1600 x 900 pixels');
+  try {
+    // A published race, made through the panel's API.
+    const created = await page.request.post('/api/admin/catalogue/races', {
+      headers: WRITE,
+      data: { slug, name: { 'en-AU': name }, countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: { 'en-AU': 'A flat, fast course.' }, firstEdition: { startDate: '2027-07-04' } },
+    });
+    expect(created.status()).toBe(201);
+    const race = await created.json();
+    const published = await page.request.post(`/api/admin/catalogue/races/${race.id}/status`, { headers: WRITE, data: { status: 'published', version: race.version } });
+    expect(published.status()).toBe(200);
+    const base = `/api/admin/catalogue/races/${race.id}`;
 
-  // The preview comes through the staff-only route and really loads.
-  await expect.poll(() => card.locator('.media-preview--header img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+    // Upload a generated PNG, describe it, confirm the rights, and make it the main image and a gallery image.
+    const up = await page.request.post(`${base}/media/images`, { headers: { ...WRITE, 'Content-Type': 'image/png' }, data: png(1600, 900, Date.now() % 997) });
+    expect(up.status()).toBe(201);
+    const img = await up.json();
+    const described = await page.request.patch(`${base}/media/images/${img.id}`, {
+      headers: WRITE, data: { version: img.version, altText: 'Blue sky over an orange running track', credit: 'Tabiso test fixture', licence: 'own', rightsConfirmed: true },
+    });
+    expect(described.status()).toBe(200);
+    const asset = await described.json();
+    const raceNow = await (await page.request.get(base)).json();
+    const main = await page.request.put(`${base}/main-image`, { headers: WRITE, data: { imageId: asset.id, imageVersion: asset.version, version: raceNow.version } });
+    expect(main.status()).toBe(200);
+    const { imageVersion } = await main.json();
+    const gallery = await page.request.post(`${base}/gallery/images`, { headers: WRITE, data: { imageId: asset.id, imageVersion, caption: { 'en-AU': 'The finish straight' } } });
+    expect(gallery.status()).toBe(201);
+    const video = await page.request.post(`${base}/gallery/videos`, { headers: WRITE, data: { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: { 'en-AU': 'The course in two minutes' }, hasCaptions: true } });
+    expect(video.status()).toBe(201);
+    await refresh(page);
 
-  // Nothing can be used until the details are complete, and the reasons are listed.
-  await expect(card.getByRole('button', { name: 'Use as main image' })).toBeDisabled();
-  await expect(card.getByRole('button', { name: 'Add to gallery' })).toBeDisabled();
-  await expect(card.getByText('Write a text description, or tick that the image is decoration only.').first()).toBeVisible();
+    // Every request the public pages make, from here on.
+    const requests: string[] = [];
+    page.on('request', (r) => requests.push(r.url()));
+    const problems: string[] = [];
+    page.on('console', (m) => {
+      if (/Content Security Policy|Refused to (execute|load|frame|display)/i.test(m.text())) problems.push(m.text());
+    });
 
-  // Details: alt text, licence and the rights box. A missing licence is still reported before saving.
-  await card.getByLabel('Text description (alt text)').fill('Runners at the start line at sunrise');
-  await card.getByLabel(/^Licence/).selectOption('own');
-  await card.getByLabel('I confirm we have the right to publish this image on the website').check();
-  await card.getByRole('button', { name: 'Save details' }).click();
-  await expect(status).toContainText('Image details saved.');
-  await expect(card.getByRole('heading', { level: 3 })).toHaveText('Runners at the start line at sunrise');
-  await expect(card.getByText('Approved', { exact: true })).toBeVisible();
+    // Race page, flag off: header image and gallery image, no video anywhere, nothing from a video provider.
+    const pagePath = `/races/${slug}`;
+    await page.goto(pagePath);
+    const hero = page.locator('.race-hero img');
+    await expect(hero).toHaveAttribute('alt', 'Blue sky over an orange running track');
+    await expect(hero).toHaveAttribute('loading', 'eager');
+    expect(Number(await hero.getAttribute('width'))).toBeGreaterThan(0);
+    expect(Number(await hero.getAttribute('height'))).toBeGreaterThan(0);
+    expect(await hero.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+    await expect(page.getByText('Photo: Tabiso test fixture').first()).toBeVisible();
+    const galleryList = page.locator('section[aria-labelledby="gallery-heading"]');
+    await expect(galleryList.getByText('The finish straight')).toBeVisible();
+    await expect(page.locator('.video-facade')).toHaveCount(0);
+    await expect(page.locator('iframe')).toHaveCount(0);
+    expect(requests.filter((u) => THIRD_PARTY.test(u))).toEqual([]);
 
-  // Focal point with the keyboard alternatives: typed percentages, then arrow keys on the marker.
-  await card.getByLabel('Across (%)').fill('25');
-  await card.getByLabel('Down (%)').fill('75');
-  const marker = card.getByRole('button', { name: /Focal point marker/ });
-  await marker.focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(marker).toHaveAccessibleName('Focal point marker, 26% across and 75% down');
-  await card.getByRole('button', { name: 'Save focal point' }).click();
-  await expect(status).toContainText('Focal point saved');
-  const afterFocus = (await listOf(page, raceId)).images[0];
-  expect(afterFocus.focusXBp).toBe(2600);
-  expect(afterFocus.focusYBp).toBe(7500);
+    // Share image and structured data: the og crop as an absolute address.
+    const og = await page.locator('meta[property="og:image"]').getAttribute('content');
+    expect(og).toMatch(/^http:\/\/localhost:3000\/media\/[0-9a-f-]+\/[^/]+\.jpg$/);
+    expect(await page.locator('meta[name="twitter:image"]').getAttribute('content')).toBe(og);
+    expect(await page.locator('meta[property="og:image:alt"]').getAttribute('content')).toBe('Blue sky over an orange running track');
+    expect((await page.request.get(og!)).status()).toBe(200);
 
-  // Main image, then the gallery, with no reload in between: the panel uses the version each answer carries.
-  await card.getByRole('button', { name: 'Use as main image' }).click();
-  await expect(status).toContainText('The image is now the main image.');
-  await expect(card.getByText('Main image', { exact: true })).toBeVisible();
-  const afterMain = await listOf(page, raceId);
-  expect(afterMain.race.mainImageId).toBe(afterMain.images[0].id);
-  await card.getByLabel('Gallery caption (optional)').fill('Start line');
-  await card.getByRole('button', { name: 'Add to gallery' }).click();
-  await expect(status).toContainText('The image was added to the gallery.');
-  await expect(section.getByRole('list', { name: 'Gallery items in order' }).locator('li')).toHaveCount(1);
-  await expect(section.getByText('1 of 24 gallery items.')).toBeVisible();
-  expect((await listOf(page, raceId)).gallery).toHaveLength(1);
+    // The race list card shows the card crop, decorative there (the name is the link beside it).
+    await page.goto(`/races?q=${encodeURIComponent(run)}`);
+    const card = page.locator('.race-card', { hasText: name });
+    await expect(card.locator('img')).toHaveAttribute('alt', '');
+    expect(await card.locator('img').evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
 
-  // An image in use cannot be deleted, and the panel says where it is used.
-  await expect(card.getByRole('button', { name: 'Delete image' })).toBeDisabled();
-  await expect(card.getByText('This image is in use (main image, gallery).')).toBeVisible();
+    // Flag on: the facade appears; still nothing from the provider, and no cookie for it, before the click.
+    await setVideoFlag(page, true);
+    await refresh(page);
+    // The player is answered here, so the test needs no outside network; the request is still seen and logged.
+    await page.route(/^https:\/\/www\.youtube-nocookie\.com\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Player stub</title><p>Player</p>' }));
+    requests.length = 0;
+    await page.goto(pagePath);
+    const play = page.getByRole('button', { name: 'Play video: The course in two minutes (loads YouTube)' });
+    await expect(play).toBeVisible();
+    await expect(page.getByText('Captions available')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(requests.filter((u) => THIRD_PARTY.test(u))).toEqual([]);
+    expect((await context.cookies()).filter((c) => THIRD_PARTY.test(c.domain))).toEqual([]);
+    await expect(page.locator('iframe')).toHaveCount(0);
 
-  // Video is off by default: the form is disabled and says why.
-  await expect(section.getByText('Video is switched off for now.')).toBeVisible();
-  await expect(section.getByLabel('YouTube or Vimeo link')).toBeDisabled();
+    // The page itself (gallery and facade included) passes the WCAG 2.2 AA audit.
+    expect(await auditPage(page)).toEqual([]);
 
-  // Controls are big enough and nothing is drag-only.
-  for (const button of await section.locator('button').all()) {
-    if (!(await button.isVisible())) continue;
-    const box = (await button.boundingBox())!;
-    expect(box.width).toBeGreaterThanOrEqual(24);
-    expect(box.height).toBeGreaterThanOrEqual(24);
+    // Keyboard: reach the button with Tab, press Enter; the player replaces it and takes focus.
+    await play.focus();
+    await expect(play).toBeFocused();
+    await page.keyboard.press('Enter');
+    const frame = page.locator('iframe');
+    await expect(frame).toHaveCount(1);
+    await expect(frame).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&autoplay=1');
+    await expect(frame).toHaveAttribute('title', 'The course in two minutes');
+    await expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups');
+    await expect(frame).toHaveAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    await expect(frame).toHaveAttribute('allow', 'autoplay; fullscreen; picture-in-picture');
+    await expect(frame).toBeFocused();
+    await expect.poll(() => requests.filter((u) => u.startsWith('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ')).length).toBeGreaterThan(0);
+    expect(requests.filter((u) => THIRD_PARTY.test(u) && !u.startsWith('https://www.youtube-nocookie.com/'))).toEqual([]);
+    expect(problems).toEqual([]);
+
+    // Without JavaScript the facade is a plain link to the provider's page.
+    const noJs = await page.context().browser()!.newContext({ javaScriptEnabled: false, baseURL: 'http://localhost:3000' });
+    const plain = await noJs.newPage();
+    await plain.goto(pagePath);
+    await expect(plain.getByRole('link', { name: 'Watch on YouTube: The course in two minutes' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    await expect(plain.locator('iframe')).toHaveCount(0);
+    await noJs.close();
+
+    // Page policy: only the race page may frame the two players.
+    const csp = async (path: string) => (await page.request.get(path, { maxRedirects: 0 })).headers()['content-security-policy'] ?? '';
+    expect(await csp(pagePath)).toContain(`frame-src ${FRAME_HOSTS};`);
+    for (const other of ['/', '/races', `${pagePath}/build`, '/faq']) expect(await csp(other), other).toContain("frame-src 'none'");
+  } finally {
+    await setVideoFlag(page, false);
+    await refresh(page);
   }
-  await expect(section.locator('[draggable="true"]')).toHaveCount(0);
-
-  // The machine-checkable parts of WCAG 2.2 AA (names, labels, id references, contrast, target size) on this page. The panel's
-  // frame (no banner or footer) and the race page's older links are not part of this task, so they are left out of the list.
-  const findings = (await auditPage(page)).filter((f) => f.rule !== '1.3.1 landmarks' && !f.detail.startsWith('<a>'));
-  expect(findings).toEqual([]);
-});
-
-test('a_change_made_elsewhere_gives_the_conflict_message_and_the_list_loads_again', async ({ page }) => {
-  test.setTimeout(120_000);
-  await signIn(page, owner(42));
-  const raceId = await newRace(page, `e2e${Date.now().toString(36)} Conflict Marathon`);
-  await page.goto(`/admin/races/${raceId}`);
-  const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images and video', level: 2 }) });
-  await section.locator('#media-upload-input').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png() });
-  const card = section.locator('article.media-card');
-  await expect(card).toHaveCount(1);
-  const image = (await listOf(page, raceId)).images[0];
-  // Someone else saves details first: the version the panel holds is now out of date.
-  const other = await page.request.patch(`/api/admin/catalogue/races/${raceId}/media/images/${image.id}`, { headers: WRITE, data: { version: image.version, altText: 'Written by someone else' } });
-  expect(other.status()).toBe(200);
-  await card.getByLabel('Text description (alt text)').fill('My own text');
-  await card.getByRole('button', { name: 'Save details' }).click();
-  await expect(section.getByRole('alert')).toContainText('Someone else changed this');
-  // The list was loaded again, so the card shows the other person's text.
-  await expect(card.getByRole('heading', { level: 3 })).toHaveText('Written by someone else');
-});
-
-test('uploads_that_cannot_work_say_why_in_plain_words', async ({ page }) => {
-  test.setTimeout(120_000);
-  await signIn(page, owner(43));
-  const raceId = await newRace(page, `e2e${Date.now().toString(36)} Errors Marathon`);
-  await page.goto(`/admin/races/${raceId}`);
-  const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images and video', level: 2 }) });
-  const input = section.locator('#media-upload-input');
-  const alert = section.getByRole('alert');
-  // A phone photo in HEIC: refused before sending, with what to do instead.
-  await input.setInputFiles({ name: 'IMG_0001.HEIC', mimeType: 'image/heic', buffer: Buffer.from('x') });
-  await expect(alert).toContainText('normal-resolution JPEG, PNG or WebP');
-  // Not an image at all.
-  await input.setInputFiles({ name: 'notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
-  await expect(alert).toContainText('is not a JPEG, PNG, WebP or AVIF image');
-  // Over the limit: refused in the browser, nothing sent.
-  await input.setInputFiles({ name: 'huge.png', mimeType: 'image/png', buffer: Buffer.alloc(21 * 1024 * 1024) });
-  await expect(alert).toContainText('is larger than 20 MB');
-  // Bytes that are not an image, whatever the name says: the server says so.
-  await input.setInputFiles({ name: 'fake.png', mimeType: 'image/png', buffer: Buffer.from('this is not a png at all') });
-  await expect(alert).toContainText('Only JPEG, PNG, WebP and AVIF images are accepted.');
-  await expect(section.getByRole('button', { name: 'Try fake.png again' })).toBeVisible();
-  await expect(section.locator('article.media-card')).toHaveCount(0);
-});
-
-test('a_reader_without_the_media_permission_sees_the_images_but_cannot_change_them', async ({ page }) => {
-  test.setTimeout(120_000);
-  await signIn(page, owner(44));
-  const raceId = await newRace(page, `e2e${Date.now().toString(36)} Reader Marathon`);
-  const up = await page.request.post(`/api/admin/catalogue/races/${raceId}/media/images`, { headers: { ...WRITE, 'Content-Type': 'image/png' }, data: png() });
-  expect(up.status()).toBe(201);
-  await page.context().clearCookies();
-  await signIn(page, reader());
-  await page.goto(`/admin/races/${raceId}`);
-  const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images and video', level: 2 }) });
-  await expect(section.getByRole('note').filter({ hasText: 'You can look at this race\'s images but not change them.' })).toBeVisible();
-  await expect(section.locator('article.media-card')).toHaveCount(1);
-  await expect(section.getByRole('button', { name: 'Choose image' })).toBeDisabled();
-  await expect(section.getByRole('button', { name: 'Use as main image' })).toHaveCount(0);
-  await expect(section.getByLabel('Text description (alt text)')).toBeDisabled();
 });

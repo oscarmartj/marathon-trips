@@ -1,4 +1,5 @@
 import { CARD_PAGE_FRAME_ORIGINS, SECURE_FIELDS_PAGE_ORIGINS } from '@mt/shared';
+import { VIDEO_FRAME_ORIGINS } from './race-media';
 
 /**
  * Task 8.5 (S-03): the page Content-Security-Policy, set by proxy.ts on every page so each route has one source for it.
@@ -14,8 +15,11 @@ import { CARD_PAGE_FRAME_ORIGINS, SECURE_FIELDS_PAGE_ORIGINS } from '@mt/shared'
  * Task 9.1: eWAY's Secure Fields page (`/pay/secure-fields/…`) has its own list, eWAY's origins only, so neither card
  * page allows the other gateway (plan docs/plans/9.1-eway.md, section 10.3; the bank's own 3-D Secure frame may need
  * more: plan 20 m11, left for a reviewed change after the sandbox run).
+ * Task 15.2c: a race page (`/races/<slug>`, nothing below it) may frame the two video players, YouTube's no-cookie host and
+ * Vimeo's player, and nothing else; a player is only put in the page after the person presses play. The allowance does not
+ * depend on catalogue.video_embeds (the proxy reads no flags): with the flag off the API returns no video, so it is unused.
  */
-export function contentSecurityPolicy(opts: { nonce?: string; dev: boolean; cardFields?: boolean; secureFields?: boolean }): string {
+export function contentSecurityPolicy(opts: { nonce?: string; dev: boolean; cardFields?: boolean; secureFields?: boolean; raceVideos?: boolean }): string {
   const script = opts.nonce ? [`'self'`, `'nonce-${opts.nonce}'`, `'strict-dynamic'`] : [`'self'`, `'unsafe-inline'`];
   const origins = opts.secureFields === true ? SECURE_FIELDS_PAGE_ORIGINS : CARD_PAGE_FRAME_ORIGINS;
   const card = (opts.cardFields === true || opts.secureFields === true) && !!opts.nonce;
@@ -31,7 +35,7 @@ export function contentSecurityPolicy(opts: { nonce?: string; dev: boolean; card
     `font-src 'self'`,
     // Task 9.1 (plan 9.1, section 10.3): eWAY's page may call eWAY's origins from its own scripts; no other page does.
     `connect-src 'self'${opts.secureFields === true && card ? ` ${origins.join(' ')}` : ''}${opts.dev ? ' ws: wss:' : ''}`,
-    card ? `frame-src ${origins.join(' ')}` : `frame-src 'none'`,
+    card ? `frame-src ${origins.join(' ')}` : opts.raceVideos === true ? `frame-src ${VIDEO_FRAME_ORIGINS.join(' ')}` : `frame-src 'none'`,
     `frame-ancestors 'none'`,
     `object-src 'none'`,
     `base-uri 'self'`,
@@ -58,6 +62,14 @@ export function usesSecureFields(pathWithoutLocale: string): boolean {
   const p = pathWithoutLocale.length > 1 ? pathWithoutLocale.replace(/\/$/, '') : pathWithoutLocale;
   return SECURE_FIELDS_PAGE.test(p);
 }
+/** Task 15.2c: a race page, the only page that may frame a video player. Not `/races`, nor `/races/<slug>/build|request`. */
+const RACE_PAGE = /^\/races\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function usesRaceVideos(pathWithoutLocale: string): boolean {
+  const p = pathWithoutLocale.length > 1 ? pathWithoutLocale.replace(/\/$/, '') : pathWithoutLocale;
+  return RACE_PAGE.test(p);
+}
+
 /** Panel pages that are built once (no session yet): the static policy. */
 const STATIC_ADMIN = /^\/admin\/(sign-in|enrol)\/?$/;
 
