@@ -8,6 +8,10 @@ import { ContentImage } from '@/components/content-image';
 import { PageHeader } from '@/components/page-header';
 import { Prose } from '@/components/prose';
 import { PlaceholderImage } from '@/components/placeholder-image';
+import { ImageCredit } from '@/components/media/image-credit';
+import { RaceGallery } from '@/components/media/race-gallery';
+import { ResponsiveImage } from '@/components/media/responsive-image';
+import { shareImageOf } from '@/lib/race-media';
 import { countryName, editionDateText, formatDate, formatDistance, hasOpenPackage, monthName } from '@/lib/catalogue-format';
 import { getRace, listRaceSlugs, localisedText } from '@/lib/catalogue';
 import { getGuide } from '@/lib/content';
@@ -29,7 +33,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const slug = (await params).slug;
   const [race, guide] = await Promise.all([getRace(slug), getGuide(slug)]);
   return race
-    ? pageMetadata({ title: guide?.seoTitle || localisedText(race.name), description: guide?.seoDescription || raceDescription(race), path: `/races/${race.slug}` })
+    ? pageMetadata({
+        title: guide?.seoTitle || localisedText(race.name), description: guide?.seoDescription || raceDescription(race), path: `/races/${race.slug}`,
+        // Task 15.2c: the main image as the share image; without one, the drawn opengraph-image of this segment.
+        image: shareImageOf(race.mainImage, localisedText(race.name)),
+      })
     : { title: t('races.detail.notFoundTitle'), robots: { index: false } };
 }
 
@@ -57,7 +65,23 @@ export default async function RacePage({ params }: Props) {
       />
       <PageHeader title={t('races.detail.title', { name })} intro={t('races.location', { city: race.city, country: countryName(race.countryCode) })} />
       <div className="container grid grid--2">
-        {guide?.heroMedia ? <ContentImage media={guide.heroMedia} /> : <PlaceholderImage alt={t('races.detail.imageAlt')} />}
+        {/* Task 15.2c: the race's main image (header crop, the page's largest element: loaded first); else as before. */}
+        {race.mainImage && race.mainImage.sources.hero.length > 0 ? (
+          <figure className="race-hero stack">
+            <div className="media-frame media-frame--hero">
+              <ResponsiveImage sources={race.mainImage.sources.hero} sizes="(min-width: 48rem) 50vw, 100vw" alt={race.mainImage.alt} eager />
+            </div>
+            {race.mainImage.credit || race.mainImage.licenceUrl ? (
+              <figcaption>
+                <ImageCredit image={race.mainImage} />
+              </figcaption>
+            ) : null}
+          </figure>
+        ) : guide?.heroMedia ? (
+          <ContentImage media={guide.heroMedia} />
+        ) : (
+          <PlaceholderImage alt={t('races.detail.imageAlt')} />
+        )}
         <section className="stack" aria-labelledby="guide-heading">
           <h2 id="guide-heading">{t('races.detail.guideHeading')}</h2>
           {summary ? <p>{summary}</p> : null}
@@ -105,6 +129,7 @@ export default async function RacePage({ params }: Props) {
           ) : null}
         </section>
       </div>
+      <RaceGallery items={race.gallery ?? []} />
       {anyOpen ? null : (
         <section className="container stack section" aria-labelledby="alert-heading">
           <h2 id="alert-heading">{t('alerts.heading')}</h2>

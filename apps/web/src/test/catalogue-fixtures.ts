@@ -10,6 +10,7 @@ const base = {
   summary: { 'en-AU': 'A fast, flat road course around the lake.' }, websiteUrl: 'https://example.org/race',
   distances: [{ id: 'd1', kind: 'marathon', distanceMetres: 42195, name: {} }, { id: 'd2', kind: 'half', distanceMetres: 21097, name: {} }],
   claims: [] as string[],
+  mainImage: null,
 };
 const edition = { year: 2027, startDate: '2027-05-01', endDate: null, dateStatus: 'confirmed', dateConfirmed: true, status: 'announced' };
 
@@ -21,6 +22,7 @@ export const detail = (over: Partial<RaceDetail> = {}): RaceDetail => ({
     ...edition, notes: {},
     packages: [{ id: 'p1', slug: 'classic', name: { 'en-AU': 'Classic weekend' }, saleStatus: 'open', checkInDate: '2027-04-29', checkOutDate: '2027-05-03', currency: 'AUD', guaranteedEntry: false }],
   }],
+  gallery: [],
   ...over,
 });
 

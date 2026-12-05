@@ -62,8 +62,8 @@ export default async function Home({ params }: Props = {}) {
           <h2 id="featured-heading">{t(chosen ? 'home.featuredHeading' : 'home.upcomingHeading')}</h2>
           <p>{t(chosen ? 'home.featuredIntro' : 'home.upcomingIntro')}</p>
           <div className="grid grid--3">
-            {featured.map((race) => (
-              <RaceCard key={race.slug} race={race} />
+            {featured.map((race, i) => (
+              <RaceCard key={race.slug} race={race} eager={i === 0} columns={3} />
             ))}
           </div>
           <p>

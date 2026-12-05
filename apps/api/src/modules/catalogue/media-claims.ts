@@ -1,4 +1,4 @@
-import type { ClaimKind } from '@mt/shared';
+import { isSiteLocale, type ClaimKind } from '@mt/shared';
 import { unprocessable } from '../../platform/http/api-error';
 
 /**
@@ -24,7 +24,9 @@ export function enabledMediaClaims(claims: ReadonlyArray<{ kind: string }>): Set
 
 /** Whether `text` makes a claim the race does not have switched on. */
 export function makesUnapprovedClaim(text: string, enabled: ReadonlySet<string>): boolean {
-  return CLAIM_PATTERNS.some(([kind, re]) => re.test(text) && (kind === null || !enabled.has(kind)));
+  // Task 15.2c (15.2a review): one Unicode form before matching, so a decomposed "garantía" (i + U+0301) is caught too.
+  const nfc = text.normalize('NFC');
+  return CLAIM_PATTERNS.some(([kind, re]) => re.test(nfc) && (kind === null || !enabled.has(kind)));
 }
 
 const valuesOf = (v: unknown): string[] => {
@@ -42,8 +44,12 @@ export function assertNoClaimText(enabled: ReadonlySet<string>, ...texts: unknow
   }
 }
 
-/** The localised text without any language whose text fails the check (read side). */
+/**
+ * The localised text without any language whose text fails the check (read side). Task 15.2c (15.2a review): only the
+ * site's languages (SITE_LOCALES) are kept, because the vocabulary above is English and Spanish only; text stored in any
+ * other language (written before the write-side rule, or by hand) never reaches the public JSON.
+ */
 export function withoutClaims(v: unknown, enabled: ReadonlySet<string>): Record<string, string> {
   if (!v || typeof v !== 'object') return {};
-  return Object.fromEntries(Object.entries(v as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string' && !makesUnapprovedClaim(e[1], enabled)));
+  return Object.fromEntries(Object.entries(v as Record<string, unknown>).filter((e): e is [string, string] => isSiteLocale(e[0]) && typeof e[1] === 'string' && !makesUnapprovedClaim(e[1], enabled)));
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { contentSecurityPolicy, newNonce, usesCardFields, usesNonce, usesSecureFields } from '@/lib/csp';
+import { contentSecurityPolicy, newNonce, usesCardFields, usesNonce, usesRaceVideos, usesSecureFields } from '@/lib/csp';
 import { findRedirect, loadRedirects } from '@/lib/redirects';
 import { routeLocale } from '@/lib/locale-routing';
 import { DEFAULT_LOCALE, LOCALE_COOKIE, localePath, splitLocale } from '@/lib/locales';
@@ -22,7 +22,7 @@ const isAdmin = (pathname: string): boolean => pathname === '/admin' || pathname
  */
 function security(request: NextRequest, pathWithoutLocale: string): { csp: string; requestHeaders?: Headers } {
   const dev = process.env.NODE_ENV !== 'production';
-  if (!usesNonce(pathWithoutLocale)) return { csp: contentSecurityPolicy({ dev }) };
+  if (!usesNonce(pathWithoutLocale)) return { csp: contentSecurityPolicy({ dev, raceVideos: usesRaceVideos(pathWithoutLocale) }) };
   const csp = contentSecurityPolicy({ nonce: newNonce(), dev, cardFields: usesCardFields(pathWithoutLocale), secureFields: usesSecureFields(pathWithoutLocale) });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('content-security-policy', csp);
