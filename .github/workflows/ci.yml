@@ -13,12 +13,17 @@ permissions:
   contents: read
 
 jobs:
-  checks:
+  # The required status check "checks" is split (task 15.3) into the jobs below so that wall-clock time stays well under
+  # the limit as the test suite grows. The last job, named exactly "checks", succeeds only if every one of them did.
+  # Coverage is unchanged: static (migrations, lint, typecheck), test-api (the API suite in 4 Vitest shards, each with its
+  # own PostgreSQL), test-web (web and shared suites). The job named "checks" also proves that every test file ran once.
+
+  static:
     # Pinned (fix-ci-runner-pin): ubuntu-latest moved to ubuntu-26.04, whose pg_dump/pg_restore are newer than the
     # postgres:16 service and write a "transaction_timeout" setting that PostgreSQL 16 rejects on restore. Revisit when the
     # postgres service image moves to a version that matches the runner's client tools.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16
@@ -54,10 +59,141 @@ jobs:
         run: pnpm lint
       - name: Typecheck
         run: pnpm typecheck
-      - name: Tests (database, convention and unit tests)
-        run: pnpm test
-      - name: Fail on skipped or todo tests
-        run: pnpm check:no-skipped
+
+  # The API suite (database, convention and unit tests), split with Vitest --shard. Every leg has its own PostgreSQL
+  # service and so its own database: no test shares state with a test in another shard.
+  test-api:
+    name: test-api (${{ matrix.shard }}/4)
+    # Pinned (fix-ci-runner-pin): ubuntu-latest moved to ubuntu-26.04, whose pg_dump/pg_restore are newer than the
+    # postgres:16 service and write a "transaction_timeout" setting that PostgreSQL 16 rejects on restore. Revisit when the
+    # postgres service image moves to a version that matches the runner's client tools.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      APP_ENV: ci
+      DATABASE_URL: postgresql://mt_app:mt_app_dev@localhost:5432/marathon_trips
+      MIGRATION_DATABASE_URL: postgresql://mt_owner:mt_owner_dev@localhost:5432/marathon_trips
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Create roles and database
+        run: bash scripts/db-init.sh
+      - name: Build the shared package, generate the Prisma client and apply migrations
+        run: |
+          pnpm --filter @mt/shared build
+          pnpm --filter @mt/api exec prisma generate
+          pnpm db:migrate
+      - name: API tests, shard ${{ matrix.shard }} of 4
+        run: >-
+          pnpm --filter @mt/api exec vitest run --config vitest.config.mts --shard=${{ matrix.shard }}/4
+          --reporter=default --reporter=json --outputFile=test-results/vitest-shard-${{ matrix.shard }}.json
+      - name: Keep the report for the "checks" job
+        if: always()
+        run: |
+          mkdir -p ci-reports
+          cp apps/api/test-results/vitest-shard-${{ matrix.shard }}.json ci-reports/api-shard-${{ matrix.shard }}-of-4.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-api-${{ matrix.shard }}
+          path: ci-reports/api-shard-${{ matrix.shard }}-of-4.json
+          if-no-files-found: error
+          retention-days: 3
+
+  # The web and shared suites need no database.
+  test-web:
+    # Pinned (fix-ci-runner-pin): ubuntu-latest moved to ubuntu-26.04, whose pg_dump/pg_restore are newer than the
+    # postgres:16 service and write a "transaction_timeout" setting that PostgreSQL 16 rejects on restore. Revisit when the
+    # postgres service image moves to a version that matches the runner's client tools.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      APP_ENV: ci
+      DATABASE_URL: postgresql://mt_app:mt_app_dev@localhost:5432/marathon_trips
+      MIGRATION_DATABASE_URL: postgresql://mt_owner:mt_owner_dev@localhost:5432/marathon_trips
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Web and shared tests
+        run: pnpm turbo run test --filter=@mt/web --filter=@mt/shared
+      - name: Keep the reports for the "checks" job
+        if: always()
+        run: |
+          mkdir -p ci-reports
+          cp apps/web/test-results/vitest.json ci-reports/web.json
+          cp packages/shared/test-results/vitest.json ci-reports/shared.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-web
+          path: ci-reports/
+          if-no-files-found: error
+          retention-days: 3
+
+  # The required status check. It runs even when a job it needs failed, was skipped or was cancelled (always()), and
+  # then fails unless every one of them succeeded: a missing or cancelled job can never read as a pass. After that it
+  # fails on any skipped, todo or failed test and unless each test file ran exactly once (scripts/check-no-skipped.mjs).
+  checks:
+    needs: [static, test-api, test-web]
+    if: always()
+    # Pinned (fix-ci-runner-pin): ubuntu-latest moved to ubuntu-26.04, whose pg_dump/pg_restore are newer than the
+    # postgres:16 service and write a "transaction_timeout" setting that PostgreSQL 16 rejects on restore. Revisit when the
+    # postgres service image moves to a version that matches the runner's client tools.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Every split job must have succeeded
+        env:
+          STATIC: ${{ needs.static.result }}
+          TEST_API: ${{ needs.test-api.result }}
+          TEST_WEB: ${{ needs.test-web.result }}
+        run: |
+          echo "static=$STATIC test-api=$TEST_API test-web=$TEST_WEB"
+          for r in "$STATIC" "$TEST_API" "$TEST_WEB"; do
+            if [ "$r" != "success" ]; then
+              echo "::error::A job that checks depends on did not succeed"
+              exit 1
+            fi
+          done
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: report-*
+          path: ci-reports
+          merge-multiple: true
+      - name: Fail on skipped or todo tests, and unless every test file ran exactly once
+        run: node scripts/check-no-skipped.mjs --dir ci-reports --expect api=4,web=1,shared=1
 
   # Staff sign-in with password and TOTP through the real web app and API (task 0.3, phase 0 criterion).
   e2e:

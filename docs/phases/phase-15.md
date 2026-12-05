@@ -10,6 +10,7 @@
 | 15.2a | Imágenes de las carreras: datos, subida y API (race media data model, upload pipeline and API). | #124 | Alto | Hecha (PR #124) |
 | 15.2b | Imágenes y vídeos de las carreras en el panel (race media admin UI). Usar una imagen publica sus archivos y sube su versión: el panel toma `imageVersion` / `posterImageVersion` de la respuesta. | #126 | Medio | Hecha (PR #126) |
 | 15.2c | Imágenes y vídeos en la web pública, con fachada de vídeo (public display and video facade). | #125 | Alto | Hecha (PR #125) |
+| 15.3 | Trabajo `checks` de CI más rápido sin quitar cobertura: separado en `static`, `test-api` (4 fragmentos de Vitest, cada uno con su PostgreSQL) y `test-web`, y un trabajo final `checks` que solo pasa si todos pasan. | #127 | Medio | Hecha (PR #127) |
 
 **Modelo:** 15.1 es de riesgo medio: Sonnet con esfuerzo medio, plan en `docs/plans/15.1-featured-races.md`, verificador antes de fusionar. 15.2 se divide en 15.2a (alto, Opus), 15.2b (medio, Sonnet) y 15.2c (alto, Opus), con un único plan revisado: `docs/plans/15.2-race-media.md`. 15.2b y 15.2c dependen de 15.2a y pueden ir en paralelo.
 
@@ -44,6 +45,11 @@
   3. Punto focal con puntero y teclado; vistas previas como tarjeta, cabecera y tarjeta social (por la ruta de vista previa).
   4. (Contrato de 15.2a: imagen principal, añadir a la galería y póster devuelven `imageVersion` o `posterImageVersion`, la versión nueva de la imagen tras publicarla; el panel la usa en el siguiente cambio sin recargar.) Reordenar la galería con botones y avisos hablados; formulario de vídeo; borrar con el mensaje de uso; retirada con motivo; llama a la ruta de revalidación tras cada cambio.
   5. Auditoría axe limpia y e2e solo con teclado de 1 a 4; todo el texto en `en-AU.json`.
+- **15.3 (riesgo medio; Sonnet; sin dependencias nuevas; toca `.github/workflows/ci.yml`, que es una guarda).** Plan: `docs/plans/15.3-ci-speed.md`.
+  1. `checks` tarda 10 minutos o menos en una ejecución verde, sin subir `timeout-minutes` y sin quitar pruebas: mismo número de pruebas que antes (6174 en la última ejecución sin dividir).
+  2. El trabajo llamado exactamente `checks` falla si cualquier trabajo del que depende falla, se salta o se cancela (`if: always()` y comprobación explícita), y falla si falta un fragmento, si un archivo de pruebas no se ejecutó o se ejecutó dos veces, o si hay pruebas saltadas, pendientes o fallidas (`scripts/check-no-skipped.mjs --dir`, con `scripts/check-no-skipped.test.mjs`).
+  3. `e2e` y `compose-smoke` no cambian; `ubuntu-24.04` y `postgres:16` se mantienen.
+  4. `docs/done/15.3.md` da el número nuevo de check-runs en verde para la guarda de fusión.
 - **15.2c (riesgo alto; Opus).** Web pública, sección 6 y 5 del plan.
   1. Imagen principal en resultados, lista, tarjetas destacadas de la portada y cabecera de la carrera; marcador de posición si no hay; ancho y alto puestos.
   2. OG/Twitter, `image` de JSON-LD e imágenes del sitemap usan `og`/`hero` con direcciones absolutas (`siteUrl()`); la imagen dibujada queda de reserva.
