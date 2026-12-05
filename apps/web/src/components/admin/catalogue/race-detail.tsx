@@ -10,6 +10,7 @@ import { useStepUp } from '../step-up';
 import { ActionButton, type BodySubmit, EntityForm, Section, catalogueError, formatDay, outcome, useLoad } from './kit';
 import { raceBody, raceFields } from './races-panel';
 import { FeaturedToggle, purgeHome } from './featured-races-panel';
+import { RaceMediaSection } from './race-media/race-media';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
 
 interface Distance {
@@ -184,6 +185,8 @@ export function RaceDetail({ id }: { id: string }) {
           );
         })}
       </Section>
+
+      <RaceMediaSection raceId={id} raceName={enAU(race.name)} onRaceChanged={() => void reload()} />
 
       <Section id="race-editions" title={t('admin.catalogue.races.editionsTitle')}>
         {race.editions.length === 0 ? (

@@ -315,3 +315,6 @@ export const orderBody = (items: readonly { id: string; version: number }[]): { 
 export function usesKeys(uses: readonly string[]): string[] {
   return uses.filter((u): u is ImageUse => u === 'main_image' || u === 'gallery_image' || u === 'video_poster');
 }
+
+/** Images that may be a video poster (approved: ready, with alt text or decorative, rights confirmed). */
+export const approvedImages = (images: readonly ImageView[]): ImageView[] => images.filter((i) => i.approved);
