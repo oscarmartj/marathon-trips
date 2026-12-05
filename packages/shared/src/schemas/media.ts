@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { localisedTextSchema, optionalLocalisedTextSchema, versionSchema } from './catalogue';
+import { isSiteLocale } from '../locales';
 
 // Task 15.2a (plan docs/plans/15.2-race-media.md): race images and videos. Request bodies for the panel, and the shapes the
 // public API returns for 15.2c.
@@ -12,6 +13,15 @@ export const MAX_GALLERY_ITEMS = 24;
 export const IMAGE_LICENCES = ['own', 'permission', 'creative_commons', 'other'] as const;
 export const VIDEO_PROVIDERS = ['youtube', 'vimeo'] as const;
 export type VideoProviderName = (typeof VIDEO_PROVIDERS)[number];
+
+/**
+ * Task 15.2c (15.2a review): captions and video titles take only the site's languages (SITE_LOCALES). The claim check
+ * knows English and Spanish words only, so text in another language could slip a claim past it.
+ */
+const siteLocalesOnly = (v: Record<string, string>) => Object.keys(v).every(isSiteLocale);
+const SITE_LOCALES_ONLY = { message: 'Only the site languages are accepted' };
+const mediaText = (max: number) => localisedTextSchema(max).refine(siteLocalesOnly, SITE_LOCALES_ONLY);
+const optionalMediaText = (max: number) => optionalLocalisedTextSchema(max).refine(siteLocalesOnly, SITE_LOCALES_ONLY);
 
 const isControl = (c: string) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f;
 const noControl = (max: number) => z.string().max(max).refine((s) => ![...s].some(isControl), { message: 'No control characters' });
@@ -40,21 +50,21 @@ export const setMainImageSchema = z.union([
   z.strictObject({ imageId: z.null(), version: versionSchema }),
 ]);
 
-export const addGalleryImageSchema = z.strictObject({ imageId: z.uuid(), imageVersion: versionSchema, caption: optionalLocalisedTextSchema(300).optional() });
+export const addGalleryImageSchema = z.strictObject({ imageId: z.uuid(), imageVersion: versionSchema, caption: optionalMediaText(300).optional() });
 
 export const addGalleryVideoSchema = z.strictObject({
   url: z.string().trim().min(1).max(500),
-  title: localisedTextSchema(200),
+  title: mediaText(200),
   hasCaptions: z.boolean().default(false),
   transcriptUrl: httpsUrl.nullable().optional(),
   posterImageId: z.uuid().nullable().optional(),
-  caption: optionalLocalisedTextSchema(300).optional(),
+  caption: optionalMediaText(300).optional(),
 });
 
 export const updateGalleryItemSchema = z.strictObject({
   version: versionSchema,
-  caption: optionalLocalisedTextSchema(300).optional(),
-  title: localisedTextSchema(200).optional(),
+  caption: optionalMediaText(300).optional(),
+  title: mediaText(200).optional(),
   hasCaptions: z.boolean().optional(),
   transcriptUrl: httpsUrl.nullable().optional(),
   posterImageId: z.uuid().nullable().optional(),
