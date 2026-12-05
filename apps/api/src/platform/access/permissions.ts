@@ -12,7 +12,8 @@ export interface PermissionDef {
    * Critical (decision of 2026-12-06, task fix-owner-step-up): even an owner needs a TOTP check in the last 5 minutes.
    * Without it, an owner whose session passed a TOTP check at sign-in satisfies step-up for the life of the session.
    * Only with requiresStepUp. Kept to a short list: staff accounts, roles and API keys; payment gateway accounts and
-   * their credentials; erasing a customer's personal data.
+   * their credentials; where money goes (bank transfer and PayID payee details, the destination of a manual refund);
+   * erasing a customer's personal data. The exact list is pinned by critical_permissions_are_exactly_the_declared_list.
    */
   alwaysFreshStepUp?: boolean;
   /**

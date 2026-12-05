@@ -13,6 +13,7 @@ const STALE = new Date(NOW.getTime() - 60 * 60_000); // signed in an hour ago
 const FRESH = new Date(NOW.getTime() - 60_000);
 const EDGE = new Date(NOW.getTime() - STEP_UP_WINDOW_MS);
 const JUST_OUT = new Date(NOW.getTime() - STEP_UP_WINDOW_MS - 1);
+const FUTURE = new Date(NOW.getTime() + 10 * 60_000); // a clock that ran ahead when the check was stored
 
 const NORMAL = 'test.thing.publish';
 const CRITICAL = 'test.thing.erase';
@@ -77,6 +78,12 @@ describe('stepUpSatisfiedBy (pure rule)', () => {
     ['owner, recovery-code sign-in, TOTP step-up 6 minutes ago', normal, session(STALE, null), true, null],
     ['owner, recovery-code sign-in, TOTP step-up just now (a fresh code, nothing more)', normal, session(FRESH, null), true, 'fresh_code'],
     ['owner, TOTP sign-in, later step-up also stale', normal, session(JUST_OUT, STALE), true, 'session_mfa'],
+    // Clock skew: a check stamped in the future is read as a fresh code (the comparison is unchanged from before this task),
+    // so it is never an exemption of its own: always 'fresh_code' (audited unmarked), never 'session_mfa', whoever the user is.
+    ['future check, owner + not critical', normal, session(FUTURE), true, 'fresh_code'],
+    ['future check, owner + critical', critical, session(FUTURE), true, 'fresh_code'],
+    ['future check, non-owner', normal, session(FUTURE), false, 'fresh_code'],
+    ['future check, owner after a recovery-code sign-in', normal, session(FUTURE, null), true, 'fresh_code'],
     ['API key, even marked as owner', normal, apiKey([]), true, null],
   ] as const)('%s', (_name, def, auth, isOwner, expected) => {
     expect(stepUpSatisfiedBy(def, auth, isOwner, NOW)).toBe(expected);

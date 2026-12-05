@@ -246,6 +246,26 @@ describe('permissions (plan 4.3)', () => {
     await expect(t.prisma.session.updateMany({ where, data: { signInTotpAt: null } })).rejects.toThrow(/signInTotpAt cannot be changed/);
   });
 
+  it('signInTotpAt cannot be set later on a session that was created without it (null to a value), by the trigger', async () => {
+    const s = await createStaff(t, { owner: true });
+    await signInStaffWithRecoveryCode(t, s);
+    const where = { userId: s.id, revokedAt: null };
+    expect((await t.prisma.session.findFirstOrThrow({ where, select: { signInTotpAt: true } })).signInTotpAt).toBeNull();
+    // Without this, a recovery-code session could be upgraded to the owner exemption after the fact.
+    await expect(t.prisma.session.updateMany({ where, data: { signInTotpAt: new Date() } })).rejects.toThrow(/signInTotpAt cannot be changed/);
+    expect((await t.prisma.session.findFirstOrThrow({ where, select: { signInTotpAt: true } })).signInTotpAt).toBeNull();
+    // Other columns of the same row still change as usual (the trigger guards one column).
+    await expect(stepUpOld(s.id)).resolves.toMatchObject({ count: 1 });
+  });
+
+  it('a customer session cannot carry signInTotpAt (CHECK sessions_sign_in_totp_staff_check)', async () => {
+    const c = await signInCustomer(t);
+    const data = { userId: c.userId, kind: 'customer' as const, tokenHash: tokenHash(newToken()), lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 3600_000), idleExpiresAt: new Date(Date.now() + 3600_000) };
+    await expect(t.prisma.session.create({ data: { ...data, signInTotpAt: new Date() } })).rejects.toThrow(/sessions_sign_in_totp_staff_check/);
+    // The same row without it is fine, so the CHECK is what refused it.
+    await expect(t.prisma.session.create({ data })).resolves.toMatchObject({ kind: 'customer', signInTotpAt: null });
+  });
+
   it('a session from before signInTotpAt existed (null) gets no exemption', async () => {
     const s = await createStaff(t, { owner: true });
     await t.prisma.setting.deleteMany({ where: { key: 'test.money' } });

@@ -178,6 +178,36 @@ describe('routes and permissions', () => {
     expect((await t.http().get('/admin/automations')).status).toBe(401);
   });
 
+  it('an owner with a stale step-up but a TOTP sign-in creates, updates and enables a rule; each is audited with _context.stepUp: session_mfa where the check was relied on', async () => {
+    const o = await createStaff(t, { owner: true });
+    const cookie = await signInStaff(t, o);
+    const as = {
+      post: (path: string, body: object) => t.http().post(path).set(STATE_HEADERS).set('Cookie', cookie).send(body),
+      patch: (path: string, body: object) => t.http().patch(path).set(STATE_HEADERS).set('Cookie', cookie).send(body),
+    };
+    const stepUpOf = async (action: string, entityId: string) => {
+      const log = await t.prisma.auditLog.findFirstOrThrow({ where: { actorId: o.id, action, entityId }, orderBy: { occurredAt: 'desc' } });
+      return (log.changes as { _context?: { stepUp?: string } })._context?.stepUp;
+    };
+    await t.prisma.session.updateMany({ where: { userId: o.id, revokedAt: null }, data: { mfaVerifiedAt: new Date(Date.now() - 10 * 60_000) } });
+    // Create: a webhook action needs integrations.webhook.manage, a step-up permission checked inside the service.
+    const hookRule = await as.post('/admin/automations', ruleBody({ actions: [{ type: 'call_webhook', subscriptionId: hookId }] }));
+    expect(hookRule.status, JSON.stringify(hookRule.body)).toBe(201);
+    expect(await stepUpOf('automations.rule.created', hookRule.body.id)).toBe('session_mfa');
+    // A rule whose actions need no step-up permission relies on no check: unmarked.
+    const plain = await as.post('/admin/automations', ruleBody());
+    expect(plain.status, JSON.stringify(plain.body)).toBe(201);
+    expect(await stepUpOf('automations.rule.created', plain.body.id)).toBeUndefined();
+    // Enable (the route's own step-up permission).
+    const on = await as.post(`/admin/automations/${hookRule.body.id}/enable`, { version: hookRule.body.version, testMode: true });
+    expect(on.status, JSON.stringify(on.body)).toBe(200);
+    expect(await stepUpOf('automations.rule.enabled', hookRule.body.id)).toBe('session_mfa');
+    // Update of a rule that is on needs the enable permission again.
+    const updated = await as.patch(`/admin/automations/${hookRule.body.id}`, { ...ruleBody({ name: 'Renamed by the owner', actions: [{ type: 'call_webhook', subscriptionId: hookId }] }), version: on.body.version });
+    expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+    expect(await stepUpOf('automations.rule.updated', hookRule.body.id)).toBe('session_mfa');
+  });
+
   it('no automation permission can be an API key scope', () => {
     const reg = t.app.get(PermissionRegistry);
     for (const k of Object.values(P)) expect(reg.get(k)?.apiKeyScopable).toBe(false);

@@ -4,7 +4,7 @@ import { PERMISSIONS, PermissionRegistry } from '../../src/platform/access/permi
 import pg from 'pg';
 import { parseCsv } from '../../src/platform/common/csv';
 import { SUPPLIERS_PERMISSIONS } from '../../src/modules/suppliers';
-import { TestApp, makeApp } from '../support/auth';
+import { STATE_HEADERS, TestApp, createStaff, makeApp, signInStaff } from '../support/auth';
 import { Client, ALL_CATALOGUE_PERMISSIONS, anonymous, buildWorld, closeCatalogue, packageBody, raceBody, slug, staffClient } from '../support/catalogue';
 import { setSuppliersFlag, supplierBody } from '../support/suppliers';
 
@@ -173,6 +173,39 @@ describe('making a field visible to customers', () => {
     ok(await manager.post('/admin/custom-fields', { entityType: 'Race', key: key('newvis'), label: text('New'), type: 'text', visibleToCustomer: true }), 'create visible');
     const again = ok(await fresh.patch(`/admin/custom-fields/${hidden.id}`, { visibleToCustomer: true, version: 2 }), 'publish again');
     ok(await manager.patch(`/admin/custom-fields/${hidden.id}`, { visibleToCustomer: true, required: false, version: again.body.version }), 'already visible, no check');
+  });
+
+  it('an owner with a stale step-up but a TOTP sign-in publishes and restores a field; both are audited with _context.stepUp: session_mfa, and a plain edit is not marked', async () => {
+    const owner = await createStaff(t, { owner: true });
+    const cookie = await signInStaff(t, owner);
+    const as = {
+      post: (path: string, body: object) => t.http().post(path).set(STATE_HEADERS).set('Cookie', cookie).send(body),
+      patch: (path: string, body: object) => t.http().patch(path).set(STATE_HEADERS).set('Cookie', cookie).send(body),
+    };
+    await staleStepUp(owner.id);
+    const stepUpOf = async (action: string, entityId: string) => {
+      const log = await t.prisma.auditLog.findFirstOrThrow({ where: { actorId: owner.id, action, entityId }, orderBy: { occurredAt: 'desc' } });
+      return (log.changes as { _context?: { stepUp?: string } })._context?.stepUp;
+    };
+    const hidden = ok(await as.post('/admin/custom-fields', { entityType: 'Race', key: key('ownpub'), label: text('Owner publish'), type: 'text' }), 'create').body as { id: string; version: number };
+    // Publish (hidden to visible): the owner's sign-in check stands in for a fresh code.
+    const published = ok(await as.patch(`/admin/custom-fields/${hidden.id}`, { visibleToCustomer: true, version: hidden.version }), 'publish by an owner with a stale check').body;
+    expect(published.visibleToCustomer).toBe(true);
+    expect(await stepUpOf('common.custom_field.updated', hidden.id)).toBe('session_mfa');
+    // Restore of an archived visible field is the other publish route.
+    const archived = ok(await as.post(`/admin/custom-fields/${hidden.id}/archive`, { version: published.version }), 'archive').body;
+    expect(await stepUpOf('common.custom_field.archived', hidden.id)).toBeUndefined();
+    ok(await as.post(`/admin/custom-fields/${hidden.id}/restore`, { version: archived.version }), 'restore by an owner with a stale check');
+    expect(await stepUpOf('common.custom_field.restored', hidden.id)).toBe('session_mfa');
+    // Editing a field that is already visible needs no step-up: nothing was relied on, so nothing is marked.
+    const edited = ok(await as.patch(`/admin/custom-fields/${hidden.id}`, { required: false, version: archived.version + 1 }), 'plain edit').body;
+    expect(edited.visibleToCustomer).toBe(true);
+    expect(await stepUpOf('common.custom_field.updated', hidden.id)).toBeUndefined();
+    // The same owner after a fresh code: publishing is audited unmarked (the code was used, as before).
+    const other = ok(await as.post('/admin/custom-fields', { entityType: 'Race', key: key('ownpub2'), label: text('Owner publish 2'), type: 'text' }), 'create 2').body as { id: string; version: number };
+    await t.prisma.session.updateMany({ where: { userId: owner.id, revokedAt: null }, data: { mfaVerifiedAt: new Date() } });
+    ok(await as.patch(`/admin/custom-fields/${other.id}`, { visibleToCustomer: true, version: other.version }), 'publish with a fresh code');
+    expect(await stepUpOf('common.custom_field.updated', other.id)).toBeUndefined();
   });
 
   it('bringing back an archived field that is visible needs the same permission', async () => {
