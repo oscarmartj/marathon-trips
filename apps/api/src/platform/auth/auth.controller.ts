@@ -88,10 +88,14 @@ export class AuthController {
     const auth = req.auth!;
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: auth.userId }, select: { id: true, email: true } });
     const eff = await this.access.effective(this.prisma, auth.userId);
+    const now = new Date();
+    // stepUpValidUntil: end of the fresh-code window. stepUpBySession and freshCodeRequired: what the API would ask for
+    // right now (an owner's sign-in check stands in for step-up except on critical permissions; fix-owner-step-up).
     const until = auth.mfaVerifiedAt ? new Date(auth.mfaVerifiedAt.getTime() + STEP_UP_WINDOW_MS) : null;
     return {
       userId: user.id, email: user.email, isOwner: eff.isOwner, permissions: [...eff.keys].sort(),
-      stepUpValidUntil: until && until > new Date() ? until.toISOString() : null,
+      stepUpValidUntil: until && until > now ? until.toISOString() : null,
+      ...this.access.stepUpView(auth, eff, now),
     };
   }
 

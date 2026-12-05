@@ -1,15 +1,55 @@
 import { Inject, Injectable, OnApplicationBootstrap } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
+import { AppError } from '../errors/safe-error';
 import { conflict, forbidden, notFound } from '../http/api-error';
+import type { AuditActor } from '../audit/audit.service';
 import type { AuthContext } from './auth-context';
-import { PermissionRegistry } from './permissions';
+import { PermissionRegistry, type PermissionDef } from './permissions';
 
 type Db = Prisma.TransactionClient | PrismaService;
 
 export const OWNER_ROLE = 'owner';
 /** A TOTP check this recent is required for permissions marked requiresStepUp (plan 4.2). */
 export const STEP_UP_WINDOW_MS = 5 * 60_000;
+
+/**
+ * How a step-up permission was satisfied for this request: a TOTP check in the last 5 minutes (`fresh_code`), or, for an
+ * owner on a permission that is not critical, the TOTP check this session passed (`session_mfa`, task fix-owner-step-up).
+ */
+export type StepUpVia = 'fresh_code' | 'session_mfa';
+
+/**
+ * The step-up rule (decision of 2026-12-06). `null` means refuse with step_up_required. `isOwner` must come from the
+ * user's current roles, read for this request, so losing the owner role ends the exemption at once. An API key never
+ * satisfies step-up (it has no TOTP check, and assertPermission refuses it before this).
+ *
+ * A fresh code is the session's last TOTP check (`mfaVerifiedAt`, moved by sign-in and by step-up) in the last 5 minutes.
+ * The owner's exemption rests only on how the session SIGNED IN (`signInTotpAt`, which a step-up never sets): a session
+ * that signed in with a recovery code, or that predates the column, never gets it, however many step-ups follow.
+ */
+export function stepUpSatisfiedBy(
+  def: Pick<PermissionDef, 'requiresStepUp' | 'alwaysFreshStepUp'>,
+  auth: Pick<AuthContext, 'via' | 'mfaVerifiedAt' | 'signInTotpAt'>,
+  isOwner: boolean,
+  now: Date,
+): StepUpVia | 'not_required' | null {
+  if (!def.requiresStepUp) return 'not_required';
+  if (auth.via !== 'session') return null;
+  if (auth.mfaVerifiedAt && now.getTime() - auth.mfaVerifiedAt.getTime() <= STEP_UP_WINDOW_MS) return 'fresh_code';
+  if (sessionStandsInForStepUp(auth, isOwner) && !def.alwaysFreshStepUp) return 'session_mfa';
+  return null;
+}
+
+/** Whether the owner exemption applies to this session at all: an owner whose session signed in with a TOTP code. */
+function sessionStandsInForStepUp(auth: Pick<AuthContext, 'via' | 'signInTotpAt'>, isOwner: boolean): boolean {
+  return auth.via === 'session' && auth.signInTotpAt !== null && isOwner;
+}
+
+/** The audit actor for an action authorised this way: marked when the owner's sign-in check stood in for a fresh code. */
+export function withStepUp<A extends AuditActor>(actor: A, via: StepUpVia | undefined): A {
+  return via === 'session_mfa' ? { ...actor, stepUp: 'session_mfa' } : actor;
+}
 
 export interface Effective {
   isOwner: boolean;
@@ -103,11 +143,31 @@ export class AccessService implements OnApplicationBootstrap {
   }
 
   /**
-   * The check AccessGuard runs for @RequirePermission, also used by services for a second, finer permission (M12):
-   * staff only, the permission held, and a recent TOTP check when the permission requires step-up. An API key also
-   * needs the permission in its scopes and API-key scopable, and never passes a step-up permission.
+   * A second, finer permission checked inside a service (M12): staff only, the permission held. An API key also needs
+   * the permission in its scopes and API-key scopable. Only for permissions without step-up: a step-up permission is
+   * checked with `authorise`, which also gives the audit actor to record the action with (a programming error here).
    */
   async assertPermission(db: Db, auth: AuthContext | undefined, key: string, now: Date = new Date()): Promise<Effective> {
+    if (this.registry.get(key)?.requiresStepUp) throw new AppError('step_up_check_needs_actor', `Check ${key} with AccessService.authorise`);
+    return (await this.checkPermission(db, auth, key, now)).eff;
+  }
+
+  /**
+   * The check for a permission inside a service (M12), with or without step-up, returning the audit actor to record the
+   * action with: `actor` marked `stepUp: session_mfa` when the owner's sign-in TOTP check stood in for a fresh code, as
+   * AccessGuard does for the route's own permission. A mark already on `actor` (from the route) is kept.
+   */
+  async authorise<A extends AuditActor>(db: Db, auth: AuthContext | undefined, key: string, actor: A, now: Date = new Date()): Promise<{ eff: Effective; actor: A }> {
+    const { eff, stepUp } = await this.checkPermission(db, auth, key, now);
+    return { eff, actor: withStepUp(actor, stepUp) };
+  }
+
+  /**
+   * assertPermission, also saying how step-up was satisfied (`undefined` when the permission needs none), for the audit
+   * log. An owner satisfies step-up with the session's sign-in TOTP check except on critical permissions
+   * (alwaysFreshStepUp), which need a check in the last 5 minutes like everyone else's.
+   */
+  async checkPermission(db: Db, auth: AuthContext | undefined, key: string, now: Date = new Date()): Promise<{ eff: Effective; stepUp: StepUpVia | undefined }> {
     const def = this.registry.get(key);
     if (!def) throw forbidden('permission_not_declared', 'This action is not available');
     if (!auth || auth.kind !== 'staff') throw forbidden();
@@ -117,10 +177,23 @@ export class AccessService implements OnApplicationBootstrap {
     }
     const eff = await this.effectiveFor(db, auth);
     if (!eff.keys.has(key)) throw forbidden();
-    if (def.requiresStepUp && !(auth.mfaVerifiedAt && now.getTime() - auth.mfaVerifiedAt.getTime() <= STEP_UP_WINDOW_MS)) {
-      throw forbidden('step_up_required', 'Confirm with your authenticator code to continue');
-    }
-    return eff;
+    const via = stepUpSatisfiedBy(def, auth, eff.isOwner, now);
+    if (via === null) throw forbidden('step_up_required', 'Confirm with your authenticator code to continue');
+    return { eff, stepUp: via === 'not_required' ? undefined : via };
+  }
+
+  /**
+   * For the panel (GET /auth/staff/session): whether this session's sign-in TOTP check stands in for step-up (an owner
+   * with one), and which of the permissions held would ask for an authenticator code right now. Display only: every
+   * request is checked by assertPermission.
+   */
+  stepUpView(auth: AuthContext, eff: Effective, now: Date = new Date()): { stepUpBySession: boolean; freshCodeRequired: string[] } {
+    const stepUpBySession = sessionStandsInForStepUp(auth, eff.isOwner);
+    const freshCodeRequired = [...eff.keys].filter((k) => {
+      const def = this.registry.get(k);
+      return !!def && stepUpSatisfiedBy(def, auth, eff.isOwner, now) === null;
+    });
+    return { stepUpBySession, freshCodeRequired: freshCodeRequired.sort() };
   }
 
   /**

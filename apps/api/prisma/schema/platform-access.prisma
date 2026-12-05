@@ -119,6 +119,10 @@ model Session {
   lastSeenAt     DateTime  @default(now()) @db.Timestamptz(3)
   /// @nopii staff: last TOTP check (sign-in or step-up); customers: last TOTP or recovery code step-up (task 10.3)
   mfaVerifiedAt  DateTime? @db.Timestamptz(3)
+  /// @nopii staff only (CHECK): the TOTP check this session signed in with; null after a recovery-code sign-in and for
+  /// sessions created before task fix-owner-step-up. Set once by sign-in, never by step-up (trigger); an owner's step-up
+  /// exemption rests on it
+  signInTotpAt   DateTime? @db.Timestamptz(3)
   /// @nopii customers only (CHECK): last emailed step-up code accepted in this session (task 10.3)
   emailStepUpAt  DateTime? @db.Timestamptz(3)
   /// @nopii consecutive failed step-up codes; the fifth revokes the session

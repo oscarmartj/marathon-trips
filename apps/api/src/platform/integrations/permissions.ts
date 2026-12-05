@@ -11,7 +11,7 @@ export const INTEGRATIONS_PERMISSIONS = {
 
 export const INTEGRATIONS_PERMISSION_DEFS: readonly PermissionDef[] = [
   { key: INTEGRATIONS_PERMISSIONS.apiKeyRead, module: 'integrations', description: 'See API keys: name, prefix, scopes, owner, expiry and last use (never the secret)' },
-  { key: INTEGRATIONS_PERMISSIONS.apiKeyManage, module: 'integrations', description: 'Create and revoke API keys', requiresStepUp: true },
+  { key: INTEGRATIONS_PERMISSIONS.apiKeyManage, module: 'integrations', description: 'Create and revoke API keys', requiresStepUp: true, alwaysFreshStepUp: true },
   { key: INTEGRATIONS_PERMISSIONS.webhookRead, module: 'integrations', description: 'See outgoing webhooks and their deliveries (never the secret or the full address)' },
   { key: INTEGRATIONS_PERMISSIONS.webhookManage, module: 'integrations', description: 'Create, change, rotate, test and delete outgoing webhooks, and retry deliveries', requiresStepUp: true },
 ];

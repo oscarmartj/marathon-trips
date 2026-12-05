@@ -93,7 +93,7 @@ export class ApiKeyAuthService {
     await this.prisma.$executeRaw`
       UPDATE api_keys SET "lastUsedAt" = ${now}::timestamptz
       WHERE id = ${row.id}::uuid AND ("lastUsedAt" IS NULL OR "lastUsedAt" < ${new Date(now.getTime() - MINUTE)}::timestamptz)`;
-    return { via: 'api_key', kind: 'staff', userId: row.ownerUserId, sessionId: null, mfaVerifiedAt: null, apiKeyId: row.id, scopes: new Set(row.scopes) };
+    return { via: 'api_key', kind: 'staff', userId: row.ownerUserId, sessionId: null, mfaVerifiedAt: null, signInTotpAt: null, apiKeyId: row.id, scopes: new Set(row.scopes) };
   }
 
   /** At most once per key and hour (in memory), so a client retrying a dead key cannot flood the audit log. */

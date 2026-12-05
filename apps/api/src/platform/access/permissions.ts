@@ -9,6 +9,13 @@ export interface PermissionDef {
   /** A TOTP check in the last 5 minutes is required to use it (plan 4.2, 4.3). */
   requiresStepUp?: boolean;
   /**
+   * Critical (decision of 2026-12-06, task fix-owner-step-up): even an owner needs a TOTP check in the last 5 minutes.
+   * Without it, an owner whose session passed a TOTP check at sign-in satisfies step-up for the life of the session.
+   * Only with requiresStepUp. Kept to a short list: staff accounts, roles and API keys; payment gateway accounts and
+   * their credentials; erasing a customer's personal data.
+   */
+  alwaysFreshStepUp?: boolean;
+  /**
    * May be a scope of an API key (task 8.4). Off unless a manifest says so; never together with requiresStepUp, and
    * never for platform, access, audit or integrations permissions.
    */
@@ -37,9 +44,9 @@ export const PERMISSIONS = {
 /** The platform's own permissions (task 0.3). Business modules declare theirs in their manifest. */
 export const PLATFORM_PERMISSIONS: readonly PermissionDef[] = [
   { key: PERMISSIONS.roleRead, module: 'access', description: 'See roles and their permissions' },
-  { key: PERMISSIONS.roleManage, module: 'access', description: 'Create roles and change their permissions', requiresStepUp: true },
+  { key: PERMISSIONS.roleManage, module: 'access', description: 'Create roles and change their permissions', requiresStepUp: true, alwaysFreshStepUp: true },
   { key: PERMISSIONS.userRead, module: 'access', description: 'See staff accounts and their roles' },
-  { key: PERMISSIONS.userManage, module: 'access', description: 'Create, disable, reset and assign roles to staff accounts', requiresStepUp: true },
+  { key: PERMISSIONS.userManage, module: 'access', description: 'Create, disable, reset and assign roles to staff accounts', requiresStepUp: true, alwaysFreshStepUp: true },
   { key: PERMISSIONS.auditRead, module: 'audit', description: 'Read the audit log (without personal values)' },
   { key: PERMISSIONS.flagRead, module: 'platform', description: 'See feature flags' },
   { key: PERMISSIONS.flagManage, module: 'platform', description: 'Switch feature flags on and off' },
@@ -65,7 +72,10 @@ export class PermissionRegistry {
       if (d.apiKeyScopable && (d.requiresStepUp || NEVER_SCOPABLE.test(d.key))) {
         throw new AppError('permission_not_scopable', `Permission ${d.key} cannot be an API key scope`);
       }
-      this.defs.set(d.key, { ...d, requiresStepUp: d.requiresStepUp ?? false, apiKeyScopable: d.apiKeyScopable ?? false });
+      if (d.alwaysFreshStepUp && !d.requiresStepUp) {
+        throw new AppError('permission_fresh_without_step_up', `Permission ${d.key} cannot be alwaysFreshStepUp without requiresStepUp`);
+      }
+      this.defs.set(d.key, { ...d, requiresStepUp: d.requiresStepUp ?? false, alwaysFreshStepUp: d.alwaysFreshStepUp ?? false, apiKeyScopable: d.apiKeyScopable ?? false });
     }
   }
 

@@ -55,7 +55,7 @@ export class AccessGuard implements CanActivate {
       if (!this.apiKeys) throw unauthorised('invalid_api_key', 'The API key is not valid');
       const keyAuth = await this.apiKeys.authenticate(req);
       req.auth = keyAuth;
-      await this.access.assertPermission(this.prisma, keyAuth, mark.key);
+      await this.access.checkPermission(this.prisma, keyAuth, mark.key);
       return true;
     }
     const kind = mark.type === 'owned' ? mark.spec.kind : 'staff';
@@ -67,7 +67,8 @@ export class AccessGuard implements CanActivate {
       if (await mark.spec.owns({ userId: auth.userId, params: req.params as Record<string, string> })) return true;
       throw notFound(); // another customer's resource looks like a missing one
     }
-    await this.access.assertPermission(this.prisma, auth, mark.key);
+    const checked = await this.access.checkPermission(this.prisma, auth, mark.key);
+    if (checked.stepUp) req.stepUp = checked.stepUp;
     return true;
   }
 }
