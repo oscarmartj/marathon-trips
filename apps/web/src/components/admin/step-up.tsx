@@ -7,7 +7,8 @@ import { Field, Status } from '../auth/field';
 
 /**
  * Runs an admin action; if the API answers step_up_required, asks for a fresh authenticator code and runs it again.
- * The API decides which actions need it (the permission manifest), not this page.
+ * The API decides which actions need it (the permission manifest, and for an owner whether the sign-in check is enough),
+ * not this page: it never asks before the API refuses.
  */
 interface Action {
   (): Promise<ApiResult>;

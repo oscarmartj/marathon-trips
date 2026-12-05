@@ -67,7 +67,8 @@ export class AccessGuard implements CanActivate {
       if (await mark.spec.owns({ userId: auth.userId, params: req.params as Record<string, string> })) return true;
       throw notFound(); // another customer's resource looks like a missing one
     }
-    await this.access.assertPermission(this.prisma, auth, mark.key);
+    const checked = await this.access.checkPermission(this.prisma, auth, mark.key);
+    if (checked.stepUp) req.stepUp = checked.stepUp;
     return true;
   }
 }

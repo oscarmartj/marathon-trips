@@ -27,7 +27,7 @@ async function signIn(page: Page, s: Staff) {
   await expect(page).toHaveURL(/\/admin$/);
 }
 
-/** Second factor ten minutes old, so the switch asks for a fresh code (the API decides; this proves the prompt). */
+/** Second factor ten minutes old (signed in a while ago): an owner is still not asked on this non-critical switch.
 const staleStepUp = (email: string) =>
   execFileSync('pnpm', ['exec', 'tsx', 'scripts/e2e-stale-step-up.ts', email], { cwd: join(__dirname, '..', '..', 'api'), env: { ...process.env, APP_ENV: process.env.APP_ENV ?? 'test' }, encoding: 'utf8' });
 
@@ -44,13 +44,14 @@ async function prepare(page: Page, reason: string) {
   staleStepUp(owner().email);
 }
 
-/** The switch itself: the button, the step-up prompt and the saved message. */
+/**
+ * The switch itself and the saved message. Task fix-owner-step-up (requirement change, 2026-12-06): content.locale.manage
+ * is not a critical permission, so an owner whose sign-in check is ten minutes old is no longer asked for a code.
+ */
 async function commit(page: Page, name: 'on' | 'off') {
   await page.getByRole('button', { name: `Switch Spanish (Spain) ${name}` }).click();
-  await expect(page.getByRole('heading', { name: "Confirm it's you" })).toBeVisible();
-  await page.getByLabel('Authenticator code').fill(code(owner().secret));
-  await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText(/^Saved\./)).toBeVisible();
+  await expect(page.getByRole('heading', { name: "Confirm it's you" })).toHaveCount(0);
   await expect(page.getByRole('row', { name: /es-ES/ })).toContainText(name === 'on' ? 'Served' : 'Not served');
 }
 

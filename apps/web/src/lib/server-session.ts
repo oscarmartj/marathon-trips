@@ -6,7 +6,12 @@ export interface StaffSession {
   email: string;
   isOwner: boolean;
   permissions: string[];
+  /** End of the fresh-code window (a TOTP check in the last 5 minutes). */
   stepUpValidUntil: string | null;
+  /** An owner whose session passed a TOTP check at sign-in: that check stands in for step-up, except on critical permissions. */
+  stepUpBySession: boolean;
+  /** The permissions held that would ask for an authenticator code right now (the API decides; the panel only shows). */
+  freshCodeRequired: string[];
 }
 
 /**

@@ -5,6 +5,8 @@ import type { AuthContext } from '../access/auth-context';
 export interface ApiRequest extends Request {
   requestId: string;
   auth?: AuthContext;
+  /** How the route's step-up permission was satisfied, set by AccessGuard; absent when the route needs none. */
+  stepUp?: 'fresh_code' | 'session_mfa';
 }
 
 const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;

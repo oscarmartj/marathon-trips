@@ -31,7 +31,7 @@ async function setSuppliers(page: Page, on: boolean) {
   }
 }
 
-/** The owner's second factor is made ten minutes old, so the next payment action asks for a fresh code. */
+/** The owner's second factor is made ten minutes old (as if signed in a while ago).
 const staleStepUp = (email: string) =>
   execFileSync('pnpm', ['exec', 'tsx', 'scripts/e2e-stale-step-up.ts', email], { cwd: join(__dirname, '..', '..', 'api'), env: { ...process.env, APP_ENV: process.env.APP_ENV ?? 'test' }, encoding: 'utf8' });
 
@@ -62,13 +62,12 @@ test('supplier_payment_record_and_void', async ({ page }) => {
   await page.getByRole('button', { name: 'Check total' }).click();
   await expect(page.getByText(/Total: DKK\s*500\.00/)).toBeVisible();
   await page.getByLabel('Reference', { exact: true }).fill(`INV-${run}`);
-  // Recording is a money fact: with a stale second factor the panel asks for a fresh code, then records.
+  // Recording is a step-up permission but not a critical one (task fix-owner-step-up, requirement change of 2026-12-06):
+  // an owner whose sign-in check is ten minutes old records without being asked for a code.
   staleStepUp(owner().email);
   await page.getByRole('button', { name: 'Record payment' }).click();
-  await expect(page.getByRole('heading', { name: "Confirm it's you" })).toBeVisible();
-  await page.getByLabel('Authenticator code').fill(code(owner().secret));
-  await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText('Payment recorded.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: "Confirm it's you" })).toHaveCount(0);
   await expect(page.getByText(new RegExp(`ref INV-${run}`))).toBeVisible();
   await expect(page.getByText('Nothing owed.')).toBeVisible();
 

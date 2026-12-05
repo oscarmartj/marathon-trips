@@ -20,7 +20,8 @@ export const privacyManifest = {
   permissions: [
     def(PRIVACY_PERMISSIONS.read, "See a customer's marketing consent, privacy requests and whether they can be erased", false),
     def(PRIVACY_PERMISSIONS.export, "Download everything held about a customer (owners only)", true),
-    def(PRIVACY_PERMISSIONS.erase, "Erase a customer's personal data (owners only; bookings and payments are kept, anonymised)", true),
+    // fix-owner-step-up: critical, a fresh authenticator code every time (owners included).
+    { ...def(PRIVACY_PERMISSIONS.erase, "Erase a customer's personal data (owners only; bookings and payments are kept, anonymised)", true), alwaysFreshStepUp: true },
   ] satisfies PermissionDef[],
   publishes: [PRIVACY_EVENTS.customerErased] as string[],
   subscribes: [] as string[],

@@ -3,13 +3,38 @@ import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { conflict, forbidden, notFound } from '../http/api-error';
 import type { AuthContext } from './auth-context';
-import { PermissionRegistry } from './permissions';
+import { PermissionRegistry, type PermissionDef } from './permissions';
 
 type Db = Prisma.TransactionClient | PrismaService;
 
 export const OWNER_ROLE = 'owner';
 /** A TOTP check this recent is required for permissions marked requiresStepUp (plan 4.2). */
 export const STEP_UP_WINDOW_MS = 5 * 60_000;
+
+/**
+ * How a step-up permission was satisfied for this request: a TOTP check in the last 5 minutes (`fresh_code`), or, for an
+ * owner on a permission that is not critical, the TOTP check this session passed (`session_mfa`, task fix-owner-step-up).
+ */
+export type StepUpVia = 'fresh_code' | 'session_mfa';
+
+/**
+ * The step-up rule (decision of 2026-12-06). `null` means refuse with step_up_required. `isOwner` must come from the
+ * user's current roles, read for this request, so losing the owner role ends the exemption at once. An API key never
+ * satisfies step-up (it has no TOTP check, and assertPermission refuses it before this). A session that signed in with a
+ * recovery code has no TOTP check (`mfaVerifiedAt` null) and gets no exemption.
+ */
+export function stepUpSatisfiedBy(
+  def: Pick<PermissionDef, 'requiresStepUp' | 'alwaysFreshStepUp'>,
+  auth: Pick<AuthContext, 'via' | 'mfaVerifiedAt'>,
+  isOwner: boolean,
+  now: Date,
+): StepUpVia | 'not_required' | null {
+  if (!def.requiresStepUp) return 'not_required';
+  if (auth.via !== 'session' || !auth.mfaVerifiedAt) return null;
+  if (now.getTime() - auth.mfaVerifiedAt.getTime() <= STEP_UP_WINDOW_MS) return 'fresh_code';
+  if (isOwner && !def.alwaysFreshStepUp) return 'session_mfa';
+  return null;
+}
 
 export interface Effective {
   isOwner: boolean;
@@ -108,6 +133,15 @@ export class AccessService implements OnApplicationBootstrap {
    * needs the permission in its scopes and API-key scopable, and never passes a step-up permission.
    */
   async assertPermission(db: Db, auth: AuthContext | undefined, key: string, now: Date = new Date()): Promise<Effective> {
+    return (await this.checkPermission(db, auth, key, now)).eff;
+  }
+
+  /**
+   * assertPermission, also saying how step-up was satisfied (`undefined` when the permission needs none), for the audit
+   * log. An owner satisfies step-up with the session's sign-in TOTP check except on critical permissions
+   * (alwaysFreshStepUp), which need a check in the last 5 minutes like everyone else's.
+   */
+  async checkPermission(db: Db, auth: AuthContext | undefined, key: string, now: Date = new Date()): Promise<{ eff: Effective; stepUp: StepUpVia | undefined }> {
     const def = this.registry.get(key);
     if (!def) throw forbidden('permission_not_declared', 'This action is not available');
     if (!auth || auth.kind !== 'staff') throw forbidden();
@@ -117,10 +151,23 @@ export class AccessService implements OnApplicationBootstrap {
     }
     const eff = await this.effectiveFor(db, auth);
     if (!eff.keys.has(key)) throw forbidden();
-    if (def.requiresStepUp && !(auth.mfaVerifiedAt && now.getTime() - auth.mfaVerifiedAt.getTime() <= STEP_UP_WINDOW_MS)) {
-      throw forbidden('step_up_required', 'Confirm with your authenticator code to continue');
-    }
-    return eff;
+    const via = stepUpSatisfiedBy(def, auth, eff.isOwner, now);
+    if (via === null) throw forbidden('step_up_required', 'Confirm with your authenticator code to continue');
+    return { eff, stepUp: via === 'not_required' ? undefined : via };
+  }
+
+  /**
+   * For the panel (GET /auth/staff/session): whether this session's sign-in TOTP check stands in for step-up (an owner
+   * with one), and which of the permissions held would ask for an authenticator code right now. Display only: every
+   * request is checked by assertPermission.
+   */
+  stepUpView(auth: AuthContext, eff: Effective, now: Date = new Date()): { stepUpBySession: boolean; freshCodeRequired: string[] } {
+    const stepUpBySession = auth.via === 'session' && !!auth.mfaVerifiedAt && eff.isOwner;
+    const freshCodeRequired = [...eff.keys].filter((k) => {
+      const def = this.registry.get(k);
+      return !!def && stepUpSatisfiedBy(def, auth, eff.isOwner, now) === null;
+    });
+    return { stepUpBySession, freshCodeRequired: freshCodeRequired.sort() };
   }
 
   /**

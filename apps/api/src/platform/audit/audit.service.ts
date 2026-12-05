@@ -12,6 +12,8 @@ export interface AuditActor {
   id: string | null;
   sessionId?: string | null;
   requestId?: string | null;
+  /** How the request's step-up was satisfied (task fix-owner-step-up); recorded as `_context.stepUp`. */
+  stepUp?: 'fresh_code' | 'session_mfa';
 }
 
 export const SYSTEM_ACTOR: AuditActor = { type: 'system', id: null };
@@ -109,13 +111,14 @@ export class AuditService {
       changes._reason = '[pii]';
       pii.push({ field: '_reason', before: null, after: input.reason });
     }
-    if (input.context) {
-      for (const [k, v] of Object.entries(input.context)) {
+    const context: AuditContext | undefined = input.actor.stepUp ? { ...input.context, stepUp: input.actor.stepUp } : input.context;
+    if (context) {
+      for (const [k, v] of Object.entries(context)) {
         if (!CONTEXT_KEY.test(k) || (typeof v === 'string' && !CODE_VALUE.test(v))) {
           throw new AppError('audit_context_not_a_code', 'Audit context holds codes only');
         }
       }
-      changes._context = input.context as Prisma.InputJsonValue;
+      changes._context = context as Prisma.InputJsonValue;
     }
 
     const log = await tx.auditLog.create({

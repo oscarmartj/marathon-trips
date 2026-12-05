@@ -113,9 +113,14 @@ test('create_version_set_rates_preview_publish_and_manage_a_promo_code', async (
   })).json();
   expect(quote.totalMinor).toBe(quote.lines.filter((l: { kind: string }) => l.kind === 'room').reduce((_a: string, l: { amountMinor: string }) => l.amountMinor, '0'));
 
-  // Publish now. The owner has just signed in, so the step-up is fresh and the API accepts it.
+  // Publish now. Task fix-owner-step-up: the owner's sign-in check is made ten minutes old first; publishing prices is not
+  // a critical permission, so the owner's sign-in check is enough and no authenticator prompt appears.
+  execFileSync('pnpm', ['exec', 'tsx', 'scripts/e2e-stale-step-up.ts', owner().email], { cwd: apiDir, env: { ...process.env, APP_ENV: process.env.APP_ENV ?? 'test' }, encoding: 'utf8' });
+  const session = await (await page.request.get('/api/auth/staff/session')).json();
+  expect([session.stepUpValidUntil, session.stepUpBySession, session.freshCodeRequired.includes('pricing.priceVersion.publish')]).toEqual([null, true, false]);
   await page.getByRole('button', { name: 'Publish prices now' }).click();
   await expect(page.getByText('Published. These prices are in force now.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: "Confirm it's you" })).toHaveCount(0);
   await expect(page.getByText(/In force now\. Its prices are frozen\./)).toBeVisible();
   const listed = await (await page.request.get(`/api/admin/pricing/packages/${packageId}/price-versions`)).json();
   expect(listed.currentId).toBe(versionId);

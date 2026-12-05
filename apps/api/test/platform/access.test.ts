@@ -10,6 +10,7 @@ import { AccessGuard } from '../../src/platform/access/access.guard';
 import { AccessService, OWNER_ROLE, computeEffective } from '../../src/platform/access/access.service';
 import { PERMISSIONS, PermissionRegistry } from '../../src/platform/access/permissions';
 import { FlagRegistry } from '../../src/platform/flags/flag-registry';
+import { SettingsService } from '../../src/platform/flags/flags.service';
 import { SessionService } from '../../src/platform/auth/session.service';
 import { APP_CONFIG, PrismaService } from '../../src/platform/database/prisma.service';
 import { configureApp } from '../../src/platform/http/configure-app';
@@ -21,6 +22,9 @@ import { allRoutes } from '../support/routes';
 let t: TestApp;
 beforeAll(async () => {
   t = await makeApp();
+  // A financial setting (its change needs platform.setting.manageFinancial, a step-up permission that is not critical).
+  const settings = t.app.get(SettingsService);
+  if (!settings.definition('test.money')) settings.define('test.money', z.string().length(3), 1, { financial: true, description: 'test financial setting' });
 });
 afterAll(async () => t.close());
 
@@ -134,12 +138,22 @@ describe('permissions (plan 4.3)', () => {
     expect((await t.http().get('/admin/flags').set('Cookie', await signInStaff(t, withIt))).status).toBe(200);
   });
 
-  it('step_up_enforced_from_permission_manifest: every route whose permission requires step-up refuses an old TOTP check', async () => {
+  // Task fix-owner-step-up (decision of 2026-12-06): this test used to sign in an owner and expect every step-up route to
+  // refuse. The requirement changed: an owner's sign-in TOTP check now satisfies step-up except on critical permissions.
+  // So the manifest is checked with a non-owner holding every step-up permission (unchanged rule for them), and the
+  // owner is checked against the critical list.
+  it('step_up_enforced_from_permission_manifest: a non-owner with an old TOTP check is refused on every step-up route; an owner only on critical ones', async () => {
     const registry = t.app.get(PermissionRegistry);
     const stepUpRoutes = allRoutes(t.app).filter((r) => r.marks[0]?.type === 'permission' && registry.get((r.marks[0] as { key: string }).key)?.requiresStepUp);
     expect(stepUpRoutes.length).toBeGreaterThanOrEqual(5);
+    const critical = (r: (typeof stepUpRoutes)[number]) => registry.get((r.marks[0] as { key: string }).key)?.alwaysFreshStepUp === true;
+    expect(stepUpRoutes.filter(critical).length).toBeGreaterThanOrEqual(5);
+    const stepUpKeys = registry.all().filter((d) => d.requiresStepUp).map((d) => d.key);
+    const holder = await createStaff(t, { permissions: stepUpKeys });
+    const holderCookie = await signInStaff(t, holder);
+    await stepUpOld(holder.id);
     const owner = await createStaff(t, { owner: true });
-    const cookie = await signInStaff(t, owner);
+    const ownerCookie = await signInStaff(t, owner);
     await stepUpOld(owner.id);
     // Task 6.2: a module whose flag is off (or not yet created in a fresh database) answers 404 before any permission
     // check, so every module is switched on here, whatever ran before this file, and put back afterwards.
@@ -148,14 +162,80 @@ describe('permissions (plan 4.3)', () => {
     for (const key of moduleFlags) await t.prisma.featureFlag.upsert({ where: { key }, create: { key, enabled: true, description: '' }, update: { enabled: true } });
     try {
       for (const r of stepUpRoutes) {
-        const path = r.path.replace(':id', owner.id).replace(':key', 'some_role');
-        const res = await t.http()[r.method.toLowerCase() as 'post'](path).set(STATE_HEADERS).set('Cookie', cookie).send({});
-        expect(res.status, `${r.method} ${r.path}`).toBe(403);
-        expect(res.body.code, `${r.method} ${r.path}`).toBe('step_up_required');
+        // A path id nobody holds: the owner's requests that get past step-up reach the handler and fail there (404 or
+        // 422), changing nothing.
+        const path = r.path.replace(':id', '00000000-0000-7000-8000-000000000000').replace(':key', 'some_role');
+        const send = (cookie: string) => t.http()[r.method.toLowerCase() as 'post'](path).set(STATE_HEADERS).set('Cookie', cookie).send({});
+        const res = await send(holderCookie);
+        expect(res.status, `non-owner ${r.method} ${r.path}`).toBe(403);
+        expect(res.body.code, `non-owner ${r.method} ${r.path}`).toBe('step_up_required');
+        const own = await send(ownerCookie);
+        if (critical(r)) expect([own.status, own.body.code], `owner ${r.method} ${r.path} (critical)`).toEqual([403, 'step_up_required']);
+        else expect(own.body.code, `owner ${r.method} ${r.path} (not critical)`).not.toBe('step_up_required');
       }
     } finally {
       for (const f of before) await t.prisma.featureFlag.update({ where: { key: f.key }, data: { enabled: f.enabled } });
     }
+  });
+
+  it('critical permissions (alwaysFreshStepUp) are exactly the declared list', () => {
+    const registry = t.app.get(PermissionRegistry);
+    expect(registry.all().filter((d) => d.alwaysFreshStepUp).map((d) => d.key).sort()).toEqual([
+      'access.role.manage',
+      'access.user.manage',
+      'integrations.apiKey.manage',
+      'payments.providerAccount.manage',
+      'payments.providerAccount.manageCredentials',
+      'privacy.customer.erase',
+    ]);
+    for (const d of registry.all()) if (d.alwaysFreshStepUp) expect(d.requiresStepUp, d.key).toBe(true);
+  });
+
+  it('owner with a stale sign-in check: a non-critical step-up permission passes; a critical one asks, and after a fresh code is audited as fresh_code', async () => {
+    const owner = await createStaff(t, { owner: true });
+    let cookie = await signInStaff(t, owner);
+    await stepUpOld(owner.id);
+    // platform.setting.manageFinancial (checked in the service, M12) is a step-up permission but not a critical one.
+    await t.prisma.setting.deleteMany({ where: { key: 'test.money' } });
+    const money = await t.http().put('/admin/settings/test.money').set(STATE_HEADERS).set('Cookie', cookie).send({ value: 'AUD', version: 0 });
+    expect(money.status).toBe(200);
+    // A role change is critical (access.role.manage): still asks, even for the owner.
+    const createRole = () => t.http().post('/admin/roles').set(STATE_HEADERS).set('Cookie', cookie).send({ key: `r${Date.now().toString(36)}`, name: 'Guides' });
+    expect((await createRole()).body.code).toBe('step_up_required');
+    const up = await t.http().post('/auth/staff/step-up').set(STATE_HEADERS).set('Cookie', cookie).send({ code: await freshCode(t, owner) });
+    expect(up.status).toBe(200);
+    cookie = `mt_staff_session=${cookieFrom(up, 'mt_staff_session')}`;
+    expect((await createRole()).status).toBe(201);
+    const log = await t.prisma.auditLog.findFirstOrThrow({ where: { actorId: owner.id, action: { startsWith: 'access.role.' } }, orderBy: { occurredAt: 'desc' } });
+    expect((log.changes as { _context?: { stepUp?: string } })._context?.stepUp).toBe('fresh_code');
+  });
+
+  it('the owner exemption needs a TOTP check in the session and the owner role now: none after a recovery-code sign-in, none once the role is gone', async () => {
+    const s = await createStaff(t, { owner: true, permissions: [PERMISSIONS.settingManage, PERMISSIONS.settingManageFinancial] });
+    const cookie = await signInStaff(t, s);
+    const put = (version: number) => t.http().put('/admin/settings/test.money').set(STATE_HEADERS).set('Cookie', cookie).send({ value: 'AUD', version });
+    await t.prisma.setting.deleteMany({ where: { key: 'test.money' } });
+    // As after a recovery-code sign-in: the session never passed a TOTP check.
+    await t.prisma.session.updateMany({ where: { userId: s.id, revokedAt: null }, data: { mfaVerifiedAt: null } });
+    expect((await put(0)).body.code).toBe('step_up_required');
+    await stepUpOld(s.id);
+    expect((await put(0)).status).toBe(200);
+    // The owner role is taken away mid-session: the same session is asked at once.
+    await t.prisma.userRole.deleteMany({ where: { userId: s.id, role: { key: OWNER_ROLE } } });
+    expect((await put(1)).body.code).toBe('step_up_required');
+    const view = await t.http().get('/auth/staff/session').set('Cookie', cookie);
+    expect(view.body).toMatchObject({ isOwner: false, stepUpBySession: false, freshCodeRequired: [PERMISSIONS.settingManageFinancial] });
+  });
+
+  it('GET /auth/staff/session tells an owner which permissions still need a fresh code', async () => {
+    const owner = await createStaff(t, { owner: true });
+    const cookie = await signInStaff(t, owner);
+    expect((await t.http().get('/auth/staff/session').set('Cookie', cookie)).body).toMatchObject({ stepUpBySession: true, freshCodeRequired: [] });
+    await stepUpOld(owner.id);
+    const stale = (await t.http().get('/auth/staff/session').set('Cookie', cookie)).body;
+    expect(stale.stepUpBySession).toBe(true);
+    expect(stale.stepUpValidUntil).toBeNull();
+    expect(stale.freshCodeRequired).toEqual(t.app.get(PermissionRegistry).all().filter((d) => d.alwaysFreshStepUp).map((d) => d.key).sort());
   });
 
   it('step_up_without_recent_totp_403, then allowed after stepping up', async () => {
