@@ -193,7 +193,7 @@ describe('using a key (C1)', () => {
     const k = await newKey(cookie, [C.raceRead]);
     const row = await t.prisma.apiKey.findUniqueOrThrow({ where: { id: k.id } });
     const eff = await t.app.get(AccessService).assertPermission(t.prisma, {
-      via: 'api_key', kind: 'staff', userId: owner.id, sessionId: null, mfaVerifiedAt: null, apiKeyId: row.id, scopes: new Set(row.scopes),
+      via: 'api_key', kind: 'staff', userId: owner.id, sessionId: null, mfaVerifiedAt: null, signInTotpAt: null, apiKeyId: row.id, scopes: new Set(row.scopes),
     }, C.raceRead);
     expect(eff.isOwner).toBe(false);
     expect([...eff.keys]).toEqual([C.raceRead]);

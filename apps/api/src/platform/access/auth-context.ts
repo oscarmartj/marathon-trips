@@ -8,6 +8,11 @@ export interface SessionAuth {
   sessionId: string;
   /** Last TOTP check in this session (sign-in or step-up); staff only. */
   mfaVerifiedAt: Date | null;
+  /**
+   * The TOTP check this session signed in with; staff only. Null after a recovery-code sign-in and for sessions from
+   * before it was recorded. A step-up never sets it, so it says how the session began (fix-owner-step-up).
+   */
+  signInTotpAt: Date | null;
 }
 
 /**
@@ -20,6 +25,7 @@ export interface ApiKeyAuth {
   userId: string;
   sessionId: null;
   mfaVerifiedAt: null;
+  signInTotpAt: null;
   apiKeyId: string;
   scopes: ReadonlySet<string>;
 }

@@ -33,7 +33,7 @@ export class SessionService {
   }
 
   /** A new random token on every sign-in (no fixation); only its hash is stored. */
-  async create(tx: Prisma.TransactionClient, input: { userId: string; kind: UserKind; mfaVerifiedAt: Date | null; meta: RequestMeta; now?: Date }) {
+  async create(tx: Prisma.TransactionClient, input: { userId: string; kind: UserKind; mfaVerifiedAt: Date | null; signInTotpAt?: Date | null; meta: RequestMeta; now?: Date }) {
     const now = input.now ?? new Date();
     const life = SESSION_LIFETIME[input.kind];
     const token = newToken();
@@ -42,6 +42,7 @@ export class SessionService {
       data: {
         userId: input.userId, kind: input.kind, tokenHash: tokenHash(token), createdAt: now, lastSeenAt: now, expiresAt,
         idleExpiresAt: new Date(Math.min(now.getTime() + life.idleMs, expiresAt.getTime())), mfaVerifiedAt: input.mfaVerifiedAt,
+        signInTotpAt: input.kind === 'staff' ? (input.signInTotpAt ?? null) : null,
         userAgent: input.meta.userAgent, ipPrefix: input.meta.ipPrefix,
       },
       select: { id: true },
@@ -54,7 +55,7 @@ export class SessionService {
     if (!looksLikeToken(token)) return null;
     const s = await this.prisma.session.findUnique({
       where: { tokenHash: tokenHash(token) },
-      select: { id: true, userId: true, kind: true, expiresAt: true, idleExpiresAt: true, lastSeenAt: true, revokedAt: true, mfaVerifiedAt: true, user: { select: { kind: true, status: true } } },
+      select: { id: true, userId: true, kind: true, expiresAt: true, idleExpiresAt: true, lastSeenAt: true, revokedAt: true, mfaVerifiedAt: true, signInTotpAt: true, user: { select: { kind: true, status: true } } },
     });
     if (!s || s.kind !== kind || s.user.kind !== kind || s.revokedAt || s.user.status !== 'active') return null;
     if (s.expiresAt <= now || s.idleExpiresAt <= now) return null;
@@ -62,7 +63,7 @@ export class SessionService {
       const idle = new Date(Math.min(now.getTime() + SESSION_LIFETIME[kind].idleMs, s.expiresAt.getTime()));
       await this.prisma.session.updateMany({ where: { id: s.id, revokedAt: null }, data: { lastSeenAt: now, idleExpiresAt: idle } });
     }
-    return { via: 'session', kind, userId: s.userId, sessionId: s.id, mfaVerifiedAt: s.mfaVerifiedAt };
+    return { via: 'session', kind, userId: s.userId, sessionId: s.id, mfaVerifiedAt: s.mfaVerifiedAt, signInTotpAt: s.signInTotpAt };
   }
 
   /**

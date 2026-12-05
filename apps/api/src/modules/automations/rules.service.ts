@@ -72,7 +72,11 @@ export class AutomationRulesService {
    * may be used, one customer email at most, no webhook twice, and that the caller holds every permission the actions
    * need (with a recent TOTP check where a permission asks for one).
    */
-  async validate(tx: Tx, caller: Caller, def: AutomationRuleDefinition, enabling: boolean): Promise<void> {
+  /**
+   * Returns the audit actor to record the change with: the caller's, marked session_mfa when an owner's sign-in check
+   * stood in for a fresh code on a step-up permission the rule needs (fix-owner-step-up).
+   */
+  async validate(tx: Tx, caller: Caller, def: AutomationRuleDefinition, enabling: boolean): Promise<Caller['actor']> {
     checkConditions(def.triggerType === 'event' ? def.eventType ?? null : null, def.conditions);
     const refs = referencedIds(def.eventType ?? null, def.conditions);
     for (const ref of ['package', 'edition', 'race'] as const) {
@@ -94,14 +98,16 @@ export class AutomationRulesService {
       if (!d.allowedOn.includes(scope)) throw unprocessable('automation_action_not_allowed', 'One of the actions cannot be used with this trigger');
       await d.validate(a as never, { tx, scope, enabling });
     }
+    let actor = caller.actor;
     for (const key of this.permissionsFor(def, audiences)) {
       try {
-        await this.access.assertPermission(tx, caller.auth, key);
+        actor = (await this.access.authorise(tx, caller.auth, key, actor)).actor;
       } catch (e) {
         if (e instanceof ApiError && e.code === 'forbidden') throw forbidden('automation_cannot_exceed_author_permissions', 'This automation would do something you are not allowed to do');
         throw e;
       }
     }
+    return actor;
   }
 
   private emailsCustomers(def: AutomationRuleDefinition, audiences: Audiences): boolean {
@@ -121,14 +127,14 @@ export class AutomationRulesService {
 
   async create(caller: Caller, def: AutomationRuleDefinition) {
     return this.prisma.$transaction(async (tx) => {
-      await this.validate(tx, caller, def, false);
+      const actor = await this.validate(tx, caller, def, false);
       const rule = await tx.automationRule.create({
         data: {
           name: def.name, triggerType: def.triggerType, eventType: def.eventType ?? null, schedule: (def.schedule ?? undefined) as Prisma.InputJsonValue | undefined,
           conditions: def.conditions as Prisma.InputJsonValue, actions: def.actions as Prisma.InputJsonValue, ownerUserId: caller.actor.id,
         },
       });
-      await this.audit.record(tx, { actor: caller.actor, action: 'automations.rule.created', entityType: 'AutomationRule', entityId: rule.id, model: 'AutomationRule', after: audited(rule) });
+      await this.audit.record(tx, { actor, action: 'automations.rule.created', entityType: 'AutomationRule', entityId: rule.id, model: 'AutomationRule', after: audited(rule) });
       return this.viewIn(tx, rule);
     });
   }
@@ -139,8 +145,8 @@ export class AutomationRulesService {
     return this.prisma.$transaction(async (tx) => {
       const rule = await this.lockRule(tx, id);
       this.checkVersion(rule, version);
-      if (rule.enabled) await this.access.assertPermission(tx, caller.auth, P.enable);
-      await this.validate(tx, caller, def, rule.enabled);
+      const checked = rule.enabled ? (await this.access.authorise(tx, caller.auth, P.enable, caller.actor)).actor : caller.actor;
+      const actor = await this.validate(tx, { ...caller, actor: checked }, def, rule.enabled);
       const after = await tx.automationRule.update({
         where: { id },
         data: {
@@ -150,7 +156,7 @@ export class AutomationRulesService {
           serviceNoticeAckAt: null,
         },
       });
-      await this.audit.record(tx, { actor: caller.actor, action: 'automations.rule.updated', entityType: 'AutomationRule', entityId: id, model: 'AutomationRule', before: audited(rule), after: audited(after) });
+      await this.audit.record(tx, { actor, action: 'automations.rule.updated', entityType: 'AutomationRule', entityId: id, model: 'AutomationRule', before: audited(rule), after: audited(after) });
       return this.viewIn(tx, after);
     });
   }
@@ -164,7 +170,7 @@ export class AutomationRulesService {
       this.checkVersion(rule, input.version);
       const def = automationRuleDefinitionSchema.safeParse(definitionOf(rule));
       if (!def.success) throw unprocessable('rule_invalid', 'This automation uses something that is no longer available. Edit it first.');
-      await this.validate(tx, caller, def.data, true);
+      const actor = await this.validate(tx, caller, def.data, true);
       if (!rule.enabled && (await tx.automationRule.count({ where: { enabled: true } })) >= MAX_ENABLED_RULES) {
         throw unprocessable('too_many_enabled_rules', `At most ${MAX_ENABLED_RULES} automations can be on at once`);
       }
@@ -179,7 +185,7 @@ export class AutomationRulesService {
             : input.serviceMessageAck === true ? now : rule.enabled ? rule.serviceNoticeAckAt : null,
         },
       });
-      await this.audit.record(tx, { actor: caller.actor, action: 'automations.rule.enabled', entityType: 'AutomationRule', entityId: id, model: 'AutomationRule', before: audited(rule), after: audited(after) });
+      await this.audit.record(tx, { actor, action: 'automations.rule.enabled', entityType: 'AutomationRule', entityId: id, model: 'AutomationRule', before: audited(rule), after: audited(after) });
       return this.viewIn(tx, after);
     });
   }

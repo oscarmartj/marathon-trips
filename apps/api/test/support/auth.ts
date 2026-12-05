@@ -138,6 +138,19 @@ export async function signInStaff(t: TestApp, s: StaffFixture): Promise<string> 
   return `mt_staff_session=${cookieFrom(step2, 'mt_staff_session')}`;
 }
 
+/**
+ * Signs a staff member in through the real flow with a recovery code as the second factor (fix-owner-step-up): the
+ * session has no TOTP check and no sign-in TOTP (signInTotpAt null), so an owner gets no step-up exemption.
+ */
+export async function signInStaffWithRecoveryCode(t: TestApp, s: StaffFixture, index = 0): Promise<string> {
+  const step1 = await t.http().post('/auth/staff/sign-in').set(STATE_HEADERS).send({ email: s.email, password: s.password });
+  if (step1.status !== 200) throw new Error(`password step failed: ${step1.status} ${JSON.stringify(step1.body)}`);
+  const mfa = cookieFrom(step1, 'mt_staff_mfa');
+  const step2 = await t.http().post('/auth/staff/sign-in/second-factor').set(STATE_HEADERS).set('Cookie', `mt_staff_mfa=${mfa}`).send({ recoveryCode: s.recoveryCodes[index] });
+  if (step2.status !== 200) throw new Error(`recovery code failed: ${step2.status} ${JSON.stringify(step2.body)}`);
+  return `mt_staff_session=${cookieFrom(step2, 'mt_staff_session')}`;
+}
+
 /** Signs a customer in through the real magic-link flow and returns the cookie header and the user id. */
 export async function signInCustomer(t: TestApp, email = uniqueEmail('customer')): Promise<{ cookie: string; userId: string; email: string }> {
   const token = await requestMagicToken(t, email);

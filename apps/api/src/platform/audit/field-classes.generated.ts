@@ -1451,6 +1451,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     idleExpiresAt: 'nopii',
     lastSeenAt: 'nopii',
     mfaVerifiedAt: 'nopii',
+    signInTotpAt: 'nopii',
     emailStepUpAt: 'nopii',
     stepUpFailures: 'nopii',
     userAgent: 'pii',

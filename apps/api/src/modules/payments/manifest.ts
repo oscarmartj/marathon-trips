@@ -49,12 +49,14 @@ export const paymentsManifest = {
     def(PAYMENTS_PERMISSIONS.paymentLinkSend, "Email a customer a single-use link to pay the next item of their booking's plan, and revoke such links"),
     def(PAYMENTS_PERMISSIONS.methodRead, 'See how the manual payment methods (bank transfer, PayID) are set up, including the business payee details'),
     // Money moves (or is taken back) on these, and the payee details tell customers where to send it: step-up (task 3.4).
-    def(PAYMENTS_PERMISSIONS.methodManage, 'Switch a manual payment method on or off and change its countries, instructions and payee details', true),
+    // fix-owner-step-up (review round 1): where customers' money goes is critical, so always a fresh code, even for an owner.
+    { ...def(PAYMENTS_PERMISSIONS.methodManage, 'Switch a manual payment method on or off and change its countries, instructions and payee details', true), alwaysFreshStepUp: true },
     def(PAYMENTS_PERMISSIONS.confirmTransfer, 'Record a bank transfer that arrived (the amount and the bank reference) and apply it to the booking', true),
     def(PAYMENTS_PERMISSIONS.voidTransfer, 'Void a bank transfer that was recorded by mistake (it can then be recorded again)', true),
     // Task 4.5: money goes back to a customer, or a copy of their data leaves the app: step-up.
     def(PAYMENTS_PERMISSIONS.refundRequest, "Refund what a payment holds beyond what its booking owes (the amount comes from the app), and settle a refund the gateway did not answer", true),
-    def(PAYMENTS_PERMISSIONS.refundConfirmManual, 'Record where a bank transfer refund goes, see it, and confirm it was sent (with the bank reference) or cancel it', true),
+    // fix-owner-step-up (review round 1): where a refund goes is critical, so always a fresh code, even for an owner.
+    { ...def(PAYMENTS_PERMISSIONS.refundConfirmManual, 'Record where a bank transfer refund goes, see it, and confirm it was sent (with the bank reference) or cancel it', true), alwaysFreshStepUp: true },
     def(PAYMENTS_PERMISSIONS.disputeManage, 'Record that the evidence for a payment dispute was submitted at the gateway'),
     def(PAYMENTS_PERMISSIONS.disputeEvidence, "Download a dispute's evidence package (terms accepted, booking snapshots, payments and emails sent)", true),
     // Task 4.6. Running a reconciliation calls the gateway and can post its fees: step-up. Owner only until Oscar decides

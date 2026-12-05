@@ -18,9 +18,10 @@ const NORMAL = 'test.thing.publish';
 const CRITICAL = 'test.thing.erase';
 const PLAIN = 'test.thing.read';
 
-const session = (mfaVerifiedAt: Date | null): AuthContext => ({ via: 'session', kind: 'staff', userId: 'u1', sessionId: 's1', mfaVerifiedAt });
+/** A staff session: its last TOTP check, and the one it signed in with (null after a recovery-code sign-in). */
+const session = (mfaVerifiedAt: Date | null, signInTotpAt: Date | null = mfaVerifiedAt): AuthContext => ({ via: 'session', kind: 'staff', userId: 'u1', sessionId: 's1', mfaVerifiedAt, signInTotpAt });
 const apiKey = (scopes: string[]): AuthContext => ({
-  via: 'api_key', kind: 'staff', userId: 'u1', sessionId: null, mfaVerifiedAt: null, apiKeyId: 'k1', scopes: new Set(scopes),
+  via: 'api_key', kind: 'staff', userId: 'u1', sessionId: null, mfaVerifiedAt: null, signInTotpAt: null, apiKeyId: 'k1', scopes: new Set(scopes),
 });
 
 function registry(): PermissionRegistry {
@@ -73,6 +74,9 @@ describe('stepUpSatisfiedBy (pure rule)', () => {
     ['non-owner + fresh', normal, session(FRESH), false, 'fresh_code'],
     ['non-owner + critical + fresh', critical, session(FRESH), false, 'fresh_code'],
     ['owner whose session never passed a TOTP check (recovery code)', normal, session(null), true, null],
+    ['owner, recovery-code sign-in, TOTP step-up 6 minutes ago', normal, session(STALE, null), true, null],
+    ['owner, recovery-code sign-in, TOTP step-up just now (a fresh code, nothing more)', normal, session(FRESH, null), true, 'fresh_code'],
+    ['owner, TOTP sign-in, later step-up also stale', normal, session(JUST_OUT, STALE), true, 'session_mfa'],
     ['API key, even marked as owner', normal, apiKey([]), true, null],
   ] as const)('%s', (_name, def, auth, isOwner, expected) => {
     expect(stepUpSatisfiedBy(def, auth, isOwner, NOW)).toBe(expected);
@@ -104,10 +108,23 @@ describe('AccessService.checkPermission (roles read per request)', () => {
     expect(await outcome(svc, auth, NORMAL)).toBe('step_up_required');
   });
 
-  it('assertPermission keeps its contract (returns the effective permissions, throws the same codes)', async () => {
+  it('assertPermission is for permissions without step-up; a step-up permission must go through authorise (programming error)', async () => {
     const svc = service(() => OWNER);
-    expect((await svc.assertPermission(svc.db, session(STALE), NORMAL, NOW)).isOwner).toBe(true);
-    await expect(svc.assertPermission(svc.db, session(STALE), CRITICAL, NOW)).rejects.toMatchObject({ code: 'step_up_required' });
+    expect((await svc.assertPermission(svc.db, session(STALE), PLAIN, NOW)).isOwner).toBe(true);
+    await expect(svc.assertPermission(svc.db, session(STALE), NORMAL, NOW)).rejects.toMatchObject({ code: 'step_up_check_needs_actor' });
+    await expect(svc.assertPermission(svc.db, session(FRESH), CRITICAL, NOW)).rejects.toMatchObject({ code: 'step_up_check_needs_actor' });
+  });
+
+  it('authorise: the audit actor is marked session_mfa only when the sign-in check stood in for a fresh code', async () => {
+    const actor = { type: 'staff' as const, id: 'u1', sessionId: 's1', requestId: 'r1' };
+    const owner = service(() => OWNER);
+    expect((await owner.authorise(owner.db, session(STALE), NORMAL, actor, NOW)).actor).toEqual({ ...actor, stepUp: 'session_mfa' });
+    expect((await owner.authorise(owner.db, session(FRESH), NORMAL, actor, NOW)).actor).toEqual(actor);
+    expect((await owner.authorise(owner.db, session(STALE), PLAIN, actor, NOW)).actor).toEqual(actor);
+    // A mark the route already put on the actor is kept.
+    expect((await owner.authorise(owner.db, session(FRESH), NORMAL, { ...actor, stepUp: 'session_mfa' as const }, NOW)).actor.stepUp).toBe('session_mfa');
+    await expect(owner.authorise(owner.db, session(STALE), CRITICAL, actor, NOW)).rejects.toMatchObject({ code: 'step_up_required' });
+    await expect(owner.authorise(owner.db, session(STALE, null), NORMAL, actor, NOW)).rejects.toMatchObject({ code: 'step_up_required' });
   });
 
   it('stepUpView: what the panel is told matches what checkPermission would answer', async () => {
@@ -124,6 +141,9 @@ describe('AccessService.checkPermission (roles read per request)', () => {
     });
     expect(await view(OWNER, FRESH)).toEqual({ stepUpBySession: true, freshCodeRequired: [] });
     expect((await view(OWNER, null)).stepUpBySession).toBe(false);
+    // Recovery-code sign-in followed by a TOTP step-up: never the session-long exemption.
+    const recovered = service(() => OWNER);
+    expect(recovered.stepUpView(session(STALE, null), await recovered.effective(recovered.db, 'u1'), NOW).stepUpBySession).toBe(false);
     expect((await view(OWNER, null)).freshCodeRequired).toEqual(expect.arrayContaining([CRITICAL, NORMAL, PERMISSIONS.settingManageFinancial]));
     expect(await view(EDITOR, STALE)).toEqual({ stepUpBySession: false, freshCodeRequired: [CRITICAL, NORMAL].sort() });
   });

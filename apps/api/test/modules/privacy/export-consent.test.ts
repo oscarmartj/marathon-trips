@@ -6,7 +6,7 @@ import { MARKETING_WORDING_KEY } from '@mt/shared';
 import { ConsentService } from '../../../src/modules/privacy';
 import { emailHash, unsubscribeToken } from '../../../src/platform/crypto/hmac';
 import { MailService } from '../../../src/platform/mail/mail.service';
-import { STATE_HEADERS, TestApp, makeApp, signInCustomer, uniqueEmail } from '../../support/auth';
+import { STATE_HEADERS, TestApp, makeApp, signInCustomer, signInStaffWithRecoveryCode, uniqueEmail } from '../../support/auth';
 import { cleanBookingEvents, contact, requestBody } from '../../support/bookings';
 import { closeCatalogue } from '../../support/catalogue';
 import { pricedWorld } from '../../support/pricing';
@@ -110,8 +110,8 @@ describe('the customer download', () => {
     // an owner whose sign-in check is old still exports; a session with no TOTP check at all (recovery code) is asked.
     await stepUpOld(t, owner.staff.id);
     expect((await owner.get(`/admin/privacy/customers/${me.customerId}/export`)).status).toBe(200);
-    await t.prisma.session.updateMany({ where: { userId: owner.staff.id, revokedAt: null }, data: { mfaVerifiedAt: null } });
-    const noCheck = await owner.get(`/admin/privacy/customers/${me.customerId}/export`);
+    const recovered = await signInStaffWithRecoveryCode(t, owner.staff);
+    const noCheck = await t.http().get(`/admin/privacy/customers/${me.customerId}/export`).set('Cookie', recovered);
     expect([noCheck.status, noCheck.body.code]).toEqual([403, 'step_up_required']);
     owner = await privacyStaff(t, { owner: true });
   });

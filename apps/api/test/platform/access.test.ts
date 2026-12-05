@@ -14,10 +14,11 @@ import { SettingsService } from '../../src/platform/flags/flags.service';
 import { SessionService } from '../../src/platform/auth/session.service';
 import { APP_CONFIG, PrismaService } from '../../src/platform/database/prisma.service';
 import { configureApp } from '../../src/platform/http/configure-app';
-import { STATE_HEADERS, TestApp, cookieFrom, createStaff, makeApp, signInCustomer, signInStaff, freshCode, uniqueEmail } from '../support/auth';
+import { STATE_HEADERS, TestApp, cookieFrom, createStaff, makeApp, signInCustomer, signInStaff, signInStaffWithRecoveryCode, freshCode, uniqueEmail } from '../support/auth';
 import { OWNED_ROUTE_FIXTURES } from '../support/owned-route-fixtures';
 import { checkOwnedRoutes } from '../support/owned-routes';
 import { allRoutes } from '../support/routes';
+import { newToken, tokenHash } from '../../src/platform/auth/tokens';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -184,8 +185,10 @@ describe('permissions (plan 4.3)', () => {
       'access.role.manage',
       'access.user.manage',
       'integrations.apiKey.manage',
+      'payments.method.manage',
       'payments.providerAccount.manage',
       'payments.providerAccount.manageCredentials',
+      'payments.refund.confirmManual',
       'privacy.customer.erase',
     ]);
     for (const d of registry.all()) if (d.alwaysFreshStepUp) expect(d.requiresStepUp, d.key).toBe(true);
@@ -211,14 +214,59 @@ describe('permissions (plan 4.3)', () => {
     expect((log.changes as { _context?: { stepUp?: string } })._context?.stepUp).toBeUndefined();
   });
 
-  it('the owner exemption needs a TOTP check in the session and the owner role now: none after a recovery-code sign-in, none once the role is gone', async () => {
+  it('the owner exemption rests on how the session signed in: a recovery-code sign-in gets none, even after a TOTP step-up', async () => {
+    const s = await createStaff(t, { owner: true });
+    let cookie = await signInStaffWithRecoveryCode(t, s);
+    const put = (version: number) => t.http().put('/admin/settings/test.money').set(STATE_HEADERS).set('Cookie', cookie).send({ value: 'AUD', version });
+    await t.prisma.setting.deleteMany({ where: { key: 'test.money' } });
+    const row = await t.prisma.session.findFirstOrThrow({ where: { userId: s.id, revokedAt: null }, select: { mfaVerifiedAt: true, signInTotpAt: true } });
+    expect(row).toEqual({ mfaVerifiedAt: null, signInTotpAt: null });
+    expect((await put(0)).body.code).toBe('step_up_required');
+    // A TOTP step-up: a fresh code for 5 minutes, and nothing more.
+    const up = await t.http().post('/auth/staff/step-up').set(STATE_HEADERS).set('Cookie', cookie).send({ code: await freshCode(t, s) });
+    expect(up.status).toBe(200);
+    cookie = `mt_staff_session=${cookieFrom(up, 'mt_staff_session')}`;
+    expect((await put(0)).status).toBe(200);
+    const after = await t.prisma.session.findFirstOrThrow({ where: { userId: s.id, revokedAt: null }, select: { mfaVerifiedAt: true, signInTotpAt: true } });
+    expect(after.mfaVerifiedAt).not.toBeNull();
+    expect(after.signInTotpAt).toBeNull(); // a step-up never sets it
+    // Six minutes later the same owner session is asked again on a non-critical action.
+    await stepUpOld(s.id);
+    expect((await put(1)).body.code).toBe('step_up_required');
+    const view = await t.http().get('/auth/staff/session').set('Cookie', cookie);
+    expect(view.body).toMatchObject({ isOwner: true, stepUpBySession: false });
+    expect(view.body.freshCodeRequired).toContain(PERMISSIONS.settingManageFinancial);
+  });
+
+  it('signInTotpAt cannot be changed once the session exists (trigger), not even by the app role', async () => {
+    const s = await createStaff(t, { owner: true });
+    await signInStaff(t, s);
+    const where = { userId: s.id, revokedAt: null };
+    await expect(t.prisma.session.updateMany({ where, data: { signInTotpAt: new Date() } })).rejects.toThrow(/signInTotpAt cannot be changed/);
+    await expect(t.prisma.session.updateMany({ where, data: { signInTotpAt: null } })).rejects.toThrow(/signInTotpAt cannot be changed/);
+  });
+
+  it('a session from before signInTotpAt existed (null) gets no exemption', async () => {
+    const s = await createStaff(t, { owner: true });
+    await t.prisma.setting.deleteMany({ where: { key: 'test.money' } });
+    // As a row created before migration 0048: a TOTP check at sign-in an hour ago, and no signInTotpAt.
+    const token = newToken();
+    const now = Date.now();
+    await t.prisma.session.create({
+      data: {
+        userId: s.id, kind: 'staff', tokenHash: tokenHash(token), createdAt: new Date(now - 3600_000), lastSeenAt: new Date(now), expiresAt: new Date(now + 3600_000),
+        idleExpiresAt: new Date(now + 3600_000), mfaVerifiedAt: new Date(now - 3600_000),
+      },
+    });
+    const res = await t.http().put('/admin/settings/test.money').set(STATE_HEADERS).set('Cookie', `mt_staff_session=${token}`).send({ value: 'AUD', version: 0 });
+    expect(res.body.code).toBe('step_up_required');
+  });
+
+  it('the owner exemption needs the owner role now: none once the role is gone', async () => {
     const s = await createStaff(t, { owner: true, permissions: [PERMISSIONS.settingManage, PERMISSIONS.settingManageFinancial] });
     const cookie = await signInStaff(t, s);
     const put = (version: number) => t.http().put('/admin/settings/test.money').set(STATE_HEADERS).set('Cookie', cookie).send({ value: 'AUD', version });
     await t.prisma.setting.deleteMany({ where: { key: 'test.money' } });
-    // As after a recovery-code sign-in: the session never passed a TOTP check.
-    await t.prisma.session.updateMany({ where: { userId: s.id, revokedAt: null }, data: { mfaVerifiedAt: null } });
-    expect((await put(0)).body.code).toBe('step_up_required');
     await stepUpOld(s.id);
     expect((await put(0)).status).toBe(200);
     // The owner role is taken away mid-session: the same session is asked at once.
@@ -226,6 +274,21 @@ describe('permissions (plan 4.3)', () => {
     expect((await put(1)).body.code).toBe('step_up_required');
     const view = await t.http().get('/auth/staff/session').set('Cookie', cookie);
     expect(view.body).toMatchObject({ isOwner: false, stepUpBySession: false, freshCodeRequired: [PERMISSIONS.settingManageFinancial] });
+  });
+
+  it('a financial setting changed on the strength of the sign-in check is audited with _context.stepUp: session_mfa; with a fresh code, unmarked', async () => {
+    const owner = await createStaff(t, { owner: true });
+    let cookie = await signInStaff(t, owner);
+    await t.prisma.setting.deleteMany({ where: { key: 'test.money' } });
+    await stepUpOld(owner.id);
+    const put = (version: number) => t.http().put('/admin/settings/test.money').set(STATE_HEADERS).set('Cookie', cookie).send({ value: 'AUD', version });
+    expect((await put(0)).status).toBe(200);
+    const lastLog = () => t.prisma.auditLog.findFirstOrThrow({ where: { actorId: owner.id, action: 'platform.setting.updated' }, orderBy: { occurredAt: 'desc' } });
+    expect(((await lastLog()).changes as { _context?: { stepUp?: string } })._context?.stepUp).toBe('session_mfa');
+    const up = await t.http().post('/auth/staff/step-up').set(STATE_HEADERS).set('Cookie', cookie).send({ code: await freshCode(t, owner) });
+    cookie = `mt_staff_session=${cookieFrom(up, 'mt_staff_session')}`;
+    expect((await put(1)).status).toBe(200);
+    expect(((await lastLog()).changes as { _context?: { stepUp?: string } })._context?.stepUp).toBeUndefined();
   });
 
   it('GET /auth/staff/session tells an owner which permissions still need a fresh code', async () => {

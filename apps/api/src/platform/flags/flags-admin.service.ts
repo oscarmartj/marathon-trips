@@ -55,7 +55,8 @@ export class FlagsAdminService {
   async setSetting(actor: AuditActor, auth: AuthContext, key: string, input: { value: unknown; version: number; reason?: string }): Promise<{ version: number }> {
     const def = this.settings.definition(key);
     if (!def || def.internal) throw notFound('setting_unknown', 'Setting not found');
-    if (def.financial) await this.access.assertPermission(this.prisma, auth, PERMISSIONS.settingManageFinancial);
+    // The audit entry carries how the step-up was satisfied (session_mfa for an owner's sign-in check), as for a route.
+    const by = def.financial ? (await this.access.authorise(this.prisma, auth, PERMISSIONS.settingManageFinancial, actor)).actor : actor;
     const value = def.schema.parse(input.value) as Prisma.InputJsonValue;
     return this.prisma.$transaction(async (tx) => {
       const row = await tx.setting.findUnique({ where: { key }, select: { id: true, value: true, version: true } });
@@ -68,7 +69,7 @@ export class FlagsAdminService {
       } else {
         id = (await tx.setting.create({ data: { key, value, schemaVersion: def.version, version: 1 }, select: { id: true } })).id;
       }
-      await this.audit.record(tx, { actor, action: 'platform.setting.updated', entityType: 'Setting', entityId: id, reason: input.reason, before: { value: row?.value ?? null }, after: { value } });
+      await this.audit.record(tx, { actor: by, action: 'platform.setting.updated', entityType: 'Setting', entityId: id, reason: input.reason, before: { value: row?.value ?? null }, after: { value } });
       return { version: input.version + 1 };
     });
   }

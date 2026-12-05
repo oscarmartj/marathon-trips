@@ -60,3 +60,9 @@ No se cambia la duración de las sesiones, ni el step-up de clientes, ni la revo
 
 - `integrations.apiKey.manage` y `payments.providerAccount.manage` cuentan como críticos (conservador; se deshace quitando un `alwaysFreshStepUp`).
 - `privacy.customer.export` no es borrado: no crítico (lo marca Oscar si quiere).
+
+## Ronda de revisión 1 (revisor: "no aprobar")
+
+1. La exención depende de cómo **entró** la sesión, no de su último TOTP (que el step-up también mueve). Columna nueva `sessions.signInTotpAt` (migración 0048): la pone solo la verificación del segundo factor al entrar con TOTP; un trigger impide cambiarla después; CHECK solo personal. Sesiones anteriores: nula, sin exención (conservador). `stepUpSatisfiedBy` usa `mfaVerifiedAt` para el código reciente y `signInTotpAt` para `session_mfa`.
+2. Marca de auditoría también en las comprobaciones dentro de servicios: `AccessService.authorise(db, auth, key, actor)` devuelve el actor con `stepUp: session_mfa` cuando corresponde; `assertPermission` rechaza (error de programación) un permiso con step-up, así ningún servicio puede olvidar la marca. Usado en ajustes financieros, publicar campos personalizados y automatizaciones.
+3. Críticos también `payments.method.manage` y `payments.refund.confirmManual` (adónde va el dinero). `platform.setting.manageFinancial` sigue sin ser crítico, pero auditado (punto 2).
