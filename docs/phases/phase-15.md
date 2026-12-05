@@ -7,7 +7,7 @@
 | # | Tarea | PR | Riesgo | Estado |
 |---|---|---|---|---|
 | 15.1 | Carreras destacadas en la portada, elegidas por el propietario. | | Medio | En curso |
-| 15.2a | Imágenes de las carreras: datos, subida y API (race media data model, upload pipeline and API). | | Alto | En curso |
+| 15.2a | Imágenes de las carreras: datos, subida y API (race media data model, upload pipeline and API). | #124 | Alto | Hecha (PR #124) |
 | 15.2b | Imágenes y vídeos de las carreras en el panel (race media admin UI). | | Medio | Pendiente |
 | 15.2c | Imágenes y vídeos en la web pública, con fachada de vídeo (public display and video facade). | | Alto | Pendiente |
 
