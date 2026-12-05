@@ -64,4 +64,11 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_38 = create();
   // The owner features races on the home page (featured-races.spec.ts, task 15.1): an owner.
   process.env.E2E_STAFF_39 = create();
+  // Race images in the panel (race-media.spec.ts, task 15.2b): an owner, and a reader who may look but not change.
+  process.env.E2E_STAFF_40 = create();
+  process.env.E2E_STAFF_41 = create('--permissions', 'catalogue.race.read,common.table.use');
+  // A sign-in code works once, so each test of that spec has its own owner.
+  process.env.E2E_STAFF_42 = create();
+  process.env.E2E_STAFF_43 = create();
+  process.env.E2E_STAFF_44 = create();
 }
