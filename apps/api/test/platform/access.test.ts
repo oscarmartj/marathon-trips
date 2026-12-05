@@ -191,7 +191,7 @@ describe('permissions (plan 4.3)', () => {
     for (const d of registry.all()) if (d.alwaysFreshStepUp) expect(d.requiresStepUp, d.key).toBe(true);
   });
 
-  it('owner with a stale sign-in check: a non-critical step-up permission passes; a critical one asks, and after a fresh code is audited as fresh_code', async () => {
+  it('owner with a stale sign-in check: a non-critical step-up permission passes; a critical one asks, and after a fresh code is audited as before', async () => {
     const owner = await createStaff(t, { owner: true });
     let cookie = await signInStaff(t, owner);
     await stepUpOld(owner.id);
@@ -206,8 +206,9 @@ describe('permissions (plan 4.3)', () => {
     expect(up.status).toBe(200);
     cookie = `mt_staff_session=${cookieFrom(up, 'mt_staff_session')}`;
     expect((await createRole()).status).toBe(201);
+    // Confirmed with a fresh code: audited as before, with no session_mfa mark.
     const log = await t.prisma.auditLog.findFirstOrThrow({ where: { actorId: owner.id, action: { startsWith: 'access.role.' } }, orderBy: { occurredAt: 'desc' } });
-    expect((log.changes as { _context?: { stepUp?: string } })._context?.stepUp).toBe('fresh_code');
+    expect((log.changes as { _context?: { stepUp?: string } })._context?.stepUp).toBeUndefined();
   });
 
   it('the owner exemption needs a TOTP check in the session and the owner role now: none after a recovery-code sign-in, none once the role is gone', async () => {

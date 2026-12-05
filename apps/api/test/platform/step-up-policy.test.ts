@@ -111,7 +111,7 @@ describe('AccessService.checkPermission (roles read per request)', () => {
   });
 
   it('stepUpView: what the panel is told matches what checkPermission would answer', async () => {
-    const view = async (roles: typeof OWNER, mfa: Date | null) => {
+    const view = async (roles: Array<{ key: string; permissions: string[] }>, mfa: Date | null) => {
       const svc = service(() => roles);
       const v = svc.stepUpView(session(mfa), await svc.effective(svc.db, 'u1'), NOW);
       // The registry also holds the platform's own permissions (the owner has them all); each listed key must be one

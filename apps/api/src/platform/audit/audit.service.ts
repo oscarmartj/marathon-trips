@@ -12,8 +12,11 @@ export interface AuditActor {
   id: string | null;
   sessionId?: string | null;
   requestId?: string | null;
-  /** How the request's step-up was satisfied (task fix-owner-step-up); recorded as `_context.stepUp`. */
-  stepUp?: 'fresh_code' | 'session_mfa';
+  /**
+   * Set when an owner's step-up was satisfied by the session's sign-in TOTP check rather than a fresh code (task
+   * fix-owner-step-up); recorded as `_context.stepUp`. Absent on a step-up action means a fresh code, as before.
+   */
+  stepUp?: 'session_mfa';
 }
 
 export const SYSTEM_ACTOR: AuditActor = { type: 'system', id: null };

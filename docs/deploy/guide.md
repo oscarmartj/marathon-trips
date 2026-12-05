@@ -147,7 +147,7 @@ Registro de la prueba hecha en la tarea 8.6 (en este repositorio, con PostgreSQL
 - **Personal que no es owner:** cada acción marcada con paso reforzado pide un código del autenticador de los últimos 5 minutos.
 - **Owner:** basta el código con el que entró, durante toda la sesión (12 h como máximo, 2 h sin actividad), salvo en las acciones críticas, que siempre piden un código de los últimos 5 minutos: gestionar personal y roles (`access.user.manage`, `access.role.manage`), crear o revocar claves de API (`integrations.apiKey.manage`), cuentas de pasarela y sus credenciales (`payments.providerAccount.manage`, `payments.providerAccount.manageCredentials`) y borrar los datos personales de un cliente (`privacy.customer.erase`). Si entró con un código de recuperación, o si pierde el rol de owner, se le pide código como a los demás. Decisión de Oscar del 2026-12-06 (tarea fix-owner-step-up).
 - **Claves de API:** nunca pueden usar una acción con paso reforzado.
-- El registro de auditoría de una ruta con paso reforzado guarda en `_context.stepUp` si se cumplió con el código de entrada (`session_mfa`) o con uno reciente (`fresh_code`).
+- En el registro de auditoría, una acción con paso reforzado que el owner hizo con el código de entrada lleva `_context.stepUp: session_mfa`; sin esa marca, se confirmó con un código reciente, como antes.
 
 ## Integraciones: claves de API y webhooks salientes (tarea 8.4)
 
