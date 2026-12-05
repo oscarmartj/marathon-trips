@@ -102,13 +102,20 @@ describe('permission and step-up', () => {
     await t.prisma.setting.deleteMany({ where: { key: SITE_LOCALES_SETTING } });
     const reader = await client(await createStaff(t, { permissions: [CP.contentRead, CP.contentManage, CP.contentPublish] }));
     expect((await reader.put('/admin/site-locales', { locales: ['en-AU', 'es-ES'], version: 0, reason })).status).toBe(403);
-    const o = await owner();
-    await o.staleStepUp();
-    const stale = await o.put('/admin/site-locales', { locales: ['en-AU', 'es-ES'], version: 0, reason });
+    // Task fix-owner-step-up (requirement change, 2026-12-06): content.locale.manage is not a critical permission, so an
+    // owner's old sign-in check now covers it. The 5-minute rule is checked with a non-owner holding the permission.
+    const manager = await client(await createStaff(t, { permissions: [CP.contentRead, CP.localeManage] }));
+    await manager.staleStepUp();
+    const stale = await manager.put('/admin/site-locales', { locales: ['en-AU', 'es-ES'], version: 0, reason });
     expect(stale.status).toBe(403);
     expect(stale.body.code).toBe('step_up_required');
     expect(await current()).toEqual(['en-AU']);
-    await o.stepUp();
+    await manager.stepUp();
+    expect((await manager.put('/admin/site-locales', { locales: ['en-AU'], version: 0, reason })).status).toBe(200);
+    await t.prisma.setting.deleteMany({ where: { key: SITE_LOCALES_SETTING } });
+    // The owner, signed in a while ago: no new code, and the audit entry says the sign-in check was used.
+    const o = await owner();
+    await o.staleStepUp();
     const ok = await o.put('/admin/site-locales', { locales: ['es-ES', 'en-AU'], version: 0, reason });
     expect(ok.status).toBe(200);
     expect(ok.body).toEqual({ locales: ['en-AU', 'es-ES'], version: 1 });
@@ -116,11 +123,11 @@ describe('permission and step-up', () => {
     const row = await t.prisma.setting.findUniqueOrThrow({ where: { key: SITE_LOCALES_SETTING } });
     const log = await t.prisma.auditLog.findFirstOrThrow({ where: { action: SITE_LOCALES_AUDIT_ACTION, entityId: row.id }, orderBy: { occurredAt: 'desc' } });
     expect(log.actorId).toBe(o.staff.id);
-    expect(log.changes).toEqual({ value: { before: null, after: { locales: ['en-AU', 'es-ES'] } }, _reason: '[pii]' });
+    expect(log.changes).toEqual({ value: { before: null, after: { locales: ['en-AU', 'es-ES'] } }, _reason: '[pii]', _context: { stepUp: 'session_mfa' } });
     // Back off, so the before value is recorded too.
     expect((await o.put('/admin/site-locales', { locales: ['en-AU'], version: 1, reason })).body).toEqual({ locales: ['en-AU'], version: 2 });
     const off = await t.prisma.auditLog.findFirstOrThrow({ where: { action: SITE_LOCALES_AUDIT_ACTION, entityId: row.id }, orderBy: { occurredAt: 'desc' } });
-    expect(off.changes).toEqual({ value: { before: { locales: ['en-AU', 'es-ES'] }, after: { locales: ['en-AU'] } }, _reason: '[pii]' });
+    expect(off.changes).toEqual({ value: { before: { locales: ['en-AU', 'es-ES'] }, after: { locales: ['en-AU'] } }, _reason: '[pii]', _context: { stepUp: 'session_mfa' } });
   });
 
   it('an API key can never switch languages, and cannot even hold the scope', async () => {

@@ -697,7 +697,7 @@ describe('stock (plan 10.4, section 7)', () => {
 });
 
 describe('instant booking in the panel (plan 10.4, section 10)', () => {
-  it('instant_toggle_owner_step_up_only: no permission, a non-owner with the permission, or an owner without a recent TOTP are refused', async () => {
+  it('instant_toggle_owner_step_up_only: no permission, a non-owner with the permission, or an owner whose session has no TOTP check are refused', async () => {
     const w = await pricedWorld(admin);
     const v = (await admin.get(toggleUrl(w.pkg.id))).body;
     expect(v).toMatchObject({ enabled: false, changedAt: null, autoConfirmOnDeposit: true, depositConfigured: true });
@@ -709,7 +709,9 @@ describe('instant booking in the panel (plan 10.4, section 10)', () => {
     expect([r1.status, r1.body.code]).toEqual([403, 'owner_only']);
     const o = await createStaff(t, { owner: true });
     const cookie = await signInStaff(t, o);
-    await t.prisma.session.updateMany({ where: { userId: o.id, revokedAt: null }, data: { mfaVerifiedAt: new Date(Date.now() - 6 * 60_000) } });
+    // Task fix-owner-step-up (requirement change, 2026-12-06): the toggle is not a critical permission, so an owner's old
+    // sign-in check now covers it; only a session that never passed a TOTP check (recovery-code sign-in) is asked.
+    await t.prisma.session.updateMany({ where: { userId: o.id, revokedAt: null }, data: { mfaVerifiedAt: null } });
     const r2 = await t.http().put(toggleUrl(w.pkg.id)).set(STATE_HEADERS).set('Cookie', cookie).send({ enabled: true, version: v.version });
     expect([r2.status, r2.body.code]).toEqual([403, 'step_up_required']);
     expect((await t.prisma.package.findUniqueOrThrow({ where: { id: w.pkg.id } })).instantBooking).toBe(false);

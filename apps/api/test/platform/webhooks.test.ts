@@ -132,9 +132,13 @@ const deliveryFor = (subscriptionId: string, eventId: string) => t.prisma.webhoo
 const far = () => new Date(Date.now() + 10 * 86400_000);
 
 describe('administration (C3)', () => {
+  // Task fix-owner-step-up (requirement change, 2026-12-06): integrations.webhook.manage is not a critical permission, so an
+  // owner's sign-in check now covers it. The 5-minute rule is checked here with a non-owner holding the permission.
   it('webhook_manage_requires_step_up', async () => {
     const hook = await createHook(`${origin}/ok`);
-    await t.prisma.session.updateMany({ where: { userId: owner.id }, data: { mfaVerifiedAt: new Date(Date.now() - 6 * 60_000) } });
+    const manager = await createStaff(t, { permissions: [IP.webhookRead, IP.webhookManage] });
+    const managerCookie = await signInStaff(t, manager);
+    await t.prisma.session.updateMany({ where: { userId: manager.id }, data: { mfaVerifiedAt: new Date(Date.now() - 6 * 60_000) } });
     const calls = [
       t.http().post('/admin/integrations/webhooks').send({ url: `${origin}/ok`, eventTypes: ['catalogue.race.published'] }),
       t.http().patch(`/admin/integrations/webhooks/${hook.webhook.id}`).send({ version: 0, description: 'x' }),
@@ -144,7 +148,7 @@ describe('administration (C3)', () => {
       t.http().post(`/admin/integrations/webhook-deliveries/${randomUUID()}/retry`).send({}),
     ];
     for (const c of calls) {
-      const res = await c.set(STATE_HEADERS).set('Cookie', owner.cookie);
+      const res = await c.set(STATE_HEADERS).set('Cookie', managerCookie);
       expect(res.status).toBe(403);
       expect(res.body.code).toBe('step_up_required');
     }
