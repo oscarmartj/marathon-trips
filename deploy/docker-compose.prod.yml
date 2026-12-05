@@ -44,10 +44,14 @@ services:
       SMTP_HOST: ${SMTP_HOST:-localhost}
       SMTP_PORT: ${SMTP_PORT:-587}
       FILE_STORAGE_DIR: /data/files
+      # Task 15.2a: approved race images, served by Caddy at /media from the same volume (read-only there). Derived data:
+      # "pnpm api:cli media:rebuild" writes it again from the masters in /data/files (docs/deploy/guide.md).
+      PUBLIC_MEDIA_DIR: /data/public-media
       # Written by the backup service after each good backup; the system monitor reads it (read-only mount).
       BACKUP_STATUS_FILE: /backups/last-backup.json
     volumes:
       - filedata:/data/files
+      - publicmedia:/data/public-media
       - backups:/backups:ro
     # No "ports": the API is never published.
     healthcheck:
@@ -87,6 +91,8 @@ services:
     ports: ["80:80", "443:443"]
     volumes:
       - ../deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Task 15.2a: only the public image volume, read-only. Never filedata (private files and image masters).
+      - publicmedia:/srv/public:ro
       - caddydata:/data
       - caddyconfig:/config
 
@@ -123,6 +129,7 @@ services:
 volumes:
   dbdata:
   filedata:
+  publicmedia:
   backups:
   caddydata:
   caddyconfig:

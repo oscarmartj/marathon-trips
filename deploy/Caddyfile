@@ -1,12 +1,55 @@
 # TLS certificates are issued and renewed automatically (Let's Encrypt) once the domain points at this server.
 # Caddy replaces any X-Forwarded-For sent by the browser with the real client address, so the web app trusts one hop.
+#
+# Task 15.2a: three mutually exclusive handle blocks (named matchers keep this order; the one without a matcher is last).
+# The body limit lives inside each block, never at site level: two request_body directives would chain and the smaller would win.
 {$SITE_ADDRESS} {
 	encode zstd gzip
-	# Task 8.5 (S-09): bodies over 1 MB never reach the web app (the /api proxy itself refuses anything over 100 kB).
-	request_body {
-		max_size 1MB
+
+	# Approved race images, straight from the read-only public volume (docs/plans/15.2-race-media.md, section 1). Only
+	# generated file names (.webp and .jpg) match; any other /media address is 404. The headers are the table in
+	# apps/api/src/platform/media/media-headers.ts (a test compares them).
+	@media {
+		method GET HEAD
+		path_regexp ^/media/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{32}-(full|hero|card|og)-[0-9]{1,5}\.(webp|jpg)$
 	}
-	reverse_proxy web:3000
+	handle @media {
+		root * /srv/public
+		header {
+			Cache-Control "public, max-age=31536000, immutable"
+			X-Content-Type-Options "nosniff"
+			Content-Security-Policy "default-src 'none'; sandbox"
+			Cross-Origin-Resource-Policy "same-site"
+			-Set-Cookie
+		}
+		file_server
+	}
+	@mediaOther path /media /media/*
+	handle @mediaOther {
+		respond 404
+	}
+
+	# Image uploads from the panel: the only body larger than 1 MB (20 MB file plus headers). The web proxy still checks
+	# the session, Origin and X-MT-CSRF before reading a byte, and streams the body to the API.
+	@upload {
+		method POST
+		path_regexp ^/api/admin/catalogue/races/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/media/images$
+	}
+	handle @upload {
+		request_body {
+			max_size 21MB
+		}
+		reverse_proxy web:3000
+	}
+
+	# Everything else. Task 8.5 (S-09): bodies over 1 MB never reach the web app (the /api proxy itself refuses anything over 100 kB).
+	handle {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy web:3000
+	}
+
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		-Server
