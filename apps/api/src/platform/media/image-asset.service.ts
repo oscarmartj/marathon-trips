@@ -271,7 +271,6 @@ export class ImageAssetService implements OnApplicationBootstrap {
     });
     const keyed = files.map((f) => ({ ...f, key: derivativeKey(asset.id, f.plan.kind, f.plan.width, f.plan.format) }));
     const written: Array<[MediaAreaName, string]> = [];
-    let raceGone = false;
     try {
       for (const f of keyed) {
         await this.privateStore.put(f.key, f.data, { contentType: contentTypeOf(f.key) });
@@ -285,7 +284,9 @@ export class ImageAssetService implements OnApplicationBootstrap {
         const current = derivativesOf(locked);
         // Decided now, under the locks: the crops follow the rest of the image.
         const isPublic = current.some((d) => d.area === 'public');
-        if (isPublic) {
+        // A deleted race's files are never written to the public area; the row keeps area "public", as unpublishOwner
+        // does, so a rebuild after the race is restored publishes them again.
+        if (isPublic && publicAllowed) {
           for (const f of keyed) {
             await this.publicStore.put(f.key, f.data, { contentType: contentTypeOf(f.key) });
             written.push(['public', f.key]);
@@ -294,11 +295,6 @@ export class ImageAssetService implements OnApplicationBootstrap {
         const fresh: StoredDerivative[] = keyed.map((f) => ({ kind: f.plan.kind, width: f.plan.width, height: f.plan.height, key: f.key, area: isPublic ? 'public' : 'private' }));
         const replaced = current.filter((d) => CROPPED_KINDS.includes(d.kind));
         await this.queue(tx, asset.id, keysOf(replaced, false), 'replaced', new Date(now.getTime() + PURGE_DELAY_MS));
-        if (isPublic && !publicAllowed) {
-          // The race was deleted meanwhile: its public files go now, like the rest of its images.
-          await this.queue(tx, asset.id, fresh.map((d): [MediaAreaName, string] => ['public', d.key]), 'race_deleted', now);
-          raceGone = true;
-        }
         const after = await tx.imageAsset.update({
           where: { id: asset.id },
           data: { focusXBp: input.focusXBp, focusYBp: input.focusYBp, derivatives: asJson([...current.filter((d) => !CROPPED_KINDS.includes(d.kind)), ...fresh]), version: { increment: 1 } },
@@ -306,7 +302,7 @@ export class ImageAssetService implements OnApplicationBootstrap {
         await onCommit?.(tx, locked, after);
         return after;
       });
-      if (raceGone) await this.runDue(now);
+      // Nothing runs after the commit that could fail and delete files the committed row refers to.
       return result;
     } catch (err) {
       for (const [area, k] of written) await this.store(area).delete(k).catch(() => undefined);

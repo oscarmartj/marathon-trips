@@ -308,6 +308,28 @@ describe('claim text (section 8): the web tests\' vocabulary, on write and on re
 
   it('ordinary captions pass', () => {
     expect(makesUnapprovedClaim('Runners crossing the Story Bridge at sunrise', none)).toBe(false);
+    expect(makesUnapprovedClaim('Corredores cruzando el puente al amanecer', none)).toBe(false);
+  });
+
+  // Review round 2: the Spanish vocabulary of the web tests (/oficial|acreditad|garantiz|garantía/i), in any language value.
+  const ES_OFFICIAL = ['Socio oficial de la maratón', 'Operador turístico oficial', 'Oficialmente asociados con la organización'];
+  const ES_ACCREDITED = ['Agencia acreditada', 'Acreditación de la organización'];
+  const ES_GUARANTEED = ['Plaza garantizada con nuestro paquete', 'Te garantizamos el dorsal', 'Garantía de inscripción', 'Garantia de plaza'];
+
+  it.each([...ES_OFFICIAL, ...ES_ACCREDITED, ...ES_GUARANTEED])('"%s" in es-ES only is refused and left out when no claim is on', (text) => {
+    expect(() => assertNoClaimText(none, { 'en-AU': 'Start line', 'es-ES': text })).toThrow(expect.objectContaining({ code: 'media_claim_text' }));
+    expect(() => assertNoClaimText(none, { 'fr-FR': text })).toThrow(expect.objectContaining({ code: 'media_claim_text' }));
+    expect(withoutClaims({ 'en-AU': 'Start line', 'es-ES': text }, none)).toEqual({ 'en-AU': 'Start line' });
+  });
+
+  it.each([...ES_OFFICIAL, ...ES_ACCREDITED])('"%s" is allowed with the race claim on', (text) => {
+    expect(() => assertNoClaimText(all, { 'es-ES': text })).not.toThrow();
+    expect(withoutClaims({ 'es-ES': text }, all)).toEqual({ 'es-ES': text });
+  });
+
+  it.each(ES_GUARANTEED)('"%s" stays blocked with every claim on', (text) => {
+    expect(() => assertNoClaimText(all, { 'es-ES': text })).toThrow(expect.objectContaining({ code: 'media_claim_text' }));
+    expect(withoutClaims({ 'es-ES': text }, all)).toEqual({});
   });
 });
 

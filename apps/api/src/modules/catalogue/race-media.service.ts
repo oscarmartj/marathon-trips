@@ -198,18 +198,20 @@ export class RaceMediaService {
       const race = await this.lockRace(tx, raceId);
       if (race.version !== input.version) throw versionConflict();
       let imageId: string | null = null;
+      // Publishing moves the image's version on; the answer carries the new one so the panel can keep editing (15.2b).
+      let imageVersion: number | null = null;
       if (input.imageId !== null) {
         const a = await this.lockOwnedAsset(tx, raceId, input.imageId);
         this.assertUsable(a, input.imageVersion, 'main');
         assertNoClaimText(race.enabledClaims, a.altText, a.credit);
-        await this.assets.publish(tx, a);
+        imageVersion = (await this.assets.publish(tx, a)).version;
         imageId = a.id;
       }
-      if (race.mainImageId === imageId) return { raceId, version: race.version, mainImageId: imageId };
+      if (race.mainImageId === imageId) return { raceId, version: race.version, mainImageId: imageId, imageVersion };
       const updated = await tx.race.update({ where: { id: raceId }, data: { mainImageId: imageId, version: { increment: 1 } } });
       if (race.mainImageId) await this.audit.record(tx, { actor, action: 'catalogue.media.detached', entityType: 'ImageAsset', entityId: race.mainImageId, after: { raceId, use: 'main_image' } });
       if (imageId) await this.audit.record(tx, { actor, action: 'catalogue.media.attached', entityType: 'ImageAsset', entityId: imageId, after: { raceId, use: 'main_image' } });
-      return { raceId, version: updated.version, mainImageId: imageId };
+      return { raceId, version: updated.version, mainImageId: imageId, imageVersion };
     });
   }
 
@@ -221,13 +223,13 @@ export class RaceMediaService {
     return (agg._max.position ?? 0) + 1;
   }
 
-  private async approvedPoster(tx: Tx, raceId: string, posterId: string | null | undefined, enabled: ReadonlySet<string>): Promise<string | null> {
+  /** The approved, published poster and its version after publishing (null when none). */
+  private async approvedPoster(tx: Tx, raceId: string, posterId: string | null | undefined, enabled: ReadonlySet<string>): Promise<{ id: string; version: number } | null> {
     if (!posterId) return null;
     const p = await this.lockOwnedAsset(tx, raceId, posterId);
     this.assertUsable(p, null, 'poster');
     assertNoClaimText(enabled, p.altText, p.credit);
-    await this.assets.publish(tx, p);
-    return p.id;
+    return { id: p.id, version: (await this.assets.publish(tx, p)).version };
   }
 
   async addGalleryImage(actor: Actor, raceId: string, input: z.infer<typeof addGalleryImageSchema>) {
@@ -237,10 +239,10 @@ export class RaceMediaService {
       const a = await this.lockOwnedAsset(tx, raceId, input.imageId);
       this.assertUsable(a, input.imageVersion, 'gallery');
       assertNoClaimText(race.enabledClaims, a.altText, a.credit, input.caption);
-      await this.assets.publish(tx, a);
+      const imageVersion = (await this.assets.publish(tx, a)).version;
       const item = await tx.raceMediaItem.create({ data: { raceId, position, kind: 'image', imageId: a.id, caption: input.caption ?? {} } });
       await this.audit.record(tx, { actor, action: 'catalogue.media.attached', entityType: 'ImageAsset', entityId: a.id, after: { raceId, use: 'gallery_image', itemId: item.id, position } });
-      return view(item);
+      return { ...view(item), imageVersion };
     });
   }
 
@@ -254,7 +256,8 @@ export class RaceMediaService {
       const race = await this.lockRace(tx, raceId);
       assertNoClaimText(race.enabledClaims, input.title, input.caption);
       const position = await this.nextPosition(tx, raceId);
-      const posterImageId = await this.approvedPoster(tx, raceId, input.posterImageId, race.enabledClaims);
+      const poster = await this.approvedPoster(tx, raceId, input.posterImageId, race.enabledClaims);
+      const posterImageId = poster?.id ?? null;
       const item = await tx.raceMediaItem.create({
         data: {
           raceId, position, kind: 'video', videoProvider: video.provider, videoId: video.videoId, videoUnlistedCode: video.unlistedCode, videoTitle: input.title,
@@ -262,7 +265,7 @@ export class RaceMediaService {
         },
       });
       await this.audit.record(tx, { actor, action: 'catalogue.media.attached', entityType: 'RaceMediaItem', entityId: item.id, after: { raceId, use: 'gallery_video', provider: video.provider, videoId: video.videoId, position } });
-      return view(item);
+      return { ...view(item), posterImageVersion: poster?.version ?? null };
     });
   }
 
@@ -277,7 +280,8 @@ export class RaceMediaService {
         throw unprocessable('gallery_item_not_video', 'Only a video has a title, captions, a transcript or a poster');
       }
       assertNoClaimText(race.enabledClaims, input.caption, input.title);
-      const posterImageId = input.posterImageId === undefined ? undefined : await this.approvedPoster(tx, raceId, input.posterImageId, race.enabledClaims);
+      const poster = input.posterImageId === undefined ? undefined : await this.approvedPoster(tx, raceId, input.posterImageId, race.enabledClaims);
+      const posterImageId = poster === undefined ? undefined : (poster?.id ?? null);
       const res = await tx.raceMediaItem.updateMany({
         where: { id: itemId, version: input.version },
         data: {
@@ -293,7 +297,7 @@ export class RaceMediaService {
       const after = await tx.raceMediaItem.findUniqueOrThrow({ where: { id: itemId } });
       const pick = (i: typeof before) => ({ caption: i.caption, videoTitle: i.videoTitle, hasCaptions: i.hasCaptions, transcriptUrl: i.transcriptUrl, posterImageId: i.posterImageId });
       await this.audit.record(tx, { actor, action: 'catalogue.media.updated', entityType: 'RaceMediaItem', entityId: itemId, fieldClasses: { caption: 'nopii', videoTitle: 'nopii' }, before: view(pick(before)), after: view(pick(after)) });
-      return view(after);
+      return { ...view(after), posterImageVersion: poster?.version ?? null };
     });
   }
 

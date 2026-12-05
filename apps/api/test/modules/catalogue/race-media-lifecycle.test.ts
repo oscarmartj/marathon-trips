@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RaceMediaService, isMediaRace } from '../../../src/modules/catalogue/race-media.service';
 import { VIDEO_EMBEDS_FLAG } from '../../../src/modules/catalogue/manifest';
 import { ImageAssetService, derivativesOf } from '../../../src/platform/media/image-asset.service';
-import { PRIVATE_MEDIA_STORE, type MediaStore } from '../../../src/platform/media/media-storage';
+import { PRIVATE_MEDIA_STORE, PUBLIC_MEDIA_STORE, type MediaStore } from '../../../src/platform/media/media-storage';
 import { FeatureFlagService } from '../../../src/platform/flags/flags.service';
 import { IMAGE_PROCESSOR, type ImageProcessor } from '../../../src/platform/media/image-processor';
 import { AuditService } from '../../../src/platform/audit/audit.service';
@@ -592,24 +592,104 @@ describe('review round 1: races between a focal point change and other changes',
     }
   });
 
-  it('a race deleted while the crops render: the new public crops are queued as race_deleted and removed at once', async () => {
+  it('a race deleted while the crops render: the new crops are never written to /media, nothing fails after the commit, and a restore brings them back', async () => {
     const r = await newRace(owner);
     const img = await approvedImage(owner, r.id, await fx.jpeg(2000, 1200, '#c0ffee'));
     expect((await setMain(r.id, img.id, img.version)).status).toBe(200);
     const v = (await assetRow(img.id)).version;
+    const pubStore = t.app.get<MediaStore>(PUBLIC_MEDIA_STORE);
     const h = holdRender();
+    let putSpy: ReturnType<typeof vi.spyOn> | undefined;
+    let dueSpy: ReturnType<typeof vi.spyOn> | undefined;
     try {
       const focus = owner.put(`${base(r.id)}/media/images/${img.id}/focus`, { version: v, focusXBp: 9000, focusYBp: 9000 }).then((x) => x);
       await h.begun;
       expect((await owner.delete(`/admin/catalogue/races/${r.id}`)).status).toBe(204);
+      // From here: any public write, or a purge run that fails after the commit, would show up.
+      putSpy = vi.spyOn(pubStore, 'put');
+      dueSpy = vi.spyOn(assets, 'runDue').mockRejectedValue(new Error('purge broken'));
       h.release();
       expect((await focus).status).toBe(200);
+      expect(putSpy).not.toHaveBeenCalled();
     } finally {
       h.restore();
+      putSpy?.mockRestore();
+      dueSpy?.mockRestore();
     }
     expect(pubFiles(img.id)).toEqual([]);
-    const fresh = derivativesOf(await assetRow(img.id)).filter((d) => ['hero', 'card', 'og'].includes(d.kind));
-    expect(await t.prisma.mediaPurgeEntry.count({ where: { assetId: img.id, reason: 'race_deleted', key: { in: fresh.map((d) => d.key) } } })).toBe(fresh.length);
+    const row = await assetRow(img.id);
+    const fresh = derivativesOf(row).filter((d) => ['hero', 'card', 'og'].includes(d.kind));
+    for (const d of fresh) {
+      expect(d.area).toBe('public'); // as unpublishOwner leaves the other derivatives
+      expect(existsSync(join(dirs.files, d.key))).toBe(true); // the committed row's private files are all there
+    }
+    expect(await t.prisma.mediaPurgeEntry.count({ where: { key: { in: fresh.map((d) => d.key) } } })).toBe(0);
+    await t.prisma.$executeRaw`UPDATE races SET "deletedAt" = NULL, "deletedById" = NULL WHERE id = ${r.id}::uuid`;
+    await assets.rebuild({ ownerModule: 'catalogue', ownerId: r.id });
+    for (const d of fresh) expect(existsSync(join(dirs.pub, d.key))).toBe(true);
+  });
+});
+
+describe('review round 2: the 0047 triggers through the real driver, and versions after publishing', () => {
+  const run = <T>(fn: (tx: Parameters<Parameters<typeof t.prisma.$transaction>[0]>[0]) => Promise<T>) =>
+    (t.app.get(RaceMediaService) as unknown as { run: (f: typeof fn) => Promise<T> }).run(fn);
+
+  it('each approval trigger, raised by PostgreSQL through Prisma, becomes 409 media_conflict; an unrelated database error does not', async () => {
+    const r = await newRace(owner);
+    const used = await approvedImage(owner, r.id);
+    expect((await setMain(r.id, used.id, used.version)).status).toBe(200);
+    const raw = await owner.upload(r.id, await fx.jpeg(1600, 900, '#5a5a5a'));
+    const codeOf = async (p: Promise<unknown>) => p.then(() => 'resolved', (e: { status?: number; code?: string }) => `${e.status ?? 'none'} ${e.code ?? e.constructor?.name}`);
+    // mt_race_media_approved: a main image that is not approved.
+    expect(await codeOf(run((tx) => tx.race.update({ where: { id: r.id }, data: { mainImageId: raw.body.id } })))).toBe('409 media_conflict');
+    // mt_image_asset_in_use: retiring an image in use.
+    expect(await codeOf(run((tx) => tx.imageAsset.update({ where: { id: used.id }, data: { status: 'retired', retiredAt: new Date() } })))).toBe('409 media_conflict');
+    expect(await codeOf(run((tx) => tx.imageAsset.update({ where: { id: used.id }, data: { altText: '' } })))).toBe('409 media_conflict');
+    // An unrelated CHECK violation stays an unhandled error (the filter makes it a 500).
+    const other = await codeOf(run((tx) => tx.imageAsset.update({ where: { id: used.id }, data: { focusXBp: 20000 } })));
+    expect(other.startsWith('409')).toBe(false);
+    expect(other.startsWith('none')).toBe(true);
+  });
+
+  it('main image, gallery image and poster answer with the image version after publishing, and it is accepted by the next change', async () => {
+    const r = await newRace(owner);
+    const main = await approvedImage(owner, r.id, await fx.jpeg(2000, 1200, '#616263'));
+    const set = await setMain(r.id, main.id, main.version);
+    expect(set.body.imageVersion).toBe(main.version + 1);
+    expect((await owner.put(`${base(r.id)}/media/images/${main.id}/focus`, { version: set.body.imageVersion, focusXBp: 3000, focusYBp: 3000 })).status).toBe(200);
+    const g = await approvedImage(owner, r.id, await fx.jpeg(2000, 1200, '#646566'));
+    const added = await owner.post(`${base(r.id)}/gallery/images`, { imageId: g.id, imageVersion: g.version });
+    expect(added.body.imageVersion).toBe(g.version + 1);
+    expect((await owner.put(`${base(r.id)}/media/images/${g.id}/focus`, { version: added.body.imageVersion, focusXBp: 7000, focusYBp: 7000 })).status).toBe(200);
+    const p = await approvedImage(owner, r.id, await fx.jpeg(2000, 1200, '#676869'));
+    const v = await owner.post(`${base(r.id)}/gallery/videos`, { url: 'https://youtu.be/dQw4w9WgXcQ', title: { 'en-AU': 'Course' }, posterImageId: p.id });
+    expect(v.body.posterImageVersion).toBe(p.version + 1);
+    expect((await owner.patch(`${base(r.id)}/media/images/${p.id}`, { version: v.body.posterImageVersion, credit: 'Jo' })).status).toBe(200);
+  });
+});
+
+describe('review round 2: claim text in every language', () => {
+  it('a Spanish claim in any language value is refused on write and left out on read; allowed only with the race claim on (never "garantizada")', async () => {
+    const r = await publishedRace(owner);
+    const img = await approvedImage(owner, r.id);
+    const add = async (caption: Record<string, string>) => owner.post(`${base(r.id)}/gallery/images`, { imageId: img.id, imageVersion: (await assetRow(img.id)).version, caption });
+    expect((await add({ 'en-AU': 'Start line', 'es-ES': 'Plaza garantizada con nuestro paquete' })).body.code).toBe('media_claim_text');
+    expect((await add({ 'en-AU': 'Start line', 'es-ES': 'Socio oficial de la maratón' })).body.code).toBe('media_claim_text');
+    expect((await owner.patch(`${base(r.id)}/media/images/${img.id}`, { version: (await assetRow(img.id)).version, credit: 'Agencia acreditada' })).body.code).toBe('media_claim_text');
+    expect((await owner.post(`${base(r.id)}/gallery/videos`, { url: 'https://youtu.be/dQw4w9WgXcQ', title: { 'en-AU': 'Course', 'es-ES': 'Garantía de dorsal' } })).body.code).toBe('media_claim_text');
+    await t.prisma.raceClaim.create({ data: { raceId: r.id, kind: 'official_partner', enabled: true, enabledAt: new Date(), enabledById: owner.staffId, evidenceNote: 'Signed agreement on file' } });
+    await t.prisma.raceClaim.create({ data: { raceId: r.id, kind: 'guaranteed_entry', enabled: true, enabledAt: new Date(), enabledById: owner.staffId, evidenceNote: 'Allocation letter' } });
+    expect((await add({ 'en-AU': 'Start line', 'es-ES': 'Plaza garantizada con nuestro paquete' })).body.code).toBe('media_claim_text');
+    const ok = await add({ 'en-AU': 'Start line', 'es-ES': 'Socio oficial de la maratón' });
+    expect(ok.status).toBe(201);
+    // Written directly (as an older row would be): read leaves the Spanish guarantee out, keeps the rest.
+    await t.prisma.raceMediaItem.update({ where: { id: ok.body.id }, data: { caption: { 'en-AU': 'Start line', 'es-ES': 'Plaza garantizada' } } });
+    const shown = (await anonymous(t).get(`/catalogue/races/${r.slug}`)).body.gallery[0];
+    expect(shown.caption).toEqual({ 'en-AU': 'Start line' });
+    await t.prisma.raceMediaItem.update({ where: { id: ok.body.id }, data: { caption: { 'es-ES': 'Socio oficial de la maratón' } } });
+    expect((await anonymous(t).get(`/catalogue/races/${r.slug}`)).body.gallery[0].caption).toEqual({ 'es-ES': 'Socio oficial de la maratón' });
+    await t.prisma.raceClaim.updateMany({ where: { raceId: r.id }, data: { enabled: false } });
+    expect((await anonymous(t).get(`/catalogue/races/${r.slug}`)).body.gallery[0].caption).toEqual({});
   });
 });
 

@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | 15.1 | Carreras destacadas en la portada, elegidas por el propietario. | | Medio | En curso |
 | 15.2a | Imágenes de las carreras: datos, subida y API (race media data model, upload pipeline and API). | #124 | Alto | Hecha (PR #124) |
-| 15.2b | Imágenes y vídeos de las carreras en el panel (race media admin UI). | | Medio | Pendiente |
+| 15.2b | Imágenes y vídeos de las carreras en el panel (race media admin UI). Usar una imagen publica sus archivos y sube su versión: el panel toma `imageVersion` / `posterImageVersion` de la respuesta. | | Medio | Pendiente |
 | 15.2c | Imágenes y vídeos en la web pública, con fachada de vídeo (public display and video facade). | | Alto | Pendiente |
 
 **Modelo:** 15.1 es de riesgo medio: Sonnet con esfuerzo medio, plan en `docs/plans/15.1-featured-races.md`, verificador antes de fusionar. 15.2 se divide en 15.2a (alto, Opus), 15.2b (medio, Sonnet) y 15.2c (alto, Opus), con un único plan revisado: `docs/plans/15.2-race-media.md`. 15.2b y 15.2c dependen de 15.2a y pueden ir en paralelo.
@@ -42,7 +42,7 @@
   1. Subida con botón y zona de arrastre, progreso y errores traducidos para cada código de la API.
   2. El formulario de detalles exige texto alternativo, derechos y las reglas de crédito y licencia antes de usar la imagen.
   3. Punto focal con puntero y teclado; vistas previas como tarjeta, cabecera y tarjeta social (por la ruta de vista previa).
-  4. Reordenar la galería con botones y avisos hablados; formulario de vídeo; borrar con el mensaje de uso; retirada con motivo; llama a la ruta de revalidación tras cada cambio.
+  4. (Contrato de 15.2a: imagen principal, añadir a la galería y póster devuelven `imageVersion` o `posterImageVersion`, la versión nueva de la imagen tras publicarla; el panel la usa en el siguiente cambio sin recargar.) Reordenar la galería con botones y avisos hablados; formulario de vídeo; borrar con el mensaje de uso; retirada con motivo; llama a la ruta de revalidación tras cada cambio.
   5. Auditoría axe limpia y e2e solo con teclado de 1 a 4; todo el texto en `en-AU.json`.
 - **15.2c (riesgo alto; Opus).** Web pública, sección 6 y 5 del plan.
   1. Imagen principal en resultados, lista, tarjetas destacadas de la portada y cabecera de la carrera; marcador de posición si no hay; ancho y alto puestos.

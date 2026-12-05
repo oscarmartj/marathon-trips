@@ -6,13 +6,15 @@ import { unprocessable } from '../../platform/http/api-error';
  * accreditation or guaranteed entry unless that claim is switched on for the race. The same vocabulary the web and legal
  * text tests forbid. Checked on write (422 media_claim_text) and again on read, because a claim can be switched off later.
  */
-// The vocabulary of the web tests (apps/web/src/lib/i18n-parity.test.ts, card-page.test.ts): /official|accredit|guarantee/i.
-// "official…" is allowed only with official_partner on; "accredit…" only with accredited_agent on; "guarantee…" never,
-// because guaranteed_entry is not a race-level claim (it depends on confirmed stock and is reported per package).
+// The vocabulary of the web tests (apps/web/src/lib/i18n-parity.test.ts, card-page.test.ts), English and Spanish:
+// /official|accredit|guarantee/i and /oficial|acreditad|garantiz|garantía/i. Every language value of every text is checked.
+// "official/oficial…" is allowed only with official_partner on; "accredit/acredit…" only with accredited_agent on;
+// "guarantee/garantiz/garantía…" never, because guaranteed_entry is not a race-level claim (it depends on confirmed stock
+// and is reported per package).
 const CLAIM_PATTERNS: ReadonlyArray<[ClaimKind | null, RegExp]> = [
-  ['official_partner', /official/i],
-  ['accredited_agent', /accredit/i],
-  [null, /guarantee/i],
+  ['official_partner', /official|oficial/i],
+  ['accredited_agent', /accredit|acredit/i],
+  [null, /guarantee|garantiz|garant[íi]a/i],
 ];
 
 /** The race's switched-on claims that media text may repeat (never guaranteed_entry). */
