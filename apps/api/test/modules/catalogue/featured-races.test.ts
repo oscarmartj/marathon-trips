@@ -12,7 +12,11 @@ beforeAll(async () => {
   t = await makeApp();
   admin = await staffClient(t);
 });
-afterAll(async () => closeCatalogue(t));
+afterAll(async () => {
+  // Leave the shared database with nothing featured, so no other test sees our races on the home page.
+  await t.prisma.$executeRaw`UPDATE races SET "featuredRank" = NULL WHERE "featuredRank" IS NOT NULL`;
+  await closeCatalogue(t);
+});
 // Every test starts with an empty list (the database is shared by the whole file).
 beforeEach(async () => {
   await t.prisma.$executeRaw`UPDATE races SET "featuredRank" = NULL WHERE "featuredRank" IS NOT NULL`;

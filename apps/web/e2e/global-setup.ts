@@ -62,4 +62,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_37 = create();
   // The race form's linked country, city, time zone and date (race-form-geo.spec.ts, task 14.2): an owner.
   process.env.E2E_STAFF_38 = create();
+  // The owner features races on the home page (featured-races.spec.ts, task 15.1): an owner.
+  process.env.E2E_STAFF_39 = create();
 }
