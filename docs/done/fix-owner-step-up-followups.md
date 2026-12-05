@@ -1,7 +1,7 @@
 # fix-owner-step-up-followups Pruebas de la marca de auditoría y arreglos de documentación
 
 - **Estado:** hecha
-- **PR:** pendiente de número (ver el PR de la rama `task/fix-owner-step-up-followups`)
+- **PR:** #130
 - **Modelo:** Sonnet
 - **Revisor:** no aplica (solo pruebas y documentación; sin cambio de comportamiento; el coordinador pasa verificador y revisor)
 
