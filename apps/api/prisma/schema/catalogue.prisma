@@ -583,6 +583,8 @@ model RaceMediaItem {
   /// @nopii timestamp
   updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
 
+  // DEFERRABLE INITIALLY DEFERRED in the migration (Prisma does not model that).
+  @@unique([raceId, position], map: "race_media_items_position_key")
   @@index([raceId])
   @@map("race_media_items")
 }
