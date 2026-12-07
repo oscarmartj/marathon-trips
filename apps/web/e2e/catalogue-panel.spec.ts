@@ -157,10 +157,21 @@ test('create_publish_and_view_race', async ({ page }) => {
   await f.getByRole('button', { name: 'Add room', exact: true }).click();
   await expect(page.getByText(/Double room \(Double\), 1 to 2 people, from Room stock/)).toBeVisible();
 
-  f = formWith(page, 'Add extra');
+  // Since task 16.1b extras are made once in the race ("Extras and experiences") and ticked in the package.
+  const packageUrlNow = page.url();
+  await page.goto(raceUrl);
+  f = formWith(page, 'Add to catalogue');
   await f.getByLabel(label('Name')).fill('City tour');
+  await f.getByRole('button', { name: 'Add to catalogue', exact: true }).click();
+  await expect(page.getByRole('rowheader', { name: 'City tour' })).toBeVisible();
+  await page.goto(packageUrlNow);
+  await page.getByLabel('Offer City tour in this package').click();
+  await expect(page.getByText('Settings for City tour in this package')).toBeVisible();
+  await page.getByText('Settings for City tour in this package').click();
+  f = formWith(page, 'Save changes').filter({ has: page.getByLabel('Most per booking') });
   await f.getByLabel(label('Stock')).selectOption({ label: 'Extra stock' });
-  await f.getByRole('button', { name: 'Add extra', exact: true }).click();
+  await f.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(page.getByText('Saved.').last()).toBeVisible();
   await expect(page.getByText(/City tour \(Excursion, per person, Everyone\)/)).toBeVisible();
 
   // Preview: staff can see the draft; the public site cannot.
