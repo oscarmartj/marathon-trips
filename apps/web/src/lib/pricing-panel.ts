@@ -107,7 +107,10 @@ export interface RateShape {
   offersExtraNights: boolean;
 }
 
-export function rateShapeOf(pkg: PackageForPrices): RateShape {
+/** What `rateShapeOf` reads (task 16.3: the package page passes its own view, whose extras carry less). */
+export type RateShapeSource = Omit<PackageForPrices, 'extras'> & { extras: ReadonlyArray<{ id: string }> };
+
+export function rateShapeOf(pkg: RateShapeSource): RateShape {
   const enabled = new Set(pkg.participationOptions.filter((o) => o.enabled).map((o) => o.type));
   return {
     rooms: pkg.hotels.flatMap((h) => h.rooms.map((r) => ({ id: r.id, hotel: h.hotel.name, minOccupancy: r.minOccupancy, maxOccupancy: r.maxOccupancy }))),

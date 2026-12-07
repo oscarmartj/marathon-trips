@@ -21,7 +21,7 @@ afterAll(async () => {
   await closeCatalogue(t);
 });
 
-const ok = async <T extends { status: number; body: any }>(r: Promise<T> | T, what: string): Promise<T> => {
+const ok = async <T extends { status: number; body: unknown }>(r: Promise<T> | T, what: string): Promise<T> => {
   const res = await r;
   if (res.status >= 300) throw new Error(`${what}: ${res.status} ${JSON.stringify(res.body)}`);
   return res;

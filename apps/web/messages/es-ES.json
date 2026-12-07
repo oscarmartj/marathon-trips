@@ -419,10 +419,11 @@
       "none": "Agotado"
     },
     "participationTypes": {
-      "runner_with_entry": "Corredor con dorsal gestionado por nosotros",
-      "runner_own_entry": "Corredor con su propio dorsal",
-      "supporter": "Acompañante"
+      "runner_with_entry": "Corredor, dorsal incluido",
+      "runner_own_entry": "Corredor, solo viaje (tiene su dorsal)",
+      "supporter": "Acompañante (no corre)"
     },
+    "participationHelp": "Dorsal incluido: conseguimos el dorsal y su precio va en el paquete. Solo viaje: corres con un dorsal que ya tienes. Acompañante: viajas con un corredor y no corres.",
     "nightsHeading": "Noches extra",
     "nightsIntro": "Quédate más tiempo en el mismo tipo de habitación antes de la entrada o después de la salida.",
     "nightsBefore": "Noches extra antes (hasta {max})",
@@ -749,8 +750,8 @@
       "placeLead": "Viajero {n} (tú)",
       "type": {
         "runner_with_entry": "Corredor, dorsal incluido",
-        "runner_own_entry": "Corredor, con dorsal propio",
-        "supporter": "Acompañante"
+        "runner_own_entry": "Corredor, solo viaje (tiene su dorsal)",
+        "supporter": "Acompañante (no corre)"
       },
       "complete": "Datos completos",
       "incomplete": "Faltan datos",

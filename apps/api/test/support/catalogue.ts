@@ -145,7 +145,7 @@ export async function setSale(admin: Client, packageId: string, status: string, 
  * on the world's pools, and a kind of traveller.
  */
 export async function makeOpenable(admin: Client, packageId: string, w: Pick<World, 'distanceId' | 'entryPoolId' | 'roomPoolId'>): Promise<void> {
-  const must = async (r: Promise<{ status: number; body: any }>, what: string) => {
+  const must = async <B>(r: Promise<{ status: number; body: B }>, what: string): Promise<B> => {
     const res = await r;
     if (res.status >= 300) throw new Error(`${what} failed: ${res.status} ${JSON.stringify(res.body)}`);
     return res.body;

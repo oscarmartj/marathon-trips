@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { t } from '@/lib/i18n';
 import { catalogueError } from './kit';
 
-const PARAMS = { count: 1, remaining: 1, capacity: 1, race: 'x', year: 1, page: 1, pages: 1, status: 'x', label: 'x', name: 'x', hotel: 'x', from: 'x', to: 'x', nights: 1, min: 1, max: 1, pool: 'x', type: 'x', unit: 'x', audience: 'x', kind: 'x', distance: 'x', amount: 'x', currency: 'x', city: 'x', country: 'x', value: 'x', state: 'x', date: 'x', position: 1, reason: 'x', slug: 'x' };
+const PARAMS = { count: 1, remaining: 1, capacity: 1, race: 'x', year: 1, page: 1, pages: 1, status: 'x', label: 'x', name: 'x', hotel: 'x', from: 'x', to: 'x', nights: 1, min: 1, max: 1, pool: 'x', type: 'x', unit: 'x', audience: 'x', kind: 'x', distance: 'x', amount: 'x', currency: 'x', city: 'x', country: 'x', value: 'x', state: 'x', date: 'x', position: 1, reason: 'x', slug: 'x', number: 1, step: 'x', what: 'x' };
 
 describe('catalogue panel copy', () => {
   it('every_literal_message_key_used_by_the_panel_exists', () => {

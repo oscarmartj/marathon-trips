@@ -460,10 +460,11 @@
       "none": "Sold out"
     },
     "participationTypes": {
-      "runner_with_entry": "Runner with a race entry from us",
-      "runner_own_entry": "Runner with their own entry",
-      "supporter": "Supporter"
+      "runner_with_entry": "Runner, race entry included",
+      "runner_own_entry": "Runner, travel only (has own entry)",
+      "supporter": "Supporter (not racing)"
     },
+    "participationHelp": "Race entry included: we secure the entry and its price is part of the package. Travel only: you race with an entry you already have. Supporter: you travel with a runner and do not race.",
     "nightsHeading": "Extra nights",
     "nightsIntro": "Stay longer in the same room type before check-in or after check-out.",
     "nightsBefore": "Extra nights before (up to {max})",
@@ -789,9 +790,9 @@
       "place": "Traveller {n}",
       "placeLead": "Traveller {n} (you)",
       "type": {
-        "runner_with_entry": "Runner, entry included",
-        "runner_own_entry": "Runner, own entry",
-        "supporter": "Supporter"
+        "runner_with_entry": "Runner, race entry included",
+        "runner_own_entry": "Runner, travel only (has own entry)",
+        "supporter": "Supporter (not racing)"
       },
       "complete": "Details complete",
       "incomplete": "Details still needed",

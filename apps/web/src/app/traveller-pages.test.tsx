@@ -26,7 +26,7 @@ describe('traveller details page', () => {
     expect(html).not.toContain('id="traveller-2-finishHours"');
     expect(html.match(/<label/g)!.length).toBe(html.match(/<input/g)!.length); // every input has its label
     expect(text(html)).toContain('You can change these details until 6 June 2027.');
-    expect(text(html)).toContain('Traveller 1 (you): Runner, entry included');
+    expect(text(html)).toContain('Traveller 1 (you): Runner, race entry included');
     expect(text(html)).toContain('Details still needed');
   });
 

@@ -45,7 +45,17 @@ export function OfferRow({ entry, offer, checkbox, settings }: { entry: Catalogu
 }
 
 /** A package's extras: the race's catalogue with a checkbox per entry (task 16.1b). */
-export function PackageExtrasSection({ packageId, raceId, offered, pools, onChanged }: { packageId: string; raceId: string; offered: OfferedExtra[]; pools: readonly StockOption[]; onChanged: () => void }) {
+export function PackageExtrasSection({ packageId, raceId, offered, pools, onChanged, title, priceFor }: {
+  packageId: string;
+  raceId: string;
+  offered: OfferedExtra[];
+  pools: readonly StockOption[];
+  onChanged: () => void;
+  /** Task 16.3: the step's own heading on the package page. */
+  title?: string;
+  /** Task 16.3: the price of an offered extra, typed next to it (into the draft price version). */
+  priceFor?: (offer: OfferedExtra) => React.ReactNode;
+}) {
   const { data: entries, error, reload } = useLoad<CatalogueEntry[]>(`/admin/catalogue/races/${raceId}/extras`);
   const [busy, setBusy] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, string>>({});
@@ -71,7 +81,7 @@ export function PackageExtrasSection({ packageId, raceId, offered, pools, onChan
   const shown = visibleEntries(entries ?? [], offered);
   const raceLink = `/admin/races/${raceId}#race-extras-title`;
   return (
-    <Section id="package-extras" title={t('admin.catalogue.packages.extrasTitle')}>
+    <Section id="package-extras" title={title ?? t('admin.catalogue.packages.extrasTitle')}>
       <p>{t('admin.catalogue.packages.extrasHelp')}</p>
       {error ? <p role="alert">{error}</p> : null}
       {entries === null ? (error ? null : <p role="status">{t('admin.common.loading')}</p>) : shown.length === 0 ? (
@@ -96,6 +106,8 @@ export function PackageExtrasSection({ packageId, raceId, offered, pools, onChan
                 }
                 settings={
                   offer ? (
+                    <>
+                    {priceFor ? priceFor(offer) : null}
                     <details>
                       <summary>{t('admin.catalogue.packages.offerSettings', { name: enAU(entry.name) })}</summary>
                       <EntityForm
@@ -111,6 +123,7 @@ export function PackageExtrasSection({ packageId, raceId, offered, pools, onChan
                         }}
                       />
                     </details>
+                    </>
                   ) : null
                 }
               />

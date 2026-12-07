@@ -127,7 +127,7 @@ describe('quote summary, the API answer as sent', () => {
 
   it('lists every line with its own name and the discount as a negative', () => {
     const out = html();
-    for (const text of ['Lakeside Hotel: Twin room', 'Runner with a race entry from us, Marathon', 'Geothermal tour', 'Discount', '-$100.00', '$1,200.00', '$450.00', '$99.50', 'Traveller 1']) expect(out).toContain(text);
+    for (const text of ['Lakeside Hotel: Twin room', 'Runner, race entry included, Marathon', 'Geothermal tour', 'Discount', '-$100.00', '$1,200.00', '$450.00', '$99.50', 'Traveller 1']) expect(out).toContain(text);
   });
 
   it('shows full payment instead of a deposit when the API says payment is due in full', () => {
