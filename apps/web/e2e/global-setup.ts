@@ -73,4 +73,7 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_43 = create();
   process.env.E2E_STAFF_44 = create();
   process.env.E2E_STAFF_45 = create();
+  // Stock pools in the panel (stock-pools.spec.ts, task 16.2): two owners, one per test.
+  process.env.E2E_STAFF_50 = create();
+  process.env.E2E_STAFF_51 = create();
 }
