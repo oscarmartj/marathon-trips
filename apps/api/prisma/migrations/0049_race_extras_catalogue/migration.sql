@@ -39,18 +39,18 @@ ALTER TABLE "extras" ADD COLUMN "raceExtraId" UUID;
 
 -- BEGIN race extras backfill (the test runs this block again, so it only touches extras without an entry)
 -- Extras of the same race with the same kind, pricing unit, audience, name and description become one entry. `dup`
--- numbers the live copies of one key inside one package (createdAt, id), so two identical live extras of one package
--- go to two entries and "one live offer of an entry per package" holds; withdrawn extras (or extras of a deleted
--- package) always join dup 1. An entry whose extras are all withdrawn is archived. The entry id is derived from the
--- key, so the two statements below agree without a mapping table.
+-- numbers the not-withdrawn copies of one key inside one package (createdAt, id), so two identical extras of one
+-- package go to two entries and the unique index "one offer of an entry per package not withdrawn" holds; withdrawn
+-- extras always join dup 1. An entry with no offer that is both not withdrawn and in a package not deleted is
+-- archived. The entry id is derived from the key, so the two statements below agree without a mapping table.
 WITH src AS (
   SELECT x."id", x."packageId", e."raceId", x."kind", x."pricingUnit", x."availableTo", x."name", x."description", x."createdAt",
-         (x."deletedAt" IS NULL AND p."deletedAt" IS NULL) AS live
+         x."deletedAt" IS NULL AS offered, (x."deletedAt" IS NULL AND p."deletedAt" IS NULL) AS live
   FROM "extras" x JOIN "packages" p ON p."id" = x."packageId" JOIN "race_editions" e ON e."id" = p."editionId"
   WHERE x."raceExtraId" IS NULL
 ), ranked AS (
-  SELECT s.*, CASE WHEN s.live THEN row_number() OVER (
-    PARTITION BY s."packageId", s."raceId", s."kind", s."pricingUnit", s."availableTo", s."name", s."description", s.live
+  SELECT s.*, CASE WHEN s.offered THEN row_number() OVER (
+    PARTITION BY s."packageId", s."raceId", s."kind", s."pricingUnit", s."availableTo", s."name", s."description", s.offered
     ORDER BY s."createdAt", s."id") ELSE 1 END AS dup
   FROM src s
 )
@@ -63,12 +63,12 @@ GROUP BY r."raceId", r."kind", r."pricingUnit", r."availableTo", r."name", r."de
 
 WITH src AS (
   SELECT x."id", x."packageId", e."raceId", x."kind", x."pricingUnit", x."availableTo", x."name", x."description", x."createdAt",
-         (x."deletedAt" IS NULL AND p."deletedAt" IS NULL) AS live
+         x."deletedAt" IS NULL AS offered, (x."deletedAt" IS NULL AND p."deletedAt" IS NULL) AS live
   FROM "extras" x JOIN "packages" p ON p."id" = x."packageId" JOIN "race_editions" e ON e."id" = p."editionId"
   WHERE x."raceExtraId" IS NULL
 ), ranked AS (
-  SELECT s.*, CASE WHEN s.live THEN row_number() OVER (
-    PARTITION BY s."packageId", s."raceId", s."kind", s."pricingUnit", s."availableTo", s."name", s."description", s.live
+  SELECT s.*, CASE WHEN s.offered THEN row_number() OVER (
+    PARTITION BY s."packageId", s."raceId", s."kind", s."pricingUnit", s."availableTo", s."name", s."description", s.offered
     ORDER BY s."createdAt", s."id") ELSE 1 END AS dup
   FROM src s
 )
