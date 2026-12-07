@@ -9,6 +9,7 @@ import { Status } from '../../auth/field';
 import { useStepUp } from '../step-up';
 import { ActionButton, type BodySubmit, EntityForm, Section, catalogueError, formatDay, outcome, useLoad } from './kit';
 import { raceBody, raceFields } from './races-panel';
+import { RaceExtrasSection } from './race-extras-section';
 import { FeaturedToggle, purgeHome } from './featured-races-panel';
 import { RaceMediaSection } from './race-media/race-media';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
@@ -185,6 +186,8 @@ export function RaceDetail({ id }: { id: string }) {
           );
         })}
       </Section>
+
+      <RaceExtrasSection raceId={id} />
 
       <RaceMediaSection raceId={id} raceName={enAU(race.name)} onRaceChanged={() => void reload()} />
 
