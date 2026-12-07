@@ -105,7 +105,7 @@ export class RaceExtrasService {
         const offers = await tx.extra.findMany({ where: { raceExtraId: id, deletedAt: null, package: { deletedAt: null } }, select: { id: true, packageId: true } });
         await this.audit.record(tx, {
           actor, action: archived ? 'catalogue.race_extra.archived' : 'catalogue.race_extra.restored', entityType: 'RaceExtra', entityId: id,
-          before: { archivedAt: before.archivedAt }, after: { archivedAt: after.archivedAt }, context: offersContext(offers),
+          before: view({ archivedAt: before.archivedAt }), after: view({ archivedAt: after.archivedAt }), context: { liveOfferCount: offers.length },
         });
       }
       return after;
@@ -152,10 +152,12 @@ export class RaceExtrasService {
     if (res.count !== 1) throw versionConflict();
     const after = await tx.raceExtra.findUniqueOrThrow({ where: { id: before.id } });
     const pick = (r: RaceExtraRow) => Object.fromEntries(Object.keys(changes).map((k) => [k, r[k as keyof RaceExtraRow]]));
-    await this.audit.record(tx, {
-      actor, action: 'catalogue.race_extra.updated', entityType: 'RaceExtra', entityId: before.id, before: view(pick(before)), after: view(pick(after)),
-      context: offersContext(offers.filter((o) => o.deletedAt === null && o.package.deletedAt === null)),
-    });
+    const reached = offers.filter((o) => o.deletedAt === null && o.package.deletedAt === null);
+    await this.audit.record(tx, { actor, action: 'catalogue.race_extra.updated', entityType: 'RaceExtra', entityId: before.id, before: view(pick(before)), after: view(pick(after)), context: { offerCount: reached.length } });
+    // One entry per live offer reached, so each package's history shows the change (plan review, recommendation).
+    for (const o of reached) {
+      await this.audit.record(tx, { actor, action: 'catalogue.extra.entry_changed', entityType: 'Extra', entityId: o.id, before: view(pick(before)), after: view(pick(after)), context: { raceExtra: before.id, package: o.packageId } });
+    }
     if (priceMeaningChanged) {
       const onSale = new Map(offers.filter((o) => o.deletedAt === null && o.package.deletedAt === null && LIVE_SALE_STATUSES.includes(o.package.saleStatus as SaleStatus)).map((o) => [o.package.id, o.package]));
       for (const p of onSale.values()) {
@@ -170,11 +172,4 @@ export class RaceExtrasService {
 const entryView = (r: RaceExtraRow) => ({
   id: r.id, raceId: r.raceId, kind: r.kind, name: r.name, description: r.description, pricingUnit: r.pricingUnit, availableTo: r.availableTo,
   archived: r.archivedAt !== null, archivedAt: r.archivedAt, version: r.version, createdAt: r.createdAt, updatedAt: r.updatedAt,
-});
-
-/** Audit context: the live offers an entry change reaches (ids only). */
-const offersContext = (offers: Array<{ id: string; packageId: string }>) => ({
-  offerCount: offers.length,
-  packages: [...new Set(offers.map((o) => o.packageId))].join(','),
-  offers: offers.map((o) => o.id).join(','),
 });

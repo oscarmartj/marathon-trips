@@ -480,26 +480,28 @@ export class PackageService {
     const { version, schedule, kind, name, description, pricingUnit, availableTo, ...offerFields } = input;
     await this.prisma.$transaction(async (tx) => {
       const pkg = await this.livePackage(tx, packageId);
+      // The offer row is locked so its version check holds while the entry change below bumps it.
+      await tx.$queryRaw`SELECT 1 FROM extras WHERE id = ${extraId}::uuid FOR UPDATE`;
       const before = await tx.extra.findFirst({ where: { id: extraId, packageId, deletedAt: null } });
       assertVersion(before, version, 'Extra not found');
       if (offerFields.poolId) await this.poolFor(tx, offerFields.poolId, 'extra', pkg.editionId);
       const entry = await this.raceExtras.lockEntry(tx, before.raceExtraId, 'update');
       if (!entry) throw notFound('race_extra_not_found', 'Extra not found in the catalogue');
+      // Catalogue fields first, judged on the offers as they were (an audience change counts for a mandatory offer).
       const entryChanges = changedEntryFields(entry, { kind, name, description, pricingUnit, availableTo });
-      const res = await tx.extra.updateMany({
-        where: { id: extraId, version },
-        data: { ...defined(offerFields), ...(schedule === undefined ? {} : { schedule: schedule === null ? Prisma.DbNull : schedule }), version: { increment: 1 } },
-      });
-      if (res.count !== 1) throw versionConflict();
-      const offered = await tx.extra.findUniqueOrThrow({ where: { id: extraId } });
-      if (offered.mandatory !== before.mandatory) {
-        await this.refuseChange(tx, { kind: 'extra_terms', extraId, packageId, pricingUnitChanged: false, termsChanged: true, onSale: LIVE_SALE_STATUSES.includes(pkg.saleStatus as SaleStatus) });
-      }
       if (Object.keys(entryChanges).length > 0) {
         if (await tx.extra.count({ where: { raceExtraId: entry.id, id: { not: extraId } } })) {
           throw conflict('race_extra_shared', "Other packages offer this extra. Change it in the race's extras.");
         }
         await this.raceExtras.changeIn(tx, actor, entry, entryChanges);
+      }
+      await tx.extra.update({
+        where: { id: extraId },
+        data: { ...defined(offerFields), ...(schedule === undefined ? {} : { schedule: schedule === null ? Prisma.DbNull : schedule }), version: { increment: 1 } },
+      });
+      const offered = await tx.extra.findUniqueOrThrow({ where: { id: extraId } });
+      if (offered.mandatory !== before.mandatory) {
+        await this.refuseChange(tx, { kind: 'extra_terms', extraId, packageId, pricingUnitChanged: false, termsChanged: true, onSale: LIVE_SALE_STATUSES.includes(pkg.saleStatus as SaleStatus) });
       }
       const after = await tx.extra.findUniqueOrThrow({ where: { id: extraId } });
       await this.audit.record(tx, { actor, action: 'catalogue.extra.updated', entityType: 'Extra', entityId: extraId, before: view(before), after: view(after) });

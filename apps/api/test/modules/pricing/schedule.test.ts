@@ -197,9 +197,10 @@ describe('price terms (plan 2.2, section 6)', () => {
     const total = (await admin.post('/admin/pricing/quotes', quoteBody(w))).body.totalMinor;
     expect(total).toBe('156500');
     await must(setSale(admin, w.pkg.id, 'closed'), 'close');
-    await must(patchExtra(w.pkg.id, { availableTo: 'supporters' }), 'supporters only');
-    expect((await setSale(admin, w.pkg.id, 'open')).body.code).toBe('price_terms_changed');
-    await must(patchExtra(w.pkg.id, { availableTo: 'all' }), 'back to everyone');
+    // Task 16.1a (plan review, point 1): who must take a mandatory extra is frozen once it was priced in a published
+    // version, because an amendment reprices bookings with the live catalogue. It used to be allowed while closed.
+    const refused = await patchExtra(w.pkg.id, { availableTo: 'supporters' });
+    expect([refused.status, refused.body.code]).toEqual([409, 'race_extra_priced']);
     expect((await setSale(admin, w.pkg.id, 'open')).status).toBe(200);
     await must(setSale(admin, w.pkg.id, 'closed'), 'close again');
     await must(admin.delete(`/admin/catalogue/packages/${w.pkg.id}/extras/${w.extraId}`), 'remove the mandatory extra');
