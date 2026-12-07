@@ -328,3 +328,25 @@ Sección «Revisión de Oscar» de `docs/phases/phase-9.md`: pedir el sandbox de
 - **15.2 imágenes:** reglas completas en `docs/plans/15.2-race-media.md` y `docs/done/15.2a.md`, `15.2b.md`, `15.2c.md`. Revisores Opus: 3 rondas en 15.2a (carrera entre publicar y guardar el foco, filtro de afirmaciones en inglés y español), aprobado en 15.2c con tres menores. Sin verificar: Caddy y Docker reales, imagen con `sharp` fuera de CI, lector de pantalla, reproductor real, arrastrar desde el sistema de archivos.
 - **15.3 CI:** `checks` en paralelo; la revisión encontró y cerró un hueco (un paquete nuevo con pruebas no se ejecutaría). Cada commit tiene ahora 9 comprobaciones.
 - **Proceso:** un verificador volvió a ejecutar sentencias de esquema en la base `postgres` del servidor local (sin tocar datos); desde entonces el encargo prohíbe ejecutarlas fuera de su base. El servidor de los hilos se reinició una vez y mató a un hilo tras subir su commit; se recuperó por GitHub.
+
+### Fase 16 (2026-12-08): panel de paquetes y extras por carrera
+
+Detalle en `docs/done/16.1a.md`, `16.1b.md`, `16.2.md`, `16.3.md`, `16.4.md` y `16.5.md`. Migración nueva: 0049 (`race_extras`).
+
+Qué comprobar tras desplegar en staging:
+
+- **Migración 0049:** une los extras de paquete de una misma carrera solo por coincidencia exacta de nombre, tipo, cobro, audiencia y descripción (un espacio final distinto no une). Revisa en la carrera, sección "Extras and experiences", y archiva a mano las entradas casi iguales. No hace falta volver a entrar. Los totales de reservas y precios no cambian; un cambio de nombre sí se ve en la vista actual de reservas antiguas (la instantánea no cambia).
+- **Stock:** los cuatro stocks "Unused pool" de Polar Circle ya se pueden borrar desde la página de la edición. Prueba también añadir dos stocks seguidos (el tipo se conserva) y una habitación en un hotel nuevo (propone crear "Rooms - <hotel>").
+- **Paquetes en venta:** ahora deben seguir cumpliendo la lista de lo que falta (tipo de viajero, habitación y dorsales) para aceptar cambios; solo el stock agotado no bloquea.
+- **Textos de tipos de viajero** cambiados en panel y web (en-AU y es-ES): "Runner, race entry included", "Runner, travel only (has own entry)" y "Supporter (not racing)". Confirma el precio de acompañante: se propone a 0 y no se guarda solo.
+- **Precios en línea:** publicar sigue siendo una acción aparte; una casilla "Changed elsewhere" pide volver a escribirla.
+- **Duplicar:** la copia nace como borrador; sin `pricing.priceVersion.manage` no lleva precios (aviso en pantalla); en la misma edición comparte stock con el original.
+
+Notas de los revisores que no bloquean:
+
+- 16.3: guardar una casilla quita también las marcas "was X, now Y" de otras casillas del formulario; si la recarga tras guardar falla, la casilla muestra el precio anterior (la siguiente edición se rechaza como `stale`); publicar no se bloquea con una marca visible; texto tecleado durante un guardado en curso puede perderse; el cableado real de `InlinePrices` no tiene prueba de componente y el e2e usa una sola pestaña.
+- 16.4: las pruebas de concurrencia aceptan cualquier 409, así que no demuestran por sí solas la ausencia de ciclos de bloqueo; con mucha contención una copia podría pasar el límite de 5 s de la transacción (P2028).
+- 16.2: sin prueba de carrera para `allotment.create`; un stock con cualquier movimiento no se borra (se pone capacidad 0).
+- 16.1b: el POST antiguo de extras de paquete sigue en la API por compatibilidad y puede retirarse.
+- Sin verificar en local: e2e de 16.2, 16.4 y 16.5 y copias y restauración (8.6) con los triggers nuevos; manda CI.
+- **Flaky e2e:** `templates.spec.ts › template_draft_preview_pdf_publish_and_permission` falló dos veces en CI por un borrador ajeno; arreglo en #139 (`16.fix-1`), sin fusionar hasta que lo revises.

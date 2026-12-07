@@ -6,7 +6,7 @@ En modo autónomo (`docs/autonomous.md`) lo actualiza solo el hilo de cierre de 
 
 ## Ahora
 
-Fases 0 a 13 cerradas; fases 14 y 15 (2026-12-05) en `main`. Migraciones en `main`: 0001 a 0048 (la 0049 es la siguiente libre).
+Fases 0 a 13 cerradas; fases 14, 15 y 16 en `main`. Migraciones en `main`: 0001 a 0049 (la 0050 es la siguiente libre).
 
 - **Fases 0 a 12 completas; no hay siguiente tarea automática** (`phase-12.md` no define fase 13). La 12: interruptor de `es-ES` en el panel (12.1), plantillas de correo propias y envío de prueba (12.2), borradores de `terms`, `privacy` y `complaints` (12.3) y arreglo de una prueba dependiente de la fecha (12.4). Después: datos de contacto, fecha y plazos en los textos (12.5), proveedores de privacidad por categoría (12.6) y cláusulas de `terms` tras comparar con otros operadores (12.7).
 - **Ninguna pasarela es `verified`:** sin modo real, claves reales ni cuentas externas. **Antes de cobrar:** publicar `terms` y resolver sus `[TO CONFIRM]` (ya no queda ninguno desde 12.8; falta correr la orden en el entorno real, quitar `legalReviewPending` en el panel y publicar) (orden `pnpm api:cli content:legal-drafts`, revisión legal).
@@ -17,6 +17,9 @@ Fases 0 a 13 cerradas; fases 14 y 15 (2026-12-05) en `main`. Migraciones en `mai
 - **Fase 14 (2026-12-05):** 14.1 arranque de staging (`scripts/deploy/bootstrap.sh`, `deploy/docker-compose.staging.yml`, guía; #120) y 14.2 formulario de carrera con país, ciudad y zona horaria enlazados y fecha exacta (#121).
 - **Fase 15 (2026-12-05):** 15.1 carreras destacadas en la portada (#123, migración 0046); 15.2a datos e API de imágenes con `sharp` (#124, migración 0047), 15.2b panel de imágenes (#126) y 15.2c imágenes y fachada de vídeo en la web pública (#125); 15.3 `checks` de CI dividido en trabajos paralelos (#127; 9 comprobaciones por commit). Vídeos apagados (`catalogue.video_embeds`) hasta que Oscar apruebe el texto de privacidad.
 
+- **Fase 16 (2026-12-08):** panel de paquetes más fácil y extras por carrera. 16.1a catálogo de extras por carrera (#135, migración 0049, une extras por coincidencia exacta) y 16.1b su panel (#137); 16.2 stock que se borra o cambia de tipo si no se usa (#134); 16.3 paquete por pasos con lista de lo que falta y precios en el borrador (#138); 16.4 duplicar paquete (#136); 16.5 hoteles de la ciudad de la carrera (#133).
+- **Fase 16, pendiente:** el e2e de plantillas fallaba a veces en CI por un borrador ajeno; arreglo en `16.fix-1` (#139). Tras desplegar staging, ver `docs/FINAL-REVIEW.md` (sección de la fase 16).
+
 - **Paso reforzado del owner (2026-12-06, #129 y #130):** el TOTP de entrada vale toda la sesión del owner, salvo personal, roles, claves de API, pasarelas, datos de cobro, destino de reembolsos y borrado de datos personales. Tras desplegar, los owners deben volver a entrar.
 
 ## Pendiente de Oscar
@@ -25,7 +28,7 @@ Fases 0 a 13 cerradas; fases 14 y 15 (2026-12-05) en `main`. Migraciones en `mai
 
 ## Hecho
 
-Fases 0 a 15 completas (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
+Fases 0 a 16 completas (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
 
 ## Sin verificar
 
