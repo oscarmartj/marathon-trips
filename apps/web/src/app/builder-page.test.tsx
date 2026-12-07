@@ -15,6 +15,16 @@ const page = async (sp: Record<string, string | string[]> = { edition: '2027', p
   renderToStaticMarkup(await Build({ params: Promise.resolve({ slug: SLUG }), searchParams: Promise.resolve(sp) }));
 
 describe('build page', () => {
+  it('names the hotel on every room in the room type select, even when two hotels share a room name', async () => {
+    const base = packageDetail();
+    const second = { ...base.hotels[0]!, id: 'h2', name: 'Old Camp - Ulo Wing', rooms: [{ ...base.hotels[0]!.rooms[0]!, id: 'a0000000-0000-4000-8000-000000000001', name: { 'en-AU': 'Double or twin room' }, availability: 'available' as const }] };
+    const other = { ...base.hotels[0]!, id: 'h3', name: 'Old Camp - Main Lodge', rooms: [{ ...base.hotels[0]!.rooms[0]!, id: 'a0000000-0000-4000-8000-000000000002', name: { 'en-AU': 'Double or twin room' }, availability: 'available' as const }] };
+    const html = renderToStaticMarkup(<PackageBuilder pkg={{ ...base, hotels: [second, other] }} initial={defaultState({ ...base, hotels: [second, other] })} urlBase="/races/x/build" />);
+    expect(html).toContain('Old Camp - Ulo Wing: Double or twin room');
+    expect(html).toContain('Old Camp - Main Lodge: Double or twin room');
+    expect(html).not.toMatch(/<option[^>]*>Double or twin room/);
+  });
+
   it('asks the catalogue API for the package named in the address and shows the builder', async () => {
     const calls = stubCatalogue();
     const html = await page();
@@ -25,8 +35,8 @@ describe('build page', () => {
   it('shows availability in words, not numbers', async () => {
     stubCatalogue();
     const html = await page();
-    expect(html).toContain('Twin room (Limited availability)');
-    expect(html).toContain('Single room (Sold out)');
+    expect(html).toContain('Lakeside Hotel: Twin room (Limited availability)');
+    expect(html).toContain('Lakeside Hotel: Single room (Sold out)');
     expect(html).toContain('Half marathon (Sold out)');
   });
 
@@ -117,7 +127,7 @@ describe('quote summary, the API answer as sent', () => {
 
   it('lists every line with its own name and the discount as a negative', () => {
     const out = html();
-    for (const text of ['Twin room', 'Runner with a race entry from us, Marathon', 'Geothermal tour', 'Discount', '-$100.00', '$1,200.00', '$450.00', '$99.50', 'Traveller 1']) expect(out).toContain(text);
+    for (const text of ['Lakeside Hotel: Twin room', 'Runner with a race entry from us, Marathon', 'Geothermal tour', 'Discount', '-$100.00', '$1,200.00', '$450.00', '$99.50', 'Traveller 1']) expect(out).toContain(text);
   });
 
   it('shows full payment instead of a deposit when the API says payment is due in full', () => {

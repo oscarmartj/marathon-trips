@@ -6,6 +6,7 @@ import {
   allRooms, builderToSearch, defaultRoom, defaultTraveller, eligibleSlots, PARTICIPATION_ORDER, quoteErrorKey, UI_MAX_ROOMS,
   type BuilderState, type ParticipationType, type RoomState,
 } from '@/lib/builder';
+import { roomLabel } from '@/lib/room-label';
 import { localisedText, type PackageDetail, type PackageExtra, type PackageRoom } from '@/lib/catalogue';
 import { t } from '@/lib/i18n';
 import { createQuoteLoader, type QuoteOutcome } from '@/lib/quote-loader';
@@ -94,14 +95,10 @@ export function PackageBuilder({ pkg, initial, urlBase }: { pkg: PackageDetail; 
               <div className="field">
                 <label htmlFor={`room-${ri}`}>{t('builder.roomChoice')}</label>
                 <select id={`room-${ri}`} value={room.roomOptionId} onChange={(e) => changeRoomType(ri, e.target.value)}>
-                  {pkg.hotels.map((h) => (
-                    <optgroup key={h.id} label={h.name}>
-                      {h.rooms.map((r) => (
-                        <option key={r.id} value={r.id} disabled={r.availability === 'none' && r.id !== room.roomOptionId}>
-                          {localisedText(r.name)}{availabilitySuffix(r.availability)}
-                        </option>
-                      ))}
-                    </optgroup>
+                  {allRooms(pkg).map((r) => (
+                    <option key={r.id} value={r.id} disabled={r.availability === 'none' && r.id !== room.roomOptionId}>
+                      {roomLabel(pkg, r.id)}{availabilitySuffix(r.availability)}
+                    </option>
                   ))}
                 </select>
               </div>
