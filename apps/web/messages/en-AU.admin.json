@@ -464,6 +464,9 @@
         "pool_wrong_kind": "That stock pool is the wrong kind for this item.",
         "pool_other_edition": "That stock pool belongs to another edition.",
         "capacity_below_consumed": "Capacity cannot be lower than the places already taken.",
+        "pool_in_use": "This stock is used by a package, room, extra, supplier allotment or booking. Remove it from them first.",
+        "pool_has_movements": "Bookings or a change of capacity are recorded against this stock, so it cannot be deleted or change kind. To stop selling it, set its capacity to 0.",
+        "pool_not_found": "That stock could not be found. It may already have been deleted.",
         "hotel_in_use": "This hotel is part of a package, so it cannot be deleted.",
         "hotel_has_rooms": "Remove the rooms first.",
         "hotel_already_linked": "This hotel is already part of the package.",
@@ -800,7 +803,24 @@
         "soldOut": "Sold out",
         "add": "Add a stock pool",
         "addButton": "Add stock pool",
-        "edit": "Edit {label}"
+        "edit": "Edit {label}",
+        "kindLocked": "The kind stays {kind} because {reason}",
+        "lock": {
+          "in_use": "this stock is used by {count} package, supplier or booking records. Remove it from them first to change it.",
+          "movements": "bookings have used this stock."
+        },
+        "deleteHelp": "Nothing uses this stock, so you can delete it. This cannot be undone.",
+        "delete": "Delete {label}",
+        "deleteLocked": {
+          "in_use": "This stock cannot be deleted while {count} package, supplier or booking records use it. Remove it from them first.",
+          "movements": "This stock cannot be deleted because bookings or a change of capacity are recorded against it. To stop selling it, set its capacity to 0."
+        },
+        "roomStockName": "Rooms - {hotel}",
+        "entryStockName": "{distance} entries",
+        "createOption": "Create new stock: {label}",
+        "newCapacity": "Capacity of the new stock",
+        "newCapacityInvalid": "Enter the capacity of the new stock as a whole number from 0 to 100,000.",
+        "newCapacityHint": "Used only when you choose to create new stock. You can change it later in the stock list."
       },
       "packages": {
         "title": "Packages",

@@ -304,6 +304,8 @@ export const createPoolSchema = z.strictObject({
 });
 export const updatePoolSchema = z.strictObject({
   label: text(120).optional(),
+  /** Only while nothing uses the pool (task 16.2): otherwise 409 `pool_in_use` or `pool_has_movements`. */
+  kind: z.enum(POOL_KINDS).optional(),
   capacity: z.number().int().min(0).max(100_000).optional(),
   lowStockThreshold: z.number().int().min(0).max(100_000).nullable().optional(),
   confirmedBySupplier: z.boolean().optional(),

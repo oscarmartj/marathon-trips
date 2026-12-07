@@ -1,15 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { EDITION_STATUSES, POOL_KINDS } from '@mt/shared';
+import { EDITION_STATUSES } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { enAU, nightsBetween, slugify, wholeNumber, withEnAU } from '@/lib/catalogue-panel';
+import { lockReason, referenceCount, type PoolUsageView } from './stock-pools';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
 import { PackageCsv } from './catalogue-csv';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
-import { ActionButton, type BodySubmit, EntityForm, Section, catalogueError, formatDay, outcome, useLoad } from './kit';
+import { ActionButton, EntityForm, Section, catalogueError, formatDay, outcome, useLoad } from './kit';
 import { LowStockNotice } from './low-stock-notice';
+import { PoolForm } from './pool-form';
 import { EditionDates, EditionForm, type RaceView } from './race-detail';
 
 interface EditionView {
@@ -36,9 +38,8 @@ interface Pool {
   lowStock: boolean;
   state: 'available' | 'low' | 'none';
   version: number;
+  usage?: PoolUsageView;
 }
-
-const poolKindOptions = POOL_KINDS.map((k) => ({ value: k, label: t(`admin.catalogue.poolKinds.${k}`) }));
 
 /** An edition: dates, status, stock pools and packages. */
 export function EditionDetail({ id }: { id: string }) {
@@ -119,27 +120,41 @@ export function EditionDetail({ id }: { id: string }) {
         ) : (
           <p>{t('admin.catalogue.pools.empty')}</p>
         )}
-        {(pools ?? []).map((p) => (
-          <details key={`${p.id}-${p.version}`}>
-            <summary>{t('admin.catalogue.pools.edit', { label: p.label })}</summary>
-            <PoolForm
-              id={`pool-${p.id}`}
-              initial={{ label: p.label, kind: p.kind, capacity: String(p.capacity), lowStockThreshold: p.lowStockThreshold === null ? '' : String(p.lowStockThreshold), confirmedBySupplier: p.confirmedBySupplier, confirmationNote: p.confirmationNote ?? '' }}
-              submit={t('admin.catalogue.common.save')}
-              editing
-              onSubmit={async (body) => {
-                const out = await outcome(() => api(`/admin/catalogue/pools/${p.id}`, { method: 'PATCH', body: { ...body, version: p.version } }), t('admin.catalogue.common.saved'));
-                if (out.ok) void reloadPools();
-                return out;
-              }}
-            />
-          </details>
-        ))}
+        {(pools ?? []).map((p) => {
+          const kindLock = lockReason(p.usage, 'kind');
+          const deleteLock = lockReason(p.usage, 'delete');
+          return (
+            <details key={`${p.id}-${p.version}`}>
+              <summary>{t('admin.catalogue.pools.edit', { label: p.label })}</summary>
+              <PoolForm
+                id={`pool-${p.id}`}
+                initial={{ label: p.label, kind: p.kind, capacity: String(p.capacity), lowStockThreshold: p.lowStockThreshold === null ? '' : String(p.lowStockThreshold), confirmedBySupplier: p.confirmedBySupplier, confirmationNote: p.confirmationNote ?? '' }}
+                submit={t('admin.catalogue.common.save')}
+                kindMode={kindLock ? 'locked' : 'editable'}
+                onSubmit={async (body) => {
+                  const out = await outcome(() => api(`/admin/catalogue/pools/${p.id}`, { method: 'PATCH', body: { ...body, ...(body.kind === p.kind ? { kind: undefined } : {}), version: p.version } }), t('admin.catalogue.common.saved'));
+                  if (out.ok) void reloadPools();
+                  return out;
+                }}
+              />
+              {kindLock ? <p className="field__hint">{t('admin.catalogue.pools.kindLocked', { kind: t(`admin.catalogue.poolKinds.${p.kind}`), reason: t(`admin.catalogue.pools.lock.${kindLock}`, { count: p.usage ? referenceCount(p.usage) : 0 }) })}</p> : null}
+              {deleteLock ? (
+                <p className="field__hint">{t(`admin.catalogue.pools.deleteLocked.${deleteLock}`, { count: p.usage ? referenceCount(p.usage) : 0 })}</p>
+              ) : (
+                <div className="stack">
+                  <p className="field__hint">{t('admin.catalogue.pools.deleteHelp')}</p>
+                  <ActionButton danger text={t('admin.catalogue.pools.delete', { label: p.label })} run={() => api(`/admin/catalogue/pools/${p.id}`, { method: 'DELETE' })} onDone={() => void reloadPools()} />
+                </div>
+              )}
+            </details>
+          );
+        })}
         <h3>{t('admin.catalogue.pools.add')}</h3>
         <PoolForm
           id="new-pool"
           initial={{ label: '', kind: 'entry', capacity: '', lowStockThreshold: '', confirmedBySupplier: false, confirmationNote: '' }}
           submit={t('admin.catalogue.pools.addButton')}
+          kindMode="new"
           resetOnSuccess
           onSubmit={async (body) => {
             const out = await outcome(() => api(`/admin/catalogue/editions/${id}/pools`, { method: 'POST', body }), t('admin.catalogue.common.saved'));
@@ -215,43 +230,5 @@ export function EditionDetail({ id }: { id: string }) {
         <PackageCsv editionId={id} onImported={() => void reload()} />
       </Section>
     </div>
-  );
-}
-
-function PoolForm({
-  id, initial, submit, editing = false, resetOnSuccess = false, onSubmit,
-}: {
-  id: string;
-  initial: Record<string, string | boolean>;
-  submit: string;
-  editing?: boolean;
-  resetOnSuccess?: boolean;
-  onSubmit: BodySubmit;
-}) {
-  return (
-    <EntityForm
-      id={id}
-      fields={[
-        { key: 'label', label: t('admin.catalogue.pools.label'), type: 'text', required: true, maxLength: 120 },
-        ...(editing ? [] : [{ key: 'kind', label: t('admin.catalogue.pools.kind'), type: 'select' as const, options: poolKindOptions }]),
-        { key: 'capacity', label: t('admin.catalogue.pools.capacity'), type: 'number', required: true, min: 0, max: 100000 },
-        { key: 'lowStockThreshold', label: t('admin.catalogue.pools.threshold'), type: 'number', min: 0, max: 100000, hint: t('admin.catalogue.pools.thresholdHint') },
-        { key: 'confirmedBySupplier', label: t('admin.catalogue.pools.confirmedLabel'), type: 'checkbox', hint: t('admin.catalogue.pools.confirmedHint') },
-        { key: 'confirmationNote', label: t('admin.catalogue.pools.note'), type: 'textarea', maxLength: 1000 },
-      ]}
-      initial={initial}
-      submit={submit}
-      resetOnSuccess={resetOnSuccess}
-      onSubmit={(v) =>
-        onSubmit({
-          ...(editing ? {} : { kind: v.kind }),
-          label: String(v.label).trim(),
-          capacity: wholeNumber(String(v.capacity)) ?? -1,
-          lowStockThreshold: wholeNumber(String(v.lowStockThreshold)) ?? null,
-          confirmedBySupplier: v.confirmedBySupplier === true,
-          confirmationNote: String(v.confirmationNote).trim() || null,
-        })
-      }
-    />
   );
 }

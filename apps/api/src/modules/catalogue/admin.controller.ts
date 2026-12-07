@@ -234,6 +234,9 @@ export class CatalogueAdminController {
   @Patch('pools/:id') @RequirePermission(P.inventoryManage)
   updatePool(@Param('id', uuid()) id: string, @Body(new ZodPipe(updatePoolSchema)) b: In<typeof updatePoolSchema>, @Req() req: ApiRequest) { return this.inventory.update(actorOf(req), id, b); }
 
+  @Delete('pools/:id') @HttpCode(204) @RequirePermission(P.inventoryManage)
+  async deletePool(@Param('id', uuid()) id: string, @Req() req: ApiRequest) { await this.inventory.remove(actorOf(req), id); }
+
   @Get('pools/:id/movements') @RequirePermission(P.packageRead)
   movements(@Param('id', uuid()) id: string) { return this.inventory.movements(id); }
 

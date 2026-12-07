@@ -18,6 +18,30 @@ export interface HoldContext {
 
 export type StockState = 'available' | 'low' | 'none';
 
+/** What uses a pool (task 16.2): references from packages, rooms, extras, supplier allotments and booking claims, and its movements. */
+export interface PoolUsage {
+  references: { entryOptions: number; roomOptions: number; extras: number; allotments: number; claims: number };
+  /** Holds and releases: the pool has been used by bookings. */
+  heldOrReleased: number;
+  /** Every movement, including capacity changes (movements are immutable, so a pool with any cannot be deleted). */
+  movements: number;
+  canDelete: boolean;
+  canChangeKind: boolean;
+}
+
+const POOL_COUNTS = { entryOptions: true, roomOptions: true, extras: true, allotments: true, claims: true, movements: true } as const;
+type PoolWithCounts = { consumed: number; _count: { entryOptions: number; roomOptions: number; extras: number; allotments: number; claims: number; movements: number } };
+
+/**
+ * The single rule for deleting a pool or changing its kind. A pool is in use when anything refers to it or places are held.
+ * Delete also needs no movement at all (they cannot be removed); a kind change only needs no hold or release.
+ */
+export function usageOf(p: PoolWithCounts, heldOrReleased: number): PoolUsage {
+  const { movements, ...references } = p._count;
+  const referenced = Object.values(references).some((n) => n > 0) || p.consumed > 0;
+  return { references, heldOrReleased, movements, canDelete: !referenced && movements === 0, canChangeKind: !referenced && heldOrReleased === 0 };
+}
+
 /** What demandFor needs of a priced configuration (pricing's PricedConfiguration has this shape). */
 export interface DemandConfiguration {
   packageId: string;
@@ -129,8 +153,10 @@ export class InventoryService {
   async listForEdition(editionId: string) {
     const edition = await this.prisma.raceEdition.findFirst({ where: { id: editionId, race: { deletedAt: null } }, select: { id: true } });
     if (!edition) throw notFound('edition_not_found', 'Edition not found');
-    const pools = await this.prisma.inventoryPool.findMany({ where: { editionId }, orderBy: [{ kind: 'asc' }, { createdAt: 'asc' }] });
-    return view(pools.map((p) => ({ ...p, ...stockOf(p) })));
+    const pools = await this.prisma.inventoryPool.findMany({ where: { editionId }, orderBy: [{ kind: 'asc' }, { createdAt: 'asc' }], include: { _count: { select: POOL_COUNTS } } });
+    const held = await this.prisma.inventoryMovement.groupBy({ by: ['poolId'], where: { poolId: { in: pools.map((p) => p.id) }, reason: { in: ['hold', 'release'] } }, _count: { _all: true } });
+    const heldBy = new Map(held.map((h) => [h.poolId, h._count._all]));
+    return view(pools.map(({ _count, ...p }) => ({ ...p, ...stockOf(p), usage: usageOf({ consumed: p.consumed, _count }, heldBy.get(p.id) ?? 0) })));
   }
 
   async movements(poolId: string) {
@@ -153,7 +179,7 @@ export class InventoryService {
 
   /** Capacity below what is already held is refused (plan 7). A capacity change leaves a movement and an audit entry. */
   async update(actor: Actor, id: string, input: z.infer<typeof updatePoolSchema>) {
-    const { version, reason, ...rest } = input;
+    const { version, reason, kind, ...rest } = input;
     return view(
       await this.prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM inventory_pools WHERE id = ${id}::uuid FOR UPDATE`;
@@ -161,7 +187,8 @@ export class InventoryService {
         const before = await tx.inventoryPool.findUniqueOrThrow({ where: { id } });
         assertVersion(before, version, 'Stock pool not found');
         if (rest.capacity !== undefined && rest.capacity < before.consumed) throw conflict('capacity_below_consumed', 'Capacity cannot be lower than the places already held');
-        const res = await tx.inventoryPool.updateMany({ where: { id, version }, data: { ...defined(rest), version: { increment: 1 } } });
+        if (kind !== undefined && kind !== before.kind) await this.assertUnused(tx, id, 'kind');
+        const res = await tx.inventoryPool.updateMany({ where: { id, version }, data: { ...defined(rest), ...(kind !== undefined ? { kind } : {}), version: { increment: 1 } } });
         if (res.count !== 1) throw versionConflict();
         const after = await tx.inventoryPool.findUniqueOrThrow({ where: { id } });
         if (after.capacity !== before.capacity) {
@@ -171,5 +198,32 @@ export class InventoryService {
         return { ...after, ...stockOf(after) };
       }),
     );
+  }
+
+  /**
+   * Deletes a pool nothing uses (task 16.2): no package, room, extra, allotment or claim refers to it, no places are held and it
+   * has no movement. 409 `pool_in_use` or `pool_has_movements` otherwise; nothing changes. Audited with the pool as it was.
+   */
+  async remove(actor: Actor, id: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM inventory_pools WHERE id = ${id}::uuid FOR UPDATE`;
+      if (rows.length === 0) throw notFound('pool_not_found', 'Stock pool not found');
+      const pool = await tx.inventoryPool.findUniqueOrThrow({ where: { id } });
+      await this.assertUnused(tx, id, 'delete');
+      await tx.inventoryPool.delete({ where: { id } });
+      await this.audit.record(tx, { actor, action: 'catalogue.inventory.deleted', entityType: 'InventoryPool', entityId: id, before: view(pool) });
+    });
+  }
+
+  /** Throws the clear 409 when the pool is used. Call with the pool row locked, so a hold cannot slip in between check and change. */
+  private async assertUnused(tx: Tx, id: string, action: 'delete' | 'kind'): Promise<void> {
+    const pool = await tx.inventoryPool.findUniqueOrThrow({ where: { id }, include: { _count: { select: POOL_COUNTS } } });
+    const heldOrReleased = await tx.inventoryMovement.count({ where: { poolId: id, reason: { in: ['hold', 'release'] } } });
+    const { _count, consumed } = pool;
+    const usage = usageOf({ consumed, _count }, heldOrReleased);
+    if (action === 'delete' ? usage.canDelete : usage.canChangeKind) return;
+    const referenced = Object.values(usage.references).some((n) => n > 0) || consumed > 0;
+    if (referenced) throw conflict('pool_in_use', 'This stock is used by a package, room, extra, supplier allotment or booking');
+    throw conflict('pool_has_movements', 'This stock has already been used by bookings or had its capacity changed');
   }
 }
