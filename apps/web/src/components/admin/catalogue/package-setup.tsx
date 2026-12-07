@@ -24,7 +24,7 @@ export function SetupChecklist({ readiness }: { readiness: PackageReadinessView 
       <ol>
         {PACKAGE_SETUP_STEPS.map((step, i) => (
           <li key={step}>
-            <a href={`#${stepAnchor(step)}`}>{t('admin.catalogue.packages.setup.stepLink', { number: i + 1, step: t(`admin.catalogue.packages.setup.steps.${step}`) })}</a>
+            {t('admin.catalogue.packages.setup.stepNumber', { number: i + 1 })} <a href={`#${stepAnchor(step)}`}>{t(`admin.catalogue.packages.setup.steps.${step}`)}</a>
             {readiness ? (
               <>
                 {': '}
@@ -343,7 +343,7 @@ export function PricesStep({ packageId, currency, prices, kinds, onPublished }: 
                 : t('admin.catalogue.packages.setup.prices.noDraft')}
           </p>
           <p>
-            <Link href={pricesPage}>{t('admin.catalogue.packages.setup.prices.fullPage')}</Link>
+            {t('admin.catalogue.packages.setup.prices.more')} <Link href={pricesPage}>{t('admin.catalogue.packages.setup.prices.fullPage')}</Link>
             {draft ? (
               <>
                 {' | '}

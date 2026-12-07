@@ -28,10 +28,10 @@ describe('SetupChecklist', () => {
     const html = renderToStaticMarkup(<SetupChecklist readiness={readiness()} />);
     for (const step of PACKAGE_SETUP_STEPS) expect(html).toContain(`href="#${step === 'extras' ? 'package-extras-title' : `package-step-${step}-title`}"`);
     const words = text(html);
-    expect(words).toMatch(/Step 1: Details\s*:\s*Done/);
-    expect(words).toMatch(/Step 2: Race entries\s*:\s*Not needed/);
-    expect(words).toMatch(/Step 3: Hotels and rooms\s*:\s*To do/);
-    expect(words).toMatch(/Step 4: Extras\s*:\s*Optional/);
+    expect(words).toMatch(/Step 1:\s+Details\s*:\s*Done/);
+    expect(words).toMatch(/Step 2:\s+Race entries\s*:\s*Not needed/);
+    expect(words).toMatch(/Step 3:\s+Hotels and rooms\s*:\s*To do/);
+    expect(words).toMatch(/Step 4:\s+Extras\s*:\s*Optional/);
   });
 });
 

@@ -1001,7 +1001,6 @@
         "setup": {
           "checklistTitle": "Setup steps",
           "checklistHelp": "Work through the steps in order. Each one is marked from what the package has now.",
-          "stepLink": "Step {number}: {step}",
           "steps": {
             "details": "Details",
             "entries": "Race entries",
@@ -1031,7 +1030,6 @@
           "cannotOpenFromStatus": "This package cannot move to open for booking from its current status.",
           "openBlocked": "Open for booking is not available yet. See the list above.",
           "readinessError": "The checklist could not be loaded. Reload the page to try again.",
-          "actionsLabel": "Package actions",
           "entriesNotOffered": "Race entries are only needed when the package offers runners with the race entry included.",
           "missing": {
             "demo_cannot_be_published": "Demo data cannot be published.",
@@ -1080,8 +1078,10 @@
             "confirm": "Confirm price",
             "confirmFor": "Confirm price for {what}",
             "publishTitle": "Publish these prices",
-            "kindNotOffered": "Not offered in this package."
-          }
+            "kindNotOffered": "Not offered in this package.",
+            "more": "More about this package's prices:"
+          },
+          "stepNumber": "Step {number}:"
         }
       },
       "hotels": {

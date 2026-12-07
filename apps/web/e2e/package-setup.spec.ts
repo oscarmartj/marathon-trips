@@ -1,0 +1,169 @@
+import { expect, test, type Page } from '@playwright/test';
+import { Secret, TOTP } from 'otpauth';
+import { auditPage } from './a11y-audit';
+
+// Task 16.3: a package set up from nothing to open for booking without leaving its page. The checklist and the "Open for
+// booking" button follow the API's readiness check; prices are typed next to what they price, into a draft, and published
+// from the same page with the pricing API's own route.
+interface Staff {
+  email: string;
+  password: string;
+  secret: string;
+}
+const staff = (name: 'E2E_STAFF_80' | 'E2E_STAFF_81' | 'E2E_STAFF_82'): Staff => JSON.parse(process.env[name] ?? '{}') as Staff;
+const code = (secret: string) => new TOTP({ secret: Secret.fromBase32(secret), digits: 6, period: 30, algorithm: 'SHA1' }).generate();
+const STATE = { 'X-MT-CSRF': '1', Origin: 'http://localhost:3000' };
+const text = (s: string) => ({ 'en-AU': s });
+
+async function signIn(page: Page, s: Staff) {
+  await page.goto('/admin/sign-in');
+  await page.getByLabel('Email').fill(s.email);
+  await page.getByLabel('Password').fill(s.password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('Authenticator code').fill(code(s.secret));
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+}
+
+// The panel frame has no header or footer landmark on any admin page (see admin-gateway-wizard.spec.ts).
+const frame = (f: { rule: string; detail: string }) => f.rule === '1.3.1 landmarks' && /no (banner|contentinfo)/.test(f.detail);
+
+async function emptyPackage(page: Page, run: string) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const call = async (method: 'post' | 'put' | 'get', path: string, data?: object): Promise<any> => {
+    const res = method === 'get' ? await page.request.get(`/api${path}`) : await page.request[method](`/api${path}`, { headers: STATE, data });
+    const body = await res.json().catch(() => ({}));
+    if (res.status() >= 300) throw new Error(`${method} ${path}: ${res.status()} ${JSON.stringify(body)}`);
+    return body;
+  };
+  const race = await call('post', '/admin/catalogue/races', { slug: `setup-${run}`, name: text(`Setup Run ${run}`), countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A river course.') });
+  await call('post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') });
+  const edition = await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-08-01', endDate: '2027-08-01', dateStatus: 'confirmed' });
+  await call('post', '/admin/catalogue/hotels', { name: `0 ${run} Setup Lodge`, address: '1 River Street', city: 'Brisbane', countryCode: 'AU', starRating: 4 });
+  await call('post', `/admin/catalogue/races/${race.id}/extras`, { kind: 'excursion', name: text(`Harbour cruise ${run}`), pricingUnit: 'per_person', availableTo: 'all' });
+  // No deposit, no kind of traveller, no entry, no hotel, no prices.
+  const pkg = await call('post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: `weekend-${run}`, name: text(`Weekend ${run}`), checkInDate: '2027-07-30', checkOutDate: '2027-08-02', balanceDueDate: '2027-06-01', maxTravellers: 4 });
+  return { call, pkg };
+}
+
+test('set_up_a_package_from_nothing_to_open_without_leaving_its_page', async ({ page }) => {
+  test.setTimeout(240_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await signIn(page, staff('E2E_STAFF_80'));
+  const run = Date.now().toString(36);
+  const { call, pkg } = await emptyPackage(page, run);
+  const hotel = `0 ${run} Setup Lodge`;
+  const cruise = `Harbour cruise ${run}`;
+
+  await page.goto(`/admin/packages/${pkg.id}`);
+  const checklist = page.getByRole('navigation', { name: 'Setup steps' });
+  await expect(checklist.getByRole('link', { name: 'Details', exact: true })).toBeVisible();
+  await expect(checklist.getByText('To do')).not.toHaveCount(0);
+  const open = page.getByRole('button', { name: 'Open for booking' });
+  await expect(open).toHaveAttribute('aria-disabled', 'true');
+  const missing = page.locator('#open-missing');
+  await expect(missing.getByText('Choose who can book this package (step 1).')).toBeVisible();
+  await expect(missing.getByText('Set the deposit (step 6).')).toBeVisible();
+  await expect(missing.getByText('Add a hotel with at least one room (step 3).')).toBeVisible();
+  expect((await auditPage(page)).filter((f) => !frame(f))).toEqual([]);
+
+  // Step 1: who can book, with the new names.
+  const kinds = page.locator('form', { has: page.getByLabel('Runner, travel only (has own entry)', { exact: true }) });
+  await kinds.getByLabel('Runner, race entry included', { exact: true }).check();
+  await kinds.getByLabel('Runner, travel only (has own entry)', { exact: true }).check();
+  await kinds.getByLabel('Supporter (not racing)', { exact: true }).check();
+  await kinds.getByRole('button', { name: 'Save changes' }).click();
+  await expect(missing.getByText('Add a race entry: the package offers runners with the race entry included (step 2).')).toBeVisible();
+
+  // Step 2: an entry, with its stock made in the same step, and its price beside it.
+  const entryForm = page.locator('form', { has: page.getByRole('button', { name: 'Add entry option', exact: true }) });
+  await entryForm.getByLabel('Distance').selectOption({ label: 'Marathon' });
+  await entryForm.getByLabel('Capacity of the new stock').fill('20');
+  await entryForm.getByRole('button', { name: 'Add entry option', exact: true }).click();
+  await expect(page.getByText('Marathon, from Marathon entries')).toBeVisible();
+  const entryPrice = page.getByRole('form', { name: 'Runner, race entry included: Marathon' });
+  await entryPrice.getByLabel('Race entry price per runner (AUD)').fill('450');
+  await entryPrice.getByRole('button', { name: /^Save price/ }).click();
+  await expect(entryPrice.getByText('Price saved in the draft.')).toBeVisible();
+  await expect(page.getByText('Prices are saved in the draft “Prices from package setup”.')).toBeVisible();
+
+  // Step 3: a hotel and a room, with the room's stock, and its prices by occupancy.
+  const hotelForm = page.locator('form', { has: page.getByRole('button', { name: 'Add hotel', exact: true }) });
+  await hotelForm.locator('select').selectOption({ label: `${hotel} (Brisbane)` });
+  await hotelForm.getByRole('button', { name: 'Add hotel', exact: true }).click();
+  await page.getByText(`Add a room to ${hotel}`).click();
+  const roomForm = page.locator('form', { has: page.getByRole('button', { name: 'Add room', exact: true }) });
+  await roomForm.getByLabel('Room name').fill('Twin room');
+  await roomForm.getByLabel('Capacity of the new stock').fill('8');
+  await roomForm.getByRole('button', { name: 'Add room', exact: true }).click();
+  const roomPrice = page.getByRole('form', { name: `${hotel}: Twin room` });
+  await roomPrice.getByLabel('Price per person, 1 in the room (AUD)').fill('1200');
+  await roomPrice.getByLabel('Price per person, 2 in the room (AUD)').fill('900');
+  // Unsaved prices block publishing until they are saved.
+  await expect(page.getByRole('region', { name: 'Publish these prices' }).getByText('Save your changes before publishing.')).toBeVisible();
+  await roomPrice.getByRole('button', { name: /^Save price/ }).click();
+  await expect(roomPrice.getByText('Price saved in the draft.')).toBeVisible();
+
+  // Step 4: an extra from the race's catalogue, priced beside it.
+  const offer = page.getByLabel(`Offer ${cruise} in this package`);
+  await offer.click();
+  await expect(offer).toBeChecked();
+  const cruisePrice = page.getByRole('form', { name: cruise });
+  await cruisePrice.getByLabel('Price (AUD)').fill('99.50');
+  await cruisePrice.getByRole('button', { name: /^Save price/ }).click();
+  await expect(cruisePrice.getByText('Price saved in the draft.')).toBeVisible();
+
+  // Step 5: the travel-only runner, and the supporter's suggested 0, written only when confirmed.
+  const ownEntry = page.getByRole('form', { name: 'Runner, travel only (has own entry)' });
+  await ownEntry.getByLabel('Price per person (AUD)').fill('300');
+  await ownEntry.getByRole('button', { name: /^Save price/ }).click();
+  await expect(ownEntry.getByText('Price saved in the draft.')).toBeVisible();
+  const supporter = page.getByRole('form', { name: 'Supporter (not racing)' });
+  await expect(supporter.getByLabel('Price per person (AUD)')).toHaveValue('0.00');
+  await expect(supporter.getByText('Suggested: supporters usually pay nothing extra.')).toBeVisible();
+  const draftId = (await call('get', `/admin/pricing/packages/${pkg.id}/price-versions`)).items[0].id as string;
+  expect((await call('get', `/admin/pricing/price-versions/${draftId}`)).rates.participationRates.map((r: { participationType: string }) => r.participationType).sort()).toEqual(['runner_own_entry', 'runner_with_entry']);
+  await supporter.getByRole('button', { name: 'Confirm price for Supporter (not racing)' }).click();
+  await expect(supporter.getByText('Price saved in the draft.')).toBeVisible();
+  await expect(page.getByText('The draft has a price for everything the package offers.')).toBeVisible();
+  const prices = page.getByRole('region', { name: 'Publish these prices' });
+  await prices.getByRole('button', { name: 'Publish prices now' }).click();
+  await expect(page.getByText('Published. These prices are in force now.')).toBeVisible();
+  const published = await call('get', `/admin/pricing/price-versions/${draftId}`);
+  expect(published.status).toBe('published');
+  expect(published.rates.roomRates.map((r: { pricePerPersonMinor: string }) => r.pricePerPersonMinor).sort()).toEqual(['120000', '90000']);
+  expect(published.rates.participationRates).toContainEqual(expect.objectContaining({ participationType: 'supporter', amountPerPersonMinor: '0' }));
+
+  // Step 6: the deposit. Then nothing is missing and the package opens from step 7.
+  const deposit = page.locator('form', { has: page.getByLabel('Deposit type') });
+  await deposit.getByLabel('Deposit type').selectOption({ label: 'Fixed amount per person' });
+  await deposit.getByLabel('Amount (AUD)').fill('500');
+  await deposit.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Everything needed is in place. You can open this package for booking.')).toBeVisible();
+  await expect(open).not.toHaveAttribute('aria-disabled', 'true');
+  await open.click();
+  await expect(page.getByText('Current status: Open for booking.')).toBeVisible();
+  await expect(page.getByText('Open for booking: the package is shown on the website and travellers can book it.')).toBeVisible();
+  await expect(page.getByText(/draft package is hidden/i)).toHaveCount(0);
+  const readiness = await call('get', `/admin/catalogue/packages/${pkg.id}/readiness`);
+  expect(readiness).toMatchObject({ ready: true, saleStatus: 'open', steps: { details: 'done', entries: 'done', hotels: 'done', extras: 'optional', prices: 'done', deposit: 'done', publish: 'done' } });
+  await expect(checklist.getByText('To do')).toHaveCount(0);
+  expect((await auditPage(page)).filter((f) => !frame(f))).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+test('without permission to manage prices the amounts are shown, not editable', async ({ page }) => {
+  test.setTimeout(120_000);
+  // A sign-in code works once, so this test builds its package with its own owner.
+  await signIn(page, staff('E2E_STAFF_82'));
+  const run = `${Date.now().toString(36)}r`;
+  const { call, pkg } = await emptyPackage(page, run);
+  await call('put', `/admin/catalogue/packages/${pkg.id}/participation`, { types: ['supporter'] });
+  await page.context().clearCookies();
+  await signIn(page, staff('E2E_STAFF_81'));
+  await page.goto(`/admin/packages/${pkg.id}`);
+  await expect(page.getByText('You can see prices but not change them.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('form', { name: 'Supporter (not racing)' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Confirm price/ })).toHaveCount(0);
+});

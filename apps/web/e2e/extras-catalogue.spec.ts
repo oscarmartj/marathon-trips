@@ -107,7 +107,7 @@ test('two_extras_created_on_the_race_offered_in_two_packages_and_seen_in_the_bui
   // Each package offers both by ticking them.
   for (const pkg of w.packages) {
     await page.goto(`/admin/packages/${pkg.id}`);
-    const extras = page.getByRole('region', { name: 'Extras', exact: true });
+    const extras = page.getByRole('region', { name: 'Step 4: Extras', exact: true });
     for (const name of ['City tour', 'Sunrise clinic']) {
       const box = extras.getByLabel(`Offer ${name} in this package`);
       await box.click();
