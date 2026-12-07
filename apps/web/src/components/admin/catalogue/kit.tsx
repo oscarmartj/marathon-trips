@@ -102,12 +102,17 @@ export interface ApiCall {
   (): Promise<ApiResult>;
 }
 
+/** The values a form goes back to after a successful add: its initial ones, except for the keys it keeps (task 16.2: the kind of stock just added). */
+export function resetValues(initial: Values, current: Values, keep: readonly string[] = []): Values {
+  return { ...initial, ...Object.fromEntries(keep.filter((k) => k in current).map((k) => [k, current[k]!])) };
+}
+
 /**
  * A small form for one catalogue record. It owns the field values and the message; the caller turns the values into an API
  * call. Every field has a visible label, and errors and confirmations are announced.
  */
 export function EntityForm({
-  id, fields, initial, submit, onSubmit, resetOnSuccess = false, extra,
+  id, fields, initial, submit, onSubmit, resetOnSuccess = false, keepOnReset, extra,
 }: {
   id: string;
   fields: readonly FieldDef[];
@@ -115,6 +120,8 @@ export function EntityForm({
   submit: string;
   onSubmit: SubmitFn;
   resetOnSuccess?: boolean;
+  /** Keys that keep the value the person chose when `resetOnSuccess` clears the form. */
+  keepOnReset?: readonly string[];
   extra?: ReactNode;
 }) {
   const [values, setValues] = useState<Values>(initial);
@@ -132,7 +139,7 @@ export function EntityForm({
     setBusy(false);
     if (out.ok) {
       setMessage(out.message ? { text: out.message, tone: 'info' } : null);
-      if (resetOnSuccess) setValues(initial);
+      if (resetOnSuccess) setValues((current) => resetValues(initial, current, keepOnReset));
     } else setMessage({ text: out.message, tone: 'error' });
   }
 

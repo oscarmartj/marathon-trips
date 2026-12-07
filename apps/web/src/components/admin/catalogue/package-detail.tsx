@@ -5,10 +5,12 @@ import { EXTRA_KINDS, PARTICIPATION_TYPES, ROOM_TYPES, SALE_STATUSES } from '@mt
 import { api } from '@/lib/api-client';
 import { bpsToPercent, dollarsToMinor, enAU, minorToDollars, percentToBps, slugify, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
+import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool, roomPoolLabel } from './stock-pools';
 import { Status } from '../../auth/field';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
 import { ActionButton, type ApiCall, EntityForm, type Outcome, Section, catalogueError, outcome, useLoad } from './kit';
 import { InstantBookingSection } from './instant-booking-section';
+import { StockChoice } from './pool-form';
 import type { RaceView } from './race-detail';
 
 type Deposit = { mode: 'per_person' | 'per_booking'; amountMinor: string } | { mode: 'percent'; bps: number } | null;
@@ -65,9 +67,26 @@ export function PackageDetail({ id }: { id: string }) {
   if (!pkg) return error ? <Status message={error} /> : <p role="status">{t('admin.common.loading')}</p>;
 
   const base = `/admin/catalogue/packages/${id}`;
+  const distances = race?.distances ?? [];
+  const distanceName = (distanceId: string) => enAU(distances.find((d) => d.id === distanceId)?.name);
   const done = () => {
     void reload();
     void reloadPools();
+  };
+  /**
+   * The stock id for a room or entry option. "Create new stock" makes the pool first (or reuses one with that name that now
+   * exists, so a retry after a failed second step does not make a duplicate); the pool list reloads either way.
+   */
+  const stockFor = async (kind: 'room' | 'entry', choice: string, label: string, capacityText: string): Promise<{ ok: true; id: string } | { ok: false; message: string }> => {
+    if (choice !== CREATE_POOL) return { ok: true, id: choice };
+    const existing = findPool(pools, kind, label);
+    if (existing) return { ok: true, id: existing.id };
+    const capacity = wholeNumber(capacityText);
+    if (capacity === undefined || capacity < 0 || capacity > 100000) return { ok: false, message: t('admin.catalogue.pools.newCapacityInvalid') };
+    const r = await api<{ id: string }>(`/admin/catalogue/editions/${pkg.editionId}/pools`, { method: 'POST', body: { kind, label, capacity } });
+    void reloadPools();
+    if (r.status !== 201) return { ok: false, message: catalogueError(r) };
+    return { ok: true, id: (r.body as { id: string }).id };
   };
   const save = async (call: ApiCall, okText = t('admin.catalogue.common.saved')): Promise<Outcome> => {
     const o = await outcome(call, okText);
@@ -173,13 +192,23 @@ export function PackageDetail({ id }: { id: string }) {
         <EntityForm
           id="entry"
           fields={[
-            { key: 'raceDistanceId', label: t('admin.catalogue.packages.entryDistance'), type: 'select', options: (race?.distances ?? []).map((d) => ({ value: d.id, label: enAU(d.name) })), required: true },
-            { key: 'entryPoolId', label: t('admin.catalogue.packages.entryPool'), type: 'select', options: poolOptions(pools, 'entry'), required: true },
+            {
+              key: 'raceDistanceId', label: t('admin.catalogue.packages.entryDistance'), type: 'select', options: distances.map((d) => ({ value: d.id, label: enAU(d.name) })), required: true,
+              onChange: (distanceId) => ({ entryPoolId: defaultPoolChoice(pools, 'entry', entryPoolLabel(distanceName(String(distanceId)))) }),
+            },
+            {
+              key: 'entryPoolId', label: t('admin.catalogue.packages.entryPool'), type: 'custom',
+              render: (ctx) => <StockChoice ctx={ctx} fieldKey="entryPoolId" label={t('admin.catalogue.packages.entryPool')} pools={(pools ?? []).filter((p) => p.kind === 'entry')} createLabel={entryPoolLabel(distanceName(String(ctx.values.raceDistanceId)))} />,
+            },
           ]}
-          initial={{ raceDistanceId: race?.distances[0]?.id ?? '', entryPoolId: poolOptions(pools, 'entry')[0]?.value ?? '' }}
-          key={`entry-${race?.distances.length}-${pools?.length}`}
+          initial={{ raceDistanceId: distances[0]?.id ?? '', entryPoolId: defaultPoolChoice(pools, 'entry', entryPoolLabel(distanceName(distances[0]?.id ?? ''))), newPoolCapacity: '' }}
+          key={`entry-${distances.length}-${pools === null ? 'loading' : 'ready'}`}
           submit={t('admin.catalogue.packages.entryAdd')}
-          onSubmit={(v) => save(() => api(`${base}/entry-options`, { method: 'POST', body: { raceDistanceId: v.raceDistanceId, entryPoolId: v.entryPoolId } }))}
+          onSubmit={async (v) => {
+            const stock = await stockFor('entry', String(v.entryPoolId), entryPoolLabel(distanceName(String(v.raceDistanceId))), String(v.newPoolCapacity));
+            if (!stock.ok) return { ok: false, message: stock.message };
+            return save(() => api(`${base}/entry-options`, { method: 'POST', body: { raceDistanceId: v.raceDistanceId, entryPoolId: stock.id } }));
+          }}
         />
       </Section>
 
@@ -204,21 +233,26 @@ export function PackageDetail({ id }: { id: string }) {
             <details>
               <summary>{t('admin.catalogue.packages.addRoom', { hotel: h.hotel.name })}</summary>
               <EntityForm
-                key={`room-${h.id}-${pools?.length}`}
+                key={`room-${h.id}-${pools === null ? 'loading' : 'ready'}`}
                 id={`room-${h.id}`}
                 fields={[
                   { key: 'name', label: t('admin.catalogue.packages.roomName'), type: 'text', required: true, maxLength: 100 },
                   { key: 'roomType', label: t('admin.catalogue.packages.roomType'), type: 'select', options: pick(ROOM_TYPES, 'admin.catalogue.roomTypes') },
                   { key: 'minOccupancy', label: t('admin.catalogue.packages.minOccupancy'), type: 'number', required: true, min: 1, max: 4 },
                   { key: 'maxOccupancy', label: t('admin.catalogue.packages.maxOccupancy'), type: 'number', required: true, min: 1, max: 4 },
-                  { key: 'roomPoolId', label: t('admin.catalogue.packages.roomPool'), type: 'select', options: poolOptions(pools, 'room'), required: true },
+                  {
+                    key: 'roomPoolId', label: t('admin.catalogue.packages.roomPool'), type: 'custom',
+                    render: (ctx) => <StockChoice ctx={ctx} fieldKey="roomPoolId" label={t('admin.catalogue.packages.roomPool')} pools={(pools ?? []).filter((p) => p.kind === 'room')} createLabel={roomPoolLabel(h.hotel.name)} />,
+                  },
                 ]}
-                initial={{ name: '', roomType: 'double', minOccupancy: '1', maxOccupancy: '2', roomPoolId: poolOptions(pools, 'room')[0]?.value ?? '' }}
+                initial={{ name: '', roomType: 'double', minOccupancy: '1', maxOccupancy: '2', roomPoolId: defaultPoolChoice(pools, 'room', roomPoolLabel(h.hotel.name)), newPoolCapacity: '' }}
                 submit={t('admin.catalogue.packages.addRoomButton')}
                 resetOnSuccess
-                onSubmit={(v) =>
-                  save(() => api(`${base}/hotels/${h.id}/rooms`, { method: 'POST', body: { name: withEnAU(undefined, String(v.name)), roomType: v.roomType, minOccupancy: wholeNumber(String(v.minOccupancy)) ?? 0, maxOccupancy: wholeNumber(String(v.maxOccupancy)) ?? 0, roomPoolId: v.roomPoolId } }))
-                }
+                onSubmit={async (v) => {
+                  const stock = await stockFor('room', String(v.roomPoolId), roomPoolLabel(h.hotel.name), String(v.newPoolCapacity));
+                  if (!stock.ok) return { ok: false, message: stock.message };
+                  return save(() => api(`${base}/hotels/${h.id}/rooms`, { method: 'POST', body: { name: withEnAU(undefined, String(v.name)), roomType: v.roomType, minOccupancy: wholeNumber(String(v.minOccupancy)) ?? 0, maxOccupancy: wholeNumber(String(v.maxOccupancy)) ?? 0, roomPoolId: stock.id } }));
+                }}
               />
             </details>
             {h.rooms.length === 0 ? <ActionButton danger text={t('admin.catalogue.packages.unlinkHotel')} run={() => api(`${base}/hotels/${h.id}`, { method: 'DELETE' })} onDone={done} /> : null}
