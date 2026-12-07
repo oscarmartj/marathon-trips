@@ -82,6 +82,6 @@ test('hotel_picker_by_race_city_and_hotel_names_on_rooms', async ({ page }) => {
   await expect(room.locator('option', { hasText: `Waterfront ${run}: Double or twin room` })).toHaveCount(1);
   await expect(room.locator('option', { hasText: `Harbour ${run}: Double or twin room` })).toHaveCount(1);
   await expect(page.getByTestId('quote-total')).toBeVisible();
-  await expect(page.getByText(/: Double or twin room/).first()).toBeVisible();
+  await expect(page.locator('aside, section, div').filter({ hasText: /^Waterfront ${run}: Double or twin room/ }).first()).toBeVisible();
   expect(await auditPage(page)).toEqual([]);
 });
