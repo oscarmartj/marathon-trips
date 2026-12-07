@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { PARTICIPATION_TYPES, ROOM_TYPES, SALE_STATUSES } from '@mt/shared';
 import { api } from '@/lib/api-client';
+import { PricesNotCopiedFromUrl, duplicateRedirect } from './duplicate-notice';
 import { bpsToPercent, dollarsToMinor, duplicateDates, enAU, minorToDollars, percentToBps, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
 import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool, roomPoolLabel } from './stock-pools';
@@ -116,6 +117,7 @@ export function PackageDetail({ id }: { id: string }) {
         <Link href={`/admin/packages/${id}/prices`}>{t('admin.catalogue.packages.pricesLink')}</Link>
       </p>
       <h2>{enAU(pkg.name) || pkg.slug}</h2>
+      <PricesNotCopiedFromUrl />
       {pkg.edition.race.isDemo ? <p className="notice" role="note">{t('admin.catalogue.races.demoNotice')}</p> : null}
 
       <Section id="package-sale" title={t('admin.catalogue.packages.saleTitle')}>
@@ -315,13 +317,13 @@ export function PackageDetail({ id }: { id: string }) {
           onSubmit={async (v) => {
             const name = String(v.name).trim();
             const slug = String(v.slug).trim();
-            const r = await api<{ id: string }>(`${base}/duplicate`, {
+            const r = await api<{ id: string; pricesCopied?: boolean }>(`${base}/duplicate`, {
               method: 'POST',
               body: { targetEditionId: v.targetEditionId, name: withEnAU(pkg.name, name), ...(slug ? { slug } : {}), checkInDate: v.checkInDate, checkOutDate: v.checkOutDate, balanceDueDate: v.balanceDueDate },
             });
             if (r.status === 201) {
-              window.location.assign(`/admin/packages/${r.body.id}`);
-              return { ok: true, message: t('admin.catalogue.packages.duplicated') };
+              window.location.assign(duplicateRedirect(r.body.id, r.body.pricesCopied));
+              return { ok: true, message: t(r.body.pricesCopied === false ? 'admin.catalogue.packages.duplicatedNoPrices' : 'admin.catalogue.packages.duplicated') };
             }
             return { ok: false, message: catalogueError(r) };
           }}

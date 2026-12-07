@@ -972,6 +972,7 @@
         "duplicateSlugHint": "Leave blank to use the name of this package with \"-copy\" added.",
         "duplicateButton": "Duplicate package",
         "duplicated": "Package copied.",
+        "duplicatedNoPrices": "Package copied without prices: you do not have permission to manage prices. Ask someone who does to set them.",
         "deleteTitle": "Delete",
         "deleteHelp": "Only a draft package can be deleted.",
         "deleteButton": "Delete this package",
