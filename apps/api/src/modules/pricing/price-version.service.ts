@@ -9,7 +9,7 @@ import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict, notFound, unprocessable } from '../../platform/http/api-error';
 import { pricedTermsOf, termsDrift } from './priced-terms';
 import { PackagePricingReader, lockPackage } from '../catalogue';
-import type { ChangeTarget, PackagePricingView } from '../catalogue';
+import type { ChangeTarget, PackageCopy, PackagePricingView } from '../catalogue';
 import { missingRates } from './engine';
 import { engineView, loadRates, toJson, versionInForce } from './rates';
 
@@ -125,6 +125,37 @@ export class PriceVersionService {
       return created.id;
     });
     return this.get(id);
+  }
+
+  /**
+   * Task 16.4, when a package is duplicated: the version in force, else the latest published, else the latest draft becomes
+   * a NEW DRAFT of the copy (never published; no version or booking of the source is touched). Its rates follow the copy's
+   * own rooms and extras. Returns the new version for the audit entry of the copy.
+   */
+  async copyForDuplicate(tx: Tx, c: PackageCopy): Promise<Record<string, string | null>> {
+    if (!c.withPrices) return { priceVersion: null };
+    const now = new Date();
+    const from =
+      (await versionInForce(tx, c.sourcePackageId, now)) ??
+      (await lastPublished(tx, c.sourcePackageId)) ??
+      (await tx.priceVersion.findFirst({ where: { packageId: c.sourcePackageId, status: 'draft' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }));
+    if (!from) return { priceVersion: null };
+    const created = await tx.priceVersion.create({ data: { packageId: c.newPackageId, currency: c.currency, label: `Copy of ${from.label}`.slice(0, 100), status: 'draft' } });
+    const rates = await loadRates(tx, from.id, from.currency);
+    const distances = new Set((await this.packageOrNotFound(tx, c.newPackageId)).raceDistanceIds);
+    const copied = {
+      roomRates: rates.roomRates.filter((r) => c.roomIds.has(r.roomOptionId)).map((r) => ({ ...r, roomOptionId: c.roomIds.get(r.roomOptionId)! })),
+      // Only the distances the copy offers, as a draft made with copyCurrent does.
+      participationRates: rates.participationRates.filter((r) => r.raceDistanceId === null || distances.has(r.raceDistanceId)),
+      extraRates: rates.extraRates.filter((r) => c.extraIds.has(r.extraId)).map((r) => ({ ...r, extraId: c.extraIds.get(r.extraId)! })),
+    };
+    await this.writeRates(tx, created.id, created.currency, copied);
+    await this.audit.record(tx, {
+      actor: c.actor, action: 'pricing.price_version.created', entityType: 'PriceVersion', entityId: created.id, reason: c.reason,
+      after: { ...(toJson(created) as Record<string, unknown>), copiedFromVersion: from.id, roomRates: copied.roomRates.length, participationRates: copied.participationRates.length, extraRates: copied.extraRates.length },
+      fieldClasses: { copiedFromVersion: 'nopii', roomRates: 'nopii', participationRates: 'nopii', extraRates: 'nopii' },
+    });
+    return { priceVersion: created.id };
   }
 
   private async writeRates(tx: Tx, priceVersionId: string, currency: string, r: Pick<Awaited<ReturnType<typeof loadRates>>, 'roomRates' | 'participationRates' | 'extraRates'>): Promise<void> {

@@ -227,13 +227,13 @@ test('create_publish_and_view_race', async ({ page }) => {
   await f.getByRole('button', { name: 'Add edition', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/editions\/[0-9a-f-]{36}$/);
   await page.goto(packageUrl);
-  f = formWith(page, 'Copy package');
-  await f.getByLabel('Copy to edition').selectOption({ label: '2028' });
+  f = formWith(page, 'Duplicate package');
+  await f.getByLabel('Copy into edition').selectOption({ label: '2028' });
   await f.getByLabel('Web address (slug)').fill('race-weekend-2028');
   await f.getByLabel('Check-in date').fill('2028-07-07');
   await f.getByLabel('Check-out date').fill('2028-07-10');
   await f.getByLabel('Balance due date').fill('2028-05-07');
-  await f.getByRole('button', { name: 'Copy package' }).click();
+  await f.getByRole('button', { name: 'Duplicate package' }).click();
   await expect(page).toHaveURL(/\/admin\/packages\/[0-9a-f-]{36}$/);
   await expect(page.getByText('Current status: Draft.')).toBeVisible();
   await expect(page.getByText('Deposit: AUD 500.00 per person.')).toBeVisible();

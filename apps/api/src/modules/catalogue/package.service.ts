@@ -10,13 +10,16 @@ import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor, AuditContext } from '../../platform/audit/audit.service';
 import { CustomFieldsService } from '../../platform/common/custom-fields/custom-fields.service';
 import { PrismaService } from '../../platform/database/prisma.service';
+import { runTransaction } from '../../platform/database/transaction';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict, forbidden, notFound, unprocessable } from '../../platform/http/api-error';
-import { CatalogueChangeGuards, PackageOpenGates } from './open-gates';
+import { CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates } from './open-gates';
 import { RaceExtrasService, changedEntryFields } from './race-extras.service';
 import { PackageReadiness } from './readiness';
 import { LIVE_SALE_STATUSES, SALE_TRANSITIONS, canMove } from './transitions';
 import { Tx, assertVersion, defined, fromDate, lockPackage, orConflict, orInUse, toDate, versionConflict, view } from './support';
+
+const COPY_SUFFIX = ' (copy)';
 
 type Actor = AuditActor & { id: string };
 /** Readiness items about stock, which a live package may lack once it sells out (task 16.3). */
@@ -51,6 +54,7 @@ export class PackageService {
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(PackageOpenGates) private readonly gates: PackageOpenGates,
     @Inject(CatalogueChangeGuards) private readonly changeGuards: CatalogueChangeGuards,
+    @Inject(PackageCopyHooks) private readonly copyHooks: PackageCopyHooks,
     @Inject(CustomFieldsService) private readonly customFields: CustomFieldsService,
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(RaceExtrasService) private readonly raceExtras: RaceExtrasService,
@@ -219,14 +223,24 @@ export class PackageService {
   }
 
   /**
-   * Copies a package to another edition of the same race (task 1.2) as a draft. The dates and the slug come from the caller.
-   * Stock pools are created again in the target edition, empty and unconfirmed (a supplier's confirmation is about one
-   * edition, so it is never inherited); a pool the source shared between lines is shared in the copy too. All or nothing.
+   * Copies a package as a draft into its own edition or another edition of the same race (tasks 1.2 and 16.4).
+   * The source is locked first, so the copy is of one whole package. Another edition gets its own stock pools, created empty
+   * and unconfirmed (a supplier's confirmation is about one edition); the same edition keeps using the source's pools, so a copy
+   * never invents capacity. A pool the source shared between lines is shared in the copy too. The price version (in force, else
+   * the latest published, else the latest draft) is copied as a NEW DRAFT, never published. Bookings, quotes and the sale
+   * status are never copied. All or nothing.
    */
-  async duplicate(actor: Actor, sourceId: string, input: z.infer<typeof duplicatePackageSchema>) {
-    const { reason, targetEditionId, slug, name, checkInDate, checkOutDate, balanceDueDate } = input;
+  async duplicate(actor: Actor, sourceId: string, input: z.infer<typeof duplicatePackageSchema>, opts: { copyPrices?: boolean } = {}) {
+    const { reason } = input;
+    const copyPrices = opts.copyPrices ?? true;
     const created = await orConflict('package_slug_taken', 'The target edition already has a package with that slug', () =>
-      this.prisma.$transaction(async (tx) => {
+      // A deadlock or serialisation failure runs the copy again; when attempts run out the answer is 409 busy_try_again.
+      runTransaction(this.prisma, async (tx) => {
+        // Lock order is the one race-extras changes use: the catalogue entries the package offers (in id order), then the
+        // package. The reverse order could deadlock with a change to an entry (review of 16.4, round 1).
+        const offered = [...new Set((await tx.extra.findMany({ where: { packageId: sourceId, deletedAt: null }, select: { raceExtraId: true } })).map((x) => x.raceExtraId))].sort();
+        for (const id of offered) await this.raceExtras.lockEntry(tx, id, 'share');
+        await lockPackage(tx, sourceId, 'update');
         const src = await tx.package.findFirst({
           where: { id: sourceId, deletedAt: null, edition: { race: { deletedAt: null } } },
           include: {
@@ -238,13 +252,25 @@ export class PackageService {
           },
         });
         if (!src) throw notFound('package_not_found', 'Package not found');
-        const target = await tx.raceEdition.findFirst({ where: { id: targetEditionId, race: { deletedAt: null } }, select: { id: true, raceId: true } });
+        // An offer added since the entries were locked would be locked out of order: ask for a retry instead.
+        if (src.extras.some((x) => !offered.includes(x.raceExtraId))) throw versionConflict();
+        const target = await tx.raceEdition.findFirst({ where: { id: input.targetEditionId ?? src.editionId, race: { deletedAt: null } }, select: { id: true, raceId: true } });
         if (!target) throw notFound('edition_not_found', 'Edition not found');
         if (target.raceId !== src.edition.raceId) throw unprocessable('duplicate_other_race', 'A package can only be copied to another edition of the same race');
-        this.checkDates({ checkInDate, checkOutDate, balanceDueDate, minTravellers: src.minTravellers, maxTravellers: src.maxTravellers });
+        const sameEdition = target.id === src.editionId;
+        const day = (d: Date) => d.toISOString().slice(0, 10);
+        const dates = sameEdition
+          ? { checkInDate: input.checkInDate ?? day(src.checkInDate), checkOutDate: input.checkOutDate ?? day(src.checkOutDate), balanceDueDate: input.balanceDueDate ?? day(src.balanceDueDate) }
+          : { checkInDate: input.checkInDate, checkOutDate: input.checkOutDate, balanceDueDate: input.balanceDueDate };
+        if (!dates.checkInDate || !dates.checkOutDate || !dates.balanceDueDate) throw unprocessable('duplicate_dates_required', 'Enter the dates for the other edition');
+        this.checkDates({ checkInDate: dates.checkInDate, checkOutDate: dates.checkOutDate, balanceDueDate: dates.balanceDueDate, minTravellers: src.minTravellers, maxTravellers: src.maxTravellers });
+
+        const name = input.name ?? Object.fromEntries(Object.entries(src.name as Record<string, string>).map(([k, v]) => [k, `${v.slice(0, 150 - COPY_SUFFIX.length)}${COPY_SUFFIX}`]));
+        const slug = input.slug ?? (await this.freeCopySlug(tx, target.id, src.slug));
 
         const pools = new Map<string, string>();
         const poolFor = async (pool: { id: string; kind: 'entry' | 'room' | 'extra'; label: string; capacity: number; lowStockThreshold: number | null }): Promise<string> => {
+          if (sameEdition) return pool.id;
           const known = pools.get(pool.id);
           if (known) return known;
           const row = await tx.inventoryPool.create({
@@ -257,8 +283,8 @@ export class PackageService {
 
         const pkg = await tx.package.create({
           data: {
-            editionId: target.id, slug, name: (name ?? src.name) as Prisma.InputJsonValue, saleStatus: 'draft',
-            checkInDate: toDate(checkInDate), checkOutDate: toDate(checkOutDate), balanceDueDate: toDate(balanceDueDate),
+            editionId: target.id, slug, name: name as Prisma.InputJsonValue, saleStatus: 'draft',
+            checkInDate: toDate(dates.checkInDate), checkOutDate: toDate(dates.checkOutDate), balanceDueDate: toDate(dates.balanceDueDate),
             includes: src.includes as Prisma.InputJsonValue, excludes: src.excludes as Prisma.InputJsonValue,
             // Task 10.4: a copy never has instant booking; an owner switches it on for the new package if wanted.
             instantBooking: false, autoConfirmOnDeposit: src.autoConfirmOnDeposit,
@@ -273,31 +299,51 @@ export class PackageService {
         for (const o of src.entryOptions) {
           await tx.packageEntryOption.create({ data: { packageId: pkg.id, raceDistanceId: o.raceDistanceId, entryPoolId: await poolFor(o.entryPool) } });
         }
+        const roomIds = new Map<string, string>();
         for (const h of src.hotels) {
           const link = await tx.packageHotel.create({ data: { packageId: pkg.id, hotelId: h.hotelId, displayOrder: h.displayOrder } });
           for (const r of h.rooms) {
-            await tx.roomOption.create({
+            const room = await tx.roomOption.create({
               data: { packageHotelId: link.id, roomType: r.roomType, name: r.name as Prisma.InputJsonValue, minOccupancy: r.minOccupancy, maxOccupancy: r.maxOccupancy, roomPoolId: await poolFor(r.roomPool) },
             });
+            roomIds.set(r.id, room.id);
           }
         }
         // Task 16.1a: the copy offers the same catalogue entries, archived ones too (it is the same trip; archiving only
         // stops a new choice from the catalogue). Each entry is locked FOR SHARE before its fields are copied.
+        const extraIds = new Map<string, string>();
         for (const x of [...src.extras].sort((a, b) => (a.raceExtraId < b.raceExtraId ? -1 : a.raceExtraId > b.raceExtraId ? 1 : 0))) {
           const entry = await this.raceExtras.lockEntry(tx, x.raceExtraId, 'share');
           if (!entry) throw notFound('race_extra_not_found', 'Extra not found in the catalogue');
-          await tx.extra.create({
+          const extra = await tx.extra.create({
             data: {
               packageId: pkg.id, raceExtraId: entry.id, kind: entry.kind, name: entry.name as Prisma.InputJsonValue, description: entry.description as Prisma.InputJsonValue, pricingUnit: entry.pricingUnit, availableTo: entry.availableTo,
               mandatory: x.mandatory, maxPerBooking: x.maxPerBooking, poolId: x.pool ? await poolFor(x.pool) : null, schedule: x.schedule === null ? undefined : (x.schedule as Prisma.InputJsonValue),
             },
           });
+          extraIds.set(x.id, extra.id);
         }
-        await this.audit.record(tx, { actor, action: 'catalogue.package.duplicated', entityType: 'Package', entityId: pkg.id, reason, after: view(pkg), context: { sourcePackage: sourceId } });
+        // What other modules keep per package (pricing: the price version as a new draft).
+        const copied = await this.copyHooks.run(tx, { actor, sourcePackageId: sourceId, newPackageId: pkg.id, currency: pkg.currency, roomIds, extraIds, reason, withPrices: copyPrices });
+        await this.audit.record(tx, {
+          actor, action: 'catalogue.package.duplicated', entityType: 'Package', entityId: pkg.id, reason, after: view(pkg),
+          context: { sourcePackage: sourceId, sameEdition, ...copied },
+        });
         return pkg;
       }),
     );
-    return this.get(created.id);
+    return { ...(await this.get(created.id)), pricesCopied: copyPrices };
+  }
+
+  /** "<slug>-copy", then "-copy-2", "-copy-3"...: the first not yet used in the edition. A race for the same name is caught by the unique index (409). */
+  private async freeCopySlug(tx: Tx, editionId: string, slug: string): Promise<string> {
+    // Cut so "-copy-NN" fits in 80, and never leave a hyphen before the suffix ("a--copy").
+    const base = slug.slice(0, 70).replace(/-+$/, '');
+    const taken = new Set((await tx.package.findMany({ where: { editionId, slug: { startsWith: base } }, select: { slug: true } })).map((p) => p.slug));
+    for (let n = 1; ; n++) {
+      const candidate = n === 1 ? `${base}-copy` : `${base}-copy-${n}`;
+      if (!taken.has(candidate)) return candidate;
+    }
   }
 
   /**
@@ -461,7 +507,9 @@ export class PackageService {
    */
   async addExtra(actor: Actor, packageId: string, input: z.infer<typeof addPackageExtraSchema>) {
     await orConflict('extra_already_offered', 'This package already offers that extra', () =>
-      this.prisma.$transaction(async (tx) => {
+      runTransaction(this.prisma, async (tx) => {
+        // An entry that already exists is locked before the package, the order every path uses (entry, then package).
+        if ('raceExtraId' in input) await this.raceExtras.lockEntry(tx, input.raceExtraId, 'share');
         const pkg = await this.livePackage(tx, packageId);
         if (input.poolId) await this.poolFor(tx, input.poolId, 'extra', pkg.editionId);
         let entryId: string;
@@ -497,15 +545,24 @@ export class PackageService {
    */
   async updateExtra(actor: Actor, packageId: string, extraId: string, input: z.infer<typeof updateExtraSchema>) {
     const { version, schedule, kind, name, description, pricingUnit, availableTo, ...offerFields } = input;
-    await this.prisma.$transaction(async (tx) => {
+    await runTransaction(this.prisma, async (tx) => {
+      // One lock order everywhere: the catalogue entry, then the package, then the offer row. The entry is read without a
+      // lock to learn which one it is and whether this change touches it (FOR UPDATE only then, FOR SHARE otherwise).
+      const known = await tx.extra.findFirst({ where: { id: extraId, packageId, deletedAt: null }, select: { raceExtraId: true } });
+      if (!known) throw notFound('not_found', 'Extra not found');
+      const peek = await tx.raceExtra.findUnique({ where: { id: known.raceExtraId } });
+      const wantsUpdate = !!peek && Object.keys(changedEntryFields(peek, { kind, name, description, pricingUnit, availableTo })).length > 0;
+      const entry = await this.raceExtras.lockEntry(tx, known.raceExtraId, wantsUpdate ? 'update' : 'share');
+      if (!entry) throw notFound('race_extra_not_found', 'Extra not found in the catalogue');
+      // Someone changed the entry between the look and the lock, and we hold only a share lock: ask for a retry rather than upgrade it.
+      if (!wantsUpdate && Object.keys(changedEntryFields(entry, { kind, name, description, pricingUnit, availableTo })).length > 0) throw versionConflict();
       const pkg = await this.livePackage(tx, packageId);
       // The offer row is locked so its version check holds while the entry change below bumps it.
       await tx.$queryRaw`SELECT 1 FROM extras WHERE id = ${extraId}::uuid FOR UPDATE`;
       const before = await tx.extra.findFirst({ where: { id: extraId, packageId, deletedAt: null } });
       assertVersion(before, version, 'Extra not found');
+      if (before.raceExtraId !== entry.id) throw versionConflict();
       if (offerFields.poolId) await this.poolFor(tx, offerFields.poolId, 'extra', pkg.editionId);
-      const entry = await this.raceExtras.lockEntry(tx, before.raceExtraId, 'update');
-      if (!entry) throw notFound('race_extra_not_found', 'Extra not found in the catalogue');
       // Catalogue fields first, judged on the offers as they were (an audience change counts for a mandatory offer).
       const entryChanges = changedEntryFields(entry, { kind, name, description, pricingUnit, availableTo });
       if (Object.keys(entryChanges).length > 0) {

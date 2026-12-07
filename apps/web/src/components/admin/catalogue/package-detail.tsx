@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { PARTICIPATION_TYPES, ROOM_TYPES, type PackageReadinessView } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { extraCell, participationCell, roomCell } from '@/lib/pricing-panel';
-import { bpsToPercent, dollarsToMinor, enAU, minorToDollars, percentToBps, slugify, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
+import { PricesNotCopiedFromUrl, duplicateRedirect } from './duplicate-notice';
+import { bpsToPercent, dollarsToMinor, duplicateDates, duplicateName, enAU, minorToDollars, percentToBps, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
 import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool, roomPoolLabel } from './stock-pools';
 import { Status } from '../../auth/field';
@@ -115,7 +116,8 @@ export function PackageDetail({ id }: { id: string }) {
   const participation = new Set(pkg.participationOptions.filter((o) => o.enabled).map((o) => o.type));
   const offersNights = pkg.maxExtraNightsBefore + pkg.maxExtraNightsAfter > 0;
   const occupancies = (r: { minOccupancy: number; maxOccupancy: number }) => Array.from({ length: r.maxOccupancy - r.minOccupancy + 1 }, (_v, i) => r.minOccupancy + i);
-  const otherEditions = (race?.editions ?? []).filter((e) => (e.id !== pkg.editionId));
+  // Task 16.4: the package can be copied into its own edition too.
+  const editions = race?.editions?.length ? race.editions : [{ id: pkg.editionId, year: pkg.edition.year }];
   const raceName = race ? enAU(race.name) || race.slug : '';
 
   return (
@@ -128,9 +130,42 @@ export function PackageDetail({ id }: { id: string }) {
         <Link href={`/admin/packages/${id}/prices`}>{t('admin.catalogue.packages.pricesLink')}</Link>
       </p>
       <h2>{enAU(pkg.name) || pkg.slug}</h2>
+      <PricesNotCopiedFromUrl />
       {pkg.edition.race.isDemo ? <p className="notice" role="note">{t('admin.catalogue.races.demoNotice')}</p> : null}
 
       <SetupChecklist readiness={readiness} />
+
+      {/* Task 16.4 beside the step list (16.3): copy this package as a new draft. */}
+      <Section id="package-duplicate" title={t('admin.catalogue.packages.duplicateTitle')}>
+        <p>{t('admin.catalogue.packages.duplicateHelp')}</p>
+        <EntityForm
+          key={`dup-${editions.length}`}
+          id="duplicate"
+          fields={[
+            { key: 'targetEditionId', label: t('admin.catalogue.packages.duplicateTarget'), type: 'select', required: true, onChange: (v) => duplicateDates(v === pkg.editionId, pkg), options: editions.map((e) => ({ value: e.id, label: e.id === pkg.editionId ? t('admin.catalogue.packages.duplicateThisEdition', { year: e.year }) : String(e.year) })) },
+            { key: 'name', label: t('admin.catalogue.packages.fields.name'), type: 'text', required: true, maxLength: 150 },
+            { key: 'slug', label: t('admin.catalogue.packages.fields.slug'), type: 'text', maxLength: 80, hint: t('admin.catalogue.packages.duplicateSlugHint') },
+            { key: 'checkInDate', label: t('admin.catalogue.packages.fields.checkInDate'), type: 'date', required: true },
+            { key: 'checkOutDate', label: t('admin.catalogue.packages.fields.checkOutDate'), type: 'date', required: true },
+            { key: 'balanceDueDate', label: t('admin.catalogue.packages.fields.balanceDueDate'), type: 'date', required: true },
+          ]}
+          initial={{ targetEditionId: pkg.editionId, name: duplicateName(enAU(pkg.name) || pkg.slug), slug: '', ...duplicateDates(true, pkg) }}
+          submit={t('admin.catalogue.packages.duplicateButton')}
+          onSubmit={async (v) => {
+            const name = String(v.name).trim();
+            const slug = String(v.slug).trim();
+            const r = await api<{ id: string; pricesCopied?: boolean }>(`${base}/duplicate`, {
+              method: 'POST',
+              body: { targetEditionId: v.targetEditionId, name: withEnAU(pkg.name, name), ...(slug ? { slug } : {}), checkInDate: v.checkInDate, checkOutDate: v.checkOutDate, balanceDueDate: v.balanceDueDate },
+            });
+            if (r.status === 201) {
+              window.location.assign(duplicateRedirect(r.body.id, r.body.pricesCopied));
+              return { ok: true, message: t(r.body.pricesCopied === false ? 'admin.catalogue.packages.duplicatedNoPrices' : 'admin.catalogue.packages.duplicated') };
+            }
+            return { ok: false, message: catalogueError(r) };
+          }}
+        />
+      </Section>
 
       <Section id={stepSectionId('details')} title={t('admin.catalogue.packages.setup.stepTitles.details')}>
         <h3>{t('admin.catalogue.packages.detailsTitle')}</h3>
@@ -330,40 +365,6 @@ export function PackageDetail({ id }: { id: string }) {
       <SaleStatusStep saleStatus={pkg.saleStatus} version={pkg.version} base={base} readiness={readiness} onDone={done} />
 
       <InstantBookingSection packageId={id} onChanged={done} />
-
-      <Section id="package-duplicate" title={t('admin.catalogue.packages.duplicateTitle')}>
-        <p>{t('admin.catalogue.packages.duplicateHelp')}</p>
-        {otherEditions.length === 0 ? (
-          <p>{t('admin.catalogue.packages.duplicateNoEdition')}</p>
-        ) : (
-          <EntityForm
-            key={`dup-${otherEditions.length}`}
-            id="duplicate"
-            fields={[
-              { key: 'targetEditionId', label: t('admin.catalogue.packages.duplicateTarget'), type: 'select', required: true, options: otherEditions.map((e) => ({ value: e.id, label: String(e.year) })) },
-              { key: 'name', label: t('admin.catalogue.packages.fields.name'), type: 'text', required: true, maxLength: 150 },
-              { key: 'slug', label: t('admin.catalogue.packages.fields.slug'), type: 'text', maxLength: 80, hint: t('admin.catalogue.races.fields.slugHint') },
-              { key: 'checkInDate', label: t('admin.catalogue.packages.fields.checkInDate'), type: 'date', required: true },
-              { key: 'checkOutDate', label: t('admin.catalogue.packages.fields.checkOutDate'), type: 'date', required: true },
-              { key: 'balanceDueDate', label: t('admin.catalogue.packages.fields.balanceDueDate'), type: 'date', required: true },
-            ]}
-            initial={{ targetEditionId: otherEditions[0]!.id, name: enAU(pkg.name), slug: '', checkInDate: '', checkOutDate: '', balanceDueDate: '' }}
-            submit={t('admin.catalogue.packages.duplicateButton')}
-            onSubmit={async (v) => {
-              const name = String(v.name).trim();
-              const r = await api<{ id: string }>(`${base}/duplicate`, {
-                method: 'POST',
-                body: { targetEditionId: v.targetEditionId, name: withEnAU(pkg.name, name), slug: String(v.slug).trim() || slugify(name), checkInDate: v.checkInDate, checkOutDate: v.checkOutDate, balanceDueDate: v.balanceDueDate },
-              });
-              if (r.status === 201) {
-                window.location.assign(`/admin/packages/${r.body.id}`);
-                return { ok: true, message: t('admin.catalogue.packages.duplicated') };
-              }
-              return { ok: false, message: catalogueError(r) };
-            }}
-          />
-        )}
-      </Section>
 
       {pkg.saleStatus === 'draft' ? (
         <Section id="package-delete" title={t('admin.catalogue.packages.deleteTitle')}>
