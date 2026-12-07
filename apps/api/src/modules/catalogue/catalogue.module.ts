@@ -10,7 +10,7 @@ import { FeaturedRacesService } from './featured.service';
 import { InventoryService } from './inventory.service';
 import { VIDEO_EMBEDS_FLAG, catalogueManifest } from './manifest';
 import { CataloguePanelService } from './panel.service';
-import { CatalogueChangeGuards, PackageOpenGates } from './open-gates';
+import { CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates } from './open-gates';
 import { PackageService } from './package.service';
 import { PackagePricingReader } from './pricing-view';
 import { CataloguePublicController } from './public.controller';
@@ -23,8 +23,8 @@ import { RaceMediaService } from './race-media.service';
 @Module({
   imports: [CommonModule],
   controllers: [CatalogueAdminController, CataloguePublicController, RaceMediaController],
-  providers: [RaceService, RaceExtrasService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, CatalogueChangeGuards, PackagePricingReader, CataloguePanelService, CatalogueCsvService],
-  exports: [InventoryService, PublicCatalogueService, PackageOpenGates, CatalogueChangeGuards, PackagePricingReader],
+  providers: [RaceService, RaceExtrasService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, PackageCopyHooks, CatalogueChangeGuards, PackagePricingReader, CataloguePanelService, CatalogueCsvService],
+  exports: [InventoryService, PublicCatalogueService, PackageOpenGates, PackageCopyHooks, CatalogueChangeGuards, PackagePricingReader],
 })
 export class CatalogueModule implements OnModuleInit, NestModule {
   constructor(

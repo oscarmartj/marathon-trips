@@ -12,7 +12,7 @@ import { CustomFieldsService } from '../../platform/common/custom-fields/custom-
 import { PrismaService } from '../../platform/database/prisma.service';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict, forbidden, notFound, unprocessable } from '../../platform/http/api-error';
-import { CatalogueChangeGuards, PackageOpenGates } from './open-gates';
+import { CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates } from './open-gates';
 import { RaceExtrasService, changedEntryFields } from './race-extras.service';
 import { LIVE_SALE_STATUSES, SALE_TRANSITIONS, canMove } from './transitions';
 import { Tx, assertVersion, defined, fromDate, lockPackage, orConflict, orInUse, toDate, versionConflict, view } from './support';
@@ -48,6 +48,7 @@ export class PackageService {
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(PackageOpenGates) private readonly gates: PackageOpenGates,
     @Inject(CatalogueChangeGuards) private readonly changeGuards: CatalogueChangeGuards,
+    @Inject(PackageCopyHooks) private readonly copyHooks: PackageCopyHooks,
     @Inject(CustomFieldsService) private readonly customFields: CustomFieldsService,
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(RaceExtrasService) private readonly raceExtras: RaceExtrasService,
@@ -296,10 +297,11 @@ export class PackageService {
           });
           extraIds.set(x.id, extra.id);
         }
-        const priceVersion = await this.copyPriceVersion(tx, actor, src, pkg, roomIds, extraIds, reason);
+        // What other modules keep per package (pricing: the price version as a new draft).
+        const copied = await this.copyHooks.run(tx, { actor, sourcePackageId: sourceId, newPackageId: pkg.id, currency: pkg.currency, roomIds, extraIds, reason });
         await this.audit.record(tx, {
           actor, action: 'catalogue.package.duplicated', entityType: 'Package', entityId: pkg.id, reason, after: view(pkg),
-          context: { sourcePackage: sourceId, sameEdition, priceVersion: priceVersion?.id ?? null },
+          context: { sourcePackage: sourceId, sameEdition, ...copied },
         });
         return pkg;
       }),
@@ -315,39 +317,6 @@ export class PackageService {
       const candidate = n === 1 ? `${base}-copy` : `${base}-copy-${n}`;
       if (!taken.has(candidate)) return candidate;
     }
-  }
-
-  /**
-   * The price version to carry over, as a new draft of the copy (pricing rules: never published, no existing version or
-   * booking touched): the one in force, else the latest published, else the latest draft. Rates follow the new rooms and extras.
-   */
-  private async copyPriceVersion(
-    tx: Tx, actor: Actor, src: { id: string }, pkg: { id: string; currency: string }, roomIds: Map<string, string>, extraIds: Map<string, string>, reason: string | undefined,
-  ) {
-    const now = new Date();
-    const from =
-      (await tx.priceVersion.findFirst({ where: { packageId: src.id, status: 'published', validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gt: now } }] }, orderBy: { validFrom: 'desc' } })) ??
-      (await tx.priceVersion.findFirst({ where: { packageId: src.id, status: 'published' }, orderBy: [{ validFrom: 'desc' }, { createdAt: 'desc' }] })) ??
-      (await tx.priceVersion.findFirst({ where: { packageId: src.id, status: 'draft' }, orderBy: { createdAt: 'desc' } }));
-    if (!from) return null;
-    const created = await tx.priceVersion.create({ data: { packageId: pkg.id, currency: pkg.currency, label: `Copy of ${from.label}`.slice(0, 100), status: 'draft' } });
-    const room = await tx.roomRate.findMany({ where: { priceVersionId: from.id } });
-    const part = await tx.participationRate.findMany({ where: { priceVersionId: from.id } });
-    const extra = await tx.extraRate.findMany({ where: { priceVersionId: from.id } });
-    const data = {
-      roomRates: room.filter((r) => roomIds.has(r.roomOptionId)).map((r) => ({ priceVersionId: created.id, currency: created.currency, roomOptionId: roomIds.get(r.roomOptionId)!, occupancy: r.occupancy, pricePerPersonMinor: r.pricePerPersonMinor, extraNightPerPersonMinor: r.extraNightPerPersonMinor })),
-      participationRates: part.map((r) => ({ priceVersionId: created.id, currency: created.currency, participationType: r.participationType, raceDistanceId: r.raceDistanceId, amountPerPersonMinor: r.amountPerPersonMinor })),
-      extraRates: extra.filter((r) => extraIds.has(r.extraId)).map((r) => ({ priceVersionId: created.id, currency: created.currency, extraId: extraIds.get(r.extraId)!, amountMinor: r.amountMinor })),
-    };
-    if (data.roomRates.length) await tx.roomRate.createMany({ data: data.roomRates });
-    if (data.participationRates.length) await tx.participationRate.createMany({ data: data.participationRates });
-    if (data.extraRates.length) await tx.extraRate.createMany({ data: data.extraRates });
-    await this.audit.record(tx, {
-      actor, action: 'pricing.price_version.created', entityType: 'PriceVersion', entityId: created.id, reason,
-      after: { packageId: pkg.id, label: created.label, status: 'draft', copiedFromVersion: from.id, roomRates: data.roomRates.length, participationRates: data.participationRates.length, extraRates: data.extraRates.length },
-      fieldClasses: { packageId: 'nopii', label: 'nopii', status: 'nopii', copiedFromVersion: 'nopii', roomRates: 'nopii', participationRates: 'nopii', extraRates: 'nopii' },
-    });
-    return created;
   }
 
   /**
