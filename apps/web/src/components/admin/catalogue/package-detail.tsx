@@ -67,6 +67,9 @@ export function PackageDetail({ id }: { id: string }) {
   const cf = useCustomFieldForm('Package', pkg?.customFields, false, 'package-cf');
   if (!pkg) return error ? <Status message={error} /> : <p role="status">{t('admin.common.loading')}</p>;
 
+  const hotelIds = pkg.hotels.map((x) => x.hotel.id);
+  const choices = hotelChoices(hotels ?? [], hotelIds, race ?? undefined, showAllHotels);
+  const city = race?.city ?? '';
   const base = `/admin/catalogue/packages/${id}`;
   const done = () => {
     void reload();
@@ -231,11 +234,7 @@ export function PackageDetail({ id }: { id: string }) {
         <p>
           {t('admin.catalogue.packages.linkHotelHelp')} <Link href="/admin/hotels">{t('admin.catalogue.packages.manageHotels')}</Link>
         </p>
-        {(() => {
-          const choices = hotelChoices(hotels ?? [], pkg.hotels.map((x) => x.hotel.id), race ?? undefined, showAllHotels);
-          const city = race?.city ?? '';
-          return (
-            <>
+        <>
               {race ? (
                 <>
                   <div className="field field--check">
@@ -256,9 +255,7 @@ export function PackageDetail({ id }: { id: string }) {
                 submit={t('admin.catalogue.packages.linkHotelButton')}
                 onSubmit={(v) => save(() => api(`${base}/hotels`, { method: 'POST', body: { hotelId: v.hotelId } }))}
               />
-            </>
-          );
-        })()}
+        </>
       </Section>
 
       <Section id="package-extras" title={t('admin.catalogue.packages.extrasTitle')}>
