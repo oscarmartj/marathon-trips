@@ -204,14 +204,18 @@ export class PackageService {
   }
 
   /**
-   * Copies a package to another edition of the same race (task 1.2) as a draft. The dates and the slug come from the caller.
-   * Stock pools are created again in the target edition, empty and unconfirmed (a supplier's confirmation is about one
-   * edition, so it is never inherited); a pool the source shared between lines is shared in the copy too. All or nothing.
+   * Copies a package as a draft into its own edition or another edition of the same race (tasks 1.2 and 16.4).
+   * The source is locked first, so the copy is of one whole package. Another edition gets its own stock pools, created empty
+   * and unconfirmed (a supplier's confirmation is about one edition); the same edition keeps using the source's pools, so a copy
+   * never invents capacity. A pool the source shared between lines is shared in the copy too. The price version (in force, else
+   * the latest published, else the latest draft) is copied as a NEW DRAFT, never published. Bookings, quotes and the sale
+   * status are never copied. All or nothing.
    */
   async duplicate(actor: Actor, sourceId: string, input: z.infer<typeof duplicatePackageSchema>) {
-    const { reason, targetEditionId, slug, name, checkInDate, checkOutDate, balanceDueDate } = input;
+    const { reason } = input;
     const created = await orConflict('package_slug_taken', 'The target edition already has a package with that slug', () =>
       this.prisma.$transaction(async (tx) => {
+        await lockPackage(tx, sourceId, 'update');
         const src = await tx.package.findFirst({
           where: { id: sourceId, deletedAt: null, edition: { race: { deletedAt: null } } },
           include: {
@@ -223,13 +227,23 @@ export class PackageService {
           },
         });
         if (!src) throw notFound('package_not_found', 'Package not found');
-        const target = await tx.raceEdition.findFirst({ where: { id: targetEditionId, race: { deletedAt: null } }, select: { id: true, raceId: true } });
+        const target = await tx.raceEdition.findFirst({ where: { id: input.targetEditionId ?? src.editionId, race: { deletedAt: null } }, select: { id: true, raceId: true } });
         if (!target) throw notFound('edition_not_found', 'Edition not found');
         if (target.raceId !== src.edition.raceId) throw unprocessable('duplicate_other_race', 'A package can only be copied to another edition of the same race');
-        this.checkDates({ checkInDate, checkOutDate, balanceDueDate, minTravellers: src.minTravellers, maxTravellers: src.maxTravellers });
+        const sameEdition = target.id === src.editionId;
+        const day = (d: Date) => d.toISOString().slice(0, 10);
+        const dates = sameEdition
+          ? { checkInDate: input.checkInDate ?? day(src.checkInDate), checkOutDate: input.checkOutDate ?? day(src.checkOutDate), balanceDueDate: input.balanceDueDate ?? day(src.balanceDueDate) }
+          : { checkInDate: input.checkInDate, checkOutDate: input.checkOutDate, balanceDueDate: input.balanceDueDate };
+        if (!dates.checkInDate || !dates.checkOutDate || !dates.balanceDueDate) throw unprocessable('duplicate_dates_required', 'Enter the dates for the other edition');
+        this.checkDates({ checkInDate: dates.checkInDate, checkOutDate: dates.checkOutDate, balanceDueDate: dates.balanceDueDate, minTravellers: src.minTravellers, maxTravellers: src.maxTravellers });
+
+        const name = input.name ?? Object.fromEntries(Object.entries(src.name as Record<string, string>).map(([k, v]) => [k, `${v} (copy)`]));
+        const slug = input.slug ?? (await this.freeCopySlug(tx, target.id, src.slug));
 
         const pools = new Map<string, string>();
         const poolFor = async (pool: { id: string; kind: 'entry' | 'room' | 'extra'; label: string; capacity: number; lowStockThreshold: number | null }): Promise<string> => {
+          if (sameEdition) return pool.id;
           const known = pools.get(pool.id);
           if (known) return known;
           const row = await tx.inventoryPool.create({
@@ -242,8 +256,8 @@ export class PackageService {
 
         const pkg = await tx.package.create({
           data: {
-            editionId: target.id, slug, name: (name ?? src.name) as Prisma.InputJsonValue, saleStatus: 'draft',
-            checkInDate: toDate(checkInDate), checkOutDate: toDate(checkOutDate), balanceDueDate: toDate(balanceDueDate),
+            editionId: target.id, slug, name: name as Prisma.InputJsonValue, saleStatus: 'draft',
+            checkInDate: toDate(dates.checkInDate), checkOutDate: toDate(dates.checkOutDate), balanceDueDate: toDate(dates.balanceDueDate),
             includes: src.includes as Prisma.InputJsonValue, excludes: src.excludes as Prisma.InputJsonValue,
             // Task 10.4: a copy never has instant booking; an owner switches it on for the new package if wanted.
             instantBooking: false, autoConfirmOnDeposit: src.autoConfirmOnDeposit,
@@ -258,31 +272,82 @@ export class PackageService {
         for (const o of src.entryOptions) {
           await tx.packageEntryOption.create({ data: { packageId: pkg.id, raceDistanceId: o.raceDistanceId, entryPoolId: await poolFor(o.entryPool) } });
         }
+        const roomIds = new Map<string, string>();
         for (const h of src.hotels) {
           const link = await tx.packageHotel.create({ data: { packageId: pkg.id, hotelId: h.hotelId, displayOrder: h.displayOrder } });
           for (const r of h.rooms) {
-            await tx.roomOption.create({
+            const room = await tx.roomOption.create({
               data: { packageHotelId: link.id, roomType: r.roomType, name: r.name as Prisma.InputJsonValue, minOccupancy: r.minOccupancy, maxOccupancy: r.maxOccupancy, roomPoolId: await poolFor(r.roomPool) },
             });
+            roomIds.set(r.id, room.id);
           }
         }
         // Task 16.1a: the copy offers the same catalogue entries, archived ones too (it is the same trip; archiving only
         // stops a new choice from the catalogue). Each entry is locked FOR SHARE before its fields are copied.
+        const extraIds = new Map<string, string>();
         for (const x of [...src.extras].sort((a, b) => (a.raceExtraId < b.raceExtraId ? -1 : a.raceExtraId > b.raceExtraId ? 1 : 0))) {
           const entry = await this.raceExtras.lockEntry(tx, x.raceExtraId, 'share');
           if (!entry) throw notFound('race_extra_not_found', 'Extra not found in the catalogue');
-          await tx.extra.create({
+          const extra = await tx.extra.create({
             data: {
               packageId: pkg.id, raceExtraId: entry.id, kind: entry.kind, name: entry.name as Prisma.InputJsonValue, description: entry.description as Prisma.InputJsonValue, pricingUnit: entry.pricingUnit, availableTo: entry.availableTo,
               mandatory: x.mandatory, maxPerBooking: x.maxPerBooking, poolId: x.pool ? await poolFor(x.pool) : null, schedule: x.schedule === null ? undefined : (x.schedule as Prisma.InputJsonValue),
             },
           });
+          extraIds.set(x.id, extra.id);
         }
-        await this.audit.record(tx, { actor, action: 'catalogue.package.duplicated', entityType: 'Package', entityId: pkg.id, reason, after: view(pkg), context: { sourcePackage: sourceId } });
+        const priceVersion = await this.copyPriceVersion(tx, actor, src, pkg, roomIds, extraIds, reason);
+        await this.audit.record(tx, {
+          actor, action: 'catalogue.package.duplicated', entityType: 'Package', entityId: pkg.id, reason, after: view(pkg),
+          context: { sourcePackage: sourceId, sameEdition, priceVersion: priceVersion?.id ?? null },
+        });
         return pkg;
       }),
     );
     return this.get(created.id);
+  }
+
+  /** "<slug>-copy", then "-copy-2", "-copy-3"...: the first not yet used in the edition. A race for the same name is caught by the unique index (409). */
+  private async freeCopySlug(tx: Tx, editionId: string, slug: string): Promise<string> {
+    const taken = new Set((await tx.package.findMany({ where: { editionId, slug: { startsWith: slug.slice(0, 60) } }, select: { slug: true } })).map((p) => p.slug));
+    const base = slug.slice(0, 70);
+    for (let n = 1; ; n++) {
+      const candidate = n === 1 ? `${base}-copy` : `${base}-copy-${n}`;
+      if (!taken.has(candidate)) return candidate;
+    }
+  }
+
+  /**
+   * The price version to carry over, as a new draft of the copy (pricing rules: never published, no existing version or
+   * booking touched): the one in force, else the latest published, else the latest draft. Rates follow the new rooms and extras.
+   */
+  private async copyPriceVersion(
+    tx: Tx, actor: Actor, src: { id: string }, pkg: { id: string; currency: string }, roomIds: Map<string, string>, extraIds: Map<string, string>, reason: string | undefined,
+  ) {
+    const now = new Date();
+    const from =
+      (await tx.priceVersion.findFirst({ where: { packageId: src.id, status: 'published', validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gt: now } }] }, orderBy: { validFrom: 'desc' } })) ??
+      (await tx.priceVersion.findFirst({ where: { packageId: src.id, status: 'published' }, orderBy: [{ validFrom: 'desc' }, { createdAt: 'desc' }] })) ??
+      (await tx.priceVersion.findFirst({ where: { packageId: src.id, status: 'draft' }, orderBy: { createdAt: 'desc' } }));
+    if (!from) return null;
+    const created = await tx.priceVersion.create({ data: { packageId: pkg.id, currency: pkg.currency, label: `Copy of ${from.label}`.slice(0, 100), status: 'draft' } });
+    const room = await tx.roomRate.findMany({ where: { priceVersionId: from.id } });
+    const part = await tx.participationRate.findMany({ where: { priceVersionId: from.id } });
+    const extra = await tx.extraRate.findMany({ where: { priceVersionId: from.id } });
+    const data = {
+      roomRates: room.filter((r) => roomIds.has(r.roomOptionId)).map((r) => ({ priceVersionId: created.id, currency: created.currency, roomOptionId: roomIds.get(r.roomOptionId)!, occupancy: r.occupancy, pricePerPersonMinor: r.pricePerPersonMinor, extraNightPerPersonMinor: r.extraNightPerPersonMinor })),
+      participationRates: part.map((r) => ({ priceVersionId: created.id, currency: created.currency, participationType: r.participationType, raceDistanceId: r.raceDistanceId, amountPerPersonMinor: r.amountPerPersonMinor })),
+      extraRates: extra.filter((r) => extraIds.has(r.extraId)).map((r) => ({ priceVersionId: created.id, currency: created.currency, extraId: extraIds.get(r.extraId)!, amountMinor: r.amountMinor })),
+    };
+    if (data.roomRates.length) await tx.roomRate.createMany({ data: data.roomRates });
+    if (data.participationRates.length) await tx.participationRate.createMany({ data: data.participationRates });
+    if (data.extraRates.length) await tx.extraRate.createMany({ data: data.extraRates });
+    await this.audit.record(tx, {
+      actor, action: 'pricing.price_version.created', entityType: 'PriceVersion', entityId: created.id, reason,
+      after: { packageId: pkg.id, label: created.label, status: 'draft', copiedFromVersion: from.id, roomRates: data.roomRates.length, participationRates: data.participationRates.length, extraRates: data.extraRates.length },
+      fieldClasses: { packageId: 'nopii', label: 'nopii', status: 'nopii', copiedFromVersion: 'nopii', roomRates: 'nopii', participationRates: 'nopii', extraRates: 'nopii' },
+    });
+    return created;
   }
 
   /**
