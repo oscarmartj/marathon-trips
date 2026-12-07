@@ -2,6 +2,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { InventoryService } from '../../../src/modules/catalogue';
 import { TestApp, makeApp } from '../../support/auth';
 import { Client, P, World, buildWorld, staffClient, closeCatalogue } from '../../support/catalogue';
+import { ALL, must, setSuppliersFlag, supplierWithContract } from '../../support/suppliers';
+import { makeBookingFor } from '../../support/bookings';
+import { pricedWorld } from '../../support/pricing';
 
 // These tests make many HTTP and database calls; a loaded machine must not fail them on the 5 s default.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -212,5 +215,111 @@ describe('deleting a pool and changing its kind (task 16.2)', () => {
       expect(h.status).toBe('rejected');
       expect((d as PromiseFulfilledResult<{ status: number }>).value.status).toBe(204);
     }
+  });
+
+  // ---- Review round 1: every kind of reference blocks, and a reference cannot slip in beside a kind change ----
+
+  it('an allotment, a held claim and a released claim each block delete and kind change (a released claim leaves consumed at 0)', async () => {
+    await setSuppliersFlag(t, true);
+    const w = await pricedWorld(admin);
+    const suppliers = await staffClient(t, ALL);
+    const { contract } = await supplierWithContract(suppliers, w);
+    const { bookingId } = await makeBookingFor(t, w);
+    const check = async (p: { id: string; version: number }, what: string) => {
+      const row = await pool(p.id);
+      expect(row.consumed, what).toBe(0);
+      const del = await admin.delete(`/admin/catalogue/pools/${p.id}`);
+      expect([del.status, del.body.code], what).toEqual([409, 'pool_in_use']);
+      const kind = await admin.patch(`/admin/catalogue/pools/${p.id}`, { kind: 'extra', version: p.version });
+      expect([kind.status, kind.body.code], what).toEqual([409, 'pool_in_use']);
+      expect((await pool(p.id)).kind, what).toBe('entry');
+      const usage = (await admin.get(`/admin/catalogue/editions/${w.edition.id}/pools`)).body.find((x: { id: string }) => x.id === p.id).usage;
+      expect(usage, what).toMatchObject({ canDelete: false, canChangeKind: false });
+    };
+    const fresh = async (label: string) => (await admin.post(`/admin/catalogue/editions/${w.edition.id}/pools`, { kind: 'entry', label, capacity: 4 })).body;
+
+    const withAllotment = await fresh('Allotment entries');
+    must(await suppliers.post(`/admin/suppliers/contracts/${contract.id}/allotments`, { poolId: withAllotment.id, quantity: 1, releaseDate: '2027-03-01', unitCostMinor: '1000', currency: 'DKK' }), 'allotment');
+    await check(withAllotment, 'allotment');
+
+    const withClaim = await fresh('Claim entries');
+    await t.prisma.inventoryClaim.create({ data: { bookingId, poolId: withClaim.id, quantity: 1 } });
+    await check(withClaim, 'held claim');
+
+    const withReleased = await fresh('Released claim entries');
+    await t.prisma.inventoryClaim.create({ data: { bookingId, poolId: withReleased.id, quantity: 1, status: 'released', releasedAt: new Date() } });
+    await check(withReleased, 'released claim');
+  });
+
+  /** supertest sends a request only when it is awaited: this sends it now, so the test can hold a lock while it waits. */
+  const started = (req: PromiseLike<{ status: number; body: { code?: string } }>) => new Promise<{ status: number; body: { code?: string } }>((resolve, reject) => { req.then(resolve, reject); });
+
+  /** Holds the pool FOR UPDATE in a transaction of its own, as the kind change does, and lets the caller change it before committing. */
+  async function withPoolLocked(poolId: string, during: (changeKind: (kind: string) => Promise<void>) => Promise<void>): Promise<void> {
+    await t.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM inventory_pools WHERE id = ${poolId}::uuid FOR UPDATE`;
+      await during(async (kind) => { await tx.$executeRaw`UPDATE inventory_pools SET kind = ${kind}::"PoolKind" WHERE id = ${poolId}::uuid`; });
+    }, { timeout: 30_000 });
+  }
+
+  it('a reference added while the pool changes kind waits for it and then sees the new kind (no entry option on a room pool)', async () => {
+    const w = await buildWorld(admin);
+    const other = await admin.post(`/admin/catalogue/races/${w.race.id}/distances`, { kind: 'half', distanceMetres: 21097, name: { 'en-AU': 'Half' } });
+    const p = await newPool(w, 5);
+    let request: Promise<{ status: number; body: { code?: string } }> | undefined;
+    await withPoolLocked(p.id, async (changeKind) => {
+      request = started(admin.post(`/admin/catalogue/packages/${w.pkg.id}/entry-options`, { raceDistanceId: other.body.id, entryPoolId: p.id }));
+      await new Promise((r) => setTimeout(r, 800)); // the request is now blocked on the pool's lock
+      await changeKind('room');
+    });
+    const res = await request!;
+    expect([res.status, res.body.code]).toEqual([422, 'pool_wrong_kind']);
+    expect(await t.prisma.packageEntryOption.count({ where: { entryPoolId: p.id } })).toBe(0);
+  });
+
+  it('the same for a room and an extra: the kind is checked after the kind change commits', async () => {
+    const w = await buildWorld(admin);
+    const full = (await admin.get(`/admin/catalogue/packages/${w.pkg.id}`)).body;
+    const hotelLink = full.hotels[0].id as string;
+    const room = await newPool(w, 5);
+    await t.prisma.inventoryPool.update({ where: { id: room.id }, data: { kind: 'room' } });
+    let r1: Promise<{ status: number; body: { code?: string } }> | undefined;
+    await withPoolLocked(room.id, async (changeKind) => {
+      r1 = started(admin.post(`/admin/catalogue/packages/${w.pkg.id}/hotels/${hotelLink}/rooms`, { roomType: 'single', name: { 'en-AU': 'S' }, minOccupancy: 1, maxOccupancy: 1, roomPoolId: room.id }));
+      await new Promise((r) => setTimeout(r, 800));
+      await changeKind('extra');
+    });
+    expect([(await r1!).status, (await r1!).body.code]).toEqual([422, 'pool_wrong_kind']);
+    expect(await t.prisma.roomOption.count({ where: { roomPoolId: room.id } })).toBe(0);
+
+    const extra = await newPool(w, 5);
+    await t.prisma.inventoryPool.update({ where: { id: extra.id }, data: { kind: 'extra' } });
+    let r2: Promise<{ status: number; body: { code?: string } }> | undefined;
+    await withPoolLocked(extra.id, async (changeKind) => {
+      r2 = started(admin.post(`/admin/catalogue/packages/${w.pkg.id}/extras`, { kind: 'meal', name: { 'en-AU': 'Dinner' }, pricingUnit: 'per_person', poolId: extra.id }));
+      await new Promise((r) => setTimeout(r, 800));
+      await changeKind('entry');
+    });
+    expect([(await r2!).status, (await r2!).body.code]).toEqual([422, 'pool_wrong_kind']);
+    expect(await t.prisma.extra.count({ where: { poolId: extra.id } })).toBe(0);
+  });
+
+  it('a reference being added blocks a kind change and a delete until it commits, which then see it and refuse', async () => {
+    const w = await buildWorld(admin);
+    const other = await admin.post(`/admin/catalogue/races/${w.race.id}/distances`, { kind: 'ten_k', distanceMetres: 10000, name: { 'en-AU': 'Ten' } });
+    const p = await newPool(w, 5);
+    // A transaction that has read the pool the way a reference does (FOR SHARE) and inserts its reference before committing.
+    let kind: Promise<{ status: number; body: { code?: string } }> | undefined;
+    let del: Promise<{ status: number; body: { code?: string } }> | undefined;
+    await t.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM inventory_pools WHERE id = ${p.id}::uuid FOR SHARE`;
+      kind = started(admin.patch(`/admin/catalogue/pools/${p.id}`, { kind: 'room', version: p.version }));
+      del = started(admin.delete(`/admin/catalogue/pools/${p.id}`));
+      await new Promise((r) => setTimeout(r, 800));
+      await tx.packageEntryOption.create({ data: { packageId: w.pkg.id, raceDistanceId: other.body.id, entryPoolId: p.id } });
+    }, { timeout: 30_000 });
+    expect([(await kind!).status, (await kind!).body.code]).toEqual([409, 'pool_in_use']);
+    expect([(await del!).status, (await del!).body.code]).toEqual([409, 'pool_in_use']);
+    expect(await pool(p.id)).toMatchObject({ kind: 'entry' });
   });
 });

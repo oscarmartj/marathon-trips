@@ -158,7 +158,9 @@ export class AllotmentService {
   }
 
   private async checkedPool(tx: Tx, poolId: string, contractEditionId: string | null, releaseDate: string | null) {
-    const pool = await tx.inventoryPool.findUnique({ where: { id: poolId }, include: { edition: { select: { startDate: true } } } });
+    // FOR SHARE: a kind change or delete of the pool waits until this allotment commits (task 16.2).
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT id::text FROM inventory_pools WHERE id = ${poolId}::uuid FOR SHARE`;
+    const pool = locked.length === 0 ? null : await tx.inventoryPool.findUnique({ where: { id: poolId }, include: { edition: { select: { startDate: true } } } });
     if (!pool) throw notFound('pool_not_found', 'Stock pool not found');
     if (pool.kind === 'extra') throw unprocessable('pool_kind_not_allowed', 'Only entry and room pools can be contracted');
     if (contractEditionId && pool.editionId !== contractEditionId) throw unprocessable('pool_edition_mismatch', 'The stock pool is for another edition than the contract');

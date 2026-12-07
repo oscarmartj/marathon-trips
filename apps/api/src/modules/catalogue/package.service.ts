@@ -302,7 +302,8 @@ export class PackageService {
   }
 
   private async poolFor(tx: Tx, poolId: string, kind: 'entry' | 'room' | 'extra', editionId: string) {
-    const pool = await tx.inventoryPool.findUnique({ where: { id: poolId }, select: { id: true, kind: true, editionId: true } });
+    // FOR SHARE: a kind change or a delete of the pool (FOR UPDATE) waits until this change commits, so the kind checked here is the kind the reference ends up with.
+    const [pool] = await tx.$queryRaw<Array<{ id: string; kind: string; editionId: string }>>`SELECT id::text, kind::text, "editionId"::text FROM inventory_pools WHERE id = ${poolId}::uuid FOR SHARE`;
     if (!pool) throw notFound('pool_not_found', 'Stock pool not found');
     if (pool.kind !== kind) throw unprocessable('pool_wrong_kind', `This needs a ${kind} stock pool`);
     if (pool.editionId !== editionId) throw unprocessable('pool_other_edition', 'The stock pool belongs to another edition');
@@ -335,7 +336,7 @@ export class PackageService {
         if (!distance) throw notFound('distance_not_found', 'Distance not found');
         if (distance.raceId !== pkg.edition.raceId) throw unprocessable('distance_other_race', 'The distance belongs to another race');
         await this.poolFor(tx, input.entryPoolId, 'entry', pkg.editionId);
-        const row = await tx.packageEntryOption.create({ data: { packageId, ...input } });
+        const row = await orInUse('pool_not_found', 'That stock was deleted or changed while you were saving. Reload and try again.', () => tx.packageEntryOption.create({ data: { packageId, ...input } }));
         await this.audit.record(tx, { actor, action: 'catalogue.entry_option.created', entityType: 'PackageEntryOption', entityId: row.id, after: view(row) });
         await this.recheckOnSale(tx, pkg);
       }),
@@ -391,7 +392,7 @@ export class PackageService {
       const link = await tx.packageHotel.findFirst({ where: { id: packageHotelId, packageId }, select: { id: true } });
       if (!link) throw notFound('package_hotel_not_found', 'Hotel is not part of this package');
       await this.poolFor(tx, input.roomPoolId, 'room', pkg.editionId);
-      const row = await tx.roomOption.create({ data: { ...input, packageHotelId } });
+      const row = await orInUse('pool_not_found', 'That stock was deleted or changed while you were saving. Reload and try again.', () => tx.roomOption.create({ data: { ...input, packageHotelId } }));
       await this.audit.record(tx, { actor, action: 'catalogue.room.created', entityType: 'RoomOption', entityId: row.id, after: view(row) });
       await this.recheckOnSale(tx, pkg);
     });
