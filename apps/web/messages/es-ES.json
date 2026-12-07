@@ -423,7 +423,7 @@
       "runner_own_entry": "Corredor, solo viaje (tiene su dorsal)",
       "supporter": "Acompañante (no corre)"
     },
-    "participationHelp": "Dorsal incluido: conseguimos el dorsal y su precio va en el paquete. Solo viaje: corres con un dorsal que ya tienes. Acompañante: viajas con un corredor y no corres.",
+    "participationHelp": "Dorsal incluido: el dorsal está incluido en el precio del paquete. Solo viaje: corres con un dorsal que ya tienes. Acompañante: viajas con un corredor y no corres.",
     "nightsHeading": "Noches extra",
     "nightsIntro": "Quédate más tiempo en el mismo tipo de habitación antes de la entrada o después de la salida.",
     "nightsBefore": "Noches extra antes (hasta {max})",

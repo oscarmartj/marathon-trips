@@ -638,7 +638,7 @@
         "supporter": "Supporter (not racing)"
       },
       "participationHelp": {
-        "runner_with_entry": "We secure the race entry; its price is part of the package.",
+        "runner_with_entry": "The race entry is included in the package price.",
         "runner_own_entry": "Travels with us and races with an entry they already have.",
         "supporter": "Travels with a runner and does not race."
       },

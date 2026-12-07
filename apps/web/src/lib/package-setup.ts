@@ -64,15 +64,29 @@ export interface Answer {
 export type SaveOutcome =
   | { ok: true; draftId: string }
   | { ok: false; reason: 'cells'; errors: Array<{ cell: string; reason: CellFailure }>; draftId: string | null }
-  | { ok: false; reason: 'conflict' | 'draft_gone' | 'forbidden' | 'failed'; draftId: string | null; result?: Answer };
+  | { ok: false; reason: 'conflict' | 'draft_gone' | 'forbidden' | 'failed'; draftId: string | null; result?: Answer }
+  /** Code review round 2: the draft or the package changed since this page read them; nothing was written. */
+  | { ok: false; reason: 'stale'; draftId: string | null };
+
+/** The cells of `values` that differ from `base` ("250" and "250.00" are the same; empty and missing are the same). */
+export function editedCells(base: Cells, values: Cells): Cells {
+  const out: Cells = {};
+  for (const [cell, text] of Object.entries(values)) if (itemDirty({ [cell]: base[cell] ?? '' }, { [cell]: text })) out[cell] = text;
+  return out;
+}
 
 /**
- * Saves one item's cells. The version list is read again on every save and the draft is chosen from it (`chooseDraft`),
- * never from what this page remembers: a draft this page made and that was then published (here or in another tab), or
- * that newer prices in force have made stale, is never written; the save starts a new draft instead. A draft made by a
- * POST whose PUT then failed is the newest draft after the last publish, so the next save picks it (no second POST).
+ * Saves the cells a person edited in one item's form. The version list is read again on every save and the draft is
+ * chosen from it (`chooseDraft`), never from what this page remembers: a draft that was published (here or in another
+ * tab), or that newer prices in force have made stale, is never written; the save starts a new draft instead. A draft
+ * made by a POST whose PUT then failed is the newest draft after the last publish, so the next save picks it.
+ *
+ * Code review round 2: the PUT replaces every rate, so nothing may be written from a stale view. The draft and the
+ * package are read fresh; if the draft's cells for this item are no longer the ones the form started from (`base`), or
+ * saving would now drop a different number of rates than the page warned about (`droppedShown`), nothing is sent and
+ * the page reloads. Only `changes` (the edited cells) replace cells of the fresh draft; every other rate is kept as read.
  */
-export async function saveItemPrices(call: Caller, args: { packageId: string; pkg: RateShapeSource; changes: Cells; draftLabel: string }): Promise<SaveOutcome> {
+export async function saveItemPrices(call: Caller, args: { packageId: string; changes: Cells; base: Cells; droppedShown: number; draftLabel: string }): Promise<SaveOutcome> {
   const listed = await call<VersionList>(`/admin/pricing/packages/${args.packageId}/price-versions`);
   if (listed.status === 403) return { ok: false, reason: 'forbidden', draftId: null, result: listed };
   if (listed.status !== 200) return { ok: false, reason: 'failed', draftId: null, result: listed };
@@ -90,7 +104,13 @@ export async function saveItemPrices(call: Caller, args: { packageId: string; pk
   if (got.status === 403) return { ok: false, reason: 'forbidden', draftId, result: got };
   if (got.status !== 200) return { ok: false, reason: 'failed', draftId, result: got };
   if (got.body.status !== 'draft') return { ok: false, reason: 'draft_gone', draftId: null, result: got };
-  const body = itemBody(got.body, args.pkg, args.changes);
+  const fresh = await call<RateShapeSource & Record<string, unknown>>(`/admin/catalogue/packages/${args.packageId}`);
+  if (fresh.status === 403) return { ok: false, reason: 'forbidden', draftId, result: fresh };
+  if (fresh.status !== 200) return { ok: false, reason: 'failed', draftId, result: fresh };
+  const freshCells = ratesToCells(got.body.rates);
+  if (itemDirty(Object.fromEntries(Object.keys(args.base).map((c) => [c, freshCells[c] ?? ''])), args.base)) return { ok: false, reason: 'stale', draftId };
+  if (droppedOnSave(got.body.rates, fresh.body) !== args.droppedShown) return { ok: false, reason: 'stale', draftId };
+  const body = itemBody(got.body, fresh.body, args.changes);
   if (!body.ok) return { ok: false, reason: 'cells', errors: body.errors, draftId };
   const put = await call(`/admin/pricing/price-versions/${draftId}/rates`, { method: 'PUT', body: body.body });
   if (put.status === 200) return { ok: true, draftId };

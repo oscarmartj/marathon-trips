@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PACKAGE_SETUP_STEPS, SALE_STATUSES, type PackageReadinessView, type PackageSetupStep } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { chooseDraft, droppedOnSave, itemDirty, publishBlock, saveItemPrices } from '@/lib/package-setup';
+import { chooseDraft, droppedOnSave, editedCells, itemDirty, publishBlock, saveItemPrices } from '@/lib/package-setup';
 import { formatMinor, parseMoney, participationCell, ratesToCells, type CellFailure, type Cells, type RateShapeSource, type VersionDetail, type VersionList } from '@/lib/pricing-panel';
 import { Status } from '../../auth/field';
 import { PublishPanel } from '../pricing/publish-panel';
@@ -134,7 +134,8 @@ export interface SaveResult {
   errors?: Array<{ cell: string; reason: CellFailure }>;
 }
 export interface SaveCells {
-  (changes: Cells): Promise<SaveResult>;
+  /** `changes`: only the cells the person edited; `base`: what the form showed as saved for every cell of the item. */
+  (changes: Cells, base: Cells): Promise<SaveResult>;
 }
 export interface MarkDirty {
   (formId: string, dirty: boolean): void;
@@ -194,12 +195,12 @@ export function usePackagePrices(packageId: string, pkg: RateShapeSource | null,
     });
   }, []);
 
-  const save: SaveCells = async (changes) => {
+  const save: SaveCells = async (changes, base) => {
     if (!pkg || busy) return { ok: false, message: t('admin.pricing.errors.network') };
     setBusy(true);
     let out;
     try {
-      out = await saveItemPrices(api, { packageId, pkg, changes, draftLabel: t('admin.catalogue.packages.setup.prices.draftLabel') });
+      out = await saveItemPrices(api, { packageId, changes, base, droppedShown: dropped, draftLabel: t('admin.catalogue.packages.setup.prices.draftLabel') });
     } catch {
       setBusy(false);
       return { ok: false, message: t('admin.pricing.errors.network') };
@@ -211,7 +212,7 @@ export function usePackagePrices(packageId: string, pkg: RateShapeSource | null,
       return { ok: true, message: t('admin.catalogue.packages.setup.prices.saved') };
     }
     if (out.reason === 'cells') return { ok: false, message: t('admin.pricing.editor.fixErrors', { count: out.errors.length }), errors: out.errors };
-    if (out.reason === 'conflict') return { ok: false, message: t('admin.catalogue.packages.setup.prices.conflict') };
+    if (out.reason === 'conflict' || out.reason === 'stale') return { ok: false, message: t('admin.catalogue.packages.setup.prices.conflict') };
     if (out.reason === 'draft_gone') return { ok: false, message: t('admin.catalogue.packages.setup.prices.draftGone') };
     if (out.reason === 'forbidden') return { ok: false, message: t('admin.catalogue.packages.setup.prices.forbidden') };
     return { ok: false, message: out.result ? catalogueError(out.result) : t('admin.pricing.errors.network') };
@@ -268,7 +269,9 @@ export function InlinePrices({ id, legend, fields, prices, suggestion }: { id: s
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setMessage(null);
-    const r = await prices.save(values);
+    // Only what the person changed (or the suggestion they confirm) is sent; the rest of the draft is kept as the API has it.
+    const confirming = Object.fromEntries([...suggested].filter((c) => !touched.has(c)).map((c) => [c, values[c] ?? '']));
+    const r = await prices.save({ ...editedCells(savedHere, values), ...confirming }, savedHere);
     setErrors(new Map((r.errors ?? []).map((x) => [x.cell, x.reason])));
     setMessage({ text: r.message, tone: r.ok ? 'info' : 'error' });
     if (r.ok) setTouched(new Set());

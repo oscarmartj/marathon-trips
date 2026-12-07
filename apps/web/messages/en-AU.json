@@ -464,7 +464,7 @@
       "runner_own_entry": "Runner, travel only (has own entry)",
       "supporter": "Supporter (not racing)"
     },
-    "participationHelp": "Race entry included: we secure the entry and its price is part of the package. Travel only: you race with an entry you already have. Supporter: you travel with a runner and do not race.",
+    "participationHelp": "Race entry included: the race entry is included in the package price. Travel only: you race with an entry you already have. Supporter: you travel with a runner and do not race.",
     "nightsHeading": "Extra nights",
     "nightsIntro": "Stay longer in the same room type before check-in or after check-out.",
     "nightsBefore": "Extra nights before (up to {max})",
