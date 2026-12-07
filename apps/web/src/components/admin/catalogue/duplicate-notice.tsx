@@ -15,6 +15,9 @@ export function PricesNotCopiedNotice({ show }: { show: boolean }) {
 /** Reads the flag from the address after the page has loaded (the page is built without it). */
 export function PricesNotCopiedFromUrl() {
   const [show, setShow] = useState(false);
-  useEffect(() => setShow(new URLSearchParams(window.location.search).get(PRICES_NOT_COPIED) === '1'), []);
+  useEffect(() => {
+    setShow(new URLSearchParams(window.location.search).get(PRICES_NOT_COPIED) === '1');
+  }, []);
+
   return <PricesNotCopiedNotice show={show} />;
 }
