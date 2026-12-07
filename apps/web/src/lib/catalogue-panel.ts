@@ -67,3 +67,11 @@ export function wholeNumber(text: string): number | undefined {
 
 export const slugify = (s: string): string =>
   s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
+
+/**
+ * The dates of a duplicate form when the target edition changes (task 16.4): copying inside the package's own edition starts
+ * from its dates; another edition starts empty, so the new dates are typed (the API refuses a copy without them).
+ */
+export function duplicateDates(sameEdition: boolean, pkg: { checkInDate: string; checkOutDate: string; balanceDueDate: string }): { checkInDate: string; checkOutDate: string; balanceDueDate: string } {
+  return sameEdition ? { checkInDate: pkg.checkInDate, checkOutDate: pkg.checkOutDate, balanceDueDate: pkg.balanceDueDate } : { checkInDate: '', checkOutDate: '', balanceDueDate: '' };
+}

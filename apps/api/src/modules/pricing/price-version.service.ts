@@ -133,6 +133,7 @@ export class PriceVersionService {
    * own rooms and extras. Returns the new version for the audit entry of the copy.
    */
   async copyForDuplicate(tx: Tx, c: PackageCopy): Promise<Record<string, string | null>> {
+    if (!c.withPrices) return { priceVersion: null };
     const now = new Date();
     const from =
       (await versionInForce(tx, c.sourcePackageId, now)) ??
@@ -141,9 +142,11 @@ export class PriceVersionService {
     if (!from) return { priceVersion: null };
     const created = await tx.priceVersion.create({ data: { packageId: c.newPackageId, currency: c.currency, label: `Copy of ${from.label}`.slice(0, 100), status: 'draft' } });
     const rates = await loadRates(tx, from.id, from.currency);
+    const distances = new Set((await this.packageOrNotFound(tx, c.newPackageId)).raceDistanceIds);
     const copied = {
       roomRates: rates.roomRates.filter((r) => c.roomIds.has(r.roomOptionId)).map((r) => ({ ...r, roomOptionId: c.roomIds.get(r.roomOptionId)! })),
-      participationRates: rates.participationRates,
+      // Only the distances the copy offers, as a draft made with copyCurrent does.
+      participationRates: rates.participationRates.filter((r) => r.raceDistanceId === null || distances.has(r.raceDistanceId)),
       extraRates: rates.extraRates.filter((r) => c.extraIds.has(r.extraId)).map((r) => ({ ...r, extraId: c.extraIds.get(r.extraId)! })),
     };
     await this.writeRates(tx, created.id, created.currency, copied);

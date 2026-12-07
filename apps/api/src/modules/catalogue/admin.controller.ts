@@ -151,7 +151,18 @@ export class CatalogueAdminController {
   previewPackage(@Param('id', uuid()) id: string) { return this.panel.preview(id); }
 
   @Post('packages/:id/duplicate') @RequirePermission(P.packageManage)
-  duplicatePackage(@Param('id', uuid()) id: string, @Body(new ZodPipe(duplicatePackageSchema)) b: In<typeof duplicatePackageSchema>, @Req() req: ApiRequest) { return this.packages.duplicate(actorOf(req), id, b); }
+  async duplicatePackage(@Param('id', uuid()) id: string, @Body(new ZodPipe(duplicatePackageSchema)) b: In<typeof duplicatePackageSchema>, @Req() req: ApiRequest) {
+    // The price draft is a price version: it is made only for staff who may manage price versions (pricing.priceVersion.manage,
+    // named here by key because the catalogue never imports pricing). Without it the copy has no prices and says so.
+    const copyPrices = await this.access.assertPermission(this.prisma, req.auth, 'pricing.priceVersion.manage').then(
+      () => true,
+      (err: unknown) => {
+        if (err instanceof ApiError && err.status === 403) return false;
+        throw err;
+      },
+    );
+    return this.packages.duplicate(actorOf(req), id, b, { copyPrices });
+  }
 
   @Get('low-stock') @RequirePermission(P.packageRead)
   lowStock() { return this.panel.lowStock(); }

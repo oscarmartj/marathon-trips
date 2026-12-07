@@ -88,6 +88,8 @@ export interface PackageCopy {
   /** Source extra id to the copy's extra id. */
   extraIds: ReadonlyMap<string, string>;
   reason?: string;
+  /** False when the caller may not manage prices: the copy then has no price draft. */
+  withPrices: boolean;
 }
 export type PackageCopyHook = (tx: Tx, copy: PackageCopy) => Promise<Record<string, string | null> | void>;
 

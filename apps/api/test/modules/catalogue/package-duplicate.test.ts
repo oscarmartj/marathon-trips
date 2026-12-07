@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TestApp, makeApp } from '../../support/auth';
 import { Client, P, buildWorld, closeCatalogue, driveTo, slug, staffClient } from '../../support/catalogue';
+import { PackageCopyHooks } from '../../../src/modules/catalogue';
 import type { World } from '../../support/catalogue';
 import { must } from '../../support/pricing';
 
@@ -195,8 +196,146 @@ describe('duplicate package: failures leave nothing behind', () => {
     // The same permission refuses a create.
     expect((await readOnly.post(`${base}/editions/${w.edition.id}/packages`, { slug: slug('x'), name: text('x') })).status).toBe(403);
     expect(await packages()).toBe(start);
-    expect((await dup(w.pkg.id, {}, manage)).status).toBe(201);
+    // package.manage alone copies the package, without a price draft; with price-version management it copies the prices too.
+    const noPrices = await dup(w.pkg.id, {}, manage);
+    expect([noPrices.status, noPrices.body.pricesCopied]).toEqual([201, false]);
+    expect(await versionsOf(noPrices.body.id)).toHaveLength(0);
     expect(await packages()).toBe(start + 1);
-    expect((await dup(w.pkg.id, {}, await staffClient(t, [P.packageRead, P.packageManage]))).status).toBe(201);
+    const withPrices = await dup(w.pkg.id, {}, await staffClient(t, [P.packageRead, P.packageManage, 'pricing.priceVersion.manage']));
+    expect([withPrices.status, withPrices.body.pricesCopied]).toEqual([201, true]);
+    expect(await versionsOf(withPrices.body.id)).toHaveLength(1);
+  });
+});
+
+/** Publishes a version that prices everything the package offers, each rate a distinct amount from `base`; `validFrom` schedules it. Returns its id. */
+async function publishAll(packageId: string, base: number, validFrom?: string, morePart: unknown[] = []): Promise<string> {
+  const draft = (await must(admin.post(`/admin/pricing/packages/${packageId}/price-versions`, { label: `Prices ${base}` }), 'draft', 201)).body;
+  let n = 0;
+  const amount = () => String(base + n++);
+  const rooms: unknown[] = [];
+  const participation: unknown[] = [...morePart];
+  const extras: unknown[] = [];
+  for (const m of draft.missing as Array<Record<string, unknown>>) {
+    if (m.kind === 'room') rooms.push({ roomOptionId: m.roomOptionId, occupancy: m.occupancy, pricePerPersonMinor: amount(), extraNightPerPersonMinor: amount() });
+    if (m.kind === 'participation') participation.push({ participationType: m.participationType, raceDistanceId: m.raceDistanceId, amountPerPersonMinor: amount() });
+    if (m.kind === 'extra') extras.push({ extraId: m.extraId, amountMinor: amount() });
+  }
+  const set = await must(admin.put(`/admin/pricing/price-versions/${draft.id}/rates`, { version: draft.version, roomRates: rooms, participationRates: participation, extraRates: extras }), 'rates');
+  const last = (await must(admin.get(`/admin/pricing/packages/${packageId}/price-versions`), 'list')).body.lastId ?? null;
+  await must(admin.post(`/admin/pricing/price-versions/${draft.id}/publish`, { version: set.body.version, replacesVersionId: last, ...(validFrom ? { validFrom } : {}) }), 'publish');
+  return draft.id as string;
+}
+const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
+const copyLabel = async (copyId: string) => (await versionsOf(copyId)).map((v) => v.label);
+
+describe('which price version is copied, and how its rates follow', () => {
+  it('the one in force wins over a newer draft and over a version scheduled for later', async () => {
+    const w = await buildWorld(admin, { priced: false });
+    const inForce = await publishAll(w.pkg.id, 5000);
+    await publishAll(w.pkg.id, 9000, inDays(30));
+    await must(admin.post(`/admin/pricing/packages/${w.pkg.id}/price-versions`, { label: 'Newer draft' }), 'draft', 201);
+    const copy = (await must(dup(w.pkg.id), 'duplicate', 201)).body;
+    const [v] = await versionsOf(copy.id);
+    expect(await versionsOf(copy.id)).toHaveLength(1);
+    expect(v!.label).toBe(`Copy of Prices 5000`);
+    const src = await ratesOf(inForce);
+    expect((await ratesOf(v!.id)).extras.map((r) => String(r.amountMinor))).toEqual(src.extras.map((r) => String(r.amountMinor)));
+  });
+
+  it('with none in force it copies the last published one', async () => {
+    const w = await buildWorld(admin, { priced: false });
+    await publishAll(w.pkg.id, 7000, inDays(10));
+    await publishAll(w.pkg.id, 8000, inDays(40));
+    const copy = (await must(dup(w.pkg.id), 'duplicate', 201)).body;
+    expect(await copyLabel(copy.id)).toEqual(['Copy of Prices 8000']);
+  });
+
+  it('in another edition every rate points at the copy\'s own rooms and extras with the source amount; a deleted extra\'s rate is not copied', async () => {
+    const w = await buildWorld(admin, { priced: false });
+    const src = await pkgOf(w.pkg.id);
+    // A second extra, priced, then removed from the package: its rate stays in the source version only.
+    const second = (await must(admin.post(`${base}/packages/${w.pkg.id}/extras`, { kind: 'other', name: text('Gala dinner'), pricingUnit: 'per_person' }), 'extra', 201)).body;
+    const secondId = second.extras.find((x: { name: { 'en-AU': string } }) => x.name['en-AU'] === 'Gala dinner').id as string;
+    const versionId = await publishAll(w.pkg.id, 3000);
+    await must(admin.delete(`${base}/packages/${w.pkg.id}/extras/${secondId}`), 'remove extra');
+    expect((await ratesOf(versionId)).extras.some((r) => r.extraId === secondId)).toBe(true);
+
+    const next = await nextEdition(w, 2028);
+    const copy = (await must(dup(w.pkg.id, { targetEditionId: next.id, checkInDate: '2028-06-16', checkOutDate: '2028-06-19', balanceDueDate: '2028-04-16' }), 'duplicate', 201)).body;
+    const [v] = await versionsOf(copy.id);
+    const [from, to] = [await ratesOf(versionId), await ratesOf(v!.id)];
+    const copyRoom = copy.hotels[0].rooms[0].id as string;
+    const copyExtra = copy.extras.find((x: { name: { 'en-AU': string } }) => x.name['en-AU'] === 'City tour').id as string;
+    const sourceExtra = src.extras[0].id as string;
+    expect(copy.extras).toHaveLength(1);
+    expect(to.rooms.every((r) => r.roomOptionId === copyRoom)).toBe(true);
+    expect(to.rooms.map((r) => [r.occupancy, String(r.pricePerPersonMinor), String(r.extraNightPerPersonMinor)])).toEqual(from.rooms.map((r) => [r.occupancy, String(r.pricePerPersonMinor), String(r.extraNightPerPersonMinor)]));
+    expect(to.extras.map((r) => [r.extraId, String(r.amountMinor)])).toEqual(from.extras.filter((r) => r.extraId === sourceExtra).map((r) => [copyExtra, String(r.amountMinor)]));
+    expect(to.extras).toHaveLength(1);
+    expect(to.participation.map((r) => [r.participationType, r.raceDistanceId, String(r.amountPerPersonMinor)]).sort()).toEqual(from.participation.map((r) => [r.participationType, r.raceDistanceId, String(r.amountPerPersonMinor)]).sort());
+    expect(new Set(to.rooms.map((r) => String(r.pricePerPersonMinor))).size).toBeGreaterThan(1);
+  });
+
+  it('distance rates follow the same rule as a draft made with copyCurrent (the distances of the race)', async () => {
+    const w = await buildWorld(admin, { priced: false });
+    const half = (await must(admin.post(`${base}/races/${w.race.id}/distances`, { kind: 'half', distanceMetres: 21097, name: text('Half marathon') }), 'distance', 201)).body;
+    await publishAll(w.pkg.id, 100, undefined, [{ participationType: 'runner_with_entry', raceDistanceId: half.id, amountPerPersonMinor: '200' }]);
+    const copy = (await must(dup(w.pkg.id), 'duplicate', 201)).body;
+    const [v] = await versionsOf(copy.id);
+    // The same set of rates a new draft with copyCurrent keeps (task 2.2): the race's distances and the rates with none.
+    const viaCreate = (await must(admin.post(`/admin/pricing/packages/${w.pkg.id}/price-versions`, { label: 'Same way', copyCurrent: true }), 'create', 201)).body;
+    const key = (rs: Array<{ participationType: string; raceDistanceId: string | null; amountPerPersonMinor: unknown }>) => rs.map((r) => [r.participationType, r.raceDistanceId, String(r.amountPerPersonMinor)]).sort();
+    expect(key(viaCreate.rates.participationRates)).toContainEqual(['runner_with_entry', half.id, '200']);
+    expect(key((await ratesOf(v!.id)).participation)).toEqual(key(viaCreate.rates.participationRates));
+  });
+
+  it('a failure inside a copy hook undoes the whole duplicate', async () => {
+    const w = await buildWorld(admin);
+    const hooks = t.app.get(PackageCopyHooks);
+    let fail = true;
+    hooks.register(`test.fail.${Date.now()}`, async () => {
+      if (fail) throw new Error('hook failed');
+    });
+    const packages = () => t.prisma.package.count({ where: { editionId: w.edition.id } });
+    const [pkgs, versions, audits] = [await packages(), await t.prisma.priceVersion.count(), await t.prisma.auditLog.count({ where: { action: 'catalogue.package.duplicated' } })];
+    const res = await dup(w.pkg.id);
+    fail = false;
+    expect(res.status).toBe(500);
+    expect([await packages(), await t.prisma.priceVersion.count(), await t.prisma.auditLog.count({ where: { action: 'catalogue.package.duplicated' } })]).toEqual([pkgs, versions, audits]);
+    expect((await dup(w.pkg.id)).status).toBe(201);
+  });
+});
+
+describe('names and slugs at their limits', () => {
+  it('never makes "--copy" and keeps a 150-character name within the limit', async () => {
+    const longSlug = `${'a'.repeat(69)}-b-c`;
+    const w = await buildWorld(admin, { packageOver: { slug: longSlug.slice(0, 80), name: text('N'.repeat(150)) } });
+    const copy = (await must(dup(w.pkg.id), 'duplicate', 201)).body;
+    expect(copy.slug).not.toMatch(/--/);
+    expect(copy.slug.length).toBeLessThanOrEqual(80);
+    expect(copy.slug.endsWith('-copy')).toBe(true);
+    expect(copy.name['en-AU']).toHaveLength(150);
+    expect(copy.name['en-AU'].endsWith(' (copy)')).toBe(true);
+    // A slug whose 70th character is a hyphen.
+    const hyphen = `${'a'.repeat(69)}-zzzz`;
+    const w2 = await buildWorld(admin, { packageOver: { slug: hyphen } });
+    const copy2 = (await must(dup(w2.pkg.id), 'duplicate', 201)).body;
+    expect(copy2.slug).toBe(`${'a'.repeat(69)}-copy`);
+  });
+});
+
+describe('lock order with a change to a catalogue extra', () => {
+  it('copies and renames of the same extra at the same time never deadlock', async () => {
+    const w = await buildWorld(admin);
+    const entry = ((await must(admin.get(`${base}/races/${w.race.id}/extras`), 'entries')).body as Array<{ id: string }>)[0]!;
+    for (let i = 0; i < 6; i++) {
+      const current = ((await must(admin.get(`${base}/races/${w.race.id}/extras`), 'entries')).body as Array<{ id: string; version: number }>).find((e) => e.id === entry.id)!;
+      const [a, b, c] = await Promise.all([
+        dup(w.pkg.id),
+        admin.patch(`${base}/races/${w.race.id}/extras/${entry.id}`, { name: text(`Tour ${i}`), version: current.version }),
+        dup(w.pkg.id),
+      ]);
+      for (const r of [a, b, c]) expect([200, 201, 409]).toContain(r.status);
+    }
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bpsToPercent, dollarsToMinor, enAU, minorToDollars, nightsBetween, percentToBps, slugify, wholeNumber, withEnAU, withOptionalEnAU } from './catalogue-panel';
+import { bpsToPercent, dollarsToMinor, duplicateDates, enAU, minorToDollars, nightsBetween, percentToBps, slugify, wholeNumber, withEnAU, withOptionalEnAU } from './catalogue-panel';
 
 describe('localised text', () => {
   it('reads en-AU and keeps other languages when it changes', () => {
@@ -49,5 +49,13 @@ describe('small helpers', () => {
   it('makes slugs the API accepts', () => {
     expect(slugify('Gold Coast Marathon 2027!')).toBe('gold-coast-marathon-2027');
     expect(slugify('  Ñandú -- Run  ')).toBe('nandu-run');
+  });
+});
+
+describe('duplicate package dates (task 16.4)', () => {
+  const pkg = { checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18' };
+  it('keeps the package dates in its own edition and clears them for another, so they must be typed', () => {
+    expect(duplicateDates(true, pkg)).toEqual(pkg);
+    expect(duplicateDates(false, pkg)).toEqual({ checkInDate: '', checkOutDate: '', balanceDueDate: '' });
   });
 });

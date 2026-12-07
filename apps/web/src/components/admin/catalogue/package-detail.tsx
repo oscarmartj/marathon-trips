@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { PARTICIPATION_TYPES, ROOM_TYPES, SALE_STATUSES } from '@mt/shared';
 import { api } from '@/lib/api-client';
-import { bpsToPercent, dollarsToMinor, enAU, minorToDollars, percentToBps, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
+import { bpsToPercent, dollarsToMinor, duplicateDates, enAU, minorToDollars, percentToBps, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
 import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool, roomPoolLabel } from './stock-pools';
 import { Status } from '../../auth/field';
@@ -303,14 +303,14 @@ export function PackageDetail({ id }: { id: string }) {
           key={`dup-${editions.length}`}
           id="duplicate"
           fields={[
-            { key: 'targetEditionId', label: t('admin.catalogue.packages.duplicateTarget'), type: 'select', required: true, options: editions.map((e) => ({ value: e.id, label: e.id === pkg.editionId ? t('admin.catalogue.packages.duplicateThisEdition', { year: e.year }) : String(e.year) })) },
+            { key: 'targetEditionId', label: t('admin.catalogue.packages.duplicateTarget'), type: 'select', required: true, onChange: (v) => duplicateDates(v === pkg.editionId, pkg), options: editions.map((e) => ({ value: e.id, label: e.id === pkg.editionId ? t('admin.catalogue.packages.duplicateThisEdition', { year: e.year }) : String(e.year) })) },
             { key: 'name', label: t('admin.catalogue.packages.fields.name'), type: 'text', required: true, maxLength: 150 },
             { key: 'slug', label: t('admin.catalogue.packages.fields.slug'), type: 'text', maxLength: 80, hint: t('admin.catalogue.packages.duplicateSlugHint') },
             { key: 'checkInDate', label: t('admin.catalogue.packages.fields.checkInDate'), type: 'date', required: true },
             { key: 'checkOutDate', label: t('admin.catalogue.packages.fields.checkOutDate'), type: 'date', required: true },
             { key: 'balanceDueDate', label: t('admin.catalogue.packages.fields.balanceDueDate'), type: 'date', required: true },
           ]}
-          initial={{ targetEditionId: pkg.editionId, name: t('admin.catalogue.packages.duplicateName', { name: enAU(pkg.name) || pkg.slug }), slug: '', checkInDate: pkg.checkInDate, checkOutDate: pkg.checkOutDate, balanceDueDate: pkg.balanceDueDate }}
+          initial={{ targetEditionId: pkg.editionId, name: t('admin.catalogue.packages.duplicateName', { name: enAU(pkg.name) || pkg.slug }), slug: '', ...duplicateDates(true, pkg) }}
           submit={t('admin.catalogue.packages.duplicateButton')}
           onSubmit={async (v) => {
             const name = String(v.name).trim();

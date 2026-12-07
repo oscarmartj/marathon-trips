@@ -17,6 +17,8 @@ import { RaceExtrasService, changedEntryFields } from './race-extras.service';
 import { LIVE_SALE_STATUSES, SALE_TRANSITIONS, canMove } from './transitions';
 import { Tx, assertVersion, defined, fromDate, lockPackage, orConflict, orInUse, toDate, versionConflict, view } from './support';
 
+const COPY_SUFFIX = ' (copy)';
+
 type Actor = AuditActor & { id: string };
 type Deposit = z.infer<typeof depositSchema>;
 
@@ -212,10 +214,15 @@ export class PackageService {
    * the latest published, else the latest draft) is copied as a NEW DRAFT, never published. Bookings, quotes and the sale
    * status are never copied. All or nothing.
    */
-  async duplicate(actor: Actor, sourceId: string, input: z.infer<typeof duplicatePackageSchema>) {
+  async duplicate(actor: Actor, sourceId: string, input: z.infer<typeof duplicatePackageSchema>, opts: { copyPrices?: boolean } = {}) {
     const { reason } = input;
+    const copyPrices = opts.copyPrices ?? true;
     const created = await orConflict('package_slug_taken', 'The target edition already has a package with that slug', () =>
       this.prisma.$transaction(async (tx) => {
+        // Lock order is the one race-extras changes use: the catalogue entries the package offers (in id order), then the
+        // package. The reverse order could deadlock with a change to an entry (review of 16.4, round 1).
+        const offered = [...new Set((await tx.extra.findMany({ where: { packageId: sourceId, deletedAt: null }, select: { raceExtraId: true } })).map((x) => x.raceExtraId))].sort();
+        for (const id of offered) await this.raceExtras.lockEntry(tx, id, 'share');
         await lockPackage(tx, sourceId, 'update');
         const src = await tx.package.findFirst({
           where: { id: sourceId, deletedAt: null, edition: { race: { deletedAt: null } } },
@@ -228,6 +235,8 @@ export class PackageService {
           },
         });
         if (!src) throw notFound('package_not_found', 'Package not found');
+        // An offer added since the entries were locked would be locked out of order: ask for a retry instead.
+        if (src.extras.some((x) => !offered.includes(x.raceExtraId))) throw versionConflict();
         const target = await tx.raceEdition.findFirst({ where: { id: input.targetEditionId ?? src.editionId, race: { deletedAt: null } }, select: { id: true, raceId: true } });
         if (!target) throw notFound('edition_not_found', 'Edition not found');
         if (target.raceId !== src.edition.raceId) throw unprocessable('duplicate_other_race', 'A package can only be copied to another edition of the same race');
@@ -239,7 +248,7 @@ export class PackageService {
         if (!dates.checkInDate || !dates.checkOutDate || !dates.balanceDueDate) throw unprocessable('duplicate_dates_required', 'Enter the dates for the other edition');
         this.checkDates({ checkInDate: dates.checkInDate, checkOutDate: dates.checkOutDate, balanceDueDate: dates.balanceDueDate, minTravellers: src.minTravellers, maxTravellers: src.maxTravellers });
 
-        const name = input.name ?? Object.fromEntries(Object.entries(src.name as Record<string, string>).map(([k, v]) => [k, `${v} (copy)`]));
+        const name = input.name ?? Object.fromEntries(Object.entries(src.name as Record<string, string>).map(([k, v]) => [k, `${v.slice(0, 150 - COPY_SUFFIX.length)}${COPY_SUFFIX}`]));
         const slug = input.slug ?? (await this.freeCopySlug(tx, target.id, src.slug));
 
         const pools = new Map<string, string>();
@@ -298,7 +307,7 @@ export class PackageService {
           extraIds.set(x.id, extra.id);
         }
         // What other modules keep per package (pricing: the price version as a new draft).
-        const copied = await this.copyHooks.run(tx, { actor, sourcePackageId: sourceId, newPackageId: pkg.id, currency: pkg.currency, roomIds, extraIds, reason });
+        const copied = await this.copyHooks.run(tx, { actor, sourcePackageId: sourceId, newPackageId: pkg.id, currency: pkg.currency, roomIds, extraIds, reason, withPrices: copyPrices });
         await this.audit.record(tx, {
           actor, action: 'catalogue.package.duplicated', entityType: 'Package', entityId: pkg.id, reason, after: view(pkg),
           context: { sourcePackage: sourceId, sameEdition, ...copied },
@@ -306,13 +315,14 @@ export class PackageService {
         return pkg;
       }),
     );
-    return this.get(created.id);
+    return { ...(await this.get(created.id)), pricesCopied: copyPrices };
   }
 
   /** "<slug>-copy", then "-copy-2", "-copy-3"...: the first not yet used in the edition. A race for the same name is caught by the unique index (409). */
   private async freeCopySlug(tx: Tx, editionId: string, slug: string): Promise<string> {
-    const taken = new Set((await tx.package.findMany({ where: { editionId, slug: { startsWith: slug.slice(0, 60) } }, select: { slug: true } })).map((p) => p.slug));
-    const base = slug.slice(0, 70);
+    // Cut so "-copy-NN" fits in 80, and never leave a hyphen before the suffix ("a--copy").
+    const base = slug.slice(0, 70).replace(/-+$/, '');
+    const taken = new Set((await tx.package.findMany({ where: { editionId, slug: { startsWith: base } }, select: { slug: true } })).map((p) => p.slug));
     for (let n = 1; ; n++) {
       const candidate = n === 1 ? `${base}-copy` : `${base}-copy-${n}`;
       if (!taken.has(candidate)) return candidate;
