@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import { EXTRA_KINDS, PARTICIPATION_TYPES, ROOM_TYPES, SALE_STATUSES } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { bpsToPercent, dollarsToMinor, enAU, minorToDollars, percentToBps, slugify, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
@@ -11,6 +12,7 @@ import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-fiel
 import { ActionButton, type ApiCall, EntityForm, type Outcome, Section, catalogueError, outcome, useLoad } from './kit';
 import { InstantBookingSection } from './instant-booking-section';
 import { StockChoice } from './pool-form';
+import { hotelChoices, type HotelRow } from './hotel-choices';
 import type { RaceView } from './race-detail';
 
 type Deposit = { mode: 'per_person' | 'per_booking'; amountMinor: string } | { mode: 'percent'; bps: number } | null;
@@ -62,10 +64,14 @@ export function PackageDetail({ id }: { id: string }) {
   const { data: pkg, error, reload } = useLoad<PackageView>(`/admin/catalogue/packages/${id}`);
   const { data: race } = useLoad<RaceView>(pkg ? `/admin/catalogue/races/${pkg.edition.raceId}` : null);
   const { data: pools, reload: reloadPools } = useLoad<PoolView[]>(pkg ? `/admin/catalogue/editions/${pkg.editionId}/pools` : null);
-  const { data: hotels } = useLoad<Array<{ id: string; name: string; city: string }>>(pkg ? '/admin/catalogue/hotels' : null);
+  const { data: hotels } = useLoad<HotelRow[]>(pkg ? '/admin/catalogue/hotels' : null);
+  const [showAllHotels, setShowAllHotels] = useState(false);
   const cf = useCustomFieldForm('Package', pkg?.customFields, false, 'package-cf');
   if (!pkg) return error ? <Status message={error} /> : <p role="status">{t('admin.common.loading')}</p>;
 
+  const hotelIds = pkg.hotels.map((x) => x.hotel.id);
+  const choices = hotelChoices(hotels ?? [], hotelIds, race ?? undefined, showAllHotels);
+  const city = race?.city ?? '';
   const base = `/admin/catalogue/packages/${id}`;
   const distances = race?.distances ?? [];
   const distanceName = (distanceId: string) => enAU(distances.find((d) => d.id === distanceId)?.name);
@@ -262,14 +268,28 @@ export function PackageDetail({ id }: { id: string }) {
         <p>
           {t('admin.catalogue.packages.linkHotelHelp')} <Link href="/admin/hotels">{t('admin.catalogue.packages.manageHotels')}</Link>
         </p>
-        <EntityForm
-          key={`hotel-${hotels?.length}-${pkg.hotels.length}`}
-          id="link-hotel"
-          fields={[{ key: 'hotelId', label: t('admin.catalogue.packages.hotel'), type: 'select', required: true, options: (hotels ?? []).filter((h) => !pkg.hotels.some((x) => x.hotel.id === h.id)).map((h) => ({ value: h.id, label: `${h.name} (${h.city})` })) }]}
-          initial={{ hotelId: (hotels ?? []).find((h) => !pkg.hotels.some((x) => x.hotel.id === h.id))?.id ?? '' }}
-          submit={t('admin.catalogue.packages.linkHotelButton')}
-          onSubmit={(v) => save(() => api(`${base}/hotels`, { method: 'POST', body: { hotelId: v.hotelId } }))}
-        />
+        <>
+              {race ? (
+                <>
+                  <div className="field field--check">
+                    <label htmlFor="show-all-hotels">
+                      <input id="show-all-hotels" type="checkbox" checked={showAllHotels} onChange={(e) => setShowAllHotels(e.target.checked)} /> {t('admin.catalogue.packages.showAllHotels')}
+                    </label>
+                  </div>
+                  <p className="field__hint" role="status">
+                    {choices.local === 0 ? t('admin.catalogue.packages.hotelsNoneInRaceCity', { city }) : choices.narrowed ? t('admin.catalogue.packages.hotelsOnlyRaceCity', { city }) : t('admin.catalogue.packages.hotelsInRaceCity', { city })}
+                  </p>
+                </>
+              ) : null}
+              <EntityForm
+                key={`hotel-${hotels?.length}-${pkg.hotels.length}-${showAllHotels}-${race?.id ?? ''}`}
+                id="link-hotel"
+                fields={[{ key: 'hotelId', label: t('admin.catalogue.packages.hotel'), type: 'select', required: true, options: choices.options.map((h) => ({ value: h.id, label: `${h.name} (${h.city})` })) }]}
+                initial={{ hotelId: choices.options[0]?.id ?? '' }}
+                submit={t('admin.catalogue.packages.linkHotelButton')}
+                onSubmit={(v) => save(() => api(`${base}/hotels`, { method: 'POST', body: { hotelId: v.hotelId } }))}
+              />
+        </>
       </Section>
 
       <Section id="package-extras" title={t('admin.catalogue.packages.extrasTitle')}>

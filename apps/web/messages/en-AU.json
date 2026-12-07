@@ -446,6 +446,7 @@
     "roomsHeading": "Rooms and travellers",
     "roomHeading": "Room {number}",
     "roomChoice": "Room type",
+    "roomWithHotel": "{hotel}: {room}",
     "occupancy": "People in this room",
     "travellerHeading": "Traveller {number}",
     "participation": "Taking part as",

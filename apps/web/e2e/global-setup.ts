@@ -76,4 +76,6 @@ export default function globalSetup(): void {
   // Stock pools in the panel (stock-pools.spec.ts, task 16.2): two owners, one per test.
   process.env.E2E_STAFF_50 = create();
   process.env.E2E_STAFF_51 = create();
+  // The hotel picker by race city and hotel names on rooms (hotel-picker.spec.ts, task 16.5): an owner.
+  process.env.E2E_STAFF_65 = create();
 }

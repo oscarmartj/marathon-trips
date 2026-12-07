@@ -3,6 +3,7 @@ import { formatMoney } from '@/lib/builder';
 import { localisedText, type PackageDetail } from '@/lib/catalogue';
 import { formatDate } from '@/lib/catalogue-format';
 import { t } from '@/lib/i18n';
+import { roomLabel } from '@/lib/room-label';
 
 type Line = PriceBreakdownJson['lines'][number];
 
@@ -12,9 +13,9 @@ export function lineLabel(pkg: PackageDetail, breakdown: PriceBreakdownJson, lin
   const extra = pkg.extras.find((e) => e.id === line.refId);
   switch (line.kind) {
     case 'room':
-      return t('builder.line.room', { room: room ? localisedText(room.name) : '' });
+      return t('builder.line.room', { room: room ? roomLabel(pkg, room.id) : '' });
     case 'extra_nights':
-      return t('builder.line.extraNights', { room: room ? localisedText(room.name) : '', quantity: line.quantity });
+      return t('builder.line.extraNights', { room: room ? roomLabel(pkg, room.id) : '', quantity: line.quantity });
     case 'participation': {
       // The line names its traveller; the configuration the API priced says what kind of traveller that is.
       const traveller = breakdown.configuration.rooms.flatMap((r) => r.travellers).find((x) => x.slot === line.travellerSlot);
