@@ -13,6 +13,12 @@ export function catalogueError(r: { status: number; body: { code?: string } }): 
     try {
       return t(`admin.catalogue.errors.${code}`);
     } catch {
+      /* falls through to the readiness wording, then the general message */
+    }
+    // Task 16.3: a package on sale refuses a change that would leave it without what opening needs (readiness codes).
+    try {
+      return t(`admin.catalogue.packages.setup.missing.${code}`);
+    } catch {
       /* falls through to the general message */
     }
   }

@@ -176,6 +176,9 @@ export class CatalogueAdminController {
   @Patch('packages/:id') @RequirePermission(P.packageManage)
   updatePackage(@Param('id', uuid()) id: string, @Body(new ZodPipe(updatePackageSchema)) b: In<typeof updatePackageSchema>, @Req() req: ApiRequest) { return this.packages.update(actorOf(req), id, b); }
 
+  @Get('packages/:id/readiness') @RequirePermission(P.packageRead)
+  getReadiness(@Param('id', uuid()) id: string) { return this.packages.getReadiness(id); }
+
   // Task 10.4: instant booking has its own routes (owner and step-up; plan 10.4, section 10).
   @Get('packages/:id/instant-booking') @RequirePermission(P.packageRead)
   getInstantBooking(@Param('id', uuid()) id: string) { return this.packages.getInstantBooking(id); }

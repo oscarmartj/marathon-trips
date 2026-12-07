@@ -83,4 +83,8 @@ export default function globalSetup(): void {
   // The race extras catalogue in the panel (extras-catalogue.spec.ts, task 16.1b): an owner per test.
   process.env.E2E_STAFF_70 = create();
   process.env.E2E_STAFF_71 = create();
+  // The package page in steps (package-setup.spec.ts, task 16.3): two owners (one per test), and a member of staff who may see prices only.
+  process.env.E2E_STAFF_80 = create();
+  process.env.E2E_STAFF_81 = create('--permissions', 'catalogue.race.read,catalogue.package.read,pricing.priceVersion.read');
+  process.env.E2E_STAFF_82 = create();
 }

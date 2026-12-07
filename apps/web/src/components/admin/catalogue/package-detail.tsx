@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { PARTICIPATION_TYPES, ROOM_TYPES, SALE_STATUSES } from '@mt/shared';
+import { PARTICIPATION_TYPES, ROOM_TYPES, type PackageReadinessView } from '@mt/shared';
 import { api } from '@/lib/api-client';
+import { extraCell, participationCell, roomCell } from '@/lib/pricing-panel';
 import { PricesNotCopiedFromUrl, duplicateRedirect } from './duplicate-notice';
 import { bpsToPercent, dollarsToMinor, duplicateDates, duplicateName, enAU, minorToDollars, percentToBps, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
@@ -12,6 +13,7 @@ import { Status } from '../../auth/field';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
 import { ActionButton, type ApiCall, EntityForm, type Outcome, Section, catalogueError, outcome, useLoad } from './kit';
 import { InstantBookingSection } from './instant-booking-section';
+import { InlinePrices, PricesStep, SaleStatusStep, SetupChecklist, stepSectionId, usePackagePrices } from './package-setup';
 import { StockChoice } from './pool-form';
 import { PackageExtrasSection } from './package-extras-section';
 import type { OfferedExtra } from './race-extras';
@@ -62,12 +64,18 @@ const poolOptions = (pools: PoolView[] | null, kind: string, none?: string) => [
   ...(pools ?? []).filter((p) => p.kind === kind).map((p) => ({ value: p.id, label: p.label })),
 ];
 
-/** A package: details, deposit, sale status, participation, entries, hotels and rooms, extras, and copying it to another edition. */
+/**
+ * A package, set up in steps (task 16.3): details and who can book, race entries, hotels and rooms, extras, prices, deposit
+ * and publishing, each marked done or to do by the API's readiness check; prices are typed next to what they price. Then
+ * copying it to another edition and deleting a draft.
+ */
 export function PackageDetail({ id }: { id: string }) {
   const { data: pkg, error, reload } = useLoad<PackageView>(`/admin/catalogue/packages/${id}`);
   const { data: race } = useLoad<RaceView>(pkg ? `/admin/catalogue/races/${pkg.edition.raceId}` : null);
   const { data: pools, reload: reloadPools } = useLoad<PoolView[]>(pkg ? `/admin/catalogue/editions/${pkg.editionId}/pools` : null);
   const { data: hotels } = useLoad<HotelRow[]>(pkg ? '/admin/catalogue/hotels' : null);
+  const { data: readiness, reload: reloadReadiness } = useLoad<PackageReadinessView>(`/admin/catalogue/packages/${id}/readiness`);
+  const prices = usePackagePrices(id, pkg, reloadReadiness);
   const [showAllHotels, setShowAllHotels] = useState(false);
   const cf = useCustomFieldForm('Package', pkg?.customFields, false, 'package-cf');
   if (!pkg) return error ? <Status message={error} /> : <p role="status">{t('admin.common.loading')}</p>;
@@ -78,9 +86,12 @@ export function PackageDetail({ id }: { id: string }) {
   const base = `/admin/catalogue/packages/${id}`;
   const distances = race?.distances ?? [];
   const distanceName = (distanceId: string) => enAU(distances.find((d) => d.id === distanceId)?.name);
+  // One refresh after any change: the package, its stock, the checklist and the prices (versions and what the draft lacks).
   const done = () => {
     void reload();
     void reloadPools();
+    void reloadReadiness();
+    void prices.reload();
   };
   /**
    * The stock id for a room or entry option. "Create new stock" makes the pool first (or reuses one with that name that now
@@ -103,6 +114,8 @@ export function PackageDetail({ id }: { id: string }) {
     return o;
   };
   const participation = new Set(pkg.participationOptions.filter((o) => o.enabled).map((o) => o.type));
+  const offersNights = pkg.maxExtraNightsBefore + pkg.maxExtraNightsAfter > 0;
+  const occupancies = (r: { minOccupancy: number; maxOccupancy: number }) => Array.from({ length: r.maxOccupancy - r.minOccupancy + 1 }, (_v, i) => r.minOccupancy + i);
   // Task 16.4: the package can be copied into its own edition too.
   const editions = race?.editions?.length ? race.editions : [{ id: pkg.editionId, year: pkg.edition.year }];
   const raceName = race ? enAU(race.name) || race.slug : '';
@@ -120,17 +133,42 @@ export function PackageDetail({ id }: { id: string }) {
       <PricesNotCopiedFromUrl />
       {pkg.edition.race.isDemo ? <p className="notice" role="note">{t('admin.catalogue.races.demoNotice')}</p> : null}
 
-      <Section id="package-sale" title={t('admin.catalogue.packages.saleTitle')}>
-        <p>{t('admin.catalogue.packages.saleNow', { status: t(`admin.catalogue.saleStatuses.${pkg.saleStatus}`) })}</p>
-        <p>{t('admin.catalogue.packages.saleHelp')}</p>
-        <div className="actions">
-          {SALE_STATUSES.filter((s) => s !== pkg.saleStatus).map((s) => (
-            <ActionButton key={s} text={t(`admin.catalogue.saleStatusActions.${s}`)} run={() => api(`${base}/sale-status`, { method: 'POST', body: { status: s, version: pkg.version } })} onDone={done} />
-          ))}
-        </div>
+      <SetupChecklist readiness={readiness} />
+
+      {/* Task 16.4 beside the step list (16.3): copy this package as a new draft. */}
+      <Section id="package-duplicate" title={t('admin.catalogue.packages.duplicateTitle')}>
+        <p>{t('admin.catalogue.packages.duplicateHelp')}</p>
+        <EntityForm
+          key={`dup-${editions.length}`}
+          id="duplicate"
+          fields={[
+            { key: 'targetEditionId', label: t('admin.catalogue.packages.duplicateTarget'), type: 'select', required: true, onChange: (v) => duplicateDates(v === pkg.editionId, pkg), options: editions.map((e) => ({ value: e.id, label: e.id === pkg.editionId ? t('admin.catalogue.packages.duplicateThisEdition', { year: e.year }) : String(e.year) })) },
+            { key: 'name', label: t('admin.catalogue.packages.fields.name'), type: 'text', required: true, maxLength: 150 },
+            { key: 'slug', label: t('admin.catalogue.packages.fields.slug'), type: 'text', maxLength: 80, hint: t('admin.catalogue.packages.duplicateSlugHint') },
+            { key: 'checkInDate', label: t('admin.catalogue.packages.fields.checkInDate'), type: 'date', required: true },
+            { key: 'checkOutDate', label: t('admin.catalogue.packages.fields.checkOutDate'), type: 'date', required: true },
+            { key: 'balanceDueDate', label: t('admin.catalogue.packages.fields.balanceDueDate'), type: 'date', required: true },
+          ]}
+          initial={{ targetEditionId: pkg.editionId, name: duplicateName(enAU(pkg.name) || pkg.slug), slug: '', ...duplicateDates(true, pkg) }}
+          submit={t('admin.catalogue.packages.duplicateButton')}
+          onSubmit={async (v) => {
+            const name = String(v.name).trim();
+            const slug = String(v.slug).trim();
+            const r = await api<{ id: string; pricesCopied?: boolean }>(`${base}/duplicate`, {
+              method: 'POST',
+              body: { targetEditionId: v.targetEditionId, name: withEnAU(pkg.name, name), ...(slug ? { slug } : {}), checkInDate: v.checkInDate, checkOutDate: v.checkOutDate, balanceDueDate: v.balanceDueDate },
+            });
+            if (r.status === 201) {
+              window.location.assign(duplicateRedirect(r.body.id, r.body.pricesCopied));
+              return { ok: true, message: t(r.body.pricesCopied === false ? 'admin.catalogue.packages.duplicatedNoPrices' : 'admin.catalogue.packages.duplicated') };
+            }
+            return { ok: false, message: catalogueError(r) };
+          }}
+        />
       </Section>
 
-      <Section id="package-details" title={t('admin.catalogue.packages.detailsTitle')}>
+      <Section id={stepSectionId('details')} title={t('admin.catalogue.packages.setup.stepTitles.details')}>
+        <h3>{t('admin.catalogue.packages.detailsTitle')}</h3>
         <EntityForm
           key={pkg.version}
           id="package"
@@ -173,30 +211,33 @@ export function PackageDetail({ id }: { id: string }) {
             );
           }}
         />
-      </Section>
-
-      <InstantBookingSection packageId={id} onChanged={done} />
-
-      <DepositSection pkg={pkg} onSave={(deposit) => save(() => api(base, { method: 'PATCH', body: { deposit, version: pkg.version } }))} />
-
-      <Section id="package-participation" title={t('admin.catalogue.packages.participationTitle')}>
+        <h3 id="package-participation-title">{t('admin.catalogue.packages.participationTitle')}</h3>
         <EntityForm
           key={[...participation].sort().join(',')}
           id="participation"
-          fields={PARTICIPATION_TYPES.map((p) => ({ key: p, label: t(`admin.catalogue.participation.${p}`), type: 'checkbox' as const }))}
+          fields={PARTICIPATION_TYPES.map((p) => ({ key: p, label: t(`admin.catalogue.participation.${p}`), type: 'checkbox' as const, hint: t(`admin.catalogue.participationHelp.${p}`) }))}
           initial={Object.fromEntries(PARTICIPATION_TYPES.map((p) => [p, participation.has(p)]))}
           submit={t('admin.catalogue.common.save')}
           onSubmit={(v) => save(() => api(`${base}/participation`, { method: 'PUT', body: { types: PARTICIPATION_TYPES.filter((p) => v[p] === true) } }))}
         />
       </Section>
 
-      <Section id="package-entries" title={t('admin.catalogue.packages.entriesTitle')}>
+      <Section id={stepSectionId('entries')} title={t('admin.catalogue.packages.setup.stepTitles.entries')}>
         <p>{t('admin.catalogue.packages.entriesHelp')}</p>
+        {!participation.has('runner_with_entry') ? <p className="field__hint">{t('admin.catalogue.packages.setup.entriesNotOffered')}</p> : null}
         <ul>
           {pkg.entryOptions.map((o) => (
-            <li key={o.id}>
-              {t('admin.catalogue.packages.entryLine', { distance: enAU(o.raceDistance.name), pool: o.entryPool.label })}{' '}
-              <ActionButton danger text={t('admin.catalogue.common.remove')} run={() => api(`${base}/entry-options/${o.id}`, { method: 'DELETE' })} onDone={done} />
+            <li key={o.id} className="stack">
+              <span>
+                {t('admin.catalogue.packages.entryLine', { distance: enAU(o.raceDistance.name), pool: o.entryPool.label })}{' '}
+                <ActionButton danger text={t('admin.catalogue.common.remove')} run={() => api(`${base}/entry-options/${o.id}`, { method: 'DELETE' })} onDone={done} />
+              </span>
+              {participation.has('runner_with_entry') && prices.access === 'ok' ? (
+                <InlinePrices
+                  id={`price-entry-${o.id}`} legend={t('admin.catalogue.participation.runner_with_entry') + ': ' + enAU(o.raceDistance.name)} prices={prices}
+                  fields={[{ cell: participationCell('runner_with_entry', o.raceDistance.id), label: t('admin.catalogue.packages.setup.prices.entryPrice', { currency: pkg.currency }) }]}
+                />
+              ) : null}
             </li>
           ))}
         </ul>
@@ -223,7 +264,7 @@ export function PackageDetail({ id }: { id: string }) {
         />
       </Section>
 
-      <Section id="package-hotels" title={t('admin.catalogue.packages.hotelsTitle')}>
+      <Section id={stepSectionId('hotels')} title={t('admin.catalogue.packages.setup.stepTitles.hotels')}>
         {pkg.hotels.map((h) => (
           <div key={h.id} className="stack">
             <h3>
@@ -232,9 +273,20 @@ export function PackageDetail({ id }: { id: string }) {
             {h.rooms.length > 0 ? (
               <ul>
                 {h.rooms.map((r) => (
-                  <li key={r.id}>
-                    {t('admin.catalogue.packages.roomLine', { name: enAU(r.name), type: t(`admin.catalogue.roomTypes.${r.roomType}`), min: r.minOccupancy, max: r.maxOccupancy, pool: r.roomPool.label })}{' '}
-                    <ActionButton danger text={t('admin.catalogue.common.remove')} run={() => api(`${base}/rooms/${r.id}`, { method: 'DELETE' })} onDone={done} />
+                  <li key={r.id} className="stack">
+                    <span>
+                      {t('admin.catalogue.packages.roomLine', { name: enAU(r.name), type: t(`admin.catalogue.roomTypes.${r.roomType}`), min: r.minOccupancy, max: r.maxOccupancy, pool: r.roomPool.label })}{' '}
+                      <ActionButton danger text={t('admin.catalogue.common.remove')} run={() => api(`${base}/rooms/${r.id}`, { method: 'DELETE' })} onDone={done} />
+                    </span>
+                    {prices.access === 'ok' ? (
+                      <InlinePrices
+                        id={`price-room-${r.id}`} legend={`${h.hotel.name}: ${enAU(r.name)}`} prices={prices}
+                        fields={occupancies(r).flatMap((n) => [
+                          { cell: roomCell(r.id, n, 'price'), label: t('admin.catalogue.packages.setup.prices.roomPrice', { count: n, currency: pkg.currency }) },
+                          ...(offersNights ? [{ cell: roomCell(r.id, n, 'night'), label: t('admin.catalogue.packages.setup.prices.nightPrice', { count: n, currency: pkg.currency }) }] : []),
+                        ])}
+                      />
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -297,38 +349,22 @@ export function PackageDetail({ id }: { id: string }) {
         </>
       </Section>
 
-      <PackageExtrasSection packageId={id} raceId={pkg.edition.raceId} offered={pkg.extras} pools={poolOptions(pools, 'extra')} onChanged={done} />
+      <PackageExtrasSection
+        packageId={id} raceId={pkg.edition.raceId} offered={pkg.extras} pools={poolOptions(pools, 'extra')} onChanged={done} title={t('admin.catalogue.packages.setup.stepTitles.extras')}
+        priceFor={(offer) => (
+          prices.access === 'ok' ? (
+            <InlinePrices id={`price-extra-${offer.id}`} legend={enAU(offer.name)} prices={prices} fields={[{ cell: extraCell(offer.id), label: t('admin.catalogue.packages.setup.prices.extraPrice', { currency: pkg.currency }) }]} />
+          ) : null
+        )}
+      />
 
-      <Section id="package-duplicate" title={t('admin.catalogue.packages.duplicateTitle')}>
-        <p>{t('admin.catalogue.packages.duplicateHelp')}</p>
-        <EntityForm
-          key={`dup-${editions.length}`}
-          id="duplicate"
-          fields={[
-            { key: 'targetEditionId', label: t('admin.catalogue.packages.duplicateTarget'), type: 'select', required: true, onChange: (v) => duplicateDates(v === pkg.editionId, pkg), options: editions.map((e) => ({ value: e.id, label: e.id === pkg.editionId ? t('admin.catalogue.packages.duplicateThisEdition', { year: e.year }) : String(e.year) })) },
-            { key: 'name', label: t('admin.catalogue.packages.fields.name'), type: 'text', required: true, maxLength: 150 },
-            { key: 'slug', label: t('admin.catalogue.packages.fields.slug'), type: 'text', maxLength: 80, hint: t('admin.catalogue.packages.duplicateSlugHint') },
-            { key: 'checkInDate', label: t('admin.catalogue.packages.fields.checkInDate'), type: 'date', required: true },
-            { key: 'checkOutDate', label: t('admin.catalogue.packages.fields.checkOutDate'), type: 'date', required: true },
-            { key: 'balanceDueDate', label: t('admin.catalogue.packages.fields.balanceDueDate'), type: 'date', required: true },
-          ]}
-          initial={{ targetEditionId: pkg.editionId, name: duplicateName(enAU(pkg.name) || pkg.slug), slug: '', ...duplicateDates(true, pkg) }}
-          submit={t('admin.catalogue.packages.duplicateButton')}
-          onSubmit={async (v) => {
-            const name = String(v.name).trim();
-            const slug = String(v.slug).trim();
-            const r = await api<{ id: string; pricesCopied?: boolean }>(`${base}/duplicate`, {
-              method: 'POST',
-              body: { targetEditionId: v.targetEditionId, name: withEnAU(pkg.name, name), ...(slug ? { slug } : {}), checkInDate: v.checkInDate, checkOutDate: v.checkOutDate, balanceDueDate: v.balanceDueDate },
-            });
-            if (r.status === 201) {
-              window.location.assign(duplicateRedirect(r.body.id, r.body.pricesCopied));
-              return { ok: true, message: t(r.body.pricesCopied === false ? 'admin.catalogue.packages.duplicatedNoPrices' : 'admin.catalogue.packages.duplicated') };
-            }
-            return { ok: false, message: catalogueError(r) };
-          }}
-        />
-      </Section>
+      <PricesStep packageId={id} currency={pkg.currency} prices={prices} kinds={participation} onPublished={done} />
+
+      <DepositSection pkg={pkg} onSave={(deposit) => save(() => api(base, { method: 'PATCH', body: { deposit, version: pkg.version } }))} />
+
+      <SaleStatusStep saleStatus={pkg.saleStatus} version={pkg.version} base={base} readiness={readiness} onDone={done} />
+
+      <InstantBookingSection packageId={id} onChanged={done} />
 
       {pkg.saleStatus === 'draft' ? (
         <Section id="package-delete" title={t('admin.catalogue.packages.deleteTitle')}>
@@ -351,7 +387,7 @@ function DepositSection({ pkg, onSave }: { pkg: PackageView; onSave: SaveDeposit
   const amount = d && d.mode !== 'percent' ? minorToDollars(d.amountMinor) : '';
   const percent = d && d.mode === 'percent' ? bpsToPercent(d.bps) : '';
   return (
-    <Section id="package-deposit" title={t('admin.catalogue.packages.depositTitle')}>
+    <Section id={stepSectionId('deposit')} title={t('admin.catalogue.packages.setup.stepTitles.deposit')}>
       <p>{d ? t(d.mode === 'percent' ? 'admin.catalogue.packages.depositPercent' : d.mode === 'per_person' ? 'admin.catalogue.packages.depositPerPerson' : 'admin.catalogue.packages.depositPerBooking', { amount: d.mode === 'percent' ? bpsToPercent(d.bps) : `${pkg.currency} ${minorToDollars(d.amountMinor)}` }) : t('admin.catalogue.packages.depositNone')}</p>
       <p>{t('admin.catalogue.packages.depositHelp')}</p>
       <EntityForm

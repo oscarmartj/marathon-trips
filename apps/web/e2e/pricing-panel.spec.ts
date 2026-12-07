@@ -47,7 +47,8 @@ test('create_version_set_rates_preview_publish_and_manage_a_promo_code', async (
 
   // From the package to its prices.
   await page.goto(`/admin/packages/${packageId}`);
-  await page.getByRole('link', { name: 'Prices', exact: true }).click();
+  // The first "Prices" link is the page's own; the checklist's step 5 link (task 16.3) only jumps down the page.
+  await page.getByRole('link', { name: 'Prices', exact: true }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Prices' })).toBeVisible();
 
   // A draft. Nothing is in force yet.
@@ -88,8 +89,8 @@ test('create_version_set_rates_preview_publish_and_manage_a_promo_code', async (
   await night('Family room, 3 in the room').fill('90');
   await price('Family room, 4 in the room').fill('140');
   await night('Family room, 4 in the room').fill('90');
-  for (const distance of ['Marathon', 'Half marathon', '10 km']) await page.getByLabel(`Price: Runner with entry included: ${distance}`, { exact: true }).fill('100');
-  await page.getByLabel('Price: Supporter', { exact: true }).fill('0');
+  for (const distance of ['Marathon', 'Half marathon', '10 km']) await page.getByLabel(`Price: Runner, race entry included: ${distance}`, { exact: true }).fill('100');
+  await page.getByLabel('Price: Supporter (not racing)', { exact: true }).fill('0');
   await page.getByLabel('Price: Demo pasta party', { exact: true }).fill('45');
   await page.getByLabel('Price: Demo airport transfer', { exact: true }).fill('60');
   // Unsaved changes block publishing.

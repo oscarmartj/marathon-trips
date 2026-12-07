@@ -110,12 +110,13 @@ export function PackageBuilder({ pkg, initial, urlBase }: { pkg: PackageDetail; 
                   </select>
                 </div>
               ) : null}
+              {ri === 0 ? <p id="participation-help" className="field__hint">{t('builder.participationHelp')}</p> : null}
               {room.travellers.map((tr, ti) => (
                 <div key={ti} className="traveller">
                   <h3>{t('builder.travellerHeading', { number: travellersBefore(state, ri) + ti + 1 })}</h3>
                   <div className="field">
                     <label htmlFor={`type-${ri}-${ti}`}>{t('builder.participation')}</label>
-                    <select id={`type-${ri}-${ti}`} value={tr.type} onChange={(e) => changeTraveller(ri, ti, e.target.value as ParticipationType, tr.distanceId)}>
+                    <select id={`type-${ri}-${ti}`} aria-describedby="participation-help" value={tr.type} onChange={(e) => changeTraveller(ri, ti, e.target.value as ParticipationType, tr.distanceId)}>
                       {offered.map((p) => <option key={p} value={p}>{t(`builder.participationTypes.${p}`)}</option>)}
                     </select>
                   </div>

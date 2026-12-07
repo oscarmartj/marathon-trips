@@ -17,7 +17,16 @@ interface Announce {
   (message: string): Promise<void>;
 }
 
-export function PublishPanel({ version, list, blocked, onPublished, onReload }: { version: VersionDetail; list: VersionList; blocked: 'unsaved' | 'incomplete' | null; onPublished: Announce; onReload: AsyncAction }) {
+export function PublishPanel({ version, list, blocked, onPublished, onReload, sectionId = 'publish', title }: {
+  version: VersionDetail;
+  list: VersionList;
+  blocked: 'unsaved' | 'incomplete' | null;
+  onPublished: Announce;
+  onReload: AsyncAction;
+  /** Task 16.3: the package page shows this panel too, under its own id and heading. */
+  sectionId?: string;
+  title?: string;
+}) {
   const [when, setWhen] = useState<'now' | 'later'>('now');
   const [start, setStart] = useState('');
   const [startError, setStartError] = useState<string | null>(null);
@@ -44,7 +53,7 @@ export function PublishPanel({ version, list, blocked, onPublished, onReload }: 
   }
 
   return (
-    <Section id="publish" title={t('admin.pricing.publish.title')}>
+    <Section id={sectionId} title={title ?? t('admin.pricing.publish.title')}>
       <p>{t('admin.pricing.publish.help')}</p>
       {current ? <p>{t('admin.pricing.publish.endsCurrent', { label: current.label })}</p> : <p>{t('admin.pricing.publish.noCurrent')}</p>}
       {last && last.id !== current?.id ? <p className="notice" role="note">{t('admin.pricing.publish.afterScheduled', { label: last.label, when: formatInstant(last.validFrom) })}</p> : null}
@@ -53,17 +62,22 @@ export function PublishPanel({ version, list, blocked, onPublished, onReload }: 
       <form className="form stack" onSubmit={publish}>
         <fieldset className="field">
           <legend>{t('admin.pricing.publish.whenLegend')}</legend>
-          <label htmlFor="publish-now">
-            <input id="publish-now" type="radio" name="publish-when" checked={when === 'now'} onChange={() => setWhen('now')} /> {t('admin.pricing.publish.now')}
-          </label>
-          <label htmlFor="publish-later">
-            <input id="publish-later" type="radio" name="publish-when" checked={when === 'later'} onChange={() => setWhen('later')} /> {t('admin.pricing.publish.later')}
-          </label>
+          {/* Task 16.3: the check-field layout gives each radio a 24px target (WCAG 2.5.8), here and on the package page. */}
+          <div className="field field--check">
+            <label htmlFor={`${sectionId}-now`}>
+              <input id={`${sectionId}-now`} type="radio" name={`${sectionId}-when`} checked={when === 'now'} onChange={() => setWhen('now')} /> {t('admin.pricing.publish.now')}
+            </label>
+          </div>
+          <div className="field field--check">
+            <label htmlFor={`${sectionId}-later`}>
+              <input id={`${sectionId}-later`} type="radio" name={`${sectionId}-when`} checked={when === 'later'} onChange={() => setWhen('later')} /> {t('admin.pricing.publish.later')}
+            </label>
+          </div>
         </fieldset>
         {when === 'later' ? (
-          <TextField id="publish-start" label={t('admin.pricing.publish.startLabel')} hint={t('admin.pricing.publish.startHint')} type="datetime-local" required value={start} onChange={setStart} error={startError} />
+          <TextField id={`${sectionId}-start`} label={t('admin.pricing.publish.startLabel')} hint={t('admin.pricing.publish.startHint')} type="datetime-local" required value={start} onChange={setStart} error={startError} />
         ) : null}
-        <TextField id="publish-reason" label={t('admin.common.reason')} maxLength={500} value={reason} onChange={setReason} />
+        <TextField id={`${sectionId}-reason`} label={t('admin.common.reason')} maxLength={500} value={reason} onChange={setReason} />
         <div className="actions">
           <button className="btn" type="submit" disabled={runner.busy || blocked !== null}>
             {t(when === 'now' ? 'admin.pricing.publish.button' : 'admin.pricing.publish.scheduleButton')}

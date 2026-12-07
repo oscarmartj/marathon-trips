@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type {
-  SaleStatus, addPackageExtraSchema, addPackageHotelSchema, createHotelSchema, createPackageSchema, depositSchema, duplicatePackageSchema, entryOptionSchema, roomOptionSchema,
+  PackageReadinessView, SaleStatus, addPackageExtraSchema, addPackageHotelSchema, createHotelSchema, createPackageSchema, depositSchema, duplicatePackageSchema, entryOptionSchema, roomOptionSchema,
   SetInstantBooking, setParticipationSchema, updateExtraSchema, updateHotelSchema, updatePackageSchema, updateRoomOptionSchema,
 } from '@mt/shared';
 import { Prisma } from '../../generated/prisma/client';
@@ -15,12 +15,15 @@ import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict, forbidden, notFound, unprocessable } from '../../platform/http/api-error';
 import { CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates } from './open-gates';
 import { RaceExtrasService, changedEntryFields } from './race-extras.service';
+import { PackageReadiness } from './readiness';
 import { LIVE_SALE_STATUSES, SALE_TRANSITIONS, canMove } from './transitions';
 import { Tx, assertVersion, defined, fromDate, lockPackage, orConflict, orInUse, toDate, versionConflict, view } from './support';
 
 const COPY_SUFFIX = ' (copy)';
 
 type Actor = AuditActor & { id: string };
+/** Readiness items about stock, which a live package may lack once it sells out (task 16.3). */
+const STOCK_CODES = new Set(['entry_stock_empty', 'room_stock_empty']);
 type Deposit = z.infer<typeof depositSchema>;
 
 const depositColumns = (d: Deposit | null | undefined) =>
@@ -55,6 +58,7 @@ export class PackageService {
     @Inject(CustomFieldsService) private readonly customFields: CustomFieldsService,
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(RaceExtrasService) private readonly raceExtras: RaceExtrasService,
+    @Inject(PackageReadiness) private readonly readiness: PackageReadiness,
   ) {}
 
   // ---- Packages ----
@@ -143,9 +147,11 @@ export class PackageService {
       if (!canMove(SALE_TRANSITIONS, from, input.status)) throw conflict('transition_not_allowed', 'This status change is not allowed');
       if (input.status !== 'draft' && before.edition.race.isDemo) throw conflict('demo_cannot_be_published', 'Demo data cannot be published');
       if (input.status === 'open') {
-        if (before.depositMode === null) throw conflict('deposit_not_configured', 'Set the deposit before opening the package');
-        const failed = await this.gates.firstFailure(tx, { id, editionId: before.editionId, currency: before.currency });
-        if (failed) throw conflict(failed.code, failed.message);
+        // Task 16.3: one rule for the checklist and for opening (readiness.ts), evaluated under the lock taken above.
+        const r = await this.readiness.check(tx, id);
+        if (!r) throw notFound('package_not_found', 'Package not found');
+        const first = r.missing[0];
+        if (first) throw conflict(first.code, first.message, { missing: r.missing.map((m) => m.code) });
       }
       const res = await tx.package.updateMany({
         where: { id, version: input.version, saleStatus: from },
@@ -160,6 +166,15 @@ export class PackageService {
       });
     });
     return this.get(id);
+  }
+
+  /** Task 16.3: what the package lacks to open for booking (the same rule the move to `open` applies). */
+  async getReadiness(id: string): Promise<PackageReadinessView> {
+    return this.prisma.$transaction(async (tx) => {
+      const r = await this.readiness.check(tx, id);
+      if (!r) throw notFound('package_not_found', 'Package not found');
+      return { packageId: id, saleStatus: r.saleStatus, ready: r.ready, canOpenNow: r.ready && canMove(SALE_TRANSITIONS, r.saleStatus, 'open'), missing: r.missing, steps: r.steps };
+    });
   }
 
   /** Task 10.4: the instant booking setting of a package, for the panel. */
@@ -337,7 +352,10 @@ export class PackageService {
    */
   private async recheckOnSale(tx: Tx, pkg: { id: string; editionId: string; currency: string; saleStatus: string }): Promise<void> {
     if (!LIVE_SALE_STATUSES.includes(pkg.saleStatus as SaleStatus)) return;
-    const failed = await this.gates.firstFailure(tx, { id: pkg.id, editionId: pkg.editionId, currency: pkg.currency });
+    // Task 16.3 (plan review, round 1): a package on sale also keeps what opening required (someone who can book it, its
+    // entries, a room), by the same rule. Stock running out is not a setup error on a live package: that is sold out.
+    const r = await this.readiness.check(tx, pkg.id);
+    const failed = r?.missing.find((m) => !STOCK_CODES.has(m.code));
     if (failed) throw conflict(failed.code, failed.message);
   }
 

@@ -128,9 +128,9 @@ test('create_publish_and_view_race', async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/packages\/[0-9a-f-]{36}$/);
   const packageUrl = page.url();
 
-  // Opening needs a deposit: the API refuses and the panel says why.
-  await page.getByRole('button', { name: 'Open for booking' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Set the deposit before opening this package.' })).toBeVisible();
+  // Opening needs a deposit, among other things (task 16.3): the button is inactive and the list says what is missing.
+  await expect(page.getByRole('button', { name: 'Open for booking' })).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('#open-missing').getByText('Set the deposit (step 6).')).toBeVisible();
 
   // Deposit (typed in dollars, stored as cents by the API), who can book, entry, hotel, room and extra.
   f = page.locator('form', { has: page.getByLabel('Deposit type') });
@@ -138,8 +138,8 @@ test('create_publish_and_view_race', async ({ page }) => {
   await f.getByLabel('Amount (AUD)').fill('500');
   await f.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Deposit: AUD 500.00 per person.')).toBeVisible();
-  await page.getByLabel('Runner with entry included').check();
-  await formWith(page, 'Save changes').filter({ has: page.getByLabel('Supporter') }).getByRole('button', { name: 'Save changes' }).click();
+  await page.getByLabel('Runner, race entry included').check();
+  await formWith(page, 'Save changes').filter({ has: page.getByLabel('Supporter (not racing)') }).getByRole('button', { name: 'Save changes' }).click();
 
   f = formWith(page, 'Add entry option');
   await f.getByLabel('Entry stock').selectOption({ label: 'Entry stock' });
@@ -197,6 +197,9 @@ test('create_publish_and_view_race', async ({ page }) => {
   // Since task 2.1 a package opens only with complete prices in force. There is no price screen yet, so publish
   // them through the pricing API (every missing rate at A$100), the way a future panel screen will.
   await publishPricesThroughApi(page, packageUrl.split('/').pop()!);
+  // The checklist is read when the page loads (task 16.3): load it again to see the prices just published behind its back.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Open for booking' })).not.toHaveAttribute('aria-disabled', 'true');
   await page.getByRole('button', { name: 'Open for booking' }).click();
   await expect(page.getByText('Current status: Open for booking.')).toBeVisible();
   const body = await (await publicRace(page, slug)).json();

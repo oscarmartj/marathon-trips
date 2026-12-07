@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { t } from '@/lib/i18n';
 import { catalogueError } from './kit';
 
-const PARAMS = { count: 1, remaining: 1, capacity: 1, race: 'x', year: 1, page: 1, pages: 1, status: 'x', label: 'x', name: 'x', hotel: 'x', from: 'x', to: 'x', nights: 1, min: 1, max: 1, pool: 'x', type: 'x', unit: 'x', audience: 'x', kind: 'x', distance: 'x', amount: 'x', currency: 'x', city: 'x', country: 'x', value: 'x', state: 'x', date: 'x', position: 1, reason: 'x', slug: 'x' };
+const PARAMS = { count: 1, remaining: 1, capacity: 1, race: 'x', year: 1, page: 1, pages: 1, status: 'x', label: 'x', name: 'x', hotel: 'x', from: 'x', to: 'x', nights: 1, min: 1, max: 1, pool: 'x', type: 'x', unit: 'x', audience: 'x', kind: 'x', distance: 'x', amount: 'x', currency: 'x', city: 'x', country: 'x', value: 'x', state: 'x', date: 'x', position: 1, reason: 'x', slug: 'x', number: 1, step: 'x', what: 'x' };
 
 describe('catalogue panel copy', () => {
   it('every_literal_message_key_used_by_the_panel_exists', () => {
@@ -28,6 +28,15 @@ describe('catalogue panel copy', () => {
     ['dateStatuses', ['provisional', 'confirmed']], ['preview.availability', ['available', 'low', 'none']], ['months', Array.from({ length: 12 }, (_, i) => `m${i + 1}`)],
   ])('has_a_label_for_every_%s_value', (group, values) => {
     for (const v of values) expect(() => t(`admin.catalogue.${group}.${v}`, PARAMS), `${group}.${v}`).not.toThrow();
+  });
+
+  it('16.3: a change refused because a package on sale would lose what opening needs is explained, not called a conflict', () => {
+    for (const code of ['no_participation', 'entries_missing', 'entry_stock_empty', 'no_room', 'room_stock_empty']) {
+      const message = catalogueError({ status: 409, body: { code } });
+      expect(message, code).toBe(t(`admin.catalogue.packages.setup.missing.${code}`));
+      expect(message, code).not.toBe(t('admin.common.conflict'));
+    }
+    expect(catalogueError({ status: 409, body: { code: 'entries_missing' } })).toMatch(/Add a race entry/);
   });
 
   it('uses_the_catalogue_wording_for_known_error_codes_and_a_general_message_otherwise', () => {

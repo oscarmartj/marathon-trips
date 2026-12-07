@@ -43,6 +43,30 @@ export const EXTRA_KINDS = ['excursion', 'experience', 'transfer', 'meal', 'merc
 export const POOL_KINDS = ['entry', 'room', 'extra'] as const;
 export type ClaimKind = (typeof CLAIM_KINDS)[number];
 export type SaleStatus = (typeof SALE_STATUSES)[number];
+
+/** Task 16.3: the steps of the package page, in order, and what the readiness check says about each. */
+export const PACKAGE_SETUP_STEPS = ['details', 'entries', 'hotels', 'extras', 'prices', 'deposit', 'publish'] as const;
+export type PackageSetupStep = (typeof PACKAGE_SETUP_STEPS)[number];
+export const READINESS_STEP_STATES = ['done', 'todo', 'optional', 'not_needed'] as const;
+export type ReadinessStepState = (typeof READINESS_STEP_STATES)[number];
+/** Every code GET /admin/catalogue/packages/:id/readiness can list (the pricing gate's codes included). */
+export const READINESS_CODES = [
+  'demo_cannot_be_published', 'deposit_not_configured', 'no_current_price_version', 'price_version_incomplete', 'price_terms_changed',
+  'no_participation', 'entries_missing', 'entry_stock_empty', 'no_room', 'room_stock_empty',
+] as const;
+export interface ReadinessItem {
+  code: string;
+  step: PackageSetupStep;
+  message: string;
+}
+export interface PackageReadinessView {
+  packageId: string;
+  saleStatus: SaleStatus;
+  ready: boolean;
+  canOpenNow: boolean;
+  missing: ReadinessItem[];
+  steps: Record<PackageSetupStep, ReadinessStepState>;
+}
 export type RaceStatus = (typeof RACE_STATUSES)[number];
 export type EditionStatus = (typeof EDITION_STATUSES)[number];
 

@@ -633,9 +633,14 @@
         "closed": "Close"
       },
       "participation": {
-        "runner_with_entry": "Runner with entry included",
-        "runner_own_entry": "Runner with their own entry",
-        "supporter": "Supporter"
+        "runner_with_entry": "Runner, race entry included",
+        "runner_own_entry": "Runner, travel only (has own entry)",
+        "supporter": "Supporter (not racing)"
+      },
+      "participationHelp": {
+        "runner_with_entry": "The race entry is included in the package price.",
+        "runner_own_entry": "Travels with us and races with an entry they already have.",
+        "supporter": "Travels with a runner and does not race."
       },
       "poolKinds": {
         "entry": "Entries",
@@ -893,7 +898,14 @@
         "previewLink": "Preview as a visitor",
         "saleTitle": "Sale status",
         "saleNow": "Current status: {status}.",
-        "saleHelp": "A draft package is hidden from the website. Opening a package needs its deposit.",
+        "saleHelp": {
+          "draft": "Draft: the package is hidden from the website and nobody can book it.",
+          "coming_soon": "Coming soon: the package is shown on the website, but nobody can book it yet.",
+          "open": "Open for booking: the package is shown on the website and travellers can book it.",
+          "waitlist": "Waitlist: the package is shown on the website and travellers can join the waitlist.",
+          "sold_out": "Sold out: the package is shown on the website as sold out.",
+          "closed": "Closed: the package is shown on the website, but bookings are closed."
+        },
         "detailsTitle": "Details",
         "depositTitle": "Deposit",
         "depositNone": "No deposit set.",
@@ -987,6 +999,95 @@
           "turnOn": "Switch instant booking on",
           "turnOff": "Switch instant booking off",
           "ownerOnly": "Only an owner can switch instant booking on or off."
+        },
+        "setup": {
+          "checklistTitle": "Setup steps",
+          "checklistHelp": "Work through the steps in order. Each one is marked from what the package has now.",
+          "steps": {
+            "details": "Details",
+            "entries": "Race entries",
+            "hotels": "Hotels and rooms",
+            "extras": "Extras",
+            "prices": "Prices",
+            "deposit": "Deposit",
+            "publish": "Publish"
+          },
+          "stepTitles": {
+            "details": "Step 1: Details and who can book",
+            "entries": "Step 2: Race entries",
+            "hotels": "Step 3: Hotels and rooms",
+            "extras": "Step 4: Extras",
+            "prices": "Step 5: Prices",
+            "deposit": "Step 6: Deposit",
+            "publish": "Step 7: Publish"
+          },
+          "states": {
+            "done": "Done",
+            "todo": "To do",
+            "optional": "Optional",
+            "not_needed": "Not needed"
+          },
+          "readyToOpen": "Everything needed is in place. You can open this package for booking.",
+          "missingTitle": "Before you can open this package for booking:",
+          "cannotOpenFromStatus": "This package cannot move to open for booking from its current status.",
+          "openBlocked": "Open for booking is not available yet. See the list above.",
+          "readinessError": "The checklist could not be loaded. Reload the page to try again.",
+          "entriesNotOffered": "Race entries are only needed when the package offers runners with the race entry included.",
+          "missing": {
+            "demo_cannot_be_published": "Demo data cannot be published.",
+            "deposit_not_configured": "Set the deposit (step 6).",
+            "no_current_price_version": "Publish prices for this package (step 5).",
+            "price_version_incomplete": "The prices in force do not cover everything the package offers. Fill in the missing prices and publish them (step 5).",
+            "price_terms_changed": "Extras changed since the prices were published. Publish the prices again (step 5).",
+            "no_participation": "Choose who can book this package (step 1).",
+            "entries_missing": "Add a race entry: the package offers runners with the race entry included (step 2).",
+            "entry_stock_empty": "Give the race entries some stock (step 2).",
+            "no_room": "Add a hotel with at least one room (step 3).",
+            "room_stock_empty": "Give the rooms some stock (step 3)."
+          },
+          "prices": {
+            "help": "Type prices next to what they price. They are saved in a draft of the price list; the website keeps the prices in force until you publish the draft below.",
+            "draftEditing": "Prices are saved in the draft “{label}”.",
+            "noDraft": "There is no draft yet. Saving a price starts one from the prices in force.",
+            "staleDraft": "The draft “{label}” is older than the prices in force, so it is not used here. Saving a price starts a new draft from the prices in force.",
+            "inForce": "Prices in force: “{label}”.",
+            "noneInForce": "No prices are in force yet.",
+            "fullPage": "All price versions, scheduling and history",
+            "previewLink": "Preview a quote with the draft (pricing engine)",
+            "draftComplete": "The draft has a price for everything the package offers.",
+            "draftLacks": "The draft still lacks prices: {count} to fill in.",
+            "readOnly": "You can see prices but not change them. Changing prices needs permission to manage price versions.",
+            "noAccess": "You do not have permission to see prices.",
+            "forbidden": "You do not have permission to change prices.",
+            "draftLabel": "Prices from package setup",
+            "saved": "Price saved in the draft.",
+            "save": "Save price",
+            "saveFor": "Save price for {what}",
+            "now": "In force: {amount}",
+            "nowNone": "In force: not set",
+            "unsaved": "Not saved yet.",
+            "conflict": "These prices changed elsewhere. They have been reloaded: any price you typed that changed now shows the new amount, so check it and enter yours again.",
+            "draftNow": "In the draft: {amount}",
+            "draftNone": "In the draft: not set",
+            "changedElsewhere": "Changed elsewhere while you were typing: was {from}, now {to}. Your price was not saved; enter it again to change it.",
+            "changedSummary": "Prices changed elsewhere in {what}: {count}. Check the new amounts before saving.",
+            "draftGone": "That draft can no longer be edited (it was published or discarded). Saving again starts a new draft.",
+            "dropped": "The draft has {count} saved prices for rooms, distances or extras this package no longer has. Saving removes them.",
+            "travellersTitle": "Prices per traveller",
+            "travellersHelp": "Charged per person on top of the room price.",
+            "entryPrice": "Race entry price per runner ({currency})",
+            "travellerPrice": "Price per person ({currency})",
+            "roomPrice": "Price per person, {count} in the room ({currency})",
+            "nightPrice": "Extra night per person, {count} in the room ({currency})",
+            "extraPrice": "Price ({currency})",
+            "suggested": "Suggested: supporters usually pay nothing extra. Nothing is saved until you confirm.",
+            "confirm": "Confirm price",
+            "confirmFor": "Confirm price for {what}",
+            "publishTitle": "Publish these prices",
+            "kindNotOffered": "Not offered in this package.",
+            "more": "More about this package's prices:"
+          },
+          "stepNumber": "Step {number}:"
         }
       },
       "hotels": {
@@ -3096,9 +3197,9 @@
         "participation": "They are",
         "distance": "Race distance",
         "types": {
-          "runner_with_entry": "Runners with an entry",
-          "runner_own_entry": "Runners with their own entry",
-          "supporter": "Supporters"
+          "runner_with_entry": "Runners, race entry included",
+          "runner_own_entry": "Runners, travel only (have own entry)",
+          "supporter": "Supporters (not racing)"
         },
         "nightsBefore": "Extra nights before",
         "nightsAfter": "Extra nights after",
@@ -3221,9 +3322,9 @@
         "drift": "Price basis drift (in the customer's favour): {amount}",
         "done": "The booking has been changed.",
         "participationTypes": {
-          "runner_with_entry": "Runner with entry",
-          "runner_own_entry": "Runner with own entry",
-          "supporter": "Supporter"
+          "runner_with_entry": "Runner, race entry included",
+          "runner_own_entry": "Runner, travel only (has own entry)",
+          "supporter": "Supporter (not racing)"
         }
       },
       "refunds": {
