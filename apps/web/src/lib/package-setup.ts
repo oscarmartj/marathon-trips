@@ -1,6 +1,6 @@
 import type { ApiResult } from './api-client';
 import {
-  cellsDiffer, cellsToBody, droppedRateCount, rateShapeOf, ratesToCells,
+  cellsDiffer, cellsToBody, droppedRateCount, rateShapeOf, ratesToCells, roomCell,
   type CellFailure, type Cells, type RateShapeSource, type RatesJson, type VersionDetail, type VersionList, type VersionRow,
 } from './pricing-panel';
 
@@ -46,9 +46,28 @@ export function itemDirty(saved: Cells, values: Cells): boolean {
 /** How many of the draft's rates price something the package no longer has; saving drops them, as the full editor does. */
 export const droppedOnSave = (rates: RatesJson | null, pkg: RateShapeSource): number => (rates ? droppedRateCount(rates, rateShapeOf(pkg)) : 0);
 
+/**
+ * The changes with, for every room price being removed on a package without extra nights, its extra-night cell removed
+ * too. That cell is not shown there (the page has no input for it) but a saved room rate always carries one ('0.00'), and
+ * a night price without a room price is refused (`price_needed`), so clearing the room price could never be saved.
+ */
+export function withHiddenNights(changes: Cells, offersExtraNights: boolean): Cells {
+  if (offersExtraNights) return changes;
+  const out: Cells = { ...changes };
+  for (const [cell, text] of Object.entries(changes)) {
+    const m = /^room\|(.+)\|(\d)\|price$/.exec(cell);
+    if (m && text.trim() === '') {
+      const night = roomCell(m[1]!, Number(m[2]), 'night');
+      if (!(night in changes)) out[night] = '';
+    }
+  }
+  return out;
+}
+
 /** The PUT body for one item's change: the draft's rates with only `changes` replaced. */
 export function itemBody(draft: Pick<VersionDetail, 'rates' | 'version'>, pkg: RateShapeSource, changes: Cells) {
-  return cellsToBody(mergeCells(ratesToCells(draft.rates), changes), rateShapeOf(pkg), draft.version);
+  const shape = rateShapeOf(pkg);
+  return cellsToBody(mergeCells(ratesToCells(draft.rates), withHiddenNights(changes, shape.offersExtraNights)), shape, draft.version);
 }
 
 export interface Caller {
@@ -126,4 +145,103 @@ export function publishBlock(unsavedItems: number, draft: Pick<VersionDetail, 'm
   if (unsavedItems > 0) return 'unsaved';
   if (!draft || draft.missing.length > 0) return 'incomplete';
   return null;
+}
+
+// ---- The state of one item's price inputs (code review round 3) ----
+
+/** A cell whose saved price changed elsewhere while the person was typing into it. Amounts are the saved cell texts. */
+export interface ChangedElsewhere {
+  was: string;
+  now: string;
+}
+
+/**
+ * One item's price inputs. `base` is, for every cell, the saved price the person saw when they started typing into it
+ * (for a cell they have not typed into, the latest saved price): it is what a save compares the fresh draft with, so a
+ * save never writes over a price the person did not see.
+ */
+export interface PriceForm {
+  values: Cells;
+  base: Cells;
+  touched: ReadonlySet<string>;
+  changed: Readonly<Record<string, ChangedElsewhere>>;
+}
+
+const sameCell = (a: string | undefined, b: string | undefined) => !itemDirty({ c: a ?? '' }, { c: b ?? '' });
+
+/** A form showing `start` (the saved prices, or a suggestion in an empty cell) with nothing typed. */
+export function initPriceForm(saved: Cells, start: Cells): PriceForm {
+  return { values: { ...start }, base: { ...saved }, touched: new Set(), changed: {} };
+}
+
+/** True when the person typed into `cell` and it no longer shows the price they saw saved. */
+export const cellEdited = (form: PriceForm, cell: string): boolean => form.touched.has(cell) && !sameCell(form.values[cell], form.base[cell]);
+
+/** True when any cell of the form is edited. */
+export const formDirty = (form: PriceForm): boolean => Object.keys(form.values).some((c) => cellEdited(form, c));
+
+/** The form after the person types `text` into `cell`. */
+export function typeInto(form: PriceForm, cell: string, text: string): PriceForm {
+  return { ...form, values: { ...form.values, [cell]: text }, touched: new Set(form.touched).add(cell) };
+}
+
+/**
+ * The form after the page has read the prices again (after any save, here or in another item, or any reload).
+ *
+ * - A cell nobody typed into takes the new saved price.
+ * - A typed cell whose saved price did not change keeps the typed text and the price the person saw.
+ * - A typed cell whose saved price changed (another tab, another person) is never rebased silently: it shows the new
+ *   saved price, is no longer counted as typed, and is marked "changed elsewhere: was X, now Y", so the person sees the
+ *   new price and has to enter theirs again. A typed cell whose new saved price is exactly what was typed (this page's
+ *   own save) simply takes it.
+ *
+ * Returns the same object when nothing changed.
+ */
+export function reconcilePriceForm(form: PriceForm, cells: readonly string[], saved: Cells, start: Cells): PriceForm {
+  const values: Cells = {};
+  const base: Cells = {};
+  const touched = new Set<string>();
+  const changed: Record<string, ChangedElsewhere> = {};
+  let differs = cells.length !== Object.keys(form.values).length;
+  for (const cell of cells) {
+    const now = saved[cell] ?? '';
+    const moved = !sameCell(form.base[cell], now);
+    const edited = cellEdited(form, cell);
+    const flag = form.changed[cell];
+    if (!moved && form.touched.has(cell)) {
+      values[cell] = form.values[cell] ?? '';
+      base[cell] = form.base[cell] ?? '';
+      touched.add(cell);
+      if (flag) changed[cell] = flag;
+    } else if (!moved) {
+      values[cell] = start[cell] ?? '';
+      base[cell] = now;
+      if (flag) changed[cell] = flag;
+    } else {
+      values[cell] = start[cell] ?? '';
+      base[cell] = now;
+      if (edited && !sameCell(form.values[cell], now)) changed[cell] = { was: form.base[cell] ?? '', now };
+      else if (!edited && flag) changed[cell] = { was: form.base[cell] ?? '', now };
+    }
+    if (values[cell] !== form.values[cell] || base[cell] !== form.base[cell] || touched.has(cell) !== form.touched.has(cell) || changed[cell] !== form.changed[cell]) differs = true;
+  }
+  return differs ? { values, base, touched, changed } : form;
+}
+
+/**
+ * What a save sends: the edited cells, and any suggestion the person confirms by saving (a `suggested` cell they have
+ * not typed into), with the price the person saw for every cell of the item as the comparison base.
+ */
+export function priceFormSubmission(form: PriceForm, suggested: ReadonlySet<string>): { changes: Cells; base: Cells } {
+  const changes: Cells = {};
+  for (const cell of Object.keys(form.values)) {
+    if (cellEdited(form, cell) || (suggested.has(cell) && !form.touched.has(cell))) changes[cell] = form.values[cell] ?? '';
+  }
+  return { changes, base: { ...form.base } };
+}
+
+/** The form after a successful save of `sent`: those cells are no longer typed, and no cell is marked changed elsewhere. */
+export function priceFormSaved(form: PriceForm, sent: Cells): PriceForm {
+  const touched = new Set([...form.touched].filter((c) => !(c in sent && sameCell(form.values[c], sent[c]))));
+  return { ...form, touched, changed: {} };
 }

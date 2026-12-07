@@ -1,8 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { chooseDraft, droppedOnSave, editedCells, itemBody, itemDirty, mergeCells, publishBlock, saveItemPrices, type Caller } from './package-setup';
-import { extraCell, participationCell, roomCell, type RatesJson, type VersionRow } from './pricing-panel';
+import {
+  cellEdited, chooseDraft, droppedOnSave, editedCells, formDirty, initPriceForm, itemBody, itemDirty, mergeCells, priceFormSaved, priceFormSubmission, publishBlock,
+  reconcilePriceForm, saveItemPrices, typeInto, withHiddenNights, type Caller, type PriceForm,
+} from './package-setup';
+import { extraCell, participationCell, ratesToCells, roomCell, type Cells, type RatesJson, type SetRatesBody, type VersionRow } from './pricing-panel';
 
 // Task 16.3: prices typed on the package page go into the draft through the pricing API. These tests drive the save with a
 // fake API, so every call it makes (and the ones it must never make) is visible.
@@ -239,6 +242,211 @@ describe('saveItemPrices', () => {
     const old = rates({ extraRates: [{ extraId: 'gone', amountMinor: '500' }] });
     const f = fakeApi({ [PKG]: pkgReply(), [`GET ${LIST}`]: [withDraft], 'GET /admin/pricing/price-versions/d': [{ status: 200, body: detail('d', old) }], 'PUT /admin/pricing/price-versions/d/rates': [{ status: 200, body: {} }] });
     expect(await saveItemPrices(f.call, args({ [extraCell('x1')]: '5' }, undefined, 1))).toEqual({ ok: true, draftId: 'd' });
+  });
+});
+
+describe('clearing a room price on a package without extra nights (code review round 3, minor)', () => {
+  const p1 = roomCell('r1', 1, 'price');
+  const n1 = roomCell('r1', 1, 'night');
+  it('the hidden extra-night cell is removed with the room price, so the rate goes', () => {
+    expect(itemBody(detail('d', rates()), pkg, { [p1]: '' })).toEqual({ ok: true, body: { version: 3, roomRates: [], participationRates: rates().participationRates, extraRates: [] } });
+  });
+  it('withHiddenNights: only for an emptied room price, only without extra nights, never over a night cell that was sent', () => {
+    expect(withHiddenNights({ [p1]: ' ' }, false)).toEqual({ [p1]: ' ', [n1]: '' });
+    expect(withHiddenNights({ [p1]: '' }, true)).toEqual({ [p1]: '' });
+    expect(withHiddenNights({ [p1]: '10' }, false)).toEqual({ [p1]: '10' });
+    expect(withHiddenNights({ [p1]: '', [n1]: '5' }, false)).toEqual({ [p1]: '', [n1]: '5' });
+    expect(withHiddenNights({ [extraCell('x1')]: '' }, false)).toEqual({ [extraCell('x1')]: '' });
+  });
+  it('a package that offers extra nights still asks for the room price when only the night is kept', () => {
+    const nights = { ...pkg, maxExtraNightsAfter: 2 };
+    const withNight = rates({ roomRates: [{ roomOptionId: 'r1', occupancy: 1, pricePerPersonMinor: '120000', extraNightPerPersonMinor: '9000' }] });
+    expect(itemBody(detail('d', withNight), nights, { [p1]: '' })).toEqual({ ok: false, errors: [{ cell: p1, reason: 'price_needed' }] });
+  });
+});
+
+describe('reconcilePriceForm (code review round 3)', () => {
+  const a = roomCell('r1', 2, 'price');
+  const b = roomCell('r1', 1, 'price');
+  const cells = [a, b];
+  const form0 = (saved: Cells): PriceForm => initPriceForm(saved, saved);
+
+  it('a typed cell whose saved price changed elsewhere shows the new price, is no longer typed, and is marked was/now', () => {
+    const typed = typeInto(form0({ [a]: '400.00', [b]: '300.00' }), a, '450');
+    const next = reconcilePriceForm(typed, cells, { [a]: '500.00', [b]: '300.00' }, { [a]: '500.00', [b]: '300.00' });
+    expect(next.values[a]).toBe('500.00');
+    expect(next.base[a]).toBe('500.00');
+    expect(next.touched.has(a)).toBe(false);
+    expect(next.changed[a]).toEqual({ was: '400.00', now: '500.00' });
+    expect(formDirty(next)).toBe(false);
+    expect(priceFormSubmission(next, new Set()).changes).toEqual({});
+  });
+  it('a typed cell whose saved price did not change keeps the typed text and the price the person saw', () => {
+    const typed = typeInto(form0({ [a]: '400.00', [b]: '300.00' }), a, '450');
+    const next = reconcilePriceForm(typed, cells, { [a]: '400', [b]: '310.00' }, { [a]: '400', [b]: '310.00' });
+    expect(next.values).toEqual({ [a]: '450', [b]: '310.00' });
+    expect(next.base).toEqual({ [a]: '400.00', [b]: '310.00' });
+    expect(next.changed).toEqual({});
+    expect(priceFormSubmission(next, new Set())).toEqual({ changes: { [a]: '450' }, base: { [a]: '400.00', [b]: '310.00' } });
+  });
+  it('an untouched cell simply takes the new saved price, unmarked', () => {
+    const next = reconcilePriceForm(form0({ [a]: '400.00', [b]: '' }), cells, { [a]: '500.00', [b]: '' }, { [a]: '500.00', [b]: '' });
+    expect(next.values[a]).toBe('500.00');
+    expect(next.changed).toEqual({});
+  });
+  it('this page\'s own save (the new saved price is what was typed) is not "changed elsewhere"', () => {
+    const typed = typeInto(form0({ [a]: '400.00', [b]: '' }), a, '450');
+    const next = reconcilePriceForm(typed, cells, { [a]: '450.00', [b]: '' }, { [a]: '450.00', [b]: '' });
+    expect(next.changed).toEqual({});
+    expect(next.values[a]).toBe('450.00');
+    expect(formDirty(next)).toBe(false);
+  });
+  it('the mark stays until a save works; typing again makes the cell edited against the new price', () => {
+    const typed = typeInto(form0({ [a]: '400.00', [b]: '' }), a, '450');
+    const flagged = reconcilePriceForm(typed, cells, { [a]: '500.00', [b]: '' }, { [a]: '500.00', [b]: '' });
+    const again = typeInto(flagged, a, '450');
+    expect(again.changed[a]).toBeDefined();
+    expect(cellEdited(again, a)).toBe(true);
+    expect(priceFormSubmission(again, new Set()).base[a]).toBe('500.00');
+    expect(priceFormSaved(again, { [a]: '450' }).changed).toEqual({});
+  });
+  it('a suggestion (the supporter\'s 0) is shown, not typed, and sent only as a confirmation', () => {
+    const s = participationCell('supporter', null);
+    const f = initPriceForm({ [s]: '' }, { [s]: '0.00' });
+    expect(formDirty(f)).toBe(false);
+    expect(priceFormSubmission(f, new Set([s])).changes).toEqual({ [s]: '0.00' });
+    expect(priceFormSubmission(f, new Set()).changes).toEqual({});
+  });
+  it('returns the same object when nothing changed (no render loop)', () => {
+    const f = typeInto(form0({ [a]: '400.00', [b]: '' }), a, '450');
+    expect(reconcilePriceForm(f, cells, { [a]: '400.00', [b]: '' }, { [a]: '400.00', [b]: '' })).toBe(f);
+  });
+});
+
+/**
+ * Two tabs against one stateful fake API (the draft's rates, with a compare-and-set version). Each tab holds the form of
+ * one or more items as `InlinePrices` does: it reloads the saved cells after every save and reconciles each form with them.
+ */
+describe('two tabs, one draft: a reload never rebases typed prices (code review round 3, scenarios A and B)', () => {
+  const R2 = roomCell('r1', 2, 'price');
+  const R1 = roomCell('r1', 1, 'price');
+  const X = extraCell('x1');
+  const twoRooms = { ...pkg, hotels: [{ hotel: { name: 'Old Camp' }, rooms: [{ id: 'r1', name: {}, minOccupancy: 1, maxOccupancy: 2 }] }] };
+
+  function server() {
+    const db = {
+      version: 1,
+      rates: rates({ roomRates: [
+        { roomOptionId: 'r1', occupancy: 1, pricePerPersonMinor: '30000', extraNightPerPersonMinor: '0' },
+        { roomOptionId: 'r1', occupancy: 2, pricePerPersonMinor: '40000', extraNightPerPersonMinor: '0' },
+      ] }) as RatesJson,
+      puts: 0,
+    };
+    const list = { currentId: null, lastId: 'd', items: [row({ id: 'd', createdAt: '2027-03-01T00:00:00Z' })] };
+    const call: Caller = async (path, init = {}) => {
+      const method = init.method ?? 'GET';
+      if (method === 'GET' && path === LIST) return { status: 200, body: list } as never;
+      if (method === 'GET' && path === '/admin/catalogue/packages/p') return { status: 200, body: twoRooms } as never;
+      if (method === 'GET' && path === '/admin/pricing/price-versions/d') return { status: 200, body: detail('d', structuredClone(db.rates), db.version) } as never;
+      if (method === 'PUT' && path === '/admin/pricing/price-versions/d/rates') {
+        const body = init.body as SetRatesBody;
+        if (body.version !== db.version) return { status: 409, body: { code: 'version_conflict' } } as never;
+        db.rates = { roomRates: body.roomRates, participationRates: body.participationRates, extraRates: body.extraRates.map((e) => ({ ...e })) } as RatesJson;
+        db.version += 1;
+        db.puts += 1;
+        return { status: 200, body: {} } as never;
+      }
+      throw new Error(`unexpected ${method} ${path}`);
+    };
+    return { db, call };
+  }
+
+  function tab(call: Caller, db: { rates: RatesJson }, items: Record<string, string[]>) {
+    let saved = ratesToCells(db.rates);
+    const pick = (cs: string[]) => Object.fromEntries(cs.map((c) => [c, saved[c] ?? '']));
+    const forms: Record<string, PriceForm> = Object.fromEntries(Object.entries(items).map(([k, cs]) => [k, initPriceForm(pick(cs), pick(cs))]));
+    const reload = () => {
+      saved = ratesToCells(db.rates);
+      for (const [k, cs] of Object.entries(items)) forms[k] = reconcilePriceForm(forms[k]!, cs, pick(cs), pick(cs));
+    };
+    return {
+      forms,
+      reload,
+      type: (item: string, cell: string, text: string) => { forms[item] = typeInto(forms[item]!, cell, text); },
+      /** The item's save button: does nothing when the form is not dirty (the button is disabled then). */
+      save: async (item: string) => {
+        if (!formDirty(forms[item]!)) return 'disabled' as const;
+        const { changes, base } = priceFormSubmission(forms[item]!, new Set());
+        const out = await saveItemPrices(call, { packageId: 'p', changes, base, droppedShown: 0, draftLabel: 'L' });
+        reload();
+        if (out.ok) forms[item] = priceFormSaved(forms[item]!, changes);
+        return out.ok ? ('ok' as const) : out.reason;
+      },
+    };
+  }
+
+  it('scenario A: A saw $400 and typed $450, B saved $500; A\'s save is refused, the cell shows $500, and a second click writes nothing', async () => {
+    const { db, call } = server();
+    const A = tab(call, db, { room: [R1, R2] });
+    const B = tab(call, db, { room: [R1, R2] });
+    A.type('room', R2, '450');
+    B.type('room', R2, '500');
+    expect(await B.save('room')).toBe('ok');
+    expect(await A.save('room')).toBe('stale');
+    expect(A.forms.room!.values[R2]).toBe('500.00');
+    expect(A.forms.room!.changed[R2]).toEqual({ was: '400.00', now: '500.00' });
+    expect(await A.save('room')).toBe('disabled');
+    expect(ratesToCells(db.rates)[R2]).toBe('500.00');
+    expect(db.puts).toBe(1);
+    // A enters 450 again, having seen 500: that is a decision made on the current price, and it saves.
+    A.type('room', R2, '450');
+    expect(await A.save('room')).toBe('ok');
+    expect(ratesToCells(db.rates)[R2]).toBe('450.00');
+    expect(A.forms.room!.changed).toEqual({});
+  });
+
+  it('scenario B: A has $450 unsaved on R, B changes R to $500, A saves another item; R is not rebased and its next save writes nothing', async () => {
+    const { db, call } = server();
+    const A = tab(call, db, { room: [R1, R2], extra: [X] });
+    const B = tab(call, db, { room: [R1, R2] });
+    A.type('room', R2, '450');
+    B.type('room', R2, '500');
+    expect(await B.save('room')).toBe('ok');
+    A.type('extra', X, '25');
+    expect(await A.save('extra')).toBe('ok');
+    expect(ratesToCells(db.rates)[X]).toBe('25.00');
+    expect(A.forms.room!.values[R2]).toBe('500.00');
+    expect(A.forms.room!.base[R2]).toBe('500.00');
+    expect(A.forms.room!.changed[R2]).toEqual({ was: '400.00', now: '500.00' });
+    expect(await A.save('room')).toBe('disabled');
+    expect(ratesToCells(db.rates)[R2]).toBe('500.00');
+  });
+
+  it('scenario B, plain reload (any catalogue change): same result', async () => {
+    const { db, call } = server();
+    const A = tab(call, db, { room: [R1, R2] });
+    const B = tab(call, db, { room: [R1, R2] });
+    A.type('room', R2, '450');
+    B.type('room', R2, '500');
+    await B.save('room');
+    A.reload();
+    expect(A.forms.room!.values[R2]).toBe('500.00');
+    expect(await A.save('room')).toBe('disabled');
+    expect(ratesToCells(db.rates)[R2]).toBe('500.00');
+  });
+
+  it('a reload where the typed cell\'s saved price did not change keeps the typed text, and the save goes through', async () => {
+    const { db, call } = server();
+    const A = tab(call, db, { room: [R1, R2] });
+    const B = tab(call, db, { room: [R1, R2] });
+    A.type('room', R2, '450');
+    B.type('room', R1, '310');
+    await B.save('room');
+    A.reload();
+    expect(A.forms.room!.values).toEqual({ [R1]: '310.00', [R2]: '450' });
+    expect(A.forms.room!.changed).toEqual({});
+    expect(await A.save('room')).toBe('ok');
+    expect(ratesToCells(db.rates)).toMatchObject({ [R1]: '310.00', [R2]: '450.00' });
   });
 });
 

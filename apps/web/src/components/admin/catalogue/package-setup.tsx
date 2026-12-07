@@ -5,7 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PACKAGE_SETUP_STEPS, SALE_STATUSES, type PackageReadinessView, type PackageSetupStep } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { chooseDraft, droppedOnSave, editedCells, itemDirty, publishBlock, saveItemPrices } from '@/lib/package-setup';
+import {
+  cellEdited, chooseDraft, droppedOnSave, formDirty, initPriceForm, priceFormSaved, priceFormSubmission, publishBlock, reconcilePriceForm, saveItemPrices, typeInto,
+  type PriceForm,
+} from '@/lib/package-setup';
 import { formatMinor, parseMoney, participationCell, ratesToCells, type CellFailure, type Cells, type RateShapeSource, type VersionDetail, type VersionList } from '@/lib/pricing-panel';
 import { Status } from '../../auth/field';
 import { PublishPanel } from '../pricing/publish-panel';
@@ -231,25 +234,23 @@ const moneyText = (text: string | undefined): string => {
  * A few price inputs for one thing the package sells (a room, an entry, an extra, a kind of traveller). Saving sends only
  * these cells into the draft. A `suggestion` (the supporter's 0) is shown in an empty input, marked as suggested, and
  * written only when the person presses the confirm button.
+ *
+ * Code review round 3: the form keeps, per cell, the saved price the person saw when they started typing (`base`), and a
+ * reload never moves it under typed text (`reconcilePriceForm`): a typed cell whose saved price changed elsewhere shows
+ * the new price, marked "changed elsewhere", and the person enters theirs again.
  */
 export function InlinePrices({ id, legend, fields, prices, suggestion }: { id: string; legend: string; fields: readonly PriceField[]; prices: PackagePrices; suggestion?: Cells }) {
   const savedHere = useMemo<Cells>(() => Object.fromEntries(fields.map((f) => [f.cell, prices.saved[f.cell] ?? ''])), [fields, prices.saved]);
   const suggested = useMemo(() => new Set(fields.filter((f) => (savedHere[f.cell] ?? '') === '' && suggestion?.[f.cell] !== undefined).map((f) => (f.cell))), [fields, savedHere, suggestion]);
   const start = useMemo<Cells>(() => Object.fromEntries(fields.map((f) => [f.cell, suggested.has(f.cell) ? suggestion![f.cell]! : savedHere[f.cell] ?? ''])), [fields, savedHere, suggested, suggestion]);
-  const [values, setValues] = useState<Cells>(start);
-  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const [form, setForm] = useState<PriceForm>(() => (initPriceForm(savedHere, start)));
   const [errors, setErrors] = useState<Map<string, CellFailure>>(new Map());
   const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
-  const previous = useRef(start);
-  // New saved amounts (after any save or reload) replace a cell only where the person has not typed since.
   useEffect(() => {
-    setValues((prev) => Object.fromEntries(fields.map((f) => [f.cell, prev[f.cell] === previous.current[f.cell] ? start[f.cell] ?? '' : prev[f.cell] ?? ''])));
-    previous.current = start;
-  }, [start, fields]);
+    setForm((prev) => reconcilePriceForm(prev, fields.map((f) => f.cell), savedHere, start));
+  }, [savedHere, start, fields]);
 
-  const pending = suggested.size > 0 && fields.some((f) => suggested.has(f.cell) && !touched.has(f.cell));
-  const comparable = Object.fromEntries(Object.entries(values).filter(([c]) => !(suggested.has(c) && !touched.has(c))));
-  const dirty = itemDirty(savedHere, comparable);
+  const dirty = formDirty(form);
   const { markDirty } = prices;
   useEffect(() => markDirty(id, dirty), [id, dirty, markDirty]);
   useEffect(() => () => markDirty(id, false), [id, markDirty]);
@@ -269,17 +270,41 @@ export function InlinePrices({ id, legend, fields, prices, suggestion }: { id: s
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setMessage(null);
-    // Only what the person changed (or the suggestion they confirm) is sent; the rest of the draft is kept as the API has it.
-    const confirming = Object.fromEntries([...suggested].filter((c) => !touched.has(c)).map((c) => [c, values[c] ?? '']));
-    const r = await prices.save({ ...editedCells(savedHere, values), ...confirming }, savedHere);
+    // Only what the person changed (or the suggestion they confirm) is sent, compared with the prices they saw.
+    const { changes, base } = priceFormSubmission(form, suggested);
+    const r = await prices.save(changes, base);
     setErrors(new Map((r.errors ?? []).map((x) => [x.cell, x.reason])));
     setMessage({ text: r.message, tone: r.ok ? 'info' : 'error' });
-    if (r.ok) setTouched(new Set());
+    if (r.ok) setForm((prev) => priceFormSaved(prev, changes));
   }
 
+  return (
+    <InlinePricesForm
+      id={id} legend={legend} fields={fields} prices={prices} form={form} suggested={suggested} errors={errors} message={message} onSubmit={submit}
+      onType={(cell, text) => setForm((prev) => typeInto(prev, cell, text))}
+    />
+  );
+}
+
+/** The markup of `InlinePrices` for a given form state (kept apart so the states after a reload can be rendered in tests). */
+export function InlinePricesForm({ id, legend, fields, prices, form, suggested, errors, message, onSubmit, onType }: {
+  id: string;
+  legend: string;
+  fields: readonly PriceField[];
+  prices: PackagePrices;
+  form: PriceForm;
+  suggested: ReadonlySet<string>;
+  errors: ReadonlyMap<string, CellFailure>;
+  message: { text: string; tone: 'error' | 'info' } | null;
+  onSubmit: (e: React.FormEvent) => void;
+  onType: (cell: string, text: string) => void;
+}) {
+  const dirty = formDirty(form);
+  const pending = fields.some((f) => suggested.has(f.cell) && !form.touched.has(f.cell));
+  const changedCount = fields.filter((f) => form.changed[f.cell]).length;
   const hintId = (cell: string) => `${id}-${cell.replace(/[^a-zA-Z0-9-]/g, '_')}`;
   return (
-    <form className="form stack" onSubmit={submit} aria-label={legend}>
+    <form className="form stack" onSubmit={onSubmit} aria-label={legend}>
       <fieldset className="field">
         <legend>{legend}</legend>
         {prices.dropped > 0 ? <p className="notice" role="note">{t('admin.catalogue.packages.setup.prices.dropped', { count: prices.dropped })}</p> : null}
@@ -287,26 +312,33 @@ export function InlinePrices({ id, legend, fields, prices, suggestion }: { id: s
           const fid = hintId(f.cell);
           const now = prices.inForce ? moneyText(prices.inForce[f.cell]) : '';
           const failure = errors.get(f.cell);
-          const isSuggested = suggested.has(f.cell) && !touched.has(f.cell);
-          const described = [`${fid}-now`, isSuggested ? `${fid}-suggested` : '', failure ? `${fid}-error` : ''].filter(Boolean).join(' ');
+          const isSuggested = suggested.has(f.cell) && !form.touched.has(f.cell);
+          const edited = cellEdited(form, f.cell);
+          const showDraft = edited && prices.draft !== null;
+          const draftAmount = moneyText(form.base[f.cell]);
+          const changed = form.changed[f.cell];
+          const described = [`${fid}-now`, showDraft ? `${fid}-draft` : '', changed ? `${fid}-changed` : '', isSuggested ? `${fid}-suggested` : '', failure ? `${fid}-error` : ''].filter(Boolean).join(' ');
           return (
             <div className="field" key={f.cell}>
               <label htmlFor={fid}>{f.label}</label>
               <input
-                id={fid} type="text" inputMode="decimal" autoComplete="off" value={values[f.cell] ?? ''} aria-invalid={failure ? true : undefined} aria-describedby={described}
-                onChange={(e) => {
-                  const text = e.target.value;
-                  setValues((prev) => ({ ...prev, [f.cell]: text }));
-                  setTouched((prev) => new Set(prev).add(f.cell));
-                }}
+                id={fid} type="text" inputMode="decimal" autoComplete="off" value={form.values[f.cell] ?? ''} aria-invalid={failure ? true : undefined} aria-describedby={described}
+                onChange={(e) => onType(f.cell, e.target.value)}
               />
               <p id={`${fid}-now`} className="field__hint">{now ? t('admin.catalogue.packages.setup.prices.now', { amount: now }) : t('admin.catalogue.packages.setup.prices.nowNone')}</p>
+              {showDraft ? <p id={`${fid}-draft`} className="field__hint">{draftAmount ? t('admin.catalogue.packages.setup.prices.draftNow', { amount: draftAmount }) : t('admin.catalogue.packages.setup.prices.draftNone')}</p> : null}
+              {changed ? (
+                <p id={`${fid}-changed`} className="form-error">
+                  {t('admin.catalogue.packages.setup.prices.changedElsewhere', { from: moneyText(changed.was) || t('admin.catalogue.common.notSet'), to: moneyText(changed.now) || t('admin.catalogue.common.notSet') })}
+                </p>
+              ) : null}
               {isSuggested ? <p id={`${fid}-suggested`} className="field__hint">{t('admin.catalogue.packages.setup.prices.suggested')}</p> : null}
               {failure ? <p id={`${fid}-error`} className="form-error">{t(`admin.pricing.cellErrors.${failure}`)}</p> : null}
             </div>
           );
         })}
       </fieldset>
+      <p role="status" className={changedCount > 0 ? 'form-error' : undefined}>{changedCount > 0 ? t('admin.catalogue.packages.setup.prices.changedSummary', { what: legend, count: changedCount }) : ''}</p>
       <div className="actions">
         <button className="btn" type="submit" disabled={prices.busy || (!dirty && !pending)}>
           {pending ? t('admin.catalogue.packages.setup.prices.confirmFor', { what: legend }) : t('admin.catalogue.packages.setup.prices.saveFor', { what: legend })}

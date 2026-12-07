@@ -2,8 +2,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { PACKAGE_SETUP_STEPS, READINESS_CODES, SALE_STATUSES, type PackageReadinessView } from '@mt/shared';
 import { t } from '@/lib/i18n-admin';
-import { participationCell, type VersionDetail, type VersionRow } from '@/lib/pricing-panel';
-import { InlinePrices, MissingList, PricesStep, SaleStatusStep, SetupChecklist, type PackagePrices } from './package-setup';
+import { initPriceForm, reconcilePriceForm, typeInto } from '@/lib/package-setup';
+import { participationCell, roomCell, type VersionDetail, type VersionRow } from '@/lib/pricing-panel';
+import { InlinePrices, InlinePricesForm, MissingList, PricesStep, SaleStatusStep, SetupChecklist, type PackagePrices } from './package-setup';
 
 // Task 16.3: the pieces of the package page in steps. The whole flow runs in e2e/package-setup.spec.ts.
 
@@ -90,6 +91,41 @@ describe('InlinePrices', () => {
   it('shows the amount in force beside the input', () => {
     const html = renderToStaticMarkup(<InlinePrices id="p1" legend="Room" fields={fields} prices={prices({ inForce: { [fields[0]!.cell]: '12.50' } })} />);
     expect(text(html)).toContain('In force: A$12.50');
+  });
+});
+
+describe('InlinePricesForm after a reload (code review round 3)', () => {
+  const R2 = roomCell('r1', 2, 'price');
+  const fields = [{ cell: R2, label: 'Price per person, 2 in the room (AUD)' }];
+  const render = (form: ReturnType<typeof initPriceForm>, p = prices({ inForce: { [R2]: '380.00' } })) => renderToStaticMarkup(
+    <InlinePricesForm id="price-room" legend="Room" fields={fields} prices={p} form={form} suggested={new Set()} errors={new Map()} message={null} onSubmit={() => undefined} onType={() => undefined} />,
+  );
+  const saw400 = initPriceForm({ [R2]: '400.00' }, { [R2]: '400.00' });
+
+  it('a typed cell whose saved price changed shows the new price, says was/now (described by the input, announced), and cannot be saved as is', () => {
+    const after = reconcilePriceForm(typeInto(saw400, R2, '450'), [R2], { [R2]: '500.00' }, { [R2]: '500.00' });
+    const html = render(after);
+    expect(html).toContain('value="500.00"');
+    expect(html).not.toContain('value="450"');
+    expect(html).toMatch(/aria-describedby="[^"]*price-room-room_r1_2_price-changed[^"]*"/);
+    const words = text(html);
+    expect(words).toContain('Changed elsewhere while you were typing: was A$400.00, now A$500.00.');
+    expect(html).toMatch(/<p role="status"[^>]*>Prices changed elsewhere in Room: 1\./);
+    expect(html).toMatch(/<button class="btn" type="submit" disabled=""/);
+    expect(words).not.toContain(t('admin.catalogue.packages.setup.prices.unsaved'));
+  });
+  it('a typed cell whose saved price did not change keeps the typed text, shows the draft price beside it, and can be saved', () => {
+    const after = reconcilePriceForm(typeInto(saw400, R2, '450'), [R2], { [R2]: '400.00' }, { [R2]: '400.00' });
+    const html = render(after);
+    expect(html).toContain('value="450"');
+    expect(text(html)).toContain('In the draft: A$400.00');
+    expect(text(html)).toContain('In force: A$380.00');
+    expect(html).toMatch(/aria-describedby="[^"]*-draft[^"]*"/);
+    expect(html).not.toContain('-changed');
+    expect(html).toMatch(/<button class="btn" type="submit">/);
+  });
+  it('an untouched cell shows no draft line (the input already shows the draft price)', () => {
+    expect(render(saw400)).not.toContain('In the draft');
   });
 });
 
