@@ -32,6 +32,16 @@ async function open(page: Page, kind: 'Emails' | 'Documents', template: string) 
 
 test.use({ actionTimeout: 15_000 });
 
+// The revision number the panel reports after a save. Rows are picked by it, never by "the first draft row": other specs leave drafts of
+// the same template behind, and the table still shows the old list for a moment after a save.
+async function savedRevision(page: Page): Promise<number> {
+  const note = page.getByText(/Saved as draft revision \d+\./);
+  await expect(note).toBeVisible();
+  return Number(/revision (\d+)\./.exec((await note.textContent()) ?? '')![1]);
+}
+const revisionRow = (page: Page, revision: number) =>
+  page.getByRole('table', { name: 'Revisions of this template, newest first' }).getByRole('row').filter({ has: page.getByRole('rowheader', { name: String(revision), exact: true }) });
+
 // Task 5.4: wording is drafted, previewed (text and PDF), put into use by someone who may, and refused to someone who may not.
 test('template_draft_preview_pdf_publish_and_permission', async ({ page, browser }) => {
   test.setTimeout(150_000);
@@ -71,11 +81,9 @@ test('template_draft_preview_pdf_publish_and_permission', async ({ page, browser
     await page.getByLabel('Title', { exact: true }).fill(`${run} voucher`);
     await page.getByLabel('Body', { exact: true }).fill('Voucher for {{customerName}}, booking {{reference}}.');
     await page.getByRole('button', { name: 'Save as a new draft', exact: true }).click();
-    await expect(page.getByText(/Saved as draft revision \d+\./)).toBeVisible();
-    // The revisions table reloads after the save: take the link from the draft row, not from an older revision still listed.
-    const revisions = page.getByRole('table', { name: 'Revisions of this template, newest first' });
-    const draftRow = revisions.getByRole('row').filter({ hasText: 'Draft' }).first();
-    await expect(draftRow).toBeVisible();
+    // The revisions table reloads after the save: take the link from the row of the revision just saved, not from an older one still listed.
+    const draftRow = revisionRow(page, await savedRevision(page));
+    await expect(draftRow).toContainText('Draft');
     const pdfLink = draftRow.getByRole('link', { name: 'Open PDF preview' });
     const href = await pdfLink.getAttribute('href');
     expect(href).toMatch(/^\/api\/admin\/templates\/document\/[0-9a-f-]{36}\/pdf$/);
@@ -101,8 +109,8 @@ test('template_draft_preview_pdf_publish_and_permission', async ({ page, browser
       await other.getByLabel('Subject', { exact: true }).fill(`${run} limited {{reference}}`);
       await other.getByLabel('Body', { exact: true }).fill('Hi {{givenName}}.');
       await other.getByRole('button', { name: 'Save as a new draft', exact: true }).click();
-      await expect(other.getByText(/Saved as draft revision \d+\./)).toBeVisible();
-      const row = other.getByRole('table', { name: 'Revisions of this template, newest first' }).getByRole('row').filter({ hasText: 'Draft' }).first();
+      const row = revisionRow(other, await savedRevision(other));
+      await expect(row).toContainText('Draft');
       await row.getByRole('button', { name: 'Put into use' }).click();
       await expect(other.getByText('You do not have permission to do this.')).toBeVisible();
       await expect(row).toContainText('Draft');
