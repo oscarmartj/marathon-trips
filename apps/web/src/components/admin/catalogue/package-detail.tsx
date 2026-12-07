@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { EXTRA_KINDS, PARTICIPATION_TYPES, ROOM_TYPES, SALE_STATUSES } from '@mt/shared';
+import { PARTICIPATION_TYPES, ROOM_TYPES, SALE_STATUSES } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { bpsToPercent, dollarsToMinor, enAU, minorToDollars, percentToBps, slugify, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
@@ -12,6 +12,8 @@ import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-fiel
 import { ActionButton, type ApiCall, EntityForm, type Outcome, Section, catalogueError, outcome, useLoad } from './kit';
 import { InstantBookingSection } from './instant-booking-section';
 import { StockChoice } from './pool-form';
+import { PackageExtrasSection } from './package-extras-section';
+import type { OfferedExtra } from './race-extras';
 import { hotelChoices, type HotelRow } from './hotel-choices';
 import type { RaceView } from './race-detail';
 
@@ -48,7 +50,7 @@ interface PackageView {
     hotel: { id: string; name: string; city: string };
     rooms: Array<{ id: string; roomType: string; name: unknown; minOccupancy: number; maxOccupancy: number; roomPool: PoolRef }>;
   }>;
-  extras: Array<{ id: string; kind: string; name: unknown; pricingUnit: string; availableTo: string; mandatory: boolean; maxPerBooking: number | null; pool: PoolRef | null }>;
+  extras: OfferedExtra[];
 }
 interface PoolView extends PoolRef {
   kind: string;
@@ -292,46 +294,7 @@ export function PackageDetail({ id }: { id: string }) {
         </>
       </Section>
 
-      <Section id="package-extras" title={t('admin.catalogue.packages.extrasTitle')}>
-        {pkg.extras.length === 0 ? (
-          <p>{t('admin.catalogue.packages.noExtras')}</p>
-        ) : (
-          <ul>
-            {pkg.extras.map((x) => (
-              <li key={x.id}>
-                {t('admin.catalogue.packages.extraLine', { name: enAU(x.name), kind: t(`admin.catalogue.extraKinds.${x.kind}`), unit: t(`admin.catalogue.pricingUnits.${x.pricingUnit}`), audience: t(`admin.catalogue.audiences.${x.availableTo}`) })}
-                {x.mandatory ? ` ${t('admin.catalogue.packages.mandatoryTag')}` : ''}{' '}
-                <ActionButton danger text={t('admin.catalogue.common.remove')} run={() => api(`${base}/extras/${x.id}`, { method: 'DELETE' })} onDone={done} />
-              </li>
-            ))}
-          </ul>
-        )}
-        <h3>{t('admin.catalogue.packages.addExtra')}</h3>
-        <EntityForm
-          key={`extra-${pools?.length}`}
-          id="extra"
-          fields={[
-            { key: 'name', label: t('admin.catalogue.packages.extraName'), type: 'text', required: true, maxLength: 150 },
-            { key: 'kind', label: t('admin.catalogue.packages.extraKind'), type: 'select', options: pick(EXTRA_KINDS, 'admin.catalogue.extraKinds') },
-            { key: 'pricingUnit', label: t('admin.catalogue.packages.pricingUnit'), type: 'select', options: pick(['per_person', 'per_booking'], 'admin.catalogue.pricingUnits') },
-            { key: 'availableTo', label: t('admin.catalogue.packages.availableTo'), type: 'select', options: pick(['all', 'runners', 'supporters'], 'admin.catalogue.audiences') },
-            { key: 'mandatory', label: t('admin.catalogue.packages.mandatory'), type: 'checkbox', hint: t('admin.catalogue.packages.mandatoryHint') },
-            { key: 'maxPerBooking', label: t('admin.catalogue.packages.maxPerBooking'), type: 'number', min: 1, max: 100 },
-            { key: 'poolId', label: t('admin.catalogue.packages.extraPool'), type: 'select', options: poolOptions(pools, 'extra', t('admin.catalogue.packages.noStockLimit')) },
-          ]}
-          initial={{ name: '', kind: 'excursion', pricingUnit: 'per_person', availableTo: 'all', mandatory: false, maxPerBooking: '', poolId: '' }}
-          submit={t('admin.catalogue.packages.addExtraButton')}
-          resetOnSuccess
-          onSubmit={(v) =>
-            save(() =>
-              api(`${base}/extras`, {
-                method: 'POST',
-                body: { name: withEnAU(undefined, String(v.name)), kind: v.kind, pricingUnit: v.pricingUnit, availableTo: v.availableTo, mandatory: v.mandatory === true, maxPerBooking: wholeNumber(String(v.maxPerBooking)) ?? null, poolId: String(v.poolId) || null },
-              }),
-            )
-          }
-        />
-      </Section>
+      <PackageExtrasSection packageId={id} raceId={pkg.edition.raceId} offered={pkg.extras} pools={poolOptions(pools, 'extra')} onChanged={done} />
 
       <Section id="package-duplicate" title={t('admin.catalogue.packages.duplicateTitle')}>
         <p>{t('admin.catalogue.packages.duplicateHelp')}</p>
