@@ -30,6 +30,15 @@ describe('catalogue panel copy', () => {
     for (const v of values) expect(() => t(`admin.catalogue.${group}.${v}`, PARAMS), `${group}.${v}`).not.toThrow();
   });
 
+  it('16.3: a change refused because a package on sale would lose what opening needs is explained, not called a conflict', () => {
+    for (const code of ['no_participation', 'entries_missing', 'entry_stock_empty', 'no_room', 'room_stock_empty']) {
+      const message = catalogueError({ status: 409, body: { code } });
+      expect(message, code).toBe(t(`admin.catalogue.packages.setup.missing.${code}`));
+      expect(message, code).not.toBe(t('admin.common.conflict'));
+    }
+    expect(catalogueError({ status: 409, body: { code: 'entries_missing' } })).toMatch(/Add a race entry/);
+  });
+
   it('uses_the_catalogue_wording_for_known_error_codes_and_a_general_message_otherwise', () => {
     expect(catalogueError({ status: 409, body: { code: 'duplicate_other_race' } })).toMatch(/same race/);
     expect(catalogueError({ status: 422, body: { code: 'something_new' } })).toBe(t('admin.catalogue.errors.validation_failed'));

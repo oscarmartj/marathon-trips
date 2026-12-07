@@ -140,6 +140,47 @@ describe('readiness and the move to open apply one rule', () => {
     expect([res.status, res.body.code]).toEqual([409, 'no_participation']);
   });
 
+  // Plan review round 1 and code review round 1: a package on sale keeps what opening needs, by the same rule (the
+  // deviation from the plan's "recheckOnSale unchanged", made for the concurrency criterion). Removing the last room of
+  // a package on sale is in practice refused earlier by pricing (room_has_rates), so it is not a row here.
+  it('an open package offering runners with entry cannot lose its last entry: 409 entries_missing', async () => {
+    const id = await fresh();
+    await addRoom(id, w.roomPoolId);
+    await addEntry(id, w.entryPoolId);
+    await participation(id, ['runner_with_entry']);
+    await pricePackageFully(admin, id);
+    await driveTo(admin, id, 'open');
+    const entryId = (await admin.get(`/admin/catalogue/packages/${id}`)).body.entryOptions[0].id as string;
+    const res = await admin.delete(`/admin/catalogue/packages/${id}/entry-options/${entryId}`);
+    expect([res.status, res.body.code]).toEqual([409, 'entries_missing']);
+    expect((await admin.get(`/admin/catalogue/packages/${id}`)).body.entryOptions).toHaveLength(1);
+  });
+
+  it.each(['open', 'sold_out'])('stock at 0 everywhere is not a setup error on a package that is %s: other changes still go through', async (status) => {
+    const id = await fresh();
+    const roomPool = await pool('room', 5);
+    const entryPool = await pool('entry', 5);
+    await addRoom(id, roomPool);
+    await addEntry(id, entryPool);
+    await participation(id, ['runner_with_entry']);
+    await ok(admin.post(`/admin/catalogue/packages/${id}/extras`, { kind: 'meal', name: { 'en-AU': 'Pasta night' }, pricingUnit: 'per_person' }), 'extra');
+    await pricePackageFully(admin, id);
+    await driveTo(admin, id, status);
+    for (const poolId of [roomPool, entryPool]) {
+      const v = (await t.prisma.inventoryPool.findUniqueOrThrow({ where: { id: poolId } })).version;
+      await ok(admin.patch(`/admin/catalogue/pools/${poolId}`, { capacity: 0, version: v }), 'capacity 0');
+    }
+    const codes = (await readiness(id)).missing.map((m: { code: string }) => m.code);
+    expect(codes).toEqual(['entry_stock_empty', 'room_stock_empty']);
+    const pkg = (await admin.get(`/admin/catalogue/packages/${id}`)).body;
+    expect((await admin.patch(`/admin/catalogue/packages/${id}`, { maxTravellers: 3, version: pkg.version })).status).toBe(200);
+    // Changing an offered extra reruns the same check. (Adding a new extra to a package on sale is refused by pricing,
+    // which has no price for it yet, so the change used here is an update.)
+    const extra = (await admin.get(`/admin/catalogue/packages/${id}`)).body.extras[0];
+    expect((await admin.patch(`/admin/catalogue/packages/${id}/extras/${extra.id}`, { maxPerBooking: 3, version: extra.version })).status).toBe(200);
+    expect((await admin.put(`/admin/catalogue/packages/${id}/participation`, { types: ['runner_with_entry'] })).status).toBe(200);
+  });
+
   it('404 for a package that does not exist; read permission is enough; nothing without it', async () => {
     expect((await admin.get('/admin/catalogue/packages/00000000-0000-4000-8000-000000000000/readiness')).status).toBe(404);
     const reader = await staffClient(t, [P.packageRead]);

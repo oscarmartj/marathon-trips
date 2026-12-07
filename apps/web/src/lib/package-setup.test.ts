@@ -81,16 +81,21 @@ describe('mergeCells and itemBody', () => {
 });
 
 describe('saveItemPrices', () => {
-  const args = (changes: Record<string, string>, knownDraftId: string | null = null) => ({ packageId: 'p', pkg, changes, knownDraftId, draftLabel: 'Prices from package setup' });
+  const args = (changes: Record<string, string>) => ({ packageId: 'p', pkg, changes, draftLabel: 'Prices from package setup' });
+  const PUB = row({ id: 'pub', status: 'published', publishedAt: '2027-02-01T00:00:00Z' });
+  /** A version list whose usable draft is `d` (made after the last publish). */
+  const withDraft = { status: 200, body: { currentId: 'pub', lastId: 'pub', items: [PUB, row({ id: 'd', createdAt: '2027-03-01T00:00:00Z' })] } };
+  const noDraft = { status: 200, body: { currentId: 'pub', lastId: 'pub', items: [PUB] } };
+  const draftFlow = (put: Reply) => fakeApi({ [`GET ${LIST}`]: [withDraft], 'GET /admin/pricing/price-versions/d': [{ status: 200, body: detail('d', rates()) }], 'PUT /admin/pricing/price-versions/d/rates': [put] });
 
-  it('writes into the draft it was given: GET then PUT, no POST', async () => {
-    const f = fakeApi({ 'GET /admin/pricing/price-versions/d': [{ status: 200, body: detail('d', rates()) }], 'PUT /admin/pricing/price-versions/d/rates': [{ status: 200, body: {} }] });
-    expect(await saveItemPrices(f.call, args({ [extraCell('x1')]: '5' }, 'd'))).toEqual({ ok: true, draftId: 'd' });
-    expect(f.calls.map((c) => c.method)).toEqual(['GET', 'PUT']);
+  it('writes into the usable draft: list, GET, PUT, no POST', async () => {
+    const f = draftFlow({ status: 200, body: {} });
+    expect(await saveItemPrices(f.call, args({ [extraCell('x1')]: '5' }))).toEqual({ ok: true, draftId: 'd' });
+    expect(f.calls.map((c) => c.method)).toEqual(['GET', 'GET', 'PUT']);
   });
 
   it('an old draft and newer prices in force: a new draft is made and the old one is never written', async () => {
-    const list = { currentId: 'pub', lastId: 'pub', items: [row({ id: 'old', createdAt: '2027-01-01T00:00:00Z' }), row({ id: 'pub', status: 'published', publishedAt: '2027-02-01T00:00:00Z' })] };
+    const list = { currentId: 'pub', lastId: 'pub', items: [row({ id: 'old', createdAt: '2027-01-01T00:00:00Z' }), PUB] };
     const f = fakeApi({
       [`GET ${LIST}`]: [{ status: 200, body: list }],
       [`POST ${LIST}`]: [{ status: 201, body: { id: 'new' } }],
@@ -103,17 +108,42 @@ describe('saveItemPrices', () => {
   });
 
   it('a POST that worked before a failed PUT is reused on the next save: one POST in all', async () => {
+    const made = row({ id: 'new', createdAt: '2027-03-01T00:00:00Z' });
     const f = fakeApi({
-      [`GET ${LIST}`]: [{ status: 200, body: { currentId: null, lastId: null, items: [] } }],
+      [`GET ${LIST}`]: [noDraft, { status: 200, body: { currentId: 'pub', lastId: 'pub', items: [PUB, made] } }],
       [`POST ${LIST}`]: [{ status: 201, body: { id: 'new' } }],
-      'GET /admin/pricing/price-versions/new': [{ status: 200, body: detail('new', rates({ roomRates: [], participationRates: [] }), 1) }, { status: 200, body: detail('new', rates({ roomRates: [], participationRates: [] }), 1) }],
+      'GET /admin/pricing/price-versions/new': [{ status: 200, body: detail('new', rates(), 1) }, { status: 200, body: detail('new', rates(), 1) }],
       'PUT /admin/pricing/price-versions/new/rates': [{ status: 500, body: {} }, { status: 200, body: {} }],
     });
-    const first = await saveItemPrices(f.call, args({ [extraCell('x1')]: '5' }));
-    expect(first).toMatchObject({ ok: false, reason: 'failed', draftId: 'new' });
-    const second = await saveItemPrices(f.call, args({ [extraCell('x1')]: '5' }, first.draftId));
-    expect(second).toEqual({ ok: true, draftId: 'new' });
+    expect(await saveItemPrices(f.call, args({ [extraCell('x1')]: '5' }))).toMatchObject({ ok: false, reason: 'failed', draftId: 'new' });
+    expect(await saveItemPrices(f.call, args({ [extraCell('x1')]: '5' }))).toEqual({ ok: true, draftId: 'new' });
     expect(f.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+  });
+
+  it('publishing from this page, then saving again: a new draft, the published one is never written', async () => {
+    // The draft this page made ("d") is published; the list now shows it published and no draft after it.
+    const published = row({ id: 'd', status: 'published', createdAt: '2027-03-01T00:00:00Z', publishedAt: '2027-03-02T00:00:00Z' });
+    const f = fakeApi({
+      [`GET ${LIST}`]: [{ status: 200, body: { currentId: 'd', lastId: 'd', items: [PUB, published] } }],
+      [`POST ${LIST}`]: [{ status: 201, body: { id: 'n2' } }],
+      'GET /admin/pricing/price-versions/n2': [{ status: 200, body: detail('n2', rates(), 1) }],
+      'PUT /admin/pricing/price-versions/n2/rates': [{ status: 200, body: {} }],
+    });
+    expect(await saveItemPrices(f.call, args({ [extraCell('x1')]: '5' }))).toEqual({ ok: true, draftId: 'n2' });
+    expect(f.calls.some((c) => c.path.includes('/price-versions/d'))).toBe(false);
+  });
+
+  it('another tab publishes other prices after this page made its draft: the next save goes to a new draft', async () => {
+    // This page made "d" on 1 March; another tab published "other" on 5 March, so "d" is older than the prices in force.
+    const other = row({ id: 'other', status: 'published', createdAt: '2027-03-04T00:00:00Z', publishedAt: '2027-03-05T00:00:00Z' });
+    const f = fakeApi({
+      [`GET ${LIST}`]: [{ status: 200, body: { currentId: 'other', lastId: 'other', items: [PUB, row({ id: 'd', createdAt: '2027-03-01T00:00:00Z' }), other] } }],
+      [`POST ${LIST}`]: [{ status: 201, body: { id: 'n3' } }],
+      'GET /admin/pricing/price-versions/n3': [{ status: 200, body: detail('n3', rates(), 1) }],
+      'PUT /admin/pricing/price-versions/n3/rates': [{ status: 200, body: {} }],
+    });
+    expect(await saveItemPrices(f.call, args({ [extraCell('x1')]: '5' }))).toEqual({ ok: true, draftId: 'n3' });
+    expect(f.calls.some((c) => c.path.includes('/price-versions/d'))).toBe(false);
   });
 
   it.each([
@@ -122,45 +152,34 @@ describe('saveItemPrices', () => {
     ['deleted meanwhile', { status: 404, body: { code: 'price_version_not_found' } }, 'draft_gone', null],
     ['no permission', { status: 403, body: { code: 'forbidden' } }, 'forbidden', 'd'],
   ] as const)('PUT answers %s', async (_n, reply, reason, draftId) => {
-    const f = fakeApi({ 'GET /admin/pricing/price-versions/d': [{ status: 200, body: detail('d', rates()) }], 'PUT /admin/pricing/price-versions/d/rates': [{ ...reply, body: { ...reply.body } }] });
-    expect(await saveItemPrices(f.call, args({ [extraCell('x1')]: '5' }, 'd'))).toMatchObject({ ok: false, reason, draftId });
-  });
-
-  it('after the draft is gone, the next save (no known draft) starts a new one', async () => {
-    const list = { currentId: 'pub', lastId: 'pub', items: [row({ id: 'pub', status: 'published', publishedAt: '2027-02-01T00:00:00Z' })] };
-    const f = fakeApi({
-      [`GET ${LIST}`]: [{ status: 200, body: list }],
-      [`POST ${LIST}`]: [{ status: 201, body: { id: 'n2' } }],
-      'GET /admin/pricing/price-versions/n2': [{ status: 200, body: detail('n2', rates(), 1) }],
-      'PUT /admin/pricing/price-versions/n2/rates': [{ status: 200, body: {} }],
-    });
-    expect(await saveItemPrices(f.call, args({ [extraCell('x1')]: '5' }, null))).toEqual({ ok: true, draftId: 'n2' });
+    const f = draftFlow({ ...reply, body: { ...reply.body } });
+    expect(await saveItemPrices(f.call, args({ [extraCell('x1')]: '5' }))).toMatchObject({ ok: false, reason, draftId });
   });
 
   it('a draft that is no longer a draft when read is not written', async () => {
-    const f = fakeApi({ 'GET /admin/pricing/price-versions/d': [{ status: 200, body: detail('d', rates(), 3, 'published') }] });
-    expect(await saveItemPrices(f.call, args({ [extraCell('x1')]: '5' }, 'd'))).toMatchObject({ ok: false, reason: 'draft_gone', draftId: null });
+    const f = fakeApi({ [`GET ${LIST}`]: [withDraft], 'GET /admin/pricing/price-versions/d': [{ status: 200, body: detail('d', rates(), 3, 'published') }] });
+    expect(await saveItemPrices(f.call, args({ [extraCell('x1')]: '5' }))).toMatchObject({ ok: false, reason: 'draft_gone', draftId: null });
     expect(f.calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 
   it('the suggested supporter 0 is not sent when another price of the step is saved', async () => {
-    const f = fakeApi({ 'GET /admin/pricing/price-versions/d': [{ status: 200, body: detail('d', rates()) }], 'PUT /admin/pricing/price-versions/d/rates': [{ status: 200, body: {} }] });
+    const f = draftFlow({ status: 200, body: {} });
     // The own-entry form sends only its own cell; the supporter's suggested 0 lives in another form.
-    await saveItemPrices(f.call, args({ [participationCell('runner_with_entry', 'd1')]: '500' }, 'd'));
+    await saveItemPrices(f.call, args({ [participationCell('runner_with_entry', 'd1')]: '500' }));
     const sent = f.calls.find((c) => c.method === 'PUT')!.body as { participationRates: Array<{ participationType: string }> };
     expect(sent.participationRates.map((r) => r.participationType)).toEqual(['runner_with_entry']);
   });
 
   it('confirming the supporter price sends 0', async () => {
-    const f = fakeApi({ 'GET /admin/pricing/price-versions/d': [{ status: 200, body: detail('d', rates()) }], 'PUT /admin/pricing/price-versions/d/rates': [{ status: 200, body: {} }] });
-    await saveItemPrices(f.call, args({ [participationCell('supporter', null)]: '0.00' }, 'd'));
+    const f = draftFlow({ status: 200, body: {} });
+    await saveItemPrices(f.call, args({ [participationCell('supporter', null)]: '0.00' }));
     const sent = f.calls.find((c) => c.method === 'PUT')!.body as { participationRates: unknown[] };
     expect(sent.participationRates).toContainEqual({ participationType: 'supporter', raceDistanceId: null, amountPerPersonMinor: '0' });
   });
 
   it('a room price without its extra-night price sends 0 for the night, as the full editor does', async () => {
-    const f = fakeApi({ 'GET /admin/pricing/price-versions/d': [{ status: 200, body: detail('d', rates({ roomRates: [] })) }], 'PUT /admin/pricing/price-versions/d/rates': [{ status: 200, body: {} }] });
-    await saveItemPrices(f.call, args({ [roomCell('r1', 2, 'price')]: '900' }, 'd'));
+    const f = fakeApi({ [`GET ${LIST}`]: [withDraft], 'GET /admin/pricing/price-versions/d': [{ status: 200, body: detail('d', rates({ roomRates: [] })) }], 'PUT /admin/pricing/price-versions/d/rates': [{ status: 200, body: {} }] });
+    await saveItemPrices(f.call, args({ [roomCell('r1', 2, 'price')]: '900' }));
     expect((f.calls.find((c) => c.method === 'PUT')!.body as { roomRates: unknown[] }).roomRates).toEqual([{ roomOptionId: 'r1', occupancy: 2, pricePerPersonMinor: '90000', extraNightPerPersonMinor: '0' }]);
   });
 

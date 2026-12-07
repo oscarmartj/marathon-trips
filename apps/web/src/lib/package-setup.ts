@@ -67,23 +67,23 @@ export type SaveOutcome =
   | { ok: false; reason: 'conflict' | 'draft_gone' | 'forbidden' | 'failed'; draftId: string | null; result?: Answer };
 
 /**
- * Saves one item's cells. `knownDraftId` is the draft this page already chose or created (so a POST that worked before a
- * failed PUT is reused, never made twice). The version list is read again right before a draft is created.
+ * Saves one item's cells. The version list is read again on every save and the draft is chosen from it (`chooseDraft`),
+ * never from what this page remembers: a draft this page made and that was then published (here or in another tab), or
+ * that newer prices in force have made stale, is never written; the save starts a new draft instead. A draft made by a
+ * POST whose PUT then failed is the newest draft after the last publish, so the next save picks it (no second POST).
  */
-export async function saveItemPrices(call: Caller, args: { packageId: string; pkg: RateShapeSource; changes: Cells; knownDraftId: string | null; draftLabel: string }): Promise<SaveOutcome> {
-  let draftId = args.knownDraftId;
-  if (draftId === null) {
-    const listed = await call<VersionList>(`/admin/pricing/packages/${args.packageId}/price-versions`);
-    if (listed.status === 403) return { ok: false, reason: 'forbidden', draftId: null, result: listed };
-    if (listed.status !== 200) return { ok: false, reason: 'failed', draftId: null, result: listed };
-    const choice = chooseDraft(listed.body);
-    if (choice.kind === 'draft') draftId = choice.draft.id;
-    else {
-      const created = await call<{ id: string }>(`/admin/pricing/packages/${args.packageId}/price-versions`, { method: 'POST', body: { label: args.draftLabel, copyCurrent: listed.body.currentId !== null } });
-      if (created.status === 403) return { ok: false, reason: 'forbidden', draftId: null, result: created };
-      if (created.status !== 201 && created.status !== 200) return { ok: false, reason: 'failed', draftId: null, result: created };
-      draftId = created.body.id;
-    }
+export async function saveItemPrices(call: Caller, args: { packageId: string; pkg: RateShapeSource; changes: Cells; draftLabel: string }): Promise<SaveOutcome> {
+  const listed = await call<VersionList>(`/admin/pricing/packages/${args.packageId}/price-versions`);
+  if (listed.status === 403) return { ok: false, reason: 'forbidden', draftId: null, result: listed };
+  if (listed.status !== 200) return { ok: false, reason: 'failed', draftId: null, result: listed };
+  const choice = chooseDraft(listed.body);
+  let draftId: string;
+  if (choice.kind === 'draft') draftId = choice.draft.id;
+  else {
+    const created = await call<{ id: string }>(`/admin/pricing/packages/${args.packageId}/price-versions`, { method: 'POST', body: { label: args.draftLabel, copyCurrent: listed.body.currentId !== null } });
+    if (created.status === 403) return { ok: false, reason: 'forbidden', draftId: null, result: created };
+    if (created.status !== 201 && created.status !== 200) return { ok: false, reason: 'failed', draftId: null, result: created };
+    draftId = created.body.id;
   }
   const got = await call<VersionDetail>(`/admin/pricing/price-versions/${draftId}`);
   if (got.status === 404) return { ok: false, reason: 'draft_gone', draftId: null, result: got };

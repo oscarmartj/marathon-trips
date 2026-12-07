@@ -152,7 +152,6 @@ export function usePackagePrices(packageId: string, pkg: RateShapeSource | null,
   const [current, setCurrent] = useState<VersionDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
-  const madeDraft = useRef<string | null>(null);
   const sequence = useRef(0);
 
   const reload = useCallback(async () => {
@@ -198,15 +197,13 @@ export function usePackagePrices(packageId: string, pkg: RateShapeSource | null,
   const save: SaveCells = async (changes) => {
     if (!pkg || busy) return { ok: false, message: t('admin.pricing.errors.network') };
     setBusy(true);
-    const known = madeDraft.current ?? (choice.kind === 'draft' ? choice.draft.id : null);
     let out;
     try {
-      out = await saveItemPrices(api, { packageId, pkg, changes, knownDraftId: known, draftLabel: t('admin.catalogue.packages.setup.prices.draftLabel') });
+      out = await saveItemPrices(api, { packageId, pkg, changes, draftLabel: t('admin.catalogue.packages.setup.prices.draftLabel') });
     } catch {
       setBusy(false);
       return { ok: false, message: t('admin.pricing.errors.network') };
     }
-    madeDraft.current = out.draftId;
     setBusy(false);
     await reload();
     if (out.ok) {
