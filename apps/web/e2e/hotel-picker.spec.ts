@@ -82,6 +82,7 @@ test('hotel_picker_by_race_city_and_hotel_names_on_rooms', async ({ page }) => {
   await expect(room.locator('option', { hasText: `Waterfront ${run}: Double or twin room` })).toHaveCount(1);
   await expect(room.locator('option', { hasText: `Harbour ${run}: Double or twin room` })).toHaveCount(1);
   await expect(page.getByTestId('quote-total')).toBeVisible();
-  await expect(page.locator('aside, section, div').filter({ hasText: /^Waterfront ${run}: Double or twin room/ }).first()).toBeVisible();
+  // The price breakdown names the hotel too, not just the select.
+  await expect(page.locator('li:visible, span:visible, dt:visible, dd:visible, p:visible').filter({ hasText: `Waterfront ${run}: Double or twin room` }).first()).toBeVisible();
   expect(await auditPage(page)).toEqual([]);
 });
