@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { InventoryService } from '../../../src/modules/catalogue';
 import { TestApp, makeApp } from '../../support/auth';
-import { Client, World, buildWorld, staffClient, closeCatalogue } from '../../support/catalogue';
+import { Client, P, World, buildWorld, staffClient, closeCatalogue } from '../../support/catalogue';
 
 // These tests make many HTTP and database calls; a loaded machine must not fail them on the 5 s default.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -117,5 +117,100 @@ describe('stock never goes below zero or above capacity (plan 7)', () => {
     expect((await room(other.roomPoolId)).body.code).toBe('pool_other_edition');
     expect((await room(w.roomPoolId)).status).toBe(201);
     expect((await admin.post(`/admin/catalogue/packages/${w.pkg.id}/extras`, { kind: 'meal', name: { 'en-AU': 'Pasta party' }, pricingUnit: 'per_person', poolId: w.roomPoolId })).body.code).toBe('pool_wrong_kind');
+  });
+});
+
+describe('deleting a pool and changing its kind (task 16.2)', () => {
+  const pools = async (editionId: string) => (await admin.get(`/admin/catalogue/editions/${editionId}/pools`)).body as Array<{ id: string; usage: { canDelete: boolean; canChangeKind: boolean; references: Record<string, number>; movements: number } }>;
+  const audits = (action: string, id: string) => t.prisma.auditLog.findMany({ where: { action, entityId: id } });
+
+  it('an unused pool can change kind (audited with both kinds) and then be deleted (audited), and the list says so', async () => {
+    const w = await buildWorld(admin);
+    const p = await newPool(w, 4);
+    expect((await pools(w.edition.id)).find((x) => x.id === p.id)?.usage).toMatchObject({ canDelete: true, canChangeKind: true });
+    const changed = await admin.patch(`/admin/catalogue/pools/${p.id}`, { kind: 'room', version: p.version });
+    expect(changed.status).toBe(200);
+    expect(changed.body).toMatchObject({ kind: 'room', version: p.version + 1 });
+    const [log] = await audits('catalogue.inventory.updated', p.id);
+    expect(log).toMatchObject({ changes: { kind: { before: 'entry', after: 'room' } } });
+    // The same kind again is not an error.
+    expect((await admin.patch(`/admin/catalogue/pools/${p.id}`, { kind: 'room', version: changed.body.version })).status).toBe(200);
+    expect((await admin.delete(`/admin/catalogue/pools/${p.id}`)).status).toBe(204);
+    expect(await t.prisma.inventoryPool.count({ where: { id: p.id } })).toBe(0);
+    expect(await audits('catalogue.inventory.deleted', p.id)).toHaveLength(1);
+    expect((await admin.delete(`/admin/catalogue/pools/${p.id}`)).body.code).toBe('pool_not_found');
+  });
+
+  it.each([
+    ['entry option', (w: World) => w.entryPoolId],
+    ['room', (w: World) => w.roomPoolId],
+    ['extra', (w: World) => w.extraPoolId],
+  ])('a pool used by a package %s is refused with pool_in_use, for delete and for kind, and nothing changes', async (_name, pick) => {
+    const w = await buildWorld(admin);
+    const id = pick(w);
+    const before = await pool(id);
+    const list = (await pools(w.edition.id)).find((x) => x.id === id)!;
+    expect(list.usage).toMatchObject({ canDelete: false, canChangeKind: false });
+    const del = await admin.delete(`/admin/catalogue/pools/${id}`);
+    expect(del.status).toBe(409);
+    expect(del.body.code).toBe('pool_in_use');
+    const kind = await admin.patch(`/admin/catalogue/pools/${id}`, { kind: before.kind === 'extra' ? 'entry' : 'extra', version: before.version });
+    expect(kind.status).toBe(409);
+    expect(kind.body.code).toBe('pool_in_use');
+    const after = await pool(id);
+    expect(after).toMatchObject({ kind: before.kind, version: before.version });
+    expect(await audits('catalogue.inventory.deleted', id)).toHaveLength(0);
+  });
+
+  it('a pool with held places is in use; once released it still has movements, so it cannot be deleted', async () => {
+    const w = await buildWorld(admin);
+    const p = await newPool(w, 3);
+    await hold(p.id, 1);
+    expect((await admin.delete(`/admin/catalogue/pools/${p.id}`)).body.code).toBe('pool_in_use');
+    expect((await admin.patch(`/admin/catalogue/pools/${p.id}`, { kind: 'room', version: p.version })).body.code).toBe('pool_in_use');
+    await release(p.id, 1);
+    const del = await admin.delete(`/admin/catalogue/pools/${p.id}`);
+    expect(del.status).toBe(409);
+    expect(del.body.code).toBe('pool_has_movements');
+    const kind = await admin.patch(`/admin/catalogue/pools/${p.id}`, { kind: 'room', version: p.version });
+    expect(kind.body.code).toBe('pool_has_movements');
+    expect(await pool(p.id)).toMatchObject({ kind: 'entry', consumed: 0 });
+    expect((await pools(w.edition.id)).find((x) => x.id === p.id)?.usage).toMatchObject({ canDelete: false, canChangeKind: false, movements: 2 });
+  });
+
+  it('a capacity change alone leaves a movement: the kind can change, the pool cannot be deleted', async () => {
+    const w = await buildWorld(admin);
+    const p = await newPool(w, 3);
+    const up = await admin.patch(`/admin/catalogue/pools/${p.id}`, { capacity: 6, version: p.version });
+    expect((await pools(w.edition.id)).find((x) => x.id === p.id)?.usage).toMatchObject({ canDelete: false, canChangeKind: true });
+    expect((await admin.delete(`/admin/catalogue/pools/${p.id}`)).body.code).toBe('pool_has_movements');
+    expect((await admin.patch(`/admin/catalogue/pools/${p.id}`, { kind: 'extra', version: up.body.version })).body).toMatchObject({ kind: 'extra' });
+  });
+
+  it('a kind change needs the current version; staff who only read cannot delete or change; an unknown pool is 404', async () => {
+    const w = await buildWorld(admin);
+    const p = await newPool(w, 3);
+    expect((await admin.patch(`/admin/catalogue/pools/${p.id}`, { kind: 'room', version: p.version + 5 })).body.code).toBe('version_conflict');
+    expect((await admin.patch(`/admin/catalogue/pools/${p.id}`, { kind: 'bogus', version: p.version })).status).toBe(422);
+    const reader = await staffClient(t, [P.packageRead]);
+    expect((await reader.delete(`/admin/catalogue/pools/${p.id}`)).status).toBe(403);
+    expect((await reader.patch(`/admin/catalogue/pools/${p.id}`, { kind: 'room', version: p.version })).status).toBe(403);
+    expect(await pool(p.id)).toMatchObject({ kind: 'entry' });
+    expect((await admin.delete(`/admin/catalogue/pools/${crypto.randomUUID()}`)).body.code).toBe('pool_not_found');
+  });
+
+  it('a hold racing a delete: either the delete wins and the hold finds no pool, or the hold wins and the delete is refused; stock never goes wrong', async () => {
+    const w = await buildWorld(admin);
+    const p = await newPool(w, 3);
+    const [h, d] = await Promise.allSettled([hold(p.id, 1), admin.delete(`/admin/catalogue/pools/${p.id}`)]);
+    const exists = await t.prisma.inventoryPool.findUnique({ where: { id: p.id } });
+    if (exists) {
+      expect(h.status).toBe('fulfilled');
+      expect(exists.consumed).toBe(1);
+      expect((d as PromiseFulfilledResult<{ status: number }>).value.status).toBe(409);
+    } else {
+      expect(h.status).toBe('rejected');
+      expect((d as PromiseFulfilledResult<{ status: number }>).value.status).toBe(204);
+    }
   });
 });
