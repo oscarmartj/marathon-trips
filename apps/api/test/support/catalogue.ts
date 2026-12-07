@@ -85,9 +85,10 @@ export async function pricePackageFully(admin: Client, packageId: string, amount
 
 /**
  * A race (draft), edition, distance, three pools and a draft package with an entry option, a hotel, a room and an extra,
- * with its prices published (unless `priced: false`).
+ * runners with their own entry as the kind of traveller (by default only when it is priced here), and its prices published
+ * (unless `priced: false`).
  */
-export async function buildWorld(admin: Client, opts: { year?: number; packageOver?: Record<string, unknown>; priced?: boolean } = {}): Promise<World> {
+export async function buildWorld(admin: Client, opts: { year?: number; packageOver?: Record<string, unknown>; priced?: boolean; travellers?: boolean } = {}): Promise<World> {
   const must = <T extends { status: number; body: unknown }>(r: T, what: string): T => {
     if (r.status >= 300) throw new Error(`${what} failed: ${r.status} ${JSON.stringify(r.body)}`);
     return r;
@@ -105,6 +106,9 @@ export async function buildWorld(admin: Client, opts: { year?: number; packageOv
   const linked = must(await admin.post(`/admin/catalogue/packages/${pkg.id}/hotels`, { hotelId: hotel.id }), 'link hotel').body;
   must(await admin.post(`/admin/catalogue/packages/${pkg.id}/hotels/${linked.hotels[0].id}/rooms`, { roomType: 'double', name: text('Double room'), minOccupancy: 1, maxOccupancy: 2, roomPoolId }), 'room');
   must(await admin.post(`/admin/catalogue/packages/${pkg.id}/extras`, { kind: 'excursion', name: text('City tour'), pricingUnit: 'per_person', poolId: extraPoolId }), 'extra');
+  // Since 16.3 a package opens only if someone can book it. Runners with their own entry: a kind priced once, whatever
+  // the distances, so adding a distance to an open package later does not need a new price.
+  if (opts.travellers ?? opts.priced !== false) must(await admin.put(`/admin/catalogue/packages/${pkg.id}/participation`, { types: ['runner_own_entry'] }), 'participation');
   if (opts.priced !== false) await pricePackageFully(admin, pkg.id);
   const full = must(await admin.get(`/admin/catalogue/packages/${pkg.id}`), 'get package').body;
   return {
@@ -136,9 +140,41 @@ export async function setSale(admin: Client, packageId: string, status: string, 
   return admin.post(`/admin/catalogue/packages/${packageId}/sale-status`, { status, version: v });
 }
 
+/**
+ * Task 16.3: gives a fresh package what opening needs besides prices and a deposit: an entry option and a hotel room
+ * on the world's pools, and a kind of traveller.
+ */
+export async function makeOpenable(admin: Client, packageId: string, w: Pick<World, 'distanceId' | 'entryPoolId' | 'roomPoolId'>): Promise<void> {
+  const must = async (r: Promise<{ status: number; body: any }>, what: string) => {
+    const res = await r;
+    if (res.status >= 300) throw new Error(`${what} failed: ${res.status} ${JSON.stringify(res.body)}`);
+    return res.body;
+  };
+  await must(admin.post(`/admin/catalogue/packages/${packageId}/entry-options`, { raceDistanceId: w.distanceId, entryPoolId: w.entryPoolId }), 'entry option');
+  const hotel = await must(admin.post('/admin/catalogue/hotels', { name: `Hotel ${slug('h')}`, address: '1 Main Street', city: 'Brisbane', countryCode: 'AU', starRating: 4 }), 'hotel');
+  const linked = await must(admin.post(`/admin/catalogue/packages/${packageId}/hotels`, { hotelId: hotel.id }), 'link hotel');
+  await must(admin.post(`/admin/catalogue/packages/${packageId}/hotels/${linked.hotels[0].id}/rooms`, { roomType: 'double', name: text('Double room'), minOccupancy: 1, maxOccupancy: 2, roomPoolId: w.roomPoolId }), 'room');
+  await givePackageTravellers(admin, packageId);
+}
+
+/**
+ * Since 16.3 a package opens only if someone can book it. A package with no kind of traveller gets runners with their
+ * own entry (never `runner_with_entry`, which would need an entry option and a price per distance). A package that
+ * already has kinds is left alone.
+ */
+export async function givePackageTravellers(admin: Client, packageId: string): Promise<void> {
+  const pkg = (await admin.get(`/admin/catalogue/packages/${packageId}`)).body;
+  if ((pkg.participationOptions ?? []).some((o: { enabled: boolean }) => o.enabled)) return;
+  const r = await admin.put(`/admin/catalogue/packages/${packageId}/participation`, { types: ['runner_own_entry'] });
+  if (r.status !== 200) throw new Error(`participation failed: ${r.status} ${JSON.stringify(r.body)}`);
+}
+
 export async function driveTo(admin: Client, packageId: string, status: string): Promise<void> {
   const path = pathTo(status);
-  if (path.includes('open')) await pricePackageFully(admin, packageId);
+  if (path.includes('open')) {
+    await givePackageTravellers(admin, packageId);
+    await pricePackageFully(admin, packageId);
+  }
   for (const step of path) {
     const r = await setSale(admin, packageId, step);
     if (r.status !== 200) throw new Error(`could not reach ${step}: ${r.status} ${JSON.stringify(r.body)}`);

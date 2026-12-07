@@ -150,16 +150,18 @@ describe('versions and the price in force', () => {
   });
 
   it('open_gate_requires_current_complete_price_version', async () => {
-    const w = await buildWorld(admin, { priced: false });
+    // Since 16.3 the package also needs someone who can book it: runners with their own entry, priced once below.
+    const w = await buildWorld(admin, { priced: false, travellers: true });
     expect((await setSale(admin, w.pkg.id, 'open')).body.code).toBe('no_current_price_version');
     const pkg = (await admin.get(`/admin/catalogue/packages/${w.pkg.id}`)).body;
     const ids = { roomId: pkg.hotels[0].rooms[0].id, extraId: pkg.extras[0].id, distanceId: w.distanceId };
-    await publishWith(admin, w.pkg.id, { ...cardFor(ids), participationRates: [] });
+    const ownEntry = [{ participationType: 'runner_own_entry', raceDistanceId: null, amountPerPersonMinor: '0' }];
+    await publishWith(admin, w.pkg.id, { ...cardFor(ids), participationRates: ownEntry });
     // a new extra on a package that is not on sale is allowed, but the prices in force no longer cover it
     await must(admin.post(`/admin/catalogue/packages/${w.pkg.id}/extras`, { kind: 'meal', name: text('Pasta night'), pricingUnit: 'per_person' }), 'extra', 201);
     expect((await setSale(admin, w.pkg.id, 'open')).body.code).toBe('price_version_incomplete');
     const extras = (await admin.get(`/admin/catalogue/packages/${w.pkg.id}`)).body.extras as Array<{ id: string }>;
-    await publishWith(admin, w.pkg.id, { ...cardFor(ids), participationRates: [], extraRates: extras.map((e) => ({ extraId: e.id, amountMinor: '4500' })) });
+    await publishWith(admin, w.pkg.id, { ...cardFor(ids), participationRates: ownEntry, extraRates: extras.map((e) => ({ extraId: e.id, amountMinor: '4500' })) });
     expect((await setSale(admin, w.pkg.id, 'open')).status).toBe(200);
   });
 

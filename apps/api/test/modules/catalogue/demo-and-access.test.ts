@@ -52,6 +52,15 @@ describe('demo data can never be published (phase 1 criterion, plan 6.1)', () =>
     expect((await admin.get(`/admin/catalogue/packages/${pkg.id}`)).body.saleStatus).toBe('draft');
   });
 
+  it('16.3: the demo check stays in the sale-status move for coming soon too; readiness lists it first', async () => {
+    const { pkg } = await demoWorld();
+    const res = await setSale(admin, pkg.id, 'coming_soon');
+    expect([res.status, res.body.code]).toEqual([409, 'demo_cannot_be_published']);
+    const r = (await admin.get(`/admin/catalogue/packages/${pkg.id}/readiness`)).body;
+    expect(r).toMatchObject({ ready: false, canOpenNow: false });
+    expect(r.missing[0].code).toBe('demo_cannot_be_published');
+  });
+
   it('isDemo cannot be changed, by SQL either; a demo hotel only joins a demo race', async () => {
     const { race, hotel, pkg } = await demoWorld();
     await expect(t.prisma.race.update({ where: { id: race.id }, data: { isDemo: false } })).rejects.toThrow();

@@ -30,6 +30,16 @@ export class PackageOpenGates {
     return [...this.gates.keys()];
   }
 
+  /** Task 16.3: every gate's failure, in registration order (the readiness checklist lists them all). */
+  async allFailures(tx: Tx, pkg: GatedPackage): Promise<Array<NonNullable<OpenGateResult>>> {
+    const out: Array<NonNullable<OpenGateResult>> = [];
+    for (const gate of this.gates.values()) {
+      const r = await gate(tx, pkg);
+      if (r) out.push(r);
+    }
+    return out;
+  }
+
   async firstFailure(tx: Tx, pkg: GatedPackage): Promise<OpenGateResult> {
     for (const gate of this.gates.values()) {
       const r = await gate(tx, pkg);

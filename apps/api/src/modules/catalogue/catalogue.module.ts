@@ -12,6 +12,7 @@ import { VIDEO_EMBEDS_FLAG, catalogueManifest } from './manifest';
 import { CataloguePanelService } from './panel.service';
 import { CatalogueChangeGuards, PackageOpenGates } from './open-gates';
 import { PackageService } from './package.service';
+import { PackageReadiness } from './readiness';
 import { PackagePricingReader } from './pricing-view';
 import { CataloguePublicController } from './public.controller';
 import { PublicCatalogueService } from './public.service';
@@ -23,7 +24,7 @@ import { RaceMediaService } from './race-media.service';
 @Module({
   imports: [CommonModule],
   controllers: [CatalogueAdminController, CataloguePublicController, RaceMediaController],
-  providers: [RaceService, RaceExtrasService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, CatalogueChangeGuards, PackagePricingReader, CataloguePanelService, CatalogueCsvService],
+  providers: [RaceService, RaceExtrasService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, PackageReadiness, CatalogueChangeGuards, PackagePricingReader, CataloguePanelService, CatalogueCsvService],
   exports: [InventoryService, PublicCatalogueService, PackageOpenGates, CatalogueChangeGuards, PackagePricingReader],
 })
 export class CatalogueModule implements OnModuleInit, NestModule {
