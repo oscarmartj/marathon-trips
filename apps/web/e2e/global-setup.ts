@@ -80,4 +80,7 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_65 = create();
   // Duplicate a package in the same edition (package-duplicate.spec.ts, task 16.4): an owner.
   process.env.E2E_STAFF_75 = create();
+  // The race extras catalogue in the panel (extras-catalogue.spec.ts, task 16.1b): an owner per test.
+  process.env.E2E_STAFF_70 = create();
+  process.env.E2E_STAFF_71 = create();
 }

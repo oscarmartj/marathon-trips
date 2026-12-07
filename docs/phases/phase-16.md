@@ -7,7 +7,7 @@
 | # | Tarea | PR | Riesgo | Estado |
 |---|---|---|---|---|
 | 16.1a | Catálogo de extras por carrera: datos, migración de los extras de paquete actuales y API. | #135 | Arquitectura | Hecha (pendiente de revisión) |
-| 16.1b | Catálogo de extras en el panel: sección en la carrera y selección en el paquete. | | Medio | Pendiente |
+| 16.1b | Catálogo de extras en el panel: sección en la carrera y selección en el paquete. | #137 | Medio | En revisión |
 | 16.2 | Stock fácil y seguro: tipo que no se reinicia, cambiar tipo o borrar un stock sin uso, stock de habitación por defecto el del hotel y creación guiada del stock al añadir hotel o distancia. | #134 | Medio | En revisión |
 | 16.3 | Montaje del paquete por pasos: lista de lo que falta (API), precios junto a lo que se paga dentro del borrador, nombres claros de tipos de viajero y textos de estado correctos. | | Alto | Pendiente |
 | 16.4 | Duplicar un paquete en la misma edición. | #136 | Medio | En revisión |
