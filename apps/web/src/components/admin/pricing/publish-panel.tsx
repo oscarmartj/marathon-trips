@@ -62,12 +62,17 @@ export function PublishPanel({ version, list, blocked, onPublished, onReload, se
       <form className="form stack" onSubmit={publish}>
         <fieldset className="field">
           <legend>{t('admin.pricing.publish.whenLegend')}</legend>
-          <label htmlFor={`${sectionId}-now`}>
-            <input id={`${sectionId}-now`} type="radio" name={`${sectionId}-when`} checked={when === 'now'} onChange={() => setWhen('now')} /> {t('admin.pricing.publish.now')}
-          </label>
-          <label htmlFor={`${sectionId}-later`}>
-            <input id={`${sectionId}-later`} type="radio" name={`${sectionId}-when`} checked={when === 'later'} onChange={() => setWhen('later')} /> {t('admin.pricing.publish.later')}
-          </label>
+          {/* Task 16.3: the check-field layout gives each radio a 24px target (WCAG 2.5.8), here and on the package page. */}
+          <div className="field field--check">
+            <label htmlFor={`${sectionId}-now`}>
+              <input id={`${sectionId}-now`} type="radio" name={`${sectionId}-when`} checked={when === 'now'} onChange={() => setWhen('now')} /> {t('admin.pricing.publish.now')}
+            </label>
+          </div>
+          <div className="field field--check">
+            <label htmlFor={`${sectionId}-later`}>
+              <input id={`${sectionId}-later`} type="radio" name={`${sectionId}-when`} checked={when === 'later'} onChange={() => setWhen('later')} /> {t('admin.pricing.publish.later')}
+            </label>
+          </div>
         </fieldset>
         {when === 'later' ? (
           <TextField id={`${sectionId}-start`} label={t('admin.pricing.publish.startLabel')} hint={t('admin.pricing.publish.startHint')} type="datetime-local" required value={start} onChange={setStart} error={startError} />
