@@ -39,7 +39,7 @@ export const EDITION_STATUSES = ['draft', 'announced', 'active', 'completed', 'c
 export const SALE_STATUSES = ['draft', 'coming_soon', 'open', 'waitlist', 'sold_out', 'closed'] as const;
 export const PARTICIPATION_TYPES = ['runner_with_entry', 'runner_own_entry', 'supporter'] as const;
 export const ROOM_TYPES = ['single', 'twin', 'double', 'triple', 'quad', 'other'] as const;
-export const EXTRA_KINDS = ['excursion', 'transfer', 'meal', 'merchandise', 'other'] as const;
+export const EXTRA_KINDS = ['excursion', 'experience', 'transfer', 'meal', 'merchandise', 'other'] as const;
 export const POOL_KINDS = ['entry', 'room', 'extra'] as const;
 export type ClaimKind = (typeof CLAIM_KINDS)[number];
 export type SaleStatus = (typeof SALE_STATUSES)[number];
@@ -236,6 +236,39 @@ export const updateExtraSchema = z.strictObject({
   ...(Object.fromEntries(Object.entries(extraFields).map(([k, s]) => [k, s.optional()])) as { [K in keyof typeof extraFields]: z.ZodOptional<(typeof extraFields)[K]> }),
   version: versionSchema,
 });
+
+// ---- Task 16.1a: a race's catalogue of extras, and a package's offer of an entry ----
+
+export const createRaceExtraSchema = z.strictObject({
+  kind: extraFields.kind,
+  name: extraFields.name,
+  description: extraFields.description.default({}),
+  pricingUnit: extraFields.pricingUnit,
+  availableTo: extraFields.availableTo.default('all'),
+});
+export const updateRaceExtraSchema = z.strictObject({
+  kind: extraFields.kind.optional(),
+  name: extraFields.name.optional(),
+  description: extraFields.description.optional(),
+  pricingUnit: extraFields.pricingUnit.optional(),
+  availableTo: extraFields.availableTo.optional(),
+  /** true archives the entry (it can no longer be offered; existing offers keep working); false restores it. */
+  archived: z.boolean().optional(),
+  version: versionSchema,
+});
+/** Offers an entry of the package's race catalogue. */
+export const offerExtraSchema = z.strictObject({
+  raceExtraId: uuidSchema,
+  mandatory: extraFields.mandatory.default(false),
+  maxPerBooking: extraFields.maxPerBooking.default(null),
+  poolId: extraFields.poolId.default(null),
+  schedule: extraFields.schedule.default(null),
+});
+/**
+ * POST /admin/catalogue/packages/:id/extras: an offer of a catalogue entry, or (until the panel moves to the catalogue,
+ * task 16.1b) an extra typed in the package, which creates a new entry of the race's catalogue just for it.
+ */
+export const addPackageExtraSchema = z.union([offerExtraSchema, createExtraSchema]);
 
 // ---- Hotels and inventory ----
 

@@ -639,6 +639,7 @@
       },
       "extraKinds": {
         "excursion": "Excursion",
+        "experience": "Experience",
         "transfer": "Transfer",
         "meal": "Meal",
         "merchandise": "Merchandise",

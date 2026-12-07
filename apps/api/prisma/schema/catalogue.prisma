@@ -75,6 +75,8 @@ enum RoomType {
 
 enum ExtraKind {
   excursion
+  /// Task 16.1a
+  experience
   transfer
   meal
   merchandise
@@ -164,6 +166,7 @@ model Race {
   alerts         AlertSubscription[]
   contentGuides  ContentGuide[]
   mediaItems     RaceMediaItem[]
+  extras         RaceExtra[]
 
   @@unique([externalSource, externalId])
   @@index([status])
@@ -439,10 +442,48 @@ model RoomOption {
   @@map("room_options")
 }
 
+/// Task 16.1a: a race's catalogue of extras, excursions and experiences. Packages of the race offer its entries (`Extra`);
+/// prices stay in each package's price version. Archived entries cannot be offered again; existing offers keep working.
+/// Plan: docs/plans/16.1a-race-extras-catalogue.md. Triggers in migration 0049 copy these fields onto every offer.
+model RaceExtra {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  raceId       String        @db.Uuid
+  race         Race          @relation(fields: [raceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// @nopii catalogue data
+  kind         ExtraKind
+  /// @nopii LocalizedText
+  name         Json
+  /// @nopii LocalizedText
+  description  Json
+  /// @nopii catalogue data
+  pricingUnit  PricingUnit
+  /// @nopii catalogue data
+  availableTo  ExtraAudience @default(all)
+  /// @nopii timestamp; archived entries cannot be offered again
+  archivedAt   DateTime?     @db.Timestamptz(3)
+  /// @nopii staff id
+  archivedById String?       @db.Uuid
+  /// @nopii optimistic lock for the admin panel
+  version      Int           @default(0)
+  /// @nopii timestamp
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  /// @nopii timestamp
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+  offers       Extra[]
+
+  @@unique([id, raceId])
+  @@index([raceId])
+  @@map("race_extras")
+}
+
+/// A package's offer of an entry of its race's catalogue (task 16.1a). kind, name, description, pricingUnit and
+/// availableTo are a read copy of the entry, kept by the database (migration 0049): a write that differs is refused.
 model Extra {
   id            String         @id @default(uuid(7)) @db.Uuid
   packageId     String         @db.Uuid
   package       Package        @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  raceExtraId   String         @db.Uuid
+  raceExtra     RaceExtra      @relation(fields: [raceExtraId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// @nopii catalogue data
   kind          ExtraKind
   /// @nopii LocalizedText
@@ -475,6 +516,7 @@ model Extra {
 
   @@index([packageId])
   @@index([poolId])
+  @@index([raceExtraId])
   @@map("extras")
 }
 

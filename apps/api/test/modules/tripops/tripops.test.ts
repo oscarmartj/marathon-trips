@@ -8,6 +8,7 @@ import { cleanBookingEvents } from '../../support/bookings';
 import { Client, anonymous, closeCatalogue, staffClient } from '../../support/catalogue';
 import { customerBookingIn } from '../../support/customer-portal';
 import { cleanPayments } from '../../support/payments';
+import { changeExtra, createOfferedExtra } from '../../support/race-extras';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -107,7 +108,7 @@ describe('which bookings are listed', () => {
   it('status_matrix: only a paid deposit onwards is on the rooming and transfers lists', async () => {
     for (const status of BOOKING_STATUSES) {
       const t1 = await trip(status);
-      await t.prisma.extra.update({ where: { id: t1.extraId }, data: { kind: 'transfer' } });
+      await changeExtra(t.prisma, t1.extraId, { kind: 'transfer' });
       await t.prisma.bookingExtra.create({ data: { bookingId: t1.bookingId, extraId: t1.extraId, quantity: 1, travellerSlot: 1 } });
       const listed = (TRIP_LIST_BOOKING_STATUSES as readonly string[]).includes(status);
       const r = (await rooming(t1.packageId)).body;
@@ -156,7 +157,7 @@ describe('no personal data outside the whitelist', () => {
 
   it('the transfers list names passengers only: no date of birth, contact or money', async () => {
     const t1 = await trip();
-    await t.prisma.extra.update({ where: { id: t1.extraId }, data: { kind: 'transfer', schedule: { departure: '2027-06-18 07:30', origin: 'Airport', destination: 'Hotel' } } });
+    await changeExtra(t.prisma, t1.extraId, { kind: 'transfer' }, { schedule: { departure: '2027-06-18 07:30', origin: 'Airport', destination: 'Hotel' } });
     await t.prisma.bookingExtra.create({ data: { bookingId: t1.bookingId, extraId: t1.extraId, quantity: 1, travellerSlot: 2 } });
     const res = await transfers(t1.packageId);
     expect(res.status).toBe(200);
@@ -172,7 +173,7 @@ describe('no personal data outside the whitelist', () => {
 
   it('a per-booking transfer lists everyone still in the booking; a removed place is not listed', async () => {
     const t1 = await trip();
-    await t.prisma.extra.update({ where: { id: t1.extraId }, data: { kind: 'transfer', pricingUnit: 'per_booking' } });
+    await changeExtra(t.prisma, t1.extraId, { kind: 'transfer', pricingUnit: 'per_booking' });
     await t.prisma.bookingExtra.create({ data: { bookingId: t1.bookingId, extraId: t1.extraId, quantity: 1, travellerSlot: null } });
     expect((await transfers(t1.packageId)).body.transfers[0].bookings[0].passengers.map((p: { slot: number }) => p.slot)).toEqual([1, 2]);
     await t.prisma.bookingTraveller.update({ where: { bookingId_slot: { bookingId: t1.bookingId, slot: 2 } }, data: { removedInVersion: 2 } });
@@ -198,7 +199,7 @@ describe('one trip never shows another', () => {
   it('cross_trip_leakage: each list holds only its own trip\'s bookings, names and hotel', async () => {
     const a = await trip('confirmed', { a: ['Alpha', 'Aaronson'], b: ['Alina', 'Aaronson'] });
     const b = await trip('confirmed', { a: ['Bravo', 'Bishop'], b: ['Bella', 'Bishop'] });
-    await t.prisma.extra.updateMany({ where: { id: { in: [a.extraId, b.extraId] } }, data: { kind: 'transfer' } });
+    for (const extraId of new Set([a.extraId, b.extraId])) await changeExtra(t.prisma, extraId, { kind: 'transfer' });
     await t.prisma.bookingExtra.create({ data: { bookingId: a.bookingId, extraId: a.extraId, quantity: 1, travellerSlot: 1 } });
     await t.prisma.bookingExtra.create({ data: { bookingId: b.bookingId, extraId: b.extraId, quantity: 1, travellerSlot: 1 } });
     for (const [mine, theirs, mineName, theirName] of [[a, b, 'Alpha', 'Bravo'], [b, a, 'Bravo', 'Alpha']] as const) {
@@ -262,10 +263,10 @@ describe('the itinerary', () => {
     const day = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000).toISOString().slice(0, 10);
     const checkIn = pkg.checkInDate.toISOString().slice(0, 10);
     await t.prisma.raceEdition.update({ where: { id: pkg.editionId }, data: { startDate: new Date(day(pkg.checkInDate, 1)), endDate: new Date(day(pkg.checkInDate, 1)), dateStatus: 'provisional' } });
-    await t.prisma.extra.update({ where: { id: pkg.extras[0]!.id }, data: { kind: 'transfer', name: { 'en-AU': 'Race morning shuttle' }, schedule: { departure: `${day(pkg.checkInDate, 1)} 05:15`, origin: 'Hotel', destination: 'Start line' } } });
-    const undated = await t.prisma.extra.create({ data: { packageId: t1.packageId, kind: 'excursion', name: { 'en-AU': 'Harbour cruise' }, description: {}, pricingUnit: 'per_person', schedule: { departure: 'Afternoon, day after the race' } } });
-    const gone = await t.prisma.extra.create({ data: { packageId: t1.packageId, kind: 'excursion', name: { 'en-AU': 'Deleted outing' }, description: {}, pricingUnit: 'per_person', deletedAt: new Date() } });
-    const merch = await t.prisma.extra.create({ data: { packageId: t1.packageId, kind: 'merchandise', name: { 'en-AU': 'Souvenir shirt' }, description: {}, pricingUnit: 'per_person' } });
+    await changeExtra(t.prisma, pkg.extras[0]!.id, { kind: 'transfer', name: { 'en-AU': 'Race morning shuttle' } }, { schedule: { departure: `${day(pkg.checkInDate, 1)} 05:15`, origin: 'Hotel', destination: 'Start line' } });
+    const undated = await createOfferedExtra(t.prisma, t1.packageId, { kind: 'excursion', name: { 'en-AU': 'Harbour cruise' }, description: {}, pricingUnit: 'per_person' }, { schedule: { departure: 'Afternoon, day after the race' } });
+    const gone = await createOfferedExtra(t.prisma, t1.packageId, { kind: 'excursion', name: { 'en-AU': 'Deleted outing' }, description: {}, pricingUnit: 'per_person' }, { deletedAt: new Date() });
+    const merch = await createOfferedExtra(t.prisma, t1.packageId, { kind: 'merchandise', name: { 'en-AU': 'Souvenir shirt' }, description: {}, pricingUnit: 'per_person' });
     expect([undated.id, gone.id, merch.id]).toHaveLength(3);
     const res = await itinerary(t1.packageId);
     expect(res.status).toBe(200);

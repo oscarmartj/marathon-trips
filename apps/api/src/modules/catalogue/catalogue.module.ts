@@ -15,6 +15,7 @@ import { PackageService } from './package.service';
 import { PackagePricingReader } from './pricing-view';
 import { CataloguePublicController } from './public.controller';
 import { PublicCatalogueService } from './public.service';
+import { RaceExtrasService } from './race-extras.service';
 import { RaceService } from './race.service';
 import { MediaUploadGuard, RaceMediaController, UPLOAD_ROUTE } from './race-media.controller';
 import { RaceMediaService } from './race-media.service';
@@ -22,7 +23,7 @@ import { RaceMediaService } from './race-media.service';
 @Module({
   imports: [CommonModule],
   controllers: [CatalogueAdminController, CataloguePublicController, RaceMediaController],
-  providers: [RaceService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, CatalogueChangeGuards, PackagePricingReader, CataloguePanelService, CatalogueCsvService],
+  providers: [RaceService, RaceExtrasService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, CatalogueChangeGuards, PackagePricingReader, CataloguePanelService, CatalogueCsvService],
   exports: [InventoryService, PublicCatalogueService, PackageOpenGates, CatalogueChangeGuards, PackagePricingReader],
 })
 export class CatalogueModule implements OnModuleInit, NestModule {
