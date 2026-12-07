@@ -104,12 +104,15 @@ async function seedRace(prisma: Prisma, r: DemoRace): Promise<void> {
     await prisma.roomOption.create({ data: { packageHotelId: link.id, roomType: room.type, name: t(room.name), minOccupancy: room.min, maxOccupancy: room.max, roomPoolId: pool.id } });
   }
   const extraPool = await prisma.inventoryPool.create({ data: { editionId: edition.id, kind: 'extra', label: 'Demo pasta party seats', capacity: 40, lowStockThreshold: 5 } });
-  await prisma.extra.createMany({
-    data: [
-      { packageId: pkg.id, kind: 'meal', name: t('Demo pasta party'), description: t('A made-up carb-loading dinner.'), pricingUnit: 'per_person', availableTo: 'all', poolId: extraPool.id },
-      { packageId: pkg.id, kind: 'transfer', name: t('Demo airport transfer'), description: t('A made-up shared transfer.'), pricingUnit: 'per_booking', availableTo: 'all', maxPerBooking: 1, schedule: { origin: 'Demo airport', destination: r.hotel.name } },
-    ],
-  });
+  // Task 16.1a: each extra is an entry of the race's catalogue, offered by the package (the offer copies its fields).
+  const extras = [
+    { entry: { kind: 'meal' as const, name: t('Demo pasta party'), description: t('A made-up carb-loading dinner.'), pricingUnit: 'per_person' as const, availableTo: 'all' as const }, offer: { poolId: extraPool.id } },
+    { entry: { kind: 'transfer' as const, name: t('Demo airport transfer'), description: t('A made-up shared transfer.'), pricingUnit: 'per_booking' as const, availableTo: 'all' as const }, offer: { maxPerBooking: 1, schedule: { origin: 'Demo airport', destination: r.hotel.name } } },
+  ];
+  for (const x of extras) {
+    const entry = await prisma.raceExtra.create({ data: { raceId: race.id, ...x.entry } });
+    await prisma.extra.create({ data: { packageId: pkg.id, raceExtraId: entry.id, ...x.entry, ...x.offer } });
+  }
 }
 
 /** Creates the demo races, editions, packages, hotels, rooms and extras. Safe to run again: a race that exists is left alone. */

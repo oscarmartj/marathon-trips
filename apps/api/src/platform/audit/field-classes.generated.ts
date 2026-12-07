@@ -571,6 +571,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
   Extra: {
     id: 'nopii',
     packageId: 'nopii',
+    raceExtraId: 'nopii',
     kind: 'nopii',
     name: 'nopii',
     description: 'nopii',
@@ -1217,6 +1218,20 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     dateStatus: 'nopii',
     status: 'nopii',
     notes: 'nopii',
+    version: 'nopii',
+    createdAt: 'nopii',
+    updatedAt: 'nopii'
+  },
+  RaceExtra: {
+    id: 'nopii',
+    raceId: 'nopii',
+    kind: 'nopii',
+    name: 'nopii',
+    description: 'nopii',
+    pricingUnit: 'nopii',
+    availableTo: 'nopii',
+    archivedAt: 'nopii',
+    archivedById: 'nopii',
     version: 'nopii',
     createdAt: 'nopii',
     updatedAt: 'nopii'

@@ -45,7 +45,12 @@ export type ChangeTarget =
   | { kind: 'entry_option'; packageId: string; raceDistanceId: string }
   | { kind: 'distance'; raceDistanceId: string }
   /** An extra whose price meaning changes: per person ↔ per booking, or who must or may take it. */
-  | { kind: 'extra_terms'; extraId: string; packageId: string; pricingUnitChanged: boolean; termsChanged: boolean; onSale: boolean };
+  | { kind: 'extra_terms'; extraId: string; packageId: string; pricingUnitChanged: boolean; termsChanged: boolean; onSale: boolean }
+  /**
+   * Task 16.1a: a race catalogue entry whose price meaning changes for every package offering it (pricing unit, or who
+   * a mandatory offer charges). Refused once any offer was ever priced in a published version or booked.
+   */
+  | { kind: 'race_extra_terms'; raceExtraId: string; pricingUnitChanged: boolean; audienceChanged: boolean; anyMandatory: boolean };
 export type ChangeGuard = (tx: Tx, target: ChangeTarget) => Promise<OpenGateResult>;
 
 /**

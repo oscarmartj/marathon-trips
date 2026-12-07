@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type {
-  SaleStatus, addPackageHotelSchema, createExtraSchema, createHotelSchema, createPackageSchema, depositSchema, duplicatePackageSchema, entryOptionSchema, roomOptionSchema,
+  SaleStatus, addPackageExtraSchema, addPackageHotelSchema, createHotelSchema, createPackageSchema, depositSchema, duplicatePackageSchema, entryOptionSchema, roomOptionSchema,
   SetInstantBooking, setParticipationSchema, updateExtraSchema, updateHotelSchema, updatePackageSchema, updateRoomOptionSchema,
 } from '@mt/shared';
 import { Prisma } from '../../generated/prisma/client';
@@ -13,6 +13,7 @@ import { PrismaService } from '../../platform/database/prisma.service';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict, forbidden, notFound, unprocessable } from '../../platform/http/api-error';
 import { CatalogueChangeGuards, PackageOpenGates } from './open-gates';
+import { RaceExtrasService, changedEntryFields } from './race-extras.service';
 import { LIVE_SALE_STATUSES, SALE_TRANSITIONS, canMove } from './transitions';
 import { Tx, assertVersion, defined, fromDate, lockPackage, orConflict, orInUse, toDate, versionConflict, view } from './support';
 
@@ -35,7 +36,7 @@ const packageInclude = {
   participationOptions: { orderBy: { type: 'asc' } },
   entryOptions: { include: { raceDistance: true, entryPool: true }, orderBy: { createdAt: 'asc' } },
   hotels: { include: { hotel: true, rooms: { include: { roomPool: true }, orderBy: { createdAt: 'asc' } } }, orderBy: [{ displayOrder: 'asc' }, { createdAt: 'asc' }] },
-  extras: { where: { deletedAt: null }, include: { pool: true }, orderBy: { createdAt: 'asc' } },
+  extras: { where: { deletedAt: null }, include: { pool: true, raceExtra: { select: { archivedAt: true } } }, orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.PackageInclude;
 
 /** Packages and what hangs off them: participation, entries, hotels, rooms and extras (plan 5.2), plus hotels themselves. */
@@ -49,6 +50,7 @@ export class PackageService {
     @Inject(CatalogueChangeGuards) private readonly changeGuards: CatalogueChangeGuards,
     @Inject(CustomFieldsService) private readonly customFields: CustomFieldsService,
     @Inject(AccessService) private readonly access: AccessService,
+    @Inject(RaceExtrasService) private readonly raceExtras: RaceExtrasService,
   ) {}
 
   // ---- Packages ----
@@ -62,7 +64,8 @@ export class PackageService {
   async get(id: string) {
     const p = await this.prisma.package.findFirst({ where: { id, deletedAt: null, edition: { race: { deletedAt: null } } }, include: packageInclude });
     if (!p) throw notFound('package_not_found', 'Package not found');
-    return view({ ...p, deposit: depositView(p) });
+    const extras = p.extras.map(({ raceExtra, ...x }) => ({ ...x, catalogueArchived: raceExtra.archivedAt !== null }));
+    return view({ ...p, extras, deposit: depositView(p) });
   }
 
   async create(actor: Actor, editionId: string, input: z.infer<typeof createPackageSchema>) {
@@ -263,10 +266,14 @@ export class PackageService {
             });
           }
         }
-        for (const x of src.extras) {
+        // Task 16.1a: the copy offers the same catalogue entries, archived ones too (it is the same trip; archiving only
+        // stops a new choice from the catalogue). Each entry is locked FOR SHARE before its fields are copied.
+        for (const x of [...src.extras].sort((a, b) => (a.raceExtraId < b.raceExtraId ? -1 : a.raceExtraId > b.raceExtraId ? 1 : 0))) {
+          const entry = await this.raceExtras.lockEntry(tx, x.raceExtraId, 'share');
+          if (!entry) throw notFound('race_extra_not_found', 'Extra not found in the catalogue');
           await tx.extra.create({
             data: {
-              packageId: pkg.id, kind: x.kind, name: x.name as Prisma.InputJsonValue, description: x.description as Prisma.InputJsonValue, pricingUnit: x.pricingUnit, availableTo: x.availableTo,
+              packageId: pkg.id, raceExtraId: entry.id, kind: entry.kind, name: entry.name as Prisma.InputJsonValue, description: entry.description as Prisma.InputJsonValue, pricingUnit: entry.pricingUnit, availableTo: entry.availableTo,
               mandatory: x.mandatory, maxPerBooking: x.maxPerBooking, poolId: x.pool ? await poolFor(x.pool) : null, schedule: x.schedule === null ? undefined : (x.schedule as Prisma.InputJsonValue),
             },
           });
@@ -430,36 +437,74 @@ export class PackageService {
 
   // ---- Extras ----
 
-  async addExtra(actor: Actor, packageId: string, input: z.infer<typeof createExtraSchema>) {
-    await this.prisma.$transaction(async (tx) => {
-      const pkg = await this.livePackage(tx, packageId);
-      if (input.poolId) await this.poolFor(tx, input.poolId, 'extra', pkg.editionId);
-      const { schedule, ...rest } = input;
-      const row = await tx.extra.create({ data: { ...rest, packageId, schedule: schedule ?? undefined } });
-      await this.audit.record(tx, { actor, action: 'catalogue.extra.created', entityType: 'Extra', entityId: row.id, after: view(row) });
-      await this.recheckOnSale(tx, pkg);
-    });
+  /**
+   * Offers an entry of the race's catalogue (task 16.1a), or, for the panel's inline form until task 16.1b, creates a
+   * new entry just for this package and offers it (never matched to an existing entry, so nothing else changes).
+   */
+  async addExtra(actor: Actor, packageId: string, input: z.infer<typeof addPackageExtraSchema>) {
+    await orConflict('extra_already_offered', 'This package already offers that extra', () =>
+      this.prisma.$transaction(async (tx) => {
+        const pkg = await this.livePackage(tx, packageId);
+        if (input.poolId) await this.poolFor(tx, input.poolId, 'extra', pkg.editionId);
+        let entryId: string;
+        if ('raceExtraId' in input) {
+          entryId = input.raceExtraId;
+        } else {
+          const created = await this.raceExtras.createIn(tx, actor, pkg.edition.raceId, { kind: input.kind, name: input.name, description: input.description, pricingUnit: input.pricingUnit, availableTo: input.availableTo }, { package: packageId });
+          entryId = created.id;
+        }
+        // FOR SHARE: a concurrent rename waits for this offer (or this waits for it), and an archive cannot slip in between.
+        const entry = await this.raceExtras.lockEntry(tx, entryId, 'share');
+        if (!entry) throw notFound('race_extra_not_found', 'Extra not found in the catalogue');
+        if (entry.raceId !== pkg.edition.raceId) throw unprocessable('race_extra_other_race', 'A package can only offer extras of its own race');
+        if (entry.archivedAt) throw conflict('race_extra_archived', 'This extra is archived. Restore it in the race before offering it.');
+        if (await tx.extra.count({ where: { packageId, raceExtraId: entry.id, deletedAt: null } })) throw conflict('extra_already_offered', 'This package already offers that extra');
+        const row = await tx.extra.create({
+          data: {
+            packageId, raceExtraId: entry.id, kind: entry.kind, name: entry.name as Prisma.InputJsonValue, description: entry.description as Prisma.InputJsonValue, pricingUnit: entry.pricingUnit, availableTo: entry.availableTo,
+            mandatory: input.mandatory, maxPerBooking: input.maxPerBooking, poolId: input.poolId, schedule: input.schedule ?? undefined,
+          },
+        });
+        await this.audit.record(tx, { actor, action: 'catalogue.extra.created', entityType: 'Extra', entityId: row.id, after: view(row), context: { raceExtra: entry.id } });
+        await this.recheckOnSale(tx, pkg);
+      }),
+    );
     return this.get(packageId);
   }
 
+  /**
+   * Changes an offer: mandatory, limit, stock and schedule. The catalogue fields (kind, name, description, pricing unit,
+   * audience) are still accepted for the panel until task 16.1b and go to the entry, only when they change something and
+   * only when no other offer (any package, live or withdrawn) uses the entry; otherwise 409 race_extra_shared.
+   */
   async updateExtra(actor: Actor, packageId: string, extraId: string, input: z.infer<typeof updateExtraSchema>) {
-    const { version, schedule, ...rest } = input;
+    const { version, schedule, kind, name, description, pricingUnit, availableTo, ...offerFields } = input;
     await this.prisma.$transaction(async (tx) => {
       const pkg = await this.livePackage(tx, packageId);
+      // The offer row is locked so its version check holds while the entry change below bumps it.
+      await tx.$queryRaw`SELECT 1 FROM extras WHERE id = ${extraId}::uuid FOR UPDATE`;
       const before = await tx.extra.findFirst({ where: { id: extraId, packageId, deletedAt: null } });
       assertVersion(before, version, 'Extra not found');
-      if (rest.poolId) await this.poolFor(tx, rest.poolId, 'extra', pkg.editionId);
-      const res = await tx.extra.updateMany({
-        where: { id: extraId, version },
-        data: { ...defined(rest), ...(schedule === undefined ? {} : { schedule: schedule === null ? Prisma.DbNull : schedule }), version: { increment: 1 } },
-      });
-      if (res.count !== 1) throw versionConflict();
-      const after = await tx.extra.findUniqueOrThrow({ where: { id: extraId } });
-      const pricingUnitChanged = after.pricingUnit !== before.pricingUnit;
-      const termsChanged = after.mandatory !== before.mandatory || after.availableTo !== before.availableTo;
-      if (pricingUnitChanged || termsChanged) {
-        await this.refuseChange(tx, { kind: 'extra_terms', extraId, packageId, pricingUnitChanged, termsChanged, onSale: LIVE_SALE_STATUSES.includes(pkg.saleStatus as SaleStatus) });
+      if (offerFields.poolId) await this.poolFor(tx, offerFields.poolId, 'extra', pkg.editionId);
+      const entry = await this.raceExtras.lockEntry(tx, before.raceExtraId, 'update');
+      if (!entry) throw notFound('race_extra_not_found', 'Extra not found in the catalogue');
+      // Catalogue fields first, judged on the offers as they were (an audience change counts for a mandatory offer).
+      const entryChanges = changedEntryFields(entry, { kind, name, description, pricingUnit, availableTo });
+      if (Object.keys(entryChanges).length > 0) {
+        if (await tx.extra.count({ where: { raceExtraId: entry.id, id: { not: extraId } } })) {
+          throw conflict('race_extra_shared', "Other packages offer this extra. Change it in the race's extras.");
+        }
+        await this.raceExtras.changeIn(tx, actor, entry, entryChanges);
       }
+      await tx.extra.update({
+        where: { id: extraId },
+        data: { ...defined(offerFields), ...(schedule === undefined ? {} : { schedule: schedule === null ? Prisma.DbNull : schedule }), version: { increment: 1 } },
+      });
+      const offered = await tx.extra.findUniqueOrThrow({ where: { id: extraId } });
+      if (offered.mandatory !== before.mandatory) {
+        await this.refuseChange(tx, { kind: 'extra_terms', extraId, packageId, pricingUnitChanged: false, termsChanged: true, onSale: LIVE_SALE_STATUSES.includes(pkg.saleStatus as SaleStatus) });
+      }
+      const after = await tx.extra.findUniqueOrThrow({ where: { id: extraId } });
       await this.audit.record(tx, { actor, action: 'catalogue.extra.updated', entityType: 'Extra', entityId: extraId, before: view(before), after: view(after) });
       await this.recheckOnSale(tx, pkg);
     });

@@ -6,6 +6,7 @@ import { TestApp, makeApp } from '../../support/auth';
 import { Client, closeCatalogue, staffClient } from '../../support/catalogue';
 import { draftWith, pricedWorld } from '../../support/pricing';
 import type { PricedWorld } from '../../support/pricing';
+import { createOfferedExtra } from '../../support/race-extras';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -30,7 +31,7 @@ describe('published_rates_immutable', () => {
     await expect(sql(`UPDATE room_rates SET "pricePerPersonMinor" = 1 WHERE "priceVersionId" = $1::uuid`, w.versionId)).rejects.toThrow(/only the rates of a draft/);
     await expect(sql(`DELETE FROM extra_rates WHERE "priceVersionId" = $1::uuid`, w.versionId)).rejects.toThrow(/only the rates of a draft/);
     // an extra with no rate yet, so only the trigger (not the unique index) can refuse the insert
-    const unpriced = await t.prisma.extra.create({ data: { packageId: w.pkg.id, kind: 'meal', name: { 'en-AU': 'Pasta' }, description: {}, pricingUnit: 'per_person' } });
+    const unpriced = await createOfferedExtra(t.prisma, w.pkg.id, { kind: 'meal', name: { 'en-AU': 'Pasta' }, description: {}, pricingUnit: 'per_person' });
     await expect(sql(`INSERT INTO extra_rates (id, "priceVersionId", currency, "extraId", "amountMinor") VALUES ($1::uuid, $2::uuid, 'AUD', $3::uuid, 1)`, id(), w.versionId, unpriced.id)).rejects.toThrow(/only the rates of a draft/);
     await t.prisma.extra.update({ where: { id: unpriced.id }, data: { deletedAt: new Date() } });
     const r = await t.prisma.roomRate.findMany({ where: { priceVersionId: w.versionId }, orderBy: { occupancy: 'asc' } });

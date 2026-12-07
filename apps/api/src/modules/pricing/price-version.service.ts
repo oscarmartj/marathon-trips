@@ -342,6 +342,17 @@ export class PriceVersionService {
     if (target.kind === 'distance') {
       return (await tx.participationRate.count({ where: { raceDistanceId: target.raceDistanceId } })) > 0 ? { code: 'distance_has_rates', message: 'This distance has prices and cannot be removed' } : null;
     }
+    if (target.kind === 'race_extra_terms') {
+      // Task 16.1a (plan review, point 1): an amendment reprices a booking with the live catalogue, and a superseded or
+      // closed version still priced bookings. So the unit, or the audience of a mandatory offer, is frozen once any offer
+      // of the entry has a rate in any version that was ever published, or any booking line.
+      if (!target.pricingUnitChanged && !(target.audienceChanged && target.anyMandatory)) return null;
+      const rated = await tx.extraRate.count({ where: { extra: { raceExtraId: target.raceExtraId }, priceVersion: { status: { not: 'draft' } } } });
+      const booked = rated > 0 ? 0 : await tx.bookingExtra.count({ where: { extra: { raceExtraId: target.raceExtraId } } });
+      return rated + booked > 0
+        ? { code: 'race_extra_priced', message: 'This extra has been priced or booked; its pricing unit and who must take it cannot change. Create a new extra in the catalogue instead.' }
+        : null;
+    }
     if (target.kind === 'extra_terms') {
       // A published rate means "this much per person" or "this much per booking": changing the unit would change what
       // every later quote charges under the same price version, without a publish or its step-up (code review, round 1).

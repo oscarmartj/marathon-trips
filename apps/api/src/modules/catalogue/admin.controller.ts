@@ -1,16 +1,18 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import {
-  addPackageHotelSchema, adminPackageQuerySchema, adminRaceQuerySchema, catalogueExportBodySchema, csvImportSchema, duplicatePackageSchema, createEditionSchema, createExtraSchema, createHotelSchema, createPackageSchema, createPoolSchema, createRaceSchema, distanceSchema,
+  addPackageExtraSchema, addPackageHotelSchema, adminPackageQuerySchema, adminRaceQuerySchema, catalogueExportBodySchema, csvImportSchema, duplicatePackageSchema, createEditionSchema, createHotelSchema, createRaceExtraSchema, createPackageSchema, createPoolSchema, createRaceSchema, distanceSchema,
   editionStatusChangeSchema, entryOptionSchema, raceStatusChangeSchema, reorderFeaturedRacesSchema, roomOptionSchema, setRaceFeaturedSchema, saleStatusChangeSchema, setClaimSchema, setInstantBookingSchema, setParticipationSchema, updateDistanceSchema,
-  updateEditionSchema, updateExtraSchema, updateRoomOptionSchema, updateHotelSchema, updatePackageSchema, updatePoolSchema, updateRaceSchema, CLAIM_KINDS,
+  updateEditionSchema, updateExtraSchema, updateRaceExtraSchema, updateRoomOptionSchema, updateHotelSchema, updatePackageSchema, updatePoolSchema, updateRaceSchema, CLAIM_KINDS,
 } from '@mt/shared';
 import type { ClaimKind } from '@mt/shared';
 import type { z } from 'zod';
 import { RequirePermission } from '../../platform/access/access.decorators';
+import { AccessService } from '../../platform/access/access.service';
+import { PrismaService } from '../../platform/database/prisma.service';
 import { actorOf } from '../../platform/access/actor';
 import type { ApiRequest } from '../../platform/http/request-context';
-import { notFound } from '../../platform/http/api-error';
+import { ApiError, notFound } from '../../platform/http/api-error';
 import { ZodPipe } from '../../platform/http/zod.pipe';
 import { CatalogueCsvService } from './csv.service';
 import { FeaturedRacesService } from './featured.service';
@@ -18,6 +20,7 @@ import { InventoryService } from './inventory.service';
 import { CATALOGUE_PERMISSIONS as P } from './manifest';
 import { CataloguePanelService } from './panel.service';
 import { PackageService } from './package.service';
+import { RaceExtrasService } from './race-extras.service';
 import { RaceService } from './race.service';
 import { contentDisposition } from '../../platform/http/content-disposition';
 
@@ -38,7 +41,38 @@ export class CatalogueAdminController {
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(CataloguePanelService) private readonly panel: CataloguePanelService,
     @Inject(CatalogueCsvService) private readonly csv: CatalogueCsvService,
+    @Inject(RaceExtrasService) private readonly raceExtras: RaceExtrasService,
+    @Inject(AccessService) private readonly access: AccessService,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
   ) {}
+
+  // ---- Task 16.1a: a race's catalogue of extras ----
+  // Reading needs catalogue.race.read; the offers (package ids and slugs) are shown only with catalogue.package.read.
+  // Changing an entry changes what packages sell, so it needs catalogue.race.manage and catalogue.package.manage.
+
+  @Get('races/:id/extras') @RequirePermission(P.raceRead)
+  async listRaceExtras(@Param('id', uuid()) id: string, @Req() req: ApiRequest) {
+    const withOffers = await this.access.assertPermission(this.prisma, req.auth, P.packageRead).then(
+      () => true,
+      (err: unknown) => {
+        if (err instanceof ApiError && err.status === 403) return false;
+        throw err;
+      },
+    );
+    return this.raceExtras.list(id, withOffers);
+  }
+
+  @Post('races/:id/extras') @RequirePermission(P.raceManage)
+  async createRaceExtra(@Param('id', uuid()) id: string, @Body(new ZodPipe(createRaceExtraSchema)) b: In<typeof createRaceExtraSchema>, @Req() req: ApiRequest) {
+    await this.access.assertPermission(this.prisma, req.auth, P.packageManage);
+    return this.raceExtras.create(actorOf(req), id, b);
+  }
+
+  @Patch('races/:id/extras/:extraId') @RequirePermission(P.raceManage)
+  async updateRaceExtra(@Param('id', uuid()) id: string, @Param('extraId', uuid()) extraId: string, @Body(new ZodPipe(updateRaceExtraSchema)) b: In<typeof updateRaceExtraSchema>, @Req() req: ApiRequest) {
+    await this.access.assertPermission(this.prisma, req.auth, P.packageManage);
+    return this.raceExtras.update(actorOf(req), id, extraId, b);
+  }
 
   // ---- Races ----
   @Post('races/export') @HttpCode(200) @RequirePermission(P.raceRead)
@@ -169,7 +203,7 @@ export class CatalogueAdminController {
   removeRoom(@Param('id', uuid()) id: string, @Param('roomId', uuid()) roomId: string, @Req() req: ApiRequest) { return this.packages.removeRoom(actorOf(req), id, roomId); }
 
   @Post('packages/:id/extras') @RequirePermission(P.packageManage)
-  addExtra(@Param('id', uuid()) id: string, @Body(new ZodPipe(createExtraSchema)) b: In<typeof createExtraSchema>, @Req() req: ApiRequest) { return this.packages.addExtra(actorOf(req), id, b); }
+  addExtra(@Param('id', uuid()) id: string, @Body(new ZodPipe(addPackageExtraSchema)) b: In<typeof addPackageExtraSchema>, @Req() req: ApiRequest) { return this.packages.addExtra(actorOf(req), id, b); }
 
   @Patch('packages/:id/extras/:extraId') @RequirePermission(P.packageManage)
   updateExtra(@Param('id', uuid()) id: string, @Param('extraId', uuid()) extraId: string, @Body(new ZodPipe(updateExtraSchema)) b: In<typeof updateExtraSchema>, @Req() req: ApiRequest) { return this.packages.updateExtra(actorOf(req), id, extraId, b); }
