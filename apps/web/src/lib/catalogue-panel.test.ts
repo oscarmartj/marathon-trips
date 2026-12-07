@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bpsToPercent, dollarsToMinor, duplicateDates, enAU, minorToDollars, nightsBetween, percentToBps, slugify, wholeNumber, withEnAU, withOptionalEnAU } from './catalogue-panel';
+import { bpsToPercent, dollarsToMinor, duplicateDates, duplicateName, enAU, minorToDollars, nightsBetween, percentToBps, slugify, wholeNumber, withEnAU, withOptionalEnAU } from './catalogue-panel';
 
 describe('localised text', () => {
   it('reads en-AU and keeps other languages when it changes', () => {
@@ -57,5 +57,14 @@ describe('duplicate package dates (task 16.4)', () => {
   it('keeps the package dates in its own edition and clears them for another, so they must be typed', () => {
     expect(duplicateDates(true, pkg)).toEqual(pkg);
     expect(duplicateDates(false, pkg)).toEqual({ checkInDate: '', checkOutDate: '', balanceDueDate: '' });
+  });
+});
+
+describe('duplicate package name (task 16.4)', () => {
+  it('adds (copy) and stays within 150 characters', () => {
+    expect(duplicateName('Race weekend')).toBe('Race weekend (copy)');
+    const long = duplicateName('N'.repeat(150));
+    expect(long).toHaveLength(150);
+    expect(long.endsWith(' (copy)')).toBe(true);
   });
 });

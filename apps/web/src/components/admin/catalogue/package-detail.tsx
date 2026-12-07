@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { PARTICIPATION_TYPES, ROOM_TYPES, SALE_STATUSES } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { PricesNotCopiedFromUrl, duplicateRedirect } from './duplicate-notice';
-import { bpsToPercent, dollarsToMinor, duplicateDates, enAU, minorToDollars, percentToBps, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
+import { bpsToPercent, dollarsToMinor, duplicateDates, duplicateName, enAU, minorToDollars, percentToBps, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
 import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool, roomPoolLabel } from './stock-pools';
 import { Status } from '../../auth/field';
@@ -312,7 +312,7 @@ export function PackageDetail({ id }: { id: string }) {
             { key: 'checkOutDate', label: t('admin.catalogue.packages.fields.checkOutDate'), type: 'date', required: true },
             { key: 'balanceDueDate', label: t('admin.catalogue.packages.fields.balanceDueDate'), type: 'date', required: true },
           ]}
-          initial={{ targetEditionId: pkg.editionId, name: t('admin.catalogue.packages.duplicateName', { name: enAU(pkg.name) || pkg.slug }), slug: '', ...duplicateDates(true, pkg) }}
+          initial={{ targetEditionId: pkg.editionId, name: duplicateName(enAU(pkg.name) || pkg.slug), slug: '', ...duplicateDates(true, pkg) }}
           submit={t('admin.catalogue.packages.duplicateButton')}
           onSubmit={async (v) => {
             const name = String(v.name).trim();

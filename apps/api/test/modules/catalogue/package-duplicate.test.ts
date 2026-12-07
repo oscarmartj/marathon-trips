@@ -339,3 +339,36 @@ describe('lock order with a change to a catalogue extra', () => {
     }
   });
 });
+
+describe('lock order with the package\'s own extras (review round 2)', () => {
+  const copiesAreWhole = async (editionId: string, sourceId: string) => {
+    const copies = await t.prisma.package.findMany({ where: { editionId, id: { not: sourceId } }, include: { hotels: { include: { rooms: true } }, extras: true, priceVersions: true } });
+    for (const c of copies) expect([c.hotels.length, c.hotels[0]!.rooms.length, c.priceVersions.length]).toEqual([1, 1, 1]);
+    return copies;
+  };
+
+  it('a copy and a change to one of the package\'s extras (offer settings or catalogue fields) never fail with anything but 409', async () => {
+    const w = await buildWorld(admin);
+    for (let i = 0; i < 6; i++) {
+      const extra = (await pkgOf(w.pkg.id)).extras[0] as { id: string; version: number };
+      const body = i % 2 === 0 ? { mandatory: false, maxPerBooking: i + 1, version: extra.version } : { name: text(`Tour ${i}`), version: extra.version };
+      const results = await Promise.all([dup(w.pkg.id), admin.patch(`${base}/packages/${w.pkg.id}/extras/${extra.id}`, body), dup(w.pkg.id), admin.patch(`${base}/packages/${w.pkg.id}/extras/${extra.id}`, body)]);
+      for (const r of results) expect([200, 201, 409]).toContain(r.status);
+    }
+    await copiesAreWhole(w.edition.id, w.pkg.id);
+  });
+
+  it('a copy and offering another catalogue extra at the same time: 201 or 409, no partial copy', async () => {
+    const w = await buildWorld(admin);
+    for (let i = 0; i < 4; i++) {
+      const entry = (await must(admin.post(`${base}/races/${w.race.id}/extras`, { kind: 'other', name: text(`Extra ${i}`), pricingUnit: 'per_person' }), 'entry', 201)).body;
+      const results = await Promise.all([dup(w.pkg.id), admin.post(`${base}/packages/${w.pkg.id}/extras`, { raceExtraId: entry.id }), dup(w.pkg.id)]);
+      expect([200, 201, 409]).toContain(results[1]!.status);
+      for (const r of [results[0]!, results[2]!]) expect([201, 409]).toContain(r.status);
+    }
+    const copies = await copiesAreWhole(w.edition.id, w.pkg.id);
+    // Each copy offers what the source offered at the moment it was made: never a half list.
+    for (const c of copies) expect(c.extras.length).toBeGreaterThanOrEqual(1);
+  });
+});
+

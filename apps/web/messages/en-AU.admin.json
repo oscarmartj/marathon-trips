@@ -968,7 +968,6 @@
         "duplicateHelp": "Makes a draft copy with its details, what is included and not included, entries, hotels and rooms, extras, deposit and who can book. The latest prices are copied as a new draft if you may manage prices; nothing is published, and no bookings or sale status are copied. Copied into this edition, the copy shares this package's stock. Copied into another edition of this race, its stock is created again, empty and not confirmed by the supplier, and you enter the new dates.",
         "duplicateTarget": "Copy into edition",
         "duplicateThisEdition": "{year} (this edition)",
-        "duplicateName": "{name} (copy)",
         "duplicateSlugHint": "Leave blank to use the name of this package with \"-copy\" added.",
         "duplicateButton": "Duplicate package",
         "duplicated": "Package copied.",

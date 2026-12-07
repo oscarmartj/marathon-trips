@@ -10,6 +10,7 @@ import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor, AuditContext } from '../../platform/audit/audit.service';
 import { CustomFieldsService } from '../../platform/common/custom-fields/custom-fields.service';
 import { PrismaService } from '../../platform/database/prisma.service';
+import { runTransaction } from '../../platform/database/transaction';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict, forbidden, notFound, unprocessable } from '../../platform/http/api-error';
 import { CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates } from './open-gates';
@@ -218,7 +219,8 @@ export class PackageService {
     const { reason } = input;
     const copyPrices = opts.copyPrices ?? true;
     const created = await orConflict('package_slug_taken', 'The target edition already has a package with that slug', () =>
-      this.prisma.$transaction(async (tx) => {
+      // A deadlock or serialisation failure runs the copy again; when attempts run out the answer is 409 busy_try_again.
+      runTransaction(this.prisma, async (tx) => {
         // Lock order is the one race-extras changes use: the catalogue entries the package offers (in id order), then the
         // package. The reverse order could deadlock with a change to an entry (review of 16.4, round 1).
         const offered = [...new Set((await tx.extra.findMany({ where: { packageId: sourceId, deletedAt: null }, select: { raceExtraId: true } })).map((x) => x.raceExtraId))].sort();
@@ -487,7 +489,9 @@ export class PackageService {
    */
   async addExtra(actor: Actor, packageId: string, input: z.infer<typeof addPackageExtraSchema>) {
     await orConflict('extra_already_offered', 'This package already offers that extra', () =>
-      this.prisma.$transaction(async (tx) => {
+      runTransaction(this.prisma, async (tx) => {
+        // An entry that already exists is locked before the package, the order every path uses (entry, then package).
+        if ('raceExtraId' in input) await this.raceExtras.lockEntry(tx, input.raceExtraId, 'share');
         const pkg = await this.livePackage(tx, packageId);
         if (input.poolId) await this.poolFor(tx, input.poolId, 'extra', pkg.editionId);
         let entryId: string;
@@ -523,15 +527,24 @@ export class PackageService {
    */
   async updateExtra(actor: Actor, packageId: string, extraId: string, input: z.infer<typeof updateExtraSchema>) {
     const { version, schedule, kind, name, description, pricingUnit, availableTo, ...offerFields } = input;
-    await this.prisma.$transaction(async (tx) => {
+    await runTransaction(this.prisma, async (tx) => {
+      // One lock order everywhere: the catalogue entry, then the package, then the offer row. The entry is read without a
+      // lock to learn which one it is and whether this change touches it (FOR UPDATE only then, FOR SHARE otherwise).
+      const known = await tx.extra.findFirst({ where: { id: extraId, packageId, deletedAt: null }, select: { raceExtraId: true } });
+      if (!known) throw notFound('not_found', 'Extra not found');
+      const peek = await tx.raceExtra.findUnique({ where: { id: known.raceExtraId } });
+      const wantsUpdate = !!peek && Object.keys(changedEntryFields(peek, { kind, name, description, pricingUnit, availableTo })).length > 0;
+      const entry = await this.raceExtras.lockEntry(tx, known.raceExtraId, wantsUpdate ? 'update' : 'share');
+      if (!entry) throw notFound('race_extra_not_found', 'Extra not found in the catalogue');
+      // Someone changed the entry between the look and the lock, and we hold only a share lock: ask for a retry rather than upgrade it.
+      if (!wantsUpdate && Object.keys(changedEntryFields(entry, { kind, name, description, pricingUnit, availableTo })).length > 0) throw versionConflict();
       const pkg = await this.livePackage(tx, packageId);
       // The offer row is locked so its version check holds while the entry change below bumps it.
       await tx.$queryRaw`SELECT 1 FROM extras WHERE id = ${extraId}::uuid FOR UPDATE`;
       const before = await tx.extra.findFirst({ where: { id: extraId, packageId, deletedAt: null } });
       assertVersion(before, version, 'Extra not found');
+      if (before.raceExtraId !== entry.id) throw versionConflict();
       if (offerFields.poolId) await this.poolFor(tx, offerFields.poolId, 'extra', pkg.editionId);
-      const entry = await this.raceExtras.lockEntry(tx, before.raceExtraId, 'update');
-      if (!entry) throw notFound('race_extra_not_found', 'Extra not found in the catalogue');
       // Catalogue fields first, judged on the offers as they were (an audience change counts for a mandatory offer).
       const entryChanges = changedEntryFields(entry, { kind, name, description, pricingUnit, availableTo });
       if (Object.keys(entryChanges).length > 0) {
