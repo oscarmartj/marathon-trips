@@ -1,7 +1,7 @@
 import { Inject, Module, OnModuleInit } from '@nestjs/common';
 import { PermissionRegistry } from '../../platform/access/permissions';
 import { EntityRegistry } from '../../platform/entities/entity-registry';
-import { CatalogueModule, CatalogueChangeGuards, PackageOpenGates } from '../catalogue';
+import { CatalogueModule, CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates } from '../catalogue';
 import { CancellationPoliciesController, PricingAdjustmentsController, PricingAdminController, PricingPublicController } from './controllers';
 import { pricingManifest } from './manifest';
 import { PriceVersionService } from './price-version.service';
@@ -24,6 +24,7 @@ export class PricingModule implements OnModuleInit {
     @Inject(PermissionRegistry) private readonly permissions: PermissionRegistry,
     @Inject(PackageOpenGates) private readonly gates: PackageOpenGates,
     @Inject(CatalogueChangeGuards) private readonly changes: CatalogueChangeGuards,
+    @Inject(PackageCopyHooks) private readonly copies: PackageCopyHooks,
     @Inject(PriceVersionService) private readonly versions: PriceVersionService,
     @Inject(EntityRegistry) private readonly entities: EntityRegistry,
   ) {}
@@ -33,6 +34,7 @@ export class PricingModule implements OnModuleInit {
     this.permissions.register(pricingManifest.permissions);
     this.gates.register('pricing.current_price_version', (tx, pkg) => this.versions.openGate(tx, pkg.id));
     this.changes.register('pricing.rates', (tx, target) => this.versions.changeGate(tx, target));
+    this.copies.register('pricing.price_version', (tx, copy) => this.versions.copyForDuplicate(tx, copy));
     // A redemption links a promo code to the customer's booking (task 5.5): the code and dates are theirs to see; no
     // personal data, so erasure keeps it.
     this.entities.register({

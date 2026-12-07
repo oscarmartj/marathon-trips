@@ -10,7 +10,7 @@
 | 16.1b | Catálogo de extras en el panel: sección en la carrera y selección en el paquete. | #137 | Medio | En revisión |
 | 16.2 | Stock fácil y seguro: tipo que no se reinicia, cambiar tipo o borrar un stock sin uso, stock de habitación por defecto el del hotel y creación guiada del stock al añadir hotel o distancia. | #134 | Medio | En revisión |
 | 16.3 | Montaje del paquete por pasos: lista de lo que falta (API), precios junto a lo que se paga dentro del borrador, nombres claros de tipos de viajero y textos de estado correctos. | | Alto | Pendiente |
-| 16.4 | Duplicar un paquete en la misma edición. | | Medio | Pendiente |
+| 16.4 | Duplicar un paquete en la misma edición. | #136 | Medio | En revisión |
 | 16.5 | Hoteles de la ciudad de la carrera en el selector y nombre del hotel en las habitaciones de la web pública. | | Bajo | En revisión (PR 16.5) |
 
 **Modelo:** 16.1a arquitectura y 16.3 alto: Opus con esfuerzo alto, plan revisado antes del código y revisor antes de fusionar. 16.1b, 16.2 y 16.4 medio y 16.5 bajo: Sonnet con esfuerzo medio. 16.1a, 16.2 y 16.5 pueden ir en paralelo; 16.1b y 16.4 dependen de 16.1a; 16.3 depende de 16.1b y 16.2.

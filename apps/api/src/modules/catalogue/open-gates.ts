@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { AuditActor } from '../../platform/audit/audit.service';
 import { AppError } from '../../platform/errors/safe-error';
 import type { Tx } from './support';
 
@@ -73,5 +74,41 @@ export class CatalogueChangeGuards {
       if (r) return r;
     }
     return null;
+  }
+}
+
+/** What a hook of another module needs to copy its own data when a package is duplicated (task 16.4). */
+export interface PackageCopy {
+  actor: AuditActor & { id: string };
+  sourcePackageId: string;
+  newPackageId: string;
+  currency: string;
+  /** Source room option id to the copy's room option id. */
+  roomIds: ReadonlyMap<string, string>;
+  /** Source extra id to the copy's extra id. */
+  extraIds: ReadonlyMap<string, string>;
+  reason?: string;
+  /** False when the caller may not manage prices: the copy then has no price draft. */
+  withPrices: boolean;
+}
+export type PackageCopyHook = (tx: Tx, copy: PackageCopy) => Promise<Record<string, string | null> | void>;
+
+/**
+ * Other modules copy what they keep per package (pricing: the price version, as a new draft) in the same transaction as
+ * the duplicate, so a failure undoes the whole copy. Each hook may return ids that the audit entry of the copy records.
+ */
+@Injectable()
+export class PackageCopyHooks {
+  private readonly hooks = new Map<string, PackageCopyHook>();
+
+  register(name: string, hook: PackageCopyHook): void {
+    if (this.hooks.has(name)) throw new AppError('package_copy_hook_duplicate', `Package copy hook ${name} is already registered`);
+    this.hooks.set(name, hook);
+  }
+
+  async run(tx: Tx, copy: PackageCopy): Promise<Record<string, string | null>> {
+    const out: Record<string, string | null> = {};
+    for (const hook of this.hooks.values()) Object.assign(out, (await hook(tx, copy)) ?? {});
+    return out;
   }
 }

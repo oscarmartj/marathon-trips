@@ -184,13 +184,17 @@ export const entryOptionSchema = z.strictObject({ raceDistanceId: uuidSchema, en
  * Copy a package to another edition of the same race (task 1.2). The dates are required because they differ every
  * year; stock pools are created afresh in the target edition (empty and unconfirmed). The copy is always a draft.
  */
+/**
+ * Copies a package as a draft. Task 16.4: the target edition defaults to the package's own, the slug and name to
+ * "<slug>-copy" and "<name> (copy)", and the dates to the package's own (only when the target is its own edition).
+ */
 export const duplicatePackageSchema = z.strictObject({
-  targetEditionId: uuidSchema,
-  slug: slugSchema,
+  targetEditionId: uuidSchema.optional(),
+  slug: slugSchema.optional(),
   name: localisedTextSchema(150).optional(),
-  checkInDate: isoDateSchema,
-  checkOutDate: isoDateSchema,
-  balanceDueDate: isoDateSchema,
+  checkInDate: isoDateSchema.optional(),
+  checkOutDate: isoDateSchema.optional(),
+  balanceDueDate: isoDateSchema.optional(),
   reason,
 });
 export const addPackageHotelSchema = z.strictObject({ hotelId: uuidSchema, displayOrder: z.number().int().min(0).max(100).default(0) });
