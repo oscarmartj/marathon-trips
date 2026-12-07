@@ -405,6 +405,7 @@
     "roomsHeading": "Habitaciones y viajeros",
     "roomHeading": "Habitación {number}",
     "roomChoice": "Tipo de habitación",
+    "roomWithHotel": "{hotel}: {room}",
     "occupancy": "Personas en esta habitación",
     "travellerHeading": "Viajero {number}",
     "participation": "Participa como",

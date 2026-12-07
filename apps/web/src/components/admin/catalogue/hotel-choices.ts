@@ -1,0 +1,24 @@
+export interface HotelRow {
+  id: string;
+  name: string;
+  city: string;
+  countryCode?: string;
+}
+
+const same = (a: string | undefined, b: string): boolean => (a ?? '').trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Whether a hotel is in the race's country and city. */
+export const isInRaceCity = (hotel: HotelRow, race: { countryCode: string; city: string }): boolean =>
+  same(hotel.countryCode, race.countryCode) && same(hotel.city, race.city);
+
+/**
+ * The hotels that can still be added to a package. The race's country and city come first; with `showAll` off the
+ * other hotels are left out, unless no hotel is in that city (then all are shown so the list is never empty).
+ */
+export function hotelChoices(hotels: HotelRow[], linkedIds: string[], race: { countryCode: string; city: string } | undefined, showAll: boolean): { options: HotelRow[]; local: number; narrowed: boolean } {
+  const free = hotels.filter((h) => !linkedIds.includes(h.id));
+  if (!race) return { options: free, local: 0, narrowed: false };
+  const local = free.filter((h) => isInRaceCity(h, race));
+  if (showAll || local.length === 0) return { options: [...local, ...free.filter((h) => !isInRaceCity(h, race))], local: local.length, narrowed: false };
+  return { options: local, local: local.length, narrowed: true };
+}
