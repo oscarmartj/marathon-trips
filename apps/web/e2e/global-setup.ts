@@ -78,4 +78,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_51 = create();
   // The hotel picker by race city and hotel names on rooms (hotel-picker.spec.ts, task 16.5): an owner.
   process.env.E2E_STAFF_65 = create();
+  // Duplicate a package in the same edition (package-duplicate.spec.ts, task 16.4): an owner.
+  process.env.E2E_STAFF_75 = create();
 }
