@@ -1,19 +1,17 @@
+import '@/components/race/race.css';
 import { RaceBeacon } from '@/components/race-beacon';
-import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { AlertForm } from '@/components/alerts/alert-form';
-import { DateNotice } from '@/components/catalogue/date-notice';
 import { ContentImage } from '@/components/content-image';
-import { PageHeader } from '@/components/page-header';
 import { Prose } from '@/components/prose';
-import { PlaceholderImage } from '@/components/placeholder-image';
-import { ImageCredit } from '@/components/media/image-credit';
 import { RaceGallery } from '@/components/media/race-gallery';
-import { ResponsiveImage } from '@/components/media/responsive-image';
+import { RaceDays, RaceExtras, RaceFacts, RaceFinalBand, RaceHero, RaceIntro, RacePackages } from '@/components/race/race-sections';
+import { Band, SectionHeading } from '@/components/ui';
 import { shareImageOf } from '@/lib/race-media';
-import { countryName, editionDateText, formatDate, formatDistance, hasOpenPackage, monthName } from '@/lib/catalogue-format';
+import { countryName, editionDateText, formatDistance, hasOpenPackage, monthName, nextEdition } from '@/lib/catalogue-format';
 import { getRace, listRaceSlugs, localisedText } from '@/lib/catalogue';
+import { accentStyle, extrasOf, readPackages } from '@/lib/race-page';
 import { getGuide } from '@/lib/content';
 import { JsonLdScript } from '@/components/json-ld';
 import { breadcrumbJsonLd, pageMetadata, raceDescription, raceEventsJsonLd } from '@/lib/seo';
@@ -50,8 +48,71 @@ export default async function RacePage({ params }: Props) {
   const summary = localisedText(race.summary);
   // The alert is for people who cannot book yet: it goes away once a package is open.
   const anyOpen = hasOpenPackage(race);
-  return (
+  const current = nextEdition(race);
+  // The current edition first, then the others in the API's order.
+  const editions = current ? [current, ...race.editions.filter((e) => e !== current)] : race.editions;
+  // Task 17.6: a package's deposit and the extras it offers are not in the race payload, so each package is read on its own
+  // (cached like the race). A read that fails only leaves that package without a deposit line and its extras unlisted.
+  const reads = await readPackages(race.slug, editions);
+  const details = new Map(reads.map((r) => [r.id, r.detail]));
+  const extras = extrasOf(reads.filter((r) => r.year === current?.year).map((r) => r.detail));
+  const facts = race.challengeFacts.flatMap((f) => {
+    const value = localisedText(f.value);
+    const label = localisedText(f.label);
+    return value && label ? [{ value, label }] : [];
+  });
+  const know = race.knowBeforeYouGo.map((k) => localisedText(k)).filter(Boolean);
+  const place = t('races.location', { city: race.city, country: countryName(race.countryCode) });
+  const kicker = current ? t('races.detail.heroKicker', { place, dates: editionDateText(current) }) : place;
+  const hasDays = (current?.itinerary.length ?? 0) > 0;
+  const guideText = (
     <>
+      {race.typicalMonth ? <p>{t('races.detail.typicalMonth', { month: monthName(race.typicalMonth) })}</p> : null}
+      {race.claims.length > 0 ? (
+        <ul className="chips" aria-label={t('races.claimsLabel')}>
+          {race.claims.map((c) => (
+            <li key={c}>{t(`races.claims.${c}`)}</li>
+          ))}
+        </ul>
+      ) : null}
+      {race.distances.length > 0 ? (
+        <>
+          <h3>{t('races.detail.distancesHeading')}</h3>
+          <ul>
+            {race.distances.map((d) => (
+              <li key={d.id}>{formatDistance(d.kind, d.distanceMetres, d.name)}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {/* The guide sections come from the content manager; a section staff have not written shows the general wording. */}
+      {guide?.course ? (
+        <>
+          <h3>{t('races.detail.courseHeading')}</h3>
+          <Prose text={guide.course} />
+        </>
+      ) : null}
+      {guide?.climate ? (
+        <>
+          <h3>{t('races.detail.climateHeading')}</h3>
+          <Prose text={guide.climate} />
+        </>
+      ) : null}
+      <h3>{t('races.detail.entryHeading')}</h3>
+      {guide?.entry ? <Prose text={guide.entry} /> : <p>{t('races.detail.entryBody')}</p>}
+      <h3>{t('races.detail.travelHeading')}</h3>
+      {guide?.travelTips ? <Prose text={guide.travelTips} /> : <p>{t('races.detail.travelBody')}</p>}
+      {race.websiteUrl ? (
+        <p>
+          <a href={race.websiteUrl} rel="noopener noreferrer">
+            {t('races.detail.website')}
+          </a>
+        </p>
+      ) : null}
+    </>
+  );
+  return (
+    <div style={accentStyle(race.accent)}>
       <RaceBeacon raceSlug={race.slug} kind="view" />
       <JsonLdScript
         data={[
@@ -63,118 +124,33 @@ export default async function RacePage({ params }: Props) {
           ...raceEventsJsonLd(race),
         ]}
       />
-      <PageHeader title={t('races.detail.title', { name })} intro={t('races.location', { city: race.city, country: countryName(race.countryCode) })} />
-      <div className="container grid grid--2">
-        {/* Task 15.2c: the race's main image (header crop, the page's largest element: loaded first); else as before. */}
-        {race.mainImage && race.mainImage.sources.hero.length > 0 ? (
-          <figure className="race-hero stack">
-            <div className="media-frame media-frame--hero">
-              <ResponsiveImage sources={race.mainImage.sources.hero} sizes="(min-width: 48rem) 50vw, 100vw" alt={race.mainImage.alt} eager />
-            </div>
-            {race.mainImage.credit || race.mainImage.licenceUrl ? (
-              <figcaption>
-                <ImageCredit image={race.mainImage} />
-              </figcaption>
-            ) : null}
-          </figure>
-        ) : guide?.heroMedia ? (
-          <ContentImage media={guide.heroMedia} />
-        ) : (
-          <PlaceholderImage alt={t('races.detail.imageAlt')} />
-        )}
-        <section className="stack" aria-labelledby="guide-heading">
-          <h2 id="guide-heading">{t('races.detail.guideHeading')}</h2>
-          {summary ? <p>{summary}</p> : null}
-          {race.typicalMonth ? <p>{t('races.detail.typicalMonth', { month: monthName(race.typicalMonth) })}</p> : null}
-          {race.claims.length > 0 ? (
-            <ul className="chips" aria-label={t('races.claimsLabel')}>
-              {race.claims.map((c) => (
-                <li key={c}>{t(`races.claims.${c}`)}</li>
-              ))}
-            </ul>
-          ) : null}
-          {race.distances.length > 0 ? (
-            <>
-              <h3>{t('races.detail.distancesHeading')}</h3>
-              <ul>
-                {race.distances.map((d) => (
-                  <li key={d.id}>{formatDistance(d.kind, d.distanceMetres, d.name)}</li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-          {/* The guide sections come from the content manager; a section staff have not written shows the general wording. */}
-          {guide?.course ? (
-            <>
-              <h3>{t('races.detail.courseHeading')}</h3>
-              <Prose text={guide.course} />
-            </>
-          ) : null}
-          {guide?.climate ? (
-            <>
-              <h3>{t('races.detail.climateHeading')}</h3>
-              <Prose text={guide.climate} />
-            </>
-          ) : null}
-          <h3>{t('races.detail.entryHeading')}</h3>
-          {guide?.entry ? <Prose text={guide.entry} /> : <p>{t('races.detail.entryBody')}</p>}
-          <h3>{t('races.detail.travelHeading')}</h3>
-          {guide?.travelTips ? <Prose text={guide.travelTips} /> : <p>{t('races.detail.travelBody')}</p>}
-          {race.websiteUrl ? (
-            <p>
-              <a href={race.websiteUrl} rel="noopener noreferrer">
-                {t('races.detail.website')}
-              </a>
-            </p>
-          ) : null}
-        </section>
-      </div>
+      <RaceHero
+        name={t('races.detail.title', { name })}
+        kicker={kicker}
+        summary={summary}
+        slug={race.slug}
+        // Task 15.2c: the race's main image (hero crop, the page's largest element: loaded first); else the guide's image; else brand artwork.
+        image={race.mainImage}
+        fallback={guide?.heroMedia ? <ContentImage media={guide.heroMedia} /> : undefined}
+        primary={anyOpen ? { href: '#packages', label: t('races.detail.buildTrip') } : { href: '#alert-heading', label: t('races.detail.getAlert') }}
+        secondary={hasDays ? { href: '#days', label: t('races.detail.seeDays') } : undefined}
+      />
+      <RaceFacts facts={facts} />
+      <RaceIntro know={know}>{guideText}</RaceIntro>
+      <RaceDays edition={current} />
       <RaceGallery items={race.gallery ?? []} />
+      <RacePackages raceSlug={race.slug} editions={editions} details={details} />
+      <RaceExtras extras={extras} />
       {anyOpen ? null : (
-        <section className="container stack section" aria-labelledby="alert-heading">
-          <h2 id="alert-heading">{t('alerts.heading')}</h2>
-          <p>{t('alerts.intro')}</p>
-          <AlertForm raceSlug={race.slug} />
-        </section>
+        <Band tone="tint" labelledBy="alert-heading" className="race-alert">
+          <div className="stack">
+            <SectionHeading id="alert-heading" title={t('alerts.heading')} />
+            <p>{t('alerts.intro')}</p>
+            <AlertForm raceSlug={race.slug} />
+          </div>
+        </Band>
       )}
-      <div className="container stack section" aria-labelledby="editions-heading">
-        <h2 id="editions-heading">{t('races.detail.editionsHeading')}</h2>
-        {race.editions.map((e) => (
-          <section key={e.year} className="card stack" aria-labelledby={`edition-${e.year}`}>
-            <h3 id={`edition-${e.year}`}>{t('races.detail.editionHeading', { year: e.year })}</h3>
-            <p>{editionDateText(e)}</p>
-            <DateNotice confirmed={e.dateConfirmed} />
-            {e.status === 'cancelled' || e.status === 'completed' ? <p>{t('races.detail.editionStatus', { status: t(`races.detail.editionStatuses.${e.status}`) })}</p> : null}
-            {localisedText(e.notes) ? <p>{localisedText(e.notes)}</p> : null}
-            {e.packages.length === 0 ? (
-              <p>{t('races.detail.noPackages')}</p>
-            ) : (
-              <ul className="stack package-list">
-                {e.packages.map((p) => (
-                  <li key={p.id} className="stack">
-                    <h4>{localisedText(p.name)}</h4>
-                    <p>{t('races.detail.packageDates', { checkIn: formatDate(p.checkInDate), checkOut: formatDate(p.checkOutDate) })}</p>
-                    <ul className="chips" aria-label={t('races.detail.saleStatusLabel')}>
-                      <li>{t(`races.detail.saleStatuses.${p.saleStatus}`)}</li>
-                      {/* Only when the API says so: the race claim is on and every entry stock is confirmed by the supplier. */}
-                      {p.guaranteedEntry ? <li>{t('races.guaranteedEntry')}</li> : null}
-                    </ul>
-                    {p.saleStatus === 'open' ? (
-                      <Link className="btn" href={lp(`/races/${race.slug}/build?edition=${e.year}&package=${encodeURIComponent(p.slug)}`)}>
-                        {t('races.detail.buildCta')}
-                      </Link>
-                    ) : p.saleStatus === 'waitlist' || p.saleStatus === 'sold_out' ? (
-                      <Link className="btn" href={lp(`/races/${race.slug}/build?edition=${e.year}&package=${encodeURIComponent(p.slug)}`)}>
-                        {t('races.detail.joinWaitlistCta')}
-                      </Link>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        ))}
-      </div>
-    </>
+      <RaceFinalBand name={name} open={anyOpen} />
+    </div>
   );
 }

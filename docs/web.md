@@ -44,7 +44,7 @@ Los componentes de la web rediseñada viven en `apps/web/src/components/ui/` (se
 
 **Cabecera y pie** (`site-header.tsx`, `site-footer.tsx`): logo, menú del gestor de contenidos (enlaces propios si no hay), botón oscuro "Find a race" y selector de idioma. Por debajo de 48 rem el menú se apila como lista de enlaces, sin JavaScript ni botón. El pie muestra marca y lema, los grupos Company y Legal y la línea de derechos.
 
-**Reglas comunes:** el anillo de foco global (`:focus-visible`) se ve en todos; nada se queda por debajo de 44 px de alto; `prefers-reduced-motion` desactiva la única transición (de color); los componentes antiguos (`.btn`, `.card`, `RaceCard`) siguen hasta que 17.5 y 17.6 dejen de usarlos (ver "Resto de la web pública").
+**Reglas comunes:** el anillo de foco global (`:focus-visible`) se ve en todos; nada se queda por debajo de 44 px de alto; `prefers-reduced-motion` desactiva la única transición (de color); `.btn` y `.card` siguen para el panel y los formularios del cliente (`RaceCard` y las clases del diseño antiguo se borraron en 17.6).
 
 ### Portada (17.5)
 
@@ -55,14 +55,23 @@ Los componentes de la web rediseñada viven en `apps/web/src/components/ui/` (se
 - **Revalidación:** `revalidate = 60`; el panel llama a la ruta de purga existente (`/admin/races/featured/refresh`) tras cada cambio de colecciones, y esa ruta caduca también la etiqueta `race-collections`.
 
 
+### Página de carrera (17.6)
+
+`app/[locale]/races/[slug]/page.tsx` monta, de arriba abajo (`components/race/race-sections.tsx`, estilos en `race.css`): cabecera con la imagen principal a todo el ancho (o la de la guía, o `ArtPlaceholder` con una franja del color de acento) y el único `h1`; franja de cifras (`challengeFacts`); "The challenge" (texto de la guía, distancias, meses) junto a "Know before you go"; "Day by day" (itinerario de la edición vigente, días de carrera oscuros y rotulados "Race day"); galería y vídeo (`RaceGallery`, sin cambios); paquetes de cada edición como tarjetas; extras del catálogo de la carrera; formulario de aviso (`id="alert-heading"`, solo mientras no haya paquete abierto, lo enlaza la portada) y banda final. Cada sección se omite sin datos.
+
+- **Acento:** `raceAccentHex(race.accent)` se pone como `--tone` en el contenedor de la página (`lib/race-page.ts`, `accentStyle`); sin acento, el lima de la marca. Los componentes ya leen `--tone` (botón lima, antetítulos sobre noche, cifras, etiqueta de día de carrera). `race-accents.test.ts` comprueba AA del acento sobre noche y del texto oscuro sobre el acento.
+- **Precios:** la tarjeta muestra `fromPrice` ("From $X per person") con lo que representa (ocupación, hotel, grupo mínimo, "runners who already have a race entry" si no es `runner_with_entry`) y `supporterFromPrice` aparte, solo si la API los manda; el depósito sale de la lectura del propio paquete (`getPackage`, con caché de 60 s). Los importes solo pasan por `formatMoney` desde la cadena de la API: ninguna suma, multiplicación ni división, y un test lo vigila (`race-page.test.tsx`).
+- **Extras:** excursiones y experiencias que ofrecen los paquetes de la edición vigente (dedupe por nombre y descripción; sin obligatorios, traslados ni comidas); sin precio porque la API pública no lo da.
+- **Datos:** si falla la lectura de un paquete, su tarjeta no lleva depósito y no aporta extras; el resto de la página sigue.
+
 ## Resto de la web pública (tarea 17.7)
 
-Todas las páginas públicas salvo el cuerpo de la portada (17.5) y de la página de carrera (17.6) usan el sistema de arriba.
+Todas las páginas públicas usan el sistema de arriba (el cuerpo de la portada es de 17.5 y el de la página de carrera de 17.6).
 
 - **`PageHeader`** es el bloque de noche que abre cada página (un `h1` en Archivo Black, introducción en tono apagado, `eyebrow` opcional). Lo usan contenido, listado, acceso, área del cliente, checkout, pagos y estados de error, así que todas cambian a la vez. El espacio bajo él lo da `.page-hero + .container`.
 - **Listado de carreras** (`/races`): filtros en una banda tinte (formulario GET, sin JavaScript) y resultados como `RaceTile` dentro de `CardGrid` (`RaceTileCard`, en `components/catalogue/`). Las insignias de afirmación y el aviso de fecha sin confirmar entran por el nuevo hueco `extra` de `RaceTile`: solo lo que la API informa. El listado no muestra precio. `CollectionChips` filtra por colección (`?collection=<slug>`, API de 17.3); con una activa, su nombre y descripción encabezan la página.
 - **Constructor** (`/races/[slug]/build`): cuerpo en banda tinte; la lógica y el cálculo siguen en la API. Solo cambian clases y CSS.
 - **Contenido** (About, Contacto, legales, páginas del gestor, FAQ): `PageHeader` y cuerpo en columna legible; FAQ con `SectionHeading` y tarjetas `card--text`.
 - **404** (`not-found.tsx`, `global-not-found.tsx`): botones "Home" y "Find a race". **Mensajes** (`.notice`) y formularios toman el radio y el peso de la marca.
-- **Clases antiguas con nueva apariencia** (siguen existiendo y las usan portada, carrera y panel): `.btn` (píldora oscura; `.btn--accent` lima), `.card`, `.notice`, `.panel`, `.chips`, campos y `fieldset`. Para el cierre de fase: borrar `RaceCard`, `.race-card`, `.hero*`, `.grid--2/3` y `.finder` cuando 17.5 y 17.6 estén fusionadas, y pasar los `.btn` de la web pública a `Button`.
+- **Clases antiguas con nueva apariencia** (siguen existiendo y las usan portada, carrera y panel): `.btn` (píldora oscura; `.btn--accent` lima), `.card`, `.notice`, `.panel`, `.chips`, campos y `fieldset`. `RaceCard`, `.race-card`, `.hero*`, `.grid--2/3` y `.finder` se borraron en 17.6.
 - **Correos y PDF**: correos de solo texto y PDF con solo el nombre de la marca; no llevan colores ni tipografías, y no cambian. El panel de administración no se rediseña: comparte `.btn`, `.card` y los campos y se revisa con axe en los e2e.
