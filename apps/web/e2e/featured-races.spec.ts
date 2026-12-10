@@ -35,8 +35,11 @@ async function publishedRace(page: Page, name: string): Promise<string> {
   return race.id as string;
 }
 
-/** The names in the home page's race section, in page order. */
-const homeNames = (page: Page) => page.locator('section[aria-labelledby="featured-heading"] .race-card h3').allTextContents();
+/** The names in the home page's race section, in page order (task 17.5: large race tiles). */
+const homeNames = (page: Page) => page.locator('section[aria-labelledby="featured-heading"] .race-tile h3').allTextContents();
+/** The race section's heading, and the line above it that says whether the owner picked the races (task 17.5). */
+const racesHeading = (page: Page) => page.getByRole('heading', { name: 'Where will you run next?' });
+const racesEyebrow = (page: Page, text: string) => page.locator('section[aria-labelledby="featured-heading"]').getByText(text, { exact: true });
 
 test('owner_features_two_races_reorders_them_sees_them_on_the_home_page_and_removes_them', async ({ page }) => {
   test.setTimeout(180_000);
@@ -63,7 +66,8 @@ test('owner_features_two_races_reorders_them_sees_them_on_the_home_page_and_remo
 
   // The home page shows them in that order.
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Featured races' })).toBeVisible();
+  await expect(racesHeading(page)).toBeVisible();
+  await expect(racesEyebrow(page, 'Featured races')).toBeVisible();
   expect(await homeNames(page)).toEqual([nameA, nameB]);
 
   // Reorder with the keyboard-reachable buttons; the screen reader hears the new position and focus stays on the control.
@@ -107,5 +111,6 @@ test('owner_features_two_races_reorders_them_sees_them_on_the_home_page_and_remo
 
   // Nothing of ours is featured now, so the home page is the automatic list again, never empty.
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Upcoming races' })).toBeVisible();
+  await expect(racesHeading(page)).toBeVisible();
+  await expect(racesEyebrow(page, 'Pick your challenge')).toBeVisible();
 });

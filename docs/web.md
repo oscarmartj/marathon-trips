@@ -45,3 +45,11 @@ Los componentes de la web rediseñada viven en `apps/web/src/components/ui/` (se
 **Cabecera y pie** (`site-header.tsx`, `site-footer.tsx`): logo, menú del gestor de contenidos (enlaces propios si no hay), botón oscuro "Find a race" y selector de idioma. Por debajo de 48 rem el menú se apila como lista de enlaces, sin JavaScript ni botón. El pie muestra marca y lema, los grupos Company y Legal y la línea de derechos.
 
 **Reglas comunes:** el anillo de foco global (`:focus-visible`) se ve en todos; nada se queda por debajo de 44 px de alto; `prefers-reduced-motion` desactiva la única transición (de color); los componentes antiguos (`.btn`, `.card`, `RaceCard`) siguen hasta que 17.5 a 17.7 los sustituyan.
+
+### Portada (17.5)
+
+`app/[locale]/page.tsx` monta, de arriba abajo: cabecera a pantalla completa (`components/home/hero.tsx`), banda de búsqueda (`search-band.tsx`), chips de colecciones y rejilla de `RaceTile` (`home-sections.tsx`), los cuatro pasos, "A travel agency that thinks like a runner" y la banda de avisos. Datos en `lib/home.ts` (`loadHome`); cada parte se lee por separado y la que falla se omite. Sin componentes de cliente.
+
+- **Cabecera:** titular fijo de la agencia (no nombra destinos). Las carreras destacadas elegidas por el propietario (nunca la lista automática) ponen su imagen principal (recorte `hero`) o el arte de marca, y un pie con enlace a la carrera. Sin carrera destacada: una diapositiva de marca. Rota con animaciones CSS (7 s por diapositiva, 2 a 5); los botones de diapositiva son radios y "Pause slideshow" es una casilla: `:has()` los lee y detienen la rotación. Foco dentro de la cabecera o puntero sobre el pie también la detienen; con `prefers-reduced-motion` no hay animación y se ve la primera.
+- **Rejilla:** destacadas (o, sin ninguna, las primeras 12 próximas); con paquete abierto primero, "Coming soon" después. Una carrera cuyo detalle no se puede leer no declara estado. "Coming soon" enlaza a la página de la carrera (`#alert-heading`), donde está el formulario de aviso (5.3).
+- **Revalidación:** `revalidate = 60`; el panel llama a la ruta de purga existente (`/admin/races/featured/refresh`) tras cada cambio de colecciones, y esa ruta caduca también la etiqueta `race-collections`.
