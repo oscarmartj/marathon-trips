@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { countryName, monthName } from '@/lib/catalogue-format';
 import { DISTANCE_KINDS, RACE_TYPES, type RaceFilters } from '@/lib/catalogue';
 import { t, lp } from '@/lib/i18n';
+import { pillClass } from '@/components/ui';
 
 /**
  * The race finder form. A plain GET form: the filters live in the web address, work without JavaScript, are combined,
@@ -22,8 +23,9 @@ export function RaceFiltersForm({ filters, countries, years }: { filters: RaceFi
     </div>
   );
   return (
-    <form method="get" action="/races" className="card filters" aria-labelledby="filters-heading">
-      <h2 id="filters-heading">{t('races.filtersHeading')}</h2>
+    <form method="get" action="/races" className="filters" aria-labelledby="filters-heading">
+      <h2 id="filters-heading" className="filters__heading">{t('races.filtersHeading')}</h2>
+      {filters.collection ? <input type="hidden" name="collection" value={filters.collection} /> : null}
       <div className="field">
         <label htmlFor="filter-q">{t('races.filterSearch')}</label>
         <input id="filter-q" name="q" type="search" maxLength={80} defaultValue={filters.q ?? ''} />
@@ -34,10 +36,10 @@ export function RaceFiltersForm({ filters, countries, years }: { filters: RaceFi
       {select('year', t('races.filterYear'), years.map((y) => [String(y), String(y)]))}
       {select('country', t('races.filterCountry'), countries.map((c) => [c, countryName(c)]))}
       <div className="filters__actions">
-        <button className="btn" type="submit">
+        <button className={pillClass('dark')} type="submit">
           {t('races.applyFilters')}
         </button>
-        <Link href={lp('/races')}>{t('races.clearFilters')}</Link>
+        <Link className={pillClass('outline-dark')} href={lp('/races')}>{t('races.clearFilters')}</Link>
       </div>
     </form>
   );

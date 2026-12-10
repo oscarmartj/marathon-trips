@@ -204,7 +204,10 @@
         "youtube": "YouTube",
         "vimeo": "Vimeo"
       }
-    }
+    },
+    "viewRace": "Ver la carrera",
+    "allRaces": "Todas las carreras",
+    "collectionsLabel": "Carreras por colección"
   },
   "checkout": {
     "title": "Pago",
@@ -497,7 +500,8 @@
     "shareImageRaceLine": "{city}, {country}"
   },
   "pages": {
-    "notFoundTitle": "Página no encontrada"
+    "notFoundTitle": "Página no encontrada",
+    "notFoundIntro": "Esa página se ha movido o no existe. Vuelve al inicio o busca tu próxima carrera."
   },
   "waitlist": {
     "heading": "Estás en la lista de espera: esto no es una solicitud de reserva",
