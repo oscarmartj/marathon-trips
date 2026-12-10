@@ -87,7 +87,7 @@ function CollectionRaces({ collection, onChanged }: { collection: CollectionDeta
           </table>
         </div>
       )}
-      <form className="inline-form" role="search" aria-label={t('admin.catalogue.collections.findLabel')} onSubmit={(e) => void search(e)}>
+      <form className="inline-form" role="search" aria-label={t('admin.catalogue.collections.findForm')} onSubmit={(e) => void search(e)}>
         <div className="field">
           <label htmlFor={`collection-find-${collection.id}`}>{t('admin.catalogue.collections.findLabel')}</label>
           <input id={`collection-find-${collection.id}`} type="search" value={term} onChange={(e) => setTerm(e.target.value)} />
@@ -134,7 +134,6 @@ function CollectionEditor({ id, onChanged, onClose }: { id: string; onChanged: (
     <div className="card stack" data-collection-editor={data.id}>
       <h3>{t('admin.catalogue.collections.editorTitle', { name })}</h3>
       <EntityForm
-        key={data.version}
         id={`collection-edit-${data.id}`}
         fields={fields()}
         initial={collectionValues(data)}
@@ -143,7 +142,7 @@ function CollectionEditor({ id, onChanged, onClose }: { id: string; onChanged: (
           const bad = collectionProblem(v);
           if (bad) return { ok: false, message: t(`admin.catalogue.collections.problems.${bad}`) };
           const out = await outcome(() => api(`/admin/catalogue/collections/${data.id}`, { method: 'PATCH', body: { ...collectionBody(v, data), version: data.version } }), t('admin.catalogue.collections.saved'));
-          await refresh();
+          if (out.ok) await refresh();
           return out;
         }}
       />

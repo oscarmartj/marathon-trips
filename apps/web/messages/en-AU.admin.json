@@ -771,6 +771,7 @@
         "remove": "Remove",
         "removeLabel": "Remove {race} from this collection",
         "findLabel": "Find a race to add",
+        "findForm": "Race search",
         "findButton": "Search",
         "findResults": "Races found",
         "findNone": "No other races match.",
