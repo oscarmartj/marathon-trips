@@ -3,7 +3,7 @@ import type { Response } from 'express';
 import {
   addPackageExtraSchema, addPackageHotelSchema, adminPackageQuerySchema, adminRaceQuerySchema, catalogueExportBodySchema, csvImportSchema, duplicatePackageSchema, createEditionSchema, createHotelSchema, createRaceExtraSchema, createPackageSchema, createPoolSchema, createRaceSchema, distanceSchema,
   editionStatusChangeSchema, entryOptionSchema, raceStatusChangeSchema, reorderFeaturedRacesSchema, roomOptionSchema, setRaceFeaturedSchema, saleStatusChangeSchema, setClaimSchema, setInstantBookingSchema, setParticipationSchema, updateDistanceSchema,
-  updateEditionSchema, updateExtraSchema, updateRaceExtraSchema, updateEditionItinerarySchema, updateRaceStorySchema, updateRoomOptionSchema, updateHotelSchema, updatePackageSchema, updatePoolSchema, updateRaceSchema, CLAIM_KINDS,
+  updateEditionSchema, updateExtraSchema, updateRaceExtraSchema, updateEditionItinerarySchema, updateRaceStorySchema, createCollectionSchema, updateCollectionSchema, setCollectionRacesSchema, updateRoomOptionSchema, updateHotelSchema, updatePackageSchema, updatePoolSchema, updateRaceSchema, CLAIM_KINDS,
 } from '@mt/shared';
 import type { ClaimKind } from '@mt/shared';
 import type { z } from 'zod';
@@ -20,6 +20,7 @@ import { InventoryService } from './inventory.service';
 import { CATALOGUE_PERMISSIONS as P } from './manifest';
 import { CataloguePanelService } from './panel.service';
 import { PackageService } from './package.service';
+import { RaceCollectionsService } from './race-collections.service';
 import { RaceExtrasService } from './race-extras.service';
 import { RaceService } from './race.service';
 import { RaceStoryService } from './race-story.service';
@@ -44,6 +45,7 @@ export class CatalogueAdminController {
     @Inject(CatalogueCsvService) private readonly csv: CatalogueCsvService,
     @Inject(RaceExtrasService) private readonly raceExtras: RaceExtrasService,
     @Inject(RaceStoryService) private readonly story: RaceStoryService,
+    @Inject(RaceCollectionsService) private readonly collections: RaceCollectionsService,
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(PrismaService) private readonly prisma: PrismaService,
   ) {}
@@ -111,6 +113,25 @@ export class CatalogueAdminController {
   // Task 17.2: the race story (accent, challenge facts, know before you go). Same permission as editing the race.
   @Put('races/:id/story') @RequirePermission(P.raceManage)
   updateRaceStory(@Param('id', uuid()) id: string, @Body(new ZodPipe(updateRaceStorySchema)) b: In<typeof updateRaceStorySchema>, @Req() req: ApiRequest) { return this.story.updateRaceStory(actorOf(req), id, b); }
+
+  // Task 17.3: race collections. Same permissions as the races they group.
+  @Get('collections') @RequirePermission(P.raceRead)
+  listCollections() { return this.collections.list(); }
+
+  @Get('collections/:id') @RequirePermission(P.raceRead)
+  getCollection(@Param('id', uuid()) id: string) { return this.collections.get(id); }
+
+  @Post('collections') @RequirePermission(P.raceManage)
+  createCollection(@Body(new ZodPipe(createCollectionSchema)) b: In<typeof createCollectionSchema>, @Req() req: ApiRequest) { return this.collections.create(actorOf(req), b); }
+
+  @Patch('collections/:id') @RequirePermission(P.raceManage)
+  updateCollection(@Param('id', uuid()) id: string, @Body(new ZodPipe(updateCollectionSchema)) b: In<typeof updateCollectionSchema>, @Req() req: ApiRequest) { return this.collections.update(actorOf(req), id, b); }
+
+  @Put('collections/:id/races') @RequirePermission(P.raceManage)
+  setCollectionRaces(@Param('id', uuid()) id: string, @Body(new ZodPipe(setCollectionRacesSchema)) b: In<typeof setCollectionRacesSchema>, @Req() req: ApiRequest) { return this.collections.setRaces(actorOf(req), id, b); }
+
+  @Delete('collections/:id') @HttpCode(204) @RequirePermission(P.raceManage)
+  async deleteCollection(@Param('id', uuid()) id: string, @Req() req: ApiRequest) { await this.collections.remove(actorOf(req), id); }
 
   @Delete('races/:id') @HttpCode(204) @RequirePermission(P.raceManage)
   async deleteRace(@Param('id', uuid()) id: string, @Req() req: ApiRequest) { await this.races.remove(actorOf(req), id); }
