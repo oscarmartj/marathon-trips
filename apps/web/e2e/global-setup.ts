@@ -95,4 +95,7 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_95 = create();
   // The new home page (home-page.spec.ts, task 17.5): an owner.
   process.env.E2E_STAFF_96 = create();
+  // The new race page (race-page.spec.ts, task 17.6): an owner per test.
+  process.env.E2E_STAFF_98 = create();
+  process.env.E2E_STAFF_99 = create();
 }
