@@ -11,7 +11,23 @@ export interface RaceSummary {
   /** Task 15.2a/15.2c: the approved main image, or null (the page shows a placeholder). */
   mainImage: PublicImage | null;
 }
-export interface PackageSummary { id: string; slug: string; name: Record<string, string>; saleStatus: string; checkInDate: string; checkOutDate: string; currency: string; guaranteedEntry: boolean }
+/**
+ * Task 17.4: a package's "from" price as the API computes it (never in the browser). Amounts in minor units as strings;
+ * `perPersonMinor` is rounded up, so it times `travellers` is never below `totalMinor` (the builder's total for that
+ * configuration). `occupancy` gives single / twin / triple / quad share; `rooms > 1` means a minimum party.
+ */
+export interface FromPrice {
+  currency: string; perPersonMinor: string; totalMinor: string; travellers: number; rooms: number; occupancy: number;
+  roomOptionId: string; hotelName: string; participationType: 'runner_with_entry' | 'runner_own_entry' | 'supporter'; raceDistanceId: string | null;
+  priceVersionId: string; computedAt: string;
+}
+export interface PackageSummary {
+  id: string; slug: string; name: Record<string, string>; saleStatus: string; checkInDate: string; checkOutDate: string; currency: string; guaranteedEntry: boolean;
+  /** Among runner kinds; null when there is nothing to advertise. */
+  fromPrice: FromPrice | null;
+  /** Supporters only, shown apart; null when the package takes no supporters. */
+  supporterFromPrice: FromPrice | null;
+}
 export interface EditionDetail extends EditionSummary { notes: Record<string, string>; packages: PackageSummary[] }
 export interface RaceDetail extends Omit<RaceSummary, 'editions'> {
   editions: EditionDetail[];

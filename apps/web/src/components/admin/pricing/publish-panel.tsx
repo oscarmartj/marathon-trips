@@ -7,6 +7,7 @@ import { t } from '@/lib/i18n-admin';
 import type { VersionDetail, VersionList } from '@/lib/pricing-panel';
 import { Section } from '../catalogue/kit';
 import { type AsyncAction, TextField, isVersionConflict, useRunner } from './pricing-kit';
+import { requestPricesRefresh } from '@/lib/prices-refresh-client';
 
 /**
  * Publishes a complete, saved draft now or at a later time. Publishing changes the prices of a package, so the API asks for
@@ -49,6 +50,7 @@ export function PublishPanel({ version, list, blocked, onPublished, onReload, se
     setStartError(null);
     const body = { version: version.version, replacesVersionId: list.lastId, ...(validFrom ? { validFrom } : {}), ...(reason.trim() ? { reason: reason.trim() } : {}) };
     const r = await runner.run(() => api(`/admin/pricing/price-versions/${version.id}/publish`, { method: 'POST', body }));
+    if (r) void requestPricesRefresh();
     if (r) await onPublished(validFrom ? t('admin.pricing.publish.scheduled', { when: formatInstant(validFrom) }) : t('admin.pricing.publish.published'));
   }
 
