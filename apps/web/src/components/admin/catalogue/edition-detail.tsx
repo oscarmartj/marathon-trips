@@ -12,6 +12,7 @@ import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-fiel
 import { ActionButton, EntityForm, Section, catalogueError, formatDay, outcome, useLoad } from './kit';
 import { LowStockNotice } from './low-stock-notice';
 import { PoolForm } from './pool-form';
+import { EditionItinerarySection } from './edition-itinerary-section';
 import { EditionDates, EditionForm, type RaceView } from './race-detail';
 
 interface EditionView {
@@ -23,6 +24,7 @@ interface EditionView {
   dateStatus: 'provisional' | 'confirmed';
   status: string;
   notes: unknown;
+  itinerary?: Array<{ dayNumber?: number | null; date?: string | null; title?: unknown; text?: unknown; raceDay?: boolean }>;
   version: number;
   packages: Array<{ id: string; slug: string; name: unknown; saleStatus: string; checkInDate: string; checkOutDate: string }>;
 }
@@ -84,6 +86,8 @@ export function EditionDetail({ id }: { id: string }) {
           }}
         />
       </Section>
+
+      <EditionItinerarySection editionId={id} itinerary={edition.itinerary ?? []} version={edition.version} accent={race?.accent ?? null} onSaved={() => void reload()} />
 
       <Section id="edition-pools" title={t('admin.catalogue.pools.title')}>
         <p>{t('admin.catalogue.pools.help')}</p>

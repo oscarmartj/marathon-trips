@@ -87,4 +87,7 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_80 = create();
   process.env.E2E_STAFF_81 = create('--permissions', 'catalogue.race.read,catalogue.package.read,pricing.priceVersion.read');
   process.env.E2E_STAFF_82 = create();
+  // The race story and the edition itinerary in the panel (race-story.spec.ts, task 17.2): an owner per test.
+  process.env.E2E_STAFF_92 = create();
+  process.env.E2E_STAFF_93 = create();
 }

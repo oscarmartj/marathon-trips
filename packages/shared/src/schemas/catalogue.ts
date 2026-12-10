@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RACE_ACCENT_KEYS } from '../brand/race-accents';
 import { customFieldValuesSchema, customFiltersParamSchema } from './custom-field-values';
 
 // Request bodies and queries of the catalogue routes (task 1.1), shared by the API (validation) and the panel.
@@ -147,6 +148,50 @@ export const updateEditionSchema = z.strictObject({
   version: versionSchema,
   reason,
 });
+
+// ---- Task 17.2: the story of a race (accent, challenge facts, "know before you go") and of an edition (itinerary) ----
+// Plan: docs/plans/17.2-race-story-data.md. All optional; nothing is shown on the public page that staff did not write.
+
+export const MAX_CHALLENGE_FACTS = 4;
+export const MAX_KNOW_BEFORE_YOU_GO = 12;
+export const MAX_ITINERARY_DAYS = 21;
+export const STORY_LIMITS = { factValue: 24, factLabel: 60, knowItem: 300, dayTitle: 80, dayText: 400 } as const;
+
+/** One figure of the strip on the race page: a short value ("42.2 km") and its label ("Marathon, Saturday"). */
+export const challengeFactSchema = z.strictObject({
+  value: localisedTextSchema(STORY_LIMITS.factValue),
+  label: localisedTextSchema(STORY_LIMITS.factLabel),
+});
+
+/** The race story. A field that is left out is not changed; `accent: null` clears it, `[]` clears a list. */
+export const updateRaceStorySchema = z
+  .strictObject({
+    accent: z.enum(RACE_ACCENT_KEYS).nullable().optional(),
+    challengeFacts: z.array(challengeFactSchema).max(MAX_CHALLENGE_FACTS).optional(),
+    knowBeforeYouGo: z.array(localisedTextSchema(STORY_LIMITS.knowItem)).max(MAX_KNOW_BEFORE_YOU_GO).optional(),
+    version: versionSchema,
+    reason,
+  })
+  .refine((v) => v.accent !== undefined || v.challengeFacts !== undefined || v.knowBeforeYouGo !== undefined, { message: 'Send at least one of accent, challengeFacts and knowBeforeYouGo' });
+
+/** One day of an edition's itinerary: a date or a day number (all days of an edition use the same kind), a title, an optional text and the race-day mark. */
+export const storyDaySchema = z
+  .strictObject({
+    dayNumber: z.number().int().min(1).max(60).nullable().default(null),
+    date: isoDateSchema.nullable().default(null),
+    title: localisedTextSchema(STORY_LIMITS.dayTitle),
+    text: optionalLocalisedTextSchema(STORY_LIMITS.dayText).default({}),
+    raceDay: z.boolean().default(false),
+  })
+  .refine((d) => (d.dayNumber === null) !== (d.date === null), { message: 'Give a day number or a date, not both and not neither' });
+
+export const updateEditionItinerarySchema = z.strictObject({
+  days: z.array(storyDaySchema).max(MAX_ITINERARY_DAYS),
+  version: versionSchema,
+  reason,
+});
+export type ChallengeFact = z.infer<typeof challengeFactSchema>;
+export type StoryDay = z.infer<typeof storyDaySchema>;
 
 // ---- Packages ----
 
