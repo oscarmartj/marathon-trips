@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/page-header';
 import { RaceTileCard } from '@/components/catalogue/race-tile-card';
 import { Band, CardGrid, CollectionChips, SectionHeading } from '@/components/ui';
 import { RaceFiltersForm } from '@/components/catalogue/race-filters';
-import { CatalogueUnavailableError, PAGE_SIZE, listCollections, listCountryCodes, localisedText, parseFilters, racesHref, searchRaces, type RaceSearchResult, type RaceCollection } from '@/lib/catalogue';
+import { CatalogueUnavailableError, PAGE_SIZE, getCollections, listCountryCodes, localisedText, parseFilters, racesHref, searchRaces, type RaceSearchResult, type PublicCollection } from '@/lib/catalogue';
 import { pageMetadata } from '@/lib/seo';
 import { localeFromParams } from '@/lib/locale-server';
 import { lp, t } from '@/lib/i18n';
@@ -34,9 +34,9 @@ export default async function Races({ params, searchParams }: Props) {
     if (!(e instanceof CatalogueUnavailableError)) throw e;
   }
   const countries = await listCountryCodes(filters.country);
-  const collections = await listCollections();
+  const collections = await getCollections().catch(() => [] as PublicCollection[]);
   const active = collections.find((c) => c.slug === filters.collection);
-  const text = (v: RaceCollection['name'] | null | undefined) => (typeof v === 'string' ? v : v ? localisedText(v) : '');
+  const text = (v: PublicCollection['name'] | null | undefined) => (typeof v === 'string' ? v : v ? localisedText(v) : '');
   const chips = collections.length === 0 ? [] : [
     { label: t('races.allRaces'), href: racesHref({ ...filters, collection: undefined, page: undefined }), current: !active },
     ...collections.map((c) => ({ label: text(c.name), href: racesHref({ ...filters, collection: c.slug, page: undefined }), current: c.slug === filters.collection })),

@@ -19,10 +19,11 @@ export const summary = (over: Partial<RaceSummary> = {}): RaceSummary => ({ ...b
 export const detail = (over: Partial<RaceDetail> = {}): RaceDetail => ({
   ...base,
   editions: [{
-    ...edition, notes: {},
+    ...edition, notes: {}, itinerary: [],
     packages: [{ id: 'p1', slug: 'classic', name: { 'en-AU': 'Classic weekend' }, saleStatus: 'open', checkInDate: '2027-04-29', checkOutDate: '2027-05-03', currency: 'AUD', guaranteedEntry: false, fromPrice: null, supporterFromPrice: null }],
   }],
   gallery: [],
+  accent: null, challengeFacts: [], knowBeforeYouGo: [],
   ...over,
 });
 
@@ -39,7 +40,7 @@ export const packageDetail = (over: Partial<PackageDetail> = {}): PackageDetail 
   id: '88888888-8888-4888-8888-888888888888', slug: 'classic', name: { 'en-AU': 'Classic weekend' }, saleStatus: 'open', currency: 'AUD',
   race: { slug: SLUG, name: { 'en-AU': 'Sample Marathon' }, claims: [] },
   edition: { year: 2027, startDate: '2027-05-01', dateStatus: 'confirmed', dateConfirmed: true },
-  checkInDate: '2027-04-29', checkOutDate: '2027-05-03', nights: 4, includes: {}, excludes: {}, balanceDueDate: '2027-03-01',
+  checkInDate: '2027-04-29', checkOutDate: '2027-05-03', nights: 4, includes: {}, excludes: {}, balanceDueDate: '2027-03-01', deposit: null,
   minTravellers: 1, maxTravellers: 4, maxExtraNightsBefore: 2, maxExtraNightsAfter: 3, participation: ['runner_with_entry', 'runner_own_entry', 'supporter'], guaranteedEntry: false,
   entries: [
     { id: 'e1', distance: { id: DIST_MARATHON, kind: 'marathon', distanceMetres: 42195, name: {} }, availability: 'available' },

@@ -9,6 +9,11 @@ describe('race accent colours (task 17.2)', () => {
     expect(contrastRatio(hex, brand.colours.night)).toBeGreaterThanOrEqual(4.5);
   });
 
+  // Task 17.6: the accent is also the fill of the main button, whose label is the brand's dark text on accent.
+  it.each(RACE_ACCENTS.map((a) => [a.key, a.hex] as const))('%s (%s) keeps the button label (text on accent) at 4.5:1', (_key, hex) => {
+    expect(contrastRatio(brand.colours.onAccent, hex)).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('has unique keys and names, and lime is the brand accent', () => {
     expect(new Set(RACE_ACCENT_KEYS).size).toBe(RACE_ACCENTS.length);
     expect(new Set(RACE_ACCENTS.map((a) => a.name)).size).toBe(RACE_ACCENTS.length);

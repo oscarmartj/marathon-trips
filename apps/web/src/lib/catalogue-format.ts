@@ -1,5 +1,5 @@
 import { currentLocale, t } from './i18n';
-import { localisedText, type EditionSummary, type RaceDetail, type RaceSummary } from './catalogue';
+import { localisedText, type EditionSummary, type RaceDetail } from './catalogue';
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'] as const;
 export const monthName = (m: number): string => t(`races.months.${MONTHS[m - 1]}`);
@@ -32,7 +32,7 @@ export function editionDateText(e: Pick<EditionSummary, 'startDate' | 'endDate' 
 }
 
 /** The next edition people can still plan for: the soonest not cancelled or completed, else the latest. */
-export function nextEdition(race: Pick<RaceSummary, 'editions'>): EditionSummary | undefined {
+export function nextEdition<E extends EditionSummary>(race: { editions: E[] }): E | undefined {
   const live = race.editions.filter((e) => e.status !== 'cancelled' && e.status !== 'completed');
   return [...live].sort((a, b) => a.year - b.year)[0] ?? race.editions[0];
 }

@@ -15,7 +15,7 @@ const image = (): PublicImage => ({
   alt: 'Runners', width: 2400, height: 1600, credit: 'Jo Citizen', licenceUrl: null,
   sources: { card: [src('card', 480, 360), src('card', 960, 720)], hero: [src('hero', 960, 540), src('hero', 1600, 900)], full: [src('full', 480, 320)], og: { url: '/media/x/og-1200.jpg', width: 1200, height: 630 } },
 });
-const noPackages = detail({ editions: [{ year: 2027, startDate: '2027-05-01', endDate: null, dateStatus: 'confirmed', dateConfirmed: true, status: 'announced', notes: {}, packages: [] }] });
+const noPackages = detail({ editions: [{ year: 2027, startDate: '2027-05-01', endDate: null, dateStatus: 'confirmed', dateConfirmed: true, status: 'announced', notes: {}, itinerary: [], packages: [] }] });
 const named = (slug: string, name: string, over = {}) => summary({ slug, name: { 'en-AU': name }, ...over });
 
 describe('hero (17.5-1)', () => {

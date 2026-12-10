@@ -28,15 +28,24 @@ export interface PackageSummary {
   /** Supporters only, shown apart; null when the package takes no supporters. */
   supporterFromPrice: FromPrice | null;
 }
-export interface EditionDetail extends EditionSummary { notes: Record<string, string>; packages: PackageSummary[] }
+/** Task 17.2: one day of an edition's itinerary as the API returns it: a calendar date or a day number, never both. */
+export interface ItineraryDay { date: string | null; dayNumber: number | null; title: Record<string, string>; text: Record<string, string>; raceDay: boolean }
+export interface EditionDetail extends EditionSummary { notes: Record<string, string>; packages: PackageSummary[]; itinerary: ItineraryDay[] }
 export interface RaceDetail extends Omit<RaceSummary, 'editions'> {
   editions: EditionDetail[];
+  /** Task 17.2: the key of the race's accent colour (`raceAccentHex` turns it into a colour), or null. */
+  accent: string | null;
+  /** Up to four figures ("42.2 km", "Marathon, Saturday") and the "know before you go" points, claim-checked by the API. */
+  challengeFacts: Array<{ value: Record<string, string>; label: Record<string, string> }>;
+  knowBeforeYouGo: Array<Record<string, string>>;
   /** Task 15.2c: images and (only while catalogue.video_embeds is on) videos, in order, claim-checked by the API. */
   gallery: PublicGalleryItem[];
 }
 export type Availability = 'available' | 'low' | 'none';
 export interface PackageRoom { id: string; roomType: string; name: Record<string, string>; minOccupancy: number; maxOccupancy: number; availability: Availability }
 export interface PackageHotel { id: string; name: string; address: string; city: string; countryCode: string; starRating: number | null; description: Record<string, string>; rooms: PackageRoom[] }
+/** A package's deposit as the API states it: a fixed amount (minor units, a string) per person or booking, or a share in basis points. */
+export type PackageDeposit = { mode: 'per_person' | 'per_booking'; amountMinor: string } | { mode: 'percent'; bps: number } | null;
 export interface PackageExtra {
   id: string; kind: string; name: Record<string, string>; description: Record<string, string>; pricingUnit: 'per_person' | 'per_booking';
   availableTo: 'all' | 'runners' | 'supporters'; mandatory: boolean; maxPerBooking: number | null; availability: Availability;
@@ -48,7 +57,7 @@ export interface PackageDetail {
   race: { slug: string; name: Record<string, string>; claims: string[] };
   edition: { year: number; startDate: string | null; dateStatus: string; dateConfirmed: boolean };
   checkInDate: string; checkOutDate: string; nights: number; includes: Record<string, string>; excludes: Record<string, string>;
-  balanceDueDate: string | null; minTravellers: number; maxTravellers: number; maxExtraNightsBefore: number; maxExtraNightsAfter: number;
+  balanceDueDate: string | null; deposit: PackageDeposit; minTravellers: number; maxTravellers: number; maxExtraNightsBefore: number; maxExtraNightsAfter: number;
   participation: string[]; guaranteedEntry: boolean; entries: PackageEntry[]; hotels: PackageHotel[]; extras: PackageExtra[];
 }
 export interface RaceSearchResult { items: RaceSummary[]; page: number; pageSize: number; total: number }
@@ -123,18 +132,6 @@ export async function searchRaces(filters: RaceFilters): Promise<RaceSearchResul
   return result;
 }
 
-/** One published collection from the public API (task 17.3). `description` is already in the request's language. */
-export interface RaceCollection { slug: string; name: string | Record<string, string>; description?: string | Record<string, string> | null; automatic: boolean; raceCount: number }
-
-/** The published collections that hold at least one visible race. Empty when there are none or the API is unreachable: the chips are then left out. */
-export async function listCollections(): Promise<RaceCollection[]> {
-  try {
-    return (await getJson<{ items: RaceCollection[] }>('/catalogue/collections'))?.items ?? [];
-  } catch {
-    return [];
-  }
-}
-
 /** The cache tag of the featured list: the panel purges it after a change (task 15.1). */
 export const FEATURED_RACES_TAG = 'featured-races';
 
@@ -150,7 +147,7 @@ export const RACE_COLLECTIONS_TAG = 'race-collections';
 /** A published collection as the public API lists it (task 17.3). `automatic` is "Leaving soon". */
 export interface PublicCollection { slug: string; name: Record<string, string>; description: Record<string, string>; automatic: boolean; raceCount: number }
 
-/** The published collections that hold at least one visible race, in order. Throws when the API is unreachable. */
+/** The published collections that hold at least one visible race, in order (the home page and the list use this one reader). Throws when the API is unreachable: callers that can do without chips catch it. */
 export async function getCollections(): Promise<PublicCollection[]> {
   const result = await getJson<{ items: PublicCollection[] }>('/catalogue/collections', [RACE_COLLECTIONS_TAG]);
   return result?.items ?? [];

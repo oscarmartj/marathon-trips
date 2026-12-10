@@ -76,10 +76,11 @@ describe('main image on cards (15.2c-1)', () => {
 });
 
 describe('race page header, gallery and credits (15.2c-1, 15.2c-3)', () => {
-  it('without a main image or gallery: the placeholder as before, no gallery section, no image in JSON-LD', async () => {
+  it('without a main image or gallery: the brand artwork (hidden from assistive technology), no <img>, no gallery section, no image in JSON-LD', async () => {
     stubCatalogue();
     const html = await race();
-    expect(html).toContain('placeholder-image');
+    expect(html).toMatch(/<svg class="art"[^>]*aria-hidden="true"/);
+    expect(imgTags(html)).toEqual([]);
     expect(html).not.toContain('gallery-heading');
     expect(html).not.toContain('"image"');
   });
@@ -93,7 +94,7 @@ describe('race page header, gallery and credits (15.2c-1, 15.2c-3)', () => {
     expect(hero).toContain('fetchPriority="high"');
     expect(hero).toMatch(/width="960" height="540"/);
     expect(html).toContain('Photo: Jo Citizen');
-    expect(html).not.toContain('placeholder-image');
+    expect(html).not.toContain('class="art"');
   });
 
   it('a decorative main image has an empty alt; an empty credit shows no "Photo:" line', async () => {
