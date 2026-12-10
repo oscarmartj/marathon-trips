@@ -128,6 +128,18 @@ export async function getFeaturedRaces(): Promise<RaceSummary[]> {
   return result?.items ?? [];
 }
 
+/** The cache tag of the collections list: the panel purges it after a change (task 17.5). */
+export const RACE_COLLECTIONS_TAG = 'race-collections';
+
+/** A published collection as the public API lists it (task 17.3). `automatic` is "Leaving soon". */
+export interface PublicCollection { slug: string; name: Record<string, string>; description: Record<string, string>; automatic: boolean; raceCount: number }
+
+/** The published collections that hold at least one visible race, in order. Throws when the API is unreachable. */
+export async function getCollections(): Promise<PublicCollection[]> {
+  const result = await getJson<{ items: PublicCollection[] }>('/catalogue/collections', [RACE_COLLECTIONS_TAG]);
+  return result?.items ?? [];
+}
+
 export const getRace = (slug: string): Promise<RaceDetail | null> => getJson<RaceDetail>(`/catalogue/races/${encodeURIComponent(slug)}`);
 
 export const getPackage = (raceSlug: string, year: number, packageSlug: string): Promise<PackageDetail | null> =>

@@ -93,4 +93,6 @@ export default function globalSetup(): void {
   // Race collections in the panel (race-collections.spec.ts, task 17.3): an owner per test.
   process.env.E2E_STAFF_94 = create();
   process.env.E2E_STAFF_95 = create();
+  // The new home page (home-page.spec.ts, task 17.5): an owner.
+  process.env.E2E_STAFF_96 = create();
 }

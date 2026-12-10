@@ -62,12 +62,16 @@ describe('main image on cards (15.2c-1)', () => {
     expect(tags.map((t) => /loading="(\w+)"/.exec(t)?.[1])).toEqual(['eager', 'eager', 'lazy']);
   });
 
-  it('the home page featured cards use it too: the first eager, the others lazy, three-column sizes', async () => {
+  it('the home page uses the hero crop for the first slide (eager) and the card crop for the tiles (below the fold, lazy)', async () => {
     stubCatalogue({ featured: [summary({ mainImage: image() }), summary({ slug: 'two', mainImage: image() })] });
     const html = renderToStaticMarkup(await Home());
-    const tags = imgTags(html).filter((t) => t.includes('/card-'));
-    expect(tags.map((t) => /loading="(\w+)"/.exec(t)?.[1])).toEqual(['eager', 'lazy']);
-    expect(tags[0]).toMatch(/sizes="\(min-width: 48rem\) 33vw, 100vw"/);
+    const hero = imgTags(html).filter((t) => t.includes('/hero-'));
+    expect(hero.map((t) => /loading="(\w+)"/.exec(t)?.[1])).toEqual(['eager', 'lazy']);
+    expect(hero[0]).toMatch(/sizes="100vw"/);
+    const tiles = imgTags(html).filter((t) => t.includes('/card-'));
+    expect(tiles.map((t) => /loading="(\w+)"/.exec(t)?.[1])).toEqual(['lazy', 'lazy']);
+    expect(tiles[0]).toMatch(/sizes="\(min-width: 75rem\) 25vw, \(min-width: 48rem\) 33vw, 100vw"/);
+    for (const tag of [...hero, ...tiles]) expect(tag).toContain('alt=""');
   });
 });
 
