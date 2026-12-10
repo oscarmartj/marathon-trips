@@ -6,6 +6,7 @@ import { collectionBody, collectionProblem, collectionValues, COLLECTION_LIMITS,
 import { enAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
+import { purgeHome } from './featured-races-panel';
 import { EntityForm, type FieldDef, Section, catalogueError, outcome, useLoad } from './kit';
 
 const fields = (): FieldDef[] => [
@@ -37,6 +38,7 @@ function CollectionRaces({ collection, onChanged }: { collection: CollectionDeta
     setBusy(true);
     const r = await api(`/admin/catalogue/collections/${collection.id}/races`, { method: 'PUT', body: { raceIds: next, version: collection.version } });
     setBusy(false);
+    if (ok(r)) await purgeHome();
     setMessage(ok(r) ? { text: done, tone: 'info' } : { text: catalogueError(r), tone: 'error' });
     await onChanged();
   }
@@ -142,7 +144,10 @@ function CollectionEditor({ id, onChanged, onClose }: { id: string; onChanged: (
           const bad = collectionProblem(v);
           if (bad) return { ok: false, message: t(`admin.catalogue.collections.problems.${bad}`) };
           const out = await outcome(() => api(`/admin/catalogue/collections/${data.id}`, { method: 'PATCH', body: { ...collectionBody(v, data), version: data.version } }), t('admin.catalogue.collections.saved'));
-          if (out.ok) await refresh();
+          if (out.ok) {
+            await purgeHome();
+            await refresh();
+          }
           return out;
         }}
       />
@@ -154,6 +159,7 @@ function CollectionEditor({ id, onChanged, onClose }: { id: string; onChanged: (
             <button type="button" className="btn" onClick={async () => {
               const r = await api(`/admin/catalogue/collections/${data.id}`, { method: 'DELETE' });
               if (ok(r)) {
+                await purgeHome();
                 onChanged();
                 onClose();
               } else setProblem(catalogueError(r));
@@ -234,7 +240,10 @@ export function RaceCollectionsPanel() {
           const bad = collectionProblem(v);
           if (bad) return { ok: false, message: t(`admin.catalogue.collections.problems.${bad}`) };
           const out = await outcome(() => api('/admin/catalogue/collections', { method: 'POST', body: collectionBody(v) }), t('admin.catalogue.collections.created'));
-          if (out.ok) await reload();
+          if (out.ok) {
+            await purgeHome();
+            await reload();
+          }
           return out;
         }}
       />
