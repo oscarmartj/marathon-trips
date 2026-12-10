@@ -25,6 +25,7 @@ export function RaceFiltersForm({ filters, countries, years }: { filters: RaceFi
   return (
     <form method="get" action="/races" className="filters" aria-labelledby="filters-heading">
       <h2 id="filters-heading" className="filters__heading">{t('races.filtersHeading')}</h2>
+      {filters.collection ? <input type="hidden" name="collection" value={filters.collection} /> : null}
       <div className="field">
         <label htmlFor="filter-q">{t('races.filterSearch')}</label>
         <input id="filter-q" name="q" type="search" maxLength={80} defaultValue={filters.q ?? ''} />

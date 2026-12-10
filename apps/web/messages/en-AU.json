@@ -205,7 +205,9 @@
         "vimeo": "Vimeo"
       }
     },
-    "viewRace": "See the race"
+    "viewRace": "See the race",
+    "allRaces": "All races",
+    "collectionsLabel": "Races by collection"
   },
   "checkout": {
     "title": "Checkout",

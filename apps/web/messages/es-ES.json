@@ -205,7 +205,9 @@
         "vimeo": "Vimeo"
       }
     },
-    "viewRace": "Ver la carrera"
+    "viewRace": "Ver la carrera",
+    "allRaces": "Todas las carreras",
+    "collectionsLabel": "Carreras por colección"
   },
   "checkout": {
     "title": "Pago",

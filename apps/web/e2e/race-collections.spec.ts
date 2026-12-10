@@ -101,6 +101,20 @@ test('owner_sees_a_stale_edit_refused_unpublishes_and_deletes_a_collection', asy
   await call(page, 'put', `/admin/catalogue/collections/${made.id}/races`, { version: made.version, raceIds: [race.id] });
   expect((await call(page, 'get', '/catalogue/collections')).items.some((c: { slug: string }) => c.slug === slugOf)).toBe(true);
 
+  // The public race list: chips with the active one marked, the collection's races only, an unknown slug is the empty state.
+  // The collection list is cached for up to a minute, so the first visit may predate the collection: try again until it shows.
+  const chipName = `Big city classics ${race.run}`;
+  await expect(async () => {
+    await page.goto(`/races?collection=${slugOf}`);
+    await expect(page.getByRole('navigation', { name: 'Races by collection' }).getByRole('link', { name: chipName })).toHaveAttribute('aria-current', 'page', { timeout: 1_000 });
+  }).toPass({ timeout: 90_000 });
+  await expect(page.getByRole('navigation', { name: 'Races by collection' }).getByRole('link', { name: 'All races' })).not.toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: race.name }).first()).toBeVisible();
+  await axe(page);
+  await page.goto('/races?collection=no-such-collection');
+  await expect(page.getByText('No races match those filters')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Races by collection' }).getByRole('link', { name: 'All races' })).toHaveAttribute('aria-current', 'page');
+
   await page.goto('/admin/races');
   const section = collectionsSection(page);
   await section.getByRole('button', { name: new RegExp(`Edit Big city classics ${race.run}`) }).click();

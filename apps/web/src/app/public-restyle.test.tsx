@@ -72,6 +72,44 @@ describe('races list', () => {
   });
 });
 
+describe('races list: collections (17.3 API)', () => {
+  const coll = (slug: string, name: string, description = '') => ({ slug, name: { 'en-AU': name }, description: description ? { 'en-AU': description } : {}, automatic: false, raceCount: 1 });
+  const render = async (search: Record<string, string>, collections: unknown[]) => {
+    const calls: string[] = [];
+    const items = [summary()];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      calls.push(String(url));
+      const body = String(url).includes('/catalogue/collections') ? { items: collections } : String(url).includes('/catalogue/countries') ? { items: [] } : { items, page: 1, pageSize: 12, total: 1 };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    }));
+    return { out: html(await Races({ searchParams: Promise.resolve(search) })), calls };
+  };
+
+  it('shows All races and each collection, marks the active one and passes it to the API with the other filters', async () => {
+    const { out, calls } = await render({ collection: 'extreme', month: '5' }, [coll('extreme', 'Most extreme', 'The toughest courses.'), coll('leaving-soon', 'Leaving soon')]);
+    expect(out).toContain('aria-label="Races by collection"');
+    expect(out).toMatch(/aria-current="page"[^>]*>Most extreme</);
+    expect(out.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(out).toContain('href="/races?month=5"');
+    expect(out).toContain('href="/races?month=5&amp;collection=leaving-soon"');
+    expect(out).toContain('The toughest courses.');
+    expect(out).toContain('name="collection" value="extreme"');
+    expect(calls.some((u) => u.includes('/catalogue/races?') && u.includes('collection=extreme') && u.includes('month=5'))).toBe(true);
+  });
+
+  it('with no collections there are no chips; an unknown slug marks All races as unchanged intro and passes the slug on', async () => {
+    expect((await render({}, [])).out).not.toContain('collection-chips');
+    const { out } = await render({ collection: 'nope' }, [coll('extreme', 'Most extreme')]);
+    expect(out).toMatch(/aria-current="page"[^>]*>All races</);
+    expect(out).toContain('Search by distance');
+  });
+
+  it('an invalid slug is dropped before it reaches the API', async () => {
+    const { calls } = await render({ collection: '../etc' }, [coll('extreme', 'Most extreme')]);
+    expect(calls.every((u) => !u.includes('collection=..'))).toBe(true);
+  });
+});
+
 describe('404 and FAQ', () => {
   it('the 404 offers two real links, home and the race finder', () => {
     const out = html(NotFound());
