@@ -42,6 +42,7 @@
     }
   },
   "nav": {
+    "findRace": "Find a race",
     "home": "Home",
     "races": "Races",
     "race": "Race",
@@ -78,7 +79,7 @@
   },
   "footer": {
     "rights": "{brand}. All rights reserved.",
-    "note": "Placeholder footer. Company details are added before launch."
+    "tagline": "A travel agency that thinks like a runner."
   },
   "races": {
     "title": "Find a race",

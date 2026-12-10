@@ -11,7 +11,9 @@ import { isRegistered, openGraphLocale } from '@/lib/locales';
 import { siteLocales } from '@/lib/site-locales';
 import { siteUrl } from '@/lib/site';
 import { t } from '@/lib/i18n';
+import '../fonts';
 import '../globals.css';
+import '@/components/ui/ui.css';
 
 // Brand colours and fonts become CSS custom properties here, from the single brand config file.
 const brandStyles = brandCssVariables();

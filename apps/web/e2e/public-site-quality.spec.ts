@@ -217,7 +217,9 @@ test('public_pages_stay_light_and_stable', async ({ page }) => {
     const jsBudget = STATIC_PAGES.has(p.name) ? JS_BUDGET_STATIC_BYTES : JS_BUDGET_BYTES;
     if (m.js > jsBudget) problems.push(`${tag} ${m.js} bytes of JavaScript, budget ${jsBudget}`);
     if (m.css > CSS_BUDGET_BYTES) problems.push(`${tag} ${m.css} bytes of CSS, budget ${CSS_BUDGET_BYTES}`);
-    if (m.fonts > 0) problems.push(`${tag} downloads ${m.fonts} font files (system fonts only)`);
+    // Task 17.1: the brand fonts are self-hosted (same origin, so the third-party check below covers where they come from); a page
+    // needs at most the Latin file of each face and one more for accented characters.
+    if (m.fonts > 4) problems.push(`${tag} downloads ${m.fonts} font files, budget 4 (self-hosted Archivo Black and Inter only)`);
     if (m.cls > CLS_BUDGET) problems.push(`${tag} layout shift ${m.cls.toFixed(3)}, budget ${CLS_BUDGET}`);
     if (m.lcp > 2500) problems.push(`${tag} largest contentful paint ${Math.round(m.lcp)} ms, budget 2500`);
     if (m.noSize.length) problems.push(`${tag} images without a reserved size: ${m.noSize.join(', ')}`);

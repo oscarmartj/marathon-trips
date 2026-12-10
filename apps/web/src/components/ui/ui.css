@@ -1,0 +1,129 @@
+/*
+ * Task 17.1: the redesigned public site's building blocks, header and footer. Colours and fonts are the brand custom
+ * properties (packages/shared/src/brand/brand.config.ts); nothing here names a colour of its own. Loaded after globals.css.
+ * `--tone` is the one hook a page may set (a race's accent colour, task 17.2/17.6) to tint lime buttons, eyebrows on dark
+ * blocks and figures; whatever is chosen must keep AA against night and against the dark text on it.
+ */
+:root { --radius-lg: 0.625rem; --band-pad: clamp(3rem, 2rem + 4vw, 4.5rem); }
+
+/* Pill buttons. A target is at least 44 px tall (WCAG 2.5.8 asks for 24). */
+.pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: 2.75rem; padding: var(--space-3) var(--space-6); max-width: 100%;
+  border: 2px solid transparent; border-radius: 999px; cursor: pointer;
+  font-family: var(--font-body); font-size: 1rem; font-weight: 700; line-height: 1.25; text-align: center; text-decoration: none; overflow-wrap: anywhere;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.pill--lg { min-height: 3.25rem; padding-inline: var(--space-8); font-size: 1.0625rem; }
+.pill--lime { background: var(--tone, var(--color-accent)); border-color: var(--tone, var(--color-accent)); color: var(--color-on-accent); }
+.pill--lime:hover { background: var(--color-on-night); border-color: var(--color-on-night); color: var(--color-on-accent); }
+.pill--dark { background: var(--color-night); border-color: var(--color-night); color: var(--color-on-night); }
+.pill--dark:hover { background: var(--color-night-raised); border-color: var(--color-night-raised); color: var(--color-on-night); }
+.pill--outline-light { background: transparent; border-color: var(--color-on-night); color: var(--color-on-night); }
+.pill--outline-light:hover { background: var(--color-on-night); border-color: var(--color-on-night); color: var(--color-night); }
+.pill--outline-dark { background: transparent; border-color: var(--color-ink); color: var(--color-ink); }
+.pill--outline-dark:hover { background: var(--color-ink); border-color: var(--color-ink); color: var(--color-surface); }
+
+/* Text */
+.eyebrow { margin: 0 0 var(--space-2); font-size: 0.875rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-primary); max-width: none; }
+.on-night .eyebrow { color: var(--tone, var(--color-accent)); }
+.band--lime .eyebrow, .band--red .eyebrow { color: inherit; }
+.section-heading { margin-bottom: var(--space-6); }
+.section-heading__title { margin: 0; font-size: clamp(1.875rem, 1.4rem + 2vw, 3rem); line-height: 1.05; overflow-wrap: break-word; }
+
+/* Bands: full-width colour with the content in the container. */
+.band { padding-block: var(--band-pad); }
+.band--sm { padding-block: var(--space-8); }
+.band--surface { background: var(--color-surface); color: var(--color-ink); }
+.band--tint { background: var(--color-surface-tint); color: var(--color-ink); }
+.band--night { background: var(--color-night); color: var(--color-on-night); }
+.band--lime { background: var(--color-accent); color: var(--color-on-accent); }
+.band--red { background: var(--color-primary); color: var(--color-on-primary); }
+.band--night a:not(.pill):not(.collection-chip), .band--lime a:not(.pill), .band--red a:not(.pill) { color: inherit; }
+.band--red :focus-visible { outline-color: var(--color-accent); }
+.band--lime :focus-visible, .band--tint :focus-visible { outline-color: var(--color-focus); }
+.band__inner > :last-child { margin-bottom: 0; }
+
+/* A grid of cards as a list. */
+.card-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-6); grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--card-min, 16.25rem)), 1fr)); }
+.card-grid > li { min-width: 0; display: flex; }
+.card-grid > li > * { flex: 1 1 auto; min-width: 0; }
+.card-grid--sm { --card-min: 12.5rem; gap: var(--space-4); }
+.card-grid--lg { --card-min: 17.5rem; }
+
+/* Race tile */
+.race-tile { display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-lg); background: var(--color-night); color: var(--color-on-night); }
+.race-tile__media { aspect-ratio: 4 / 3; background: var(--color-night-raised); overflow: hidden; }
+.race-tile__media > * { display: block; width: 100%; height: 100%; object-fit: cover; }
+.race-tile__media .media-frame { border-radius: 0; height: 100%; aspect-ratio: auto; }
+.race-tile--coming-soon .race-tile__media { filter: saturate(0.6); }
+.race-tile__body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-6); flex: 1; }
+.race-tile__eyebrow { margin: 0; font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--tone, var(--color-accent)); max-width: none; }
+.race-tile__name { margin: 0; font-size: 1.625rem; line-height: 1.1; color: var(--color-on-night); overflow-wrap: anywhere; }
+.race-tile__subtitle { margin: 0; color: var(--color-on-night-muted); max-width: none; }
+.race-tile__cta { margin-top: auto; }
+.race-tile__subtitle + .race-tile__cta, .race-tile__name + .race-tile__cta { margin-top: var(--space-4); }
+.race-tile__body > .race-tile__cta { align-self: flex-start; }
+
+/* Figures */
+.stat-strip { display: grid; gap: var(--space-6); margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+.stat-strip__item { display: flex; flex-direction: column-reverse; justify-content: flex-end; min-width: 0; }
+.stat-strip__value { margin: 0; font-family: var(--font-display); font-size: clamp(1.75rem, 1.2rem + 2vw, 2.5rem); line-height: 1.1; color: var(--color-primary); overflow-wrap: anywhere; }
+.on-night .stat-strip__value { color: var(--tone, var(--color-accent)); }
+.stat-strip__label { margin-top: var(--space-1); color: var(--color-ink-soft); }
+.on-night .stat-strip__label { color: var(--color-on-night-muted); }
+
+/* Itinerary day */
+.day-card { height: 100%; padding: var(--space-6) var(--space-5, 1.25rem); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-ink); overflow-wrap: anywhere; }
+.day-card__label { margin: 0; font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-primary); max-width: none; }
+.day-card__title { margin: var(--space-2) 0; font-family: var(--font-body); font-size: 1.1875rem; font-weight: 700; line-height: 1.25; text-transform: none; letter-spacing: 0; }
+.day-card__text { margin: 0; color: var(--color-ink-soft); line-height: 1.5; max-width: none; }
+.day-card--race { background: var(--color-night); color: var(--color-on-night); }
+.day-card--race .day-card__label { color: var(--tone, var(--color-accent)); }
+.day-card--race .day-card__text { color: var(--color-on-night-muted); }
+
+/* Placeholder art */
+.art { display: block; width: 100%; height: auto; aspect-ratio: var(--art-ratio, 4 / 3); }
+.race-tile__media .art { height: 100%; aspect-ratio: auto; }
+
+/* Collection chips */
+.collection-chips { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); list-style: none; margin: 0 0 var(--space-8); padding: 0; }
+.collection-chip { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-4); border: 2px solid var(--color-ink); border-radius: 999px; background: transparent; color: var(--color-ink); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.collection-chip:hover { background: var(--color-surface-tint); color: var(--color-ink); }
+.collection-chip--current, .collection-chip--current:hover { background: var(--color-night); border-color: var(--color-night); color: var(--color-on-night); }
+
+/* Header: logo, menu, "Find a race", language. Stacks under 48rem with plain links (no script). */
+.site-header { background: var(--color-surface); border-bottom: 1px solid var(--color-hairline); }
+.site-header__inner { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); padding-block: var(--space-3); }
+.site-header .logo { font-size: 1.25rem; min-height: 2.75rem; }
+.site-header .logo svg { fill: var(--color-primary); }
+.site-nav { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); }
+.site-nav .nav-list { flex-direction: column; flex-wrap: nowrap; gap: 0; }
+.site-nav .nav-list a { display: flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-3); font-weight: 600; line-height: 1.25; }
+.site-nav .nav-list li + li { border-top: 1px solid var(--color-hairline); }
+.site-header .language-switcher .nav-list { gap: 0 var(--space-3); flex-direction: row; flex-wrap: wrap; }
+.site-header .language-switcher .nav-list li + li { border-top: 0; }
+.site-header .language-switcher .nav-list a { font-weight: 500; padding-inline: var(--space-2); }
+@media (min-width: 48rem) {
+  .site-header__inner { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+  .site-nav { flex-direction: row; align-items: center; margin-inline-start: auto; gap: var(--space-2); }
+  .site-nav .nav-list { flex-direction: row; flex-wrap: wrap; gap: 0 var(--space-1); }
+  .site-nav .nav-list li + li { border-top: 0; }
+  .site-nav .nav-list a { padding: 0 var(--space-3); }
+}
+
+/* Footer */
+.site-footer { background: var(--color-night); color: var(--color-on-night); padding-block: var(--space-12) var(--space-8); margin-top: 0; }
+.site-footer__grid { display: grid; gap: var(--space-8); grid-template-columns: minmax(0, 1fr); }
+.site-footer__brand .logo { font-size: 1.25rem; }
+.site-footer__tagline { margin: var(--space-3) 0 0; color: var(--color-on-night-muted); max-width: 28ch; }
+.site-footer h2 { margin: 0 0 var(--space-2); font-family: var(--font-body); font-size: 0.875rem; letter-spacing: 0.12em; color: var(--color-accent); }
+.site-footer a { color: var(--color-on-night); }
+.site-footer .nav-list { flex-direction: column; gap: 0; }
+.site-footer .nav-list a { display: flex; align-items: center; min-height: 2.75rem; }
+.site-footer__fine { grid-column: 1 / -1; margin: 0; padding-top: var(--space-6); border-top: 1px solid var(--color-night-raised); color: var(--color-on-night-muted); font-size: 0.9375rem; }
+.site-footer__fine p { margin: 0; }
+@media (min-width: 48rem) {
+  .site-footer__grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr); }
+  .site-footer .footer-nav { grid-column: auto; }
+}

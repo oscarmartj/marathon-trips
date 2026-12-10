@@ -70,15 +70,12 @@ img, svg { max-width: 100%; height: auto; }
 .btn--accent { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-on-accent); }
 .btn--accent:hover { background: var(--color-on-night); border-color: var(--color-on-night); color: var(--color-on-accent); }
 
-.site-header { border-bottom: 1px solid var(--color-border); }
-.site-header .container { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); padding-block: var(--space-3); }
 .logo { display: inline-flex; align-items: center; gap: var(--space-2); color: inherit; text-decoration: none; font-family: var(--font-display); text-transform: uppercase; }
 .logo:hover { color: inherit; }
 .logo svg { width: 2rem; height: 2rem; fill: var(--color-primary); }
 .nav-list { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); list-style: none; margin: 0; padding: 0; }
 .nav-list a { color: var(--color-ink); text-decoration: none; padding-block: var(--space-2); display: inline-block; min-height: 2.75rem; line-height: 1.75rem; }
 .nav-list a:hover, .nav-list a[aria-current='page'] { text-decoration: underline; text-decoration-thickness: 3px; text-decoration-color: var(--color-primary); }
-.site-header nav { margin-inline-start: auto; }
 
 .hero { background: var(--color-night); color: var(--color-on-night); padding-block: var(--space-16); }
 .hero h1 { font-size: var(--text-hero); max-width: 14ch; overflow-wrap: break-word; }
@@ -91,10 +88,7 @@ img, svg { max-width: 100%; height: auto; }
 .notice { background: var(--color-notice); color: var(--color-on-notice); padding: var(--space-3) var(--space-4); border-radius: var(--radius); font-weight: 600; }
 .placeholder-image { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: var(--radius); }
 
-.site-footer { background: var(--color-night); color: var(--color-on-night); padding-block: var(--space-8); margin-top: var(--space-12); }
-.site-footer a { color: var(--color-on-night); }
 .site-footer ul { list-style: none; margin: 0; padding: 0; }
-.site-footer h2 { font-size: 1rem; }
 
 /* Admin shell */
 .admin { display: grid; min-height: 100vh; }
