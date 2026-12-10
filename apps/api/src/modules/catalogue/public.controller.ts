@@ -17,9 +17,15 @@ export class CataloguePublicController {
   constructor(@Inject(PublicCatalogueService) private readonly catalogue: PublicCatalogueService) {}
 
   @Get('races')
-  @Public('published races with their visible editions; filters: q, country, type, month, distance, year')
+  @Public('published races with their visible editions; filters: q, country, type, month, distance, year, collection')
   search(@Query(new ZodPipe(publicRaceQuerySchema)) query: z.infer<typeof publicRaceQuerySchema>) {
     return this.catalogue.searchRaces(query);
+  }
+
+  @Get('collections')
+  @Public('published race collections that hold at least one visible race, in order, then the automatic "leaving-soon"; filter the race list with ?collection=<slug>')
+  collections() {
+    return this.catalogue.publicCollections();
   }
 
   @Get('featured-races')
