@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { JsonLdScript } from '@/components/json-ld';
 import { PageHeader } from '@/components/page-header';
 import { Prose } from '@/components/prose';
+import { SectionHeading } from '@/components/ui';
 import { groupFaqs, listFaqs, localesWithContent } from '@/lib/content';
 import { faqJsonLd, pageMetadata } from '@/lib/seo';
 import { localeFromParams } from '@/lib/locale-server';
@@ -30,9 +31,9 @@ export default async function Page({ params }: Props = {}) {
         {faqs.length === 0 ? <p>{t('faqPage.empty')}</p> : null}
         {groups.map((g, gi) => (
           <section key={g.category || 'general'} className="stack" aria-labelledby={`faq-group-${gi}`}>
-            <h2 id={`faq-group-${gi}`}>{g.category || t('faqPage.generalHeading')}</h2>
+            <SectionHeading id={`faq-group-${gi}`} title={g.category || t('faqPage.generalHeading')} />
             {g.items.map((f) => (
-              <div key={f.id} className="card stack">
+              <div key={f.id} className="card card--text stack">
                 <h3>{f.question}</h3>
                 <Prose text={f.answer} />
               </div>

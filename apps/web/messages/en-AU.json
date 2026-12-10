@@ -204,7 +204,10 @@
         "youtube": "YouTube",
         "vimeo": "Vimeo"
       }
-    }
+    },
+    "viewRace": "See the race",
+    "allRaces": "All races",
+    "collectionsLabel": "Races by collection"
   },
   "checkout": {
     "title": "Checkout",
@@ -538,7 +541,8 @@
     "shareImageRaceLine": "{city}, {country}"
   },
   "pages": {
-    "notFoundTitle": "Page not found"
+    "notFoundTitle": "Page not found",
+    "notFoundIntro": "That page has moved or never existed. Head back home or find your next race."
   },
   "waitlist": {
     "heading": "You are on the waiting list: this is not a booking request",

@@ -143,9 +143,9 @@ test('race_images_on_public_pages_and_video_loads_only_after_play', async ({ pag
     expect(await page.locator('meta[property="og:image:alt"]').getAttribute('content')).toBe('Blue sky over an orange running track');
     expect((await page.request.get(og!)).status()).toBe(200);
 
-    // The race list card shows the card crop, decorative there (the name is the link beside it).
+    // The race list tile shows the card crop, decorative there (the name is beside the link).
     await page.goto(`/races?q=${encodeURIComponent(run)}`);
-    const card = page.locator('.race-card', { hasText: name });
+    const card = page.locator('.race-tile', { hasText: name });
     await expect(card.locator('img')).toHaveAttribute('alt', '');
     expect(await card.locator('img').evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
 

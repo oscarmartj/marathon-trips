@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { brand, brandCssVariables } from '@mt/shared/brand';
 import { PageHeader } from '@/components/page-header';
+import { Button } from '@/components/ui';
 import { SiteFooter } from '@/components/site-footer';
 import { SiteHeader } from '@/components/site-header';
 import { SkipLink } from '@/components/skip-link';
@@ -28,11 +29,12 @@ export default function GlobalNotFound() {
         <SkipLink />
         <SiteHeader languageSwitcher={false} />
         <main id="main">
-          <PageHeader title={t('pages.notFoundTitle')} />
+          <PageHeader title={t('pages.notFoundTitle')} intro={t('pages.notFoundIntro')} />
           <div className="container">
-            <p>
-              <a className="link-block" href="/">{t('nav.home')}</a>
-            </p>
+            <div className="state-actions">
+              <Button href="/" variant="dark">{t('nav.home')}</Button>
+              <Button href="/races" variant="outline-dark">{t('nav.findRace')}</Button>
+            </div>
           </div>
         </main>
         <SiteFooter />
