@@ -38,7 +38,7 @@ export interface PackageDetail {
 export interface RaceSearchResult { items: RaceSummary[]; page: number; pageSize: number; total: number }
 
 /** The filters of the race finder. Each one maps to a query parameter the API understands. */
-export const FILTER_KEYS = ['q', 'distance', 'type', 'month', 'country', 'year'] as const;
+export const FILTER_KEYS = ['q', 'distance', 'type', 'month', 'country', 'year', 'collection'] as const;
 export type FilterKey = (typeof FILTER_KEYS)[number];
 export type RaceFilters = Partial<Record<FilterKey, string>> & { page?: number };
 
@@ -53,6 +53,7 @@ const ALLOWED: Record<string, (v: string) => boolean> = {
   month: (v) => /^([1-9]|1[0-2])$/.test(v),
   country: (v) => /^[A-Z]{2}$/.test(v),
   year: (v) => /^20\d{2}$/.test(v),
+  collection: (v) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) && v.length <= 80,
 };
 
 /** Reads filters from the page's search parameters. Anything unknown or invalid is dropped, so a bad link never breaks the page. */
@@ -112,6 +113,18 @@ export const FEATURED_RACES_TAG = 'featured-races';
 /** The races the owner features on the home page, in order. Empty when none is set; throws when the API is unreachable. */
 export async function getFeaturedRaces(): Promise<RaceSummary[]> {
   const result = await getJson<{ items: RaceSummary[] }>('/catalogue/featured-races', [FEATURED_RACES_TAG]);
+  return result?.items ?? [];
+}
+
+/** The cache tag of the collections list: the panel purges it after a change (task 17.5). */
+export const RACE_COLLECTIONS_TAG = 'race-collections';
+
+/** A published collection as the public API lists it (task 17.3). `automatic` is "Leaving soon". */
+export interface PublicCollection { slug: string; name: Record<string, string>; description: Record<string, string>; automatic: boolean; raceCount: number }
+
+/** The published collections that hold at least one visible race, in order. Throws when the API is unreachable. */
+export async function getCollections(): Promise<PublicCollection[]> {
+  const result = await getJson<{ items: PublicCollection[] }>('/catalogue/collections', [RACE_COLLECTIONS_TAG]);
   return result?.items ?? [];
 }
 

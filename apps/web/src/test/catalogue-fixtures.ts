@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { PackageDetail, RaceDetail, RaceSearchResult, RaceSummary } from '@/lib/catalogue';
+import type { PackageDetail, PublicCollection, RaceDetail, RaceSearchResult, RaceSummary } from '@/lib/catalogue';
 import type { PublicBanner, PublicFaq, PublicGuide, PublicMenu, PublicPage } from '@/lib/content';
 import type { RedirectRule } from '@/lib/redirects';
 
@@ -81,7 +81,7 @@ export const contentGuide = (over: Partial<PublicGuide> = {}): PublicGuide => ({
 });
 
 /** Stubs the global fetch with the public catalogue API and the public content API; `calls` records the URLs asked for. */
-export function stubCatalogue(options: { search?: RaceSearchResult; race?: RaceDetail | null; status?: number; pkg?: PackageDetail | null; content?: ContentStub; featured?: RaceSummary[] | 'down' } = {}) {
+export function stubCatalogue(options: { search?: RaceSearchResult; race?: RaceDetail | null; status?: number; pkg?: PackageDetail | null; content?: ContentStub; featured?: RaceSummary[] | 'down'; collections?: PublicCollection[] | 'down'; details?: Record<string, RaceDetail | null> } = {}) {
   const calls: string[] = [];
   const search = options.search ?? { items: [summary()], page: 1, pageSize: 12, total: 1 };
   const race = options.race === undefined ? detail() : options.race;
@@ -110,8 +110,11 @@ export function stubCatalogue(options: { search?: RaceSearchResult; race?: RaceD
     }
     if (options.status) return new Response('{}', { status: options.status });
     if (/\/catalogue\/featured-races$/.test(url)) return options.featured === 'down' ? json({}, 503) : json({ items: options.featured ?? [] });
+    if (/\/catalogue\/collections$/.test(url)) return options.collections === 'down' ? json({}, 503) : json({ items: options.collections ?? [] });
     if (/\/catalogue\/races\?/.test(url)) return json(search);
     if (/\/editions\/\d+\/packages\/[^/?]+$/.test(url)) return options.pkg === null ? json({ code: 'package_not_found' }, 404) : json(options.pkg ?? packageDetail());
+    const bySlug = options.details?.[decodeURIComponent(url.split('/').pop() ?? '')];
+    if (bySlug !== undefined && /\/catalogue\/races\/[^/?]+$/.test(url)) return bySlug ? json(bySlug) : json({ code: 'race_not_found' }, 404);
     if (/\/catalogue\/races\/[^/?]+$/.test(url)) return race ? json(race) : json({ code: 'race_not_found' }, 404);
     return json({}, 404);
   }));

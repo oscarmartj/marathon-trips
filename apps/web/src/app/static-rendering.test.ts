@@ -62,7 +62,8 @@ describe('race media keeps public pages generated (15.2c-6)', () => {
 // Task 15.1: the home page reads the featured races from the cache the panel purges, and stays generated.
 describe('the home page refreshes after the featured races change (15.1)', () => {
   it('reads the featured list through a cache tag, never per request', () => {
-    expect(read('app/[locale]/page.tsx')).toMatch(/getFeaturedRaces/);
+    expect(read('app/[locale]/page.tsx')).toMatch(/loadHome/);
+    expect(read('lib/home.ts')).toMatch(/getFeaturedRaces/);
     const catalogue = read('lib/catalogue.ts');
     expect(catalogue).toMatch(/FEATURED_RACES_TAG = 'featured-races'/);
     expect(catalogue).toMatch(/revalidate: REVALIDATE_SECONDS, \.\.\.\(tags\.length/);
@@ -73,6 +74,25 @@ describe('the home page refreshes after the featured races change (15.1)', () =>
     expect(route).toMatch(/revalidateTag\(FEATURED_RACES_TAG, \{ expire: 0 \}\)/);
     expect(route).toMatch(/revalidatePath\('\/\[locale\]', 'page'\)/);
     expect(route).toMatch(/POST/);
+  });
+});
+
+// Task 17.5: the home page's collection links come from a tagged cache the panel purges after a collection changes, and the
+// page ships only two small client components (the hero's slide buttons and the alert form).
+describe('the new home page stays generated and light (17.5-5)', () => {
+  it('reads the collections through a cache tag the purge route expires', () => {
+    expect(read('lib/home.ts')).toMatch(/getCollections/);
+    expect(read('lib/catalogue.ts')).toMatch(/RACE_COLLECTIONS_TAG = 'race-collections'/);
+    expect(read('app/admin/(panel)/races/featured/refresh/route.ts')).toMatch(/revalidateTag\(RACE_COLLECTIONS_TAG, \{ expire: 0 \}\)/);
+  });
+  it('only the slide buttons and the alert form are client components', () => {
+    const client = ['components/home/hero-controls.tsx', 'components/home/home-alert-form.tsx'];
+    for (const rel of client) expect(read(rel)).toMatch(/^['"]use client['"]/m);
+    for (const rel of ['components/home/hero.tsx', 'components/home/home-sections.tsx', 'components/home/search-band.tsx', 'lib/home.ts', 'app/[locale]/page.tsx']) {
+      const src = read(rel);
+      expect(src).not.toMatch(/^['"]use client['"]/m);
+      expect(src.replace(/^\s*(\/\/|\*).*$/gm, '')).not.toMatch(/force-dynamic|next\/headers|\bcookies\(|\bheaders\(\)|no-store|unstable_noStore|connection\(\)/);
+    }
   });
 });
 

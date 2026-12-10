@@ -144,7 +144,7 @@ describe('home page', () => {
     expect(renderToStaticMarkup(await Home())).toContain('Sample Marathon');
     stubCatalogue({ status: 500 });
     const html = renderToStaticMarkup(await Home());
-    expect(html).toContain('Find a race');
+    expect(html).toContain('Choose your next race');
     expect(html).not.toContain('Featured races');
   });
 });
@@ -160,7 +160,7 @@ describe('home page featured races (15.1)', () => {
     expect(at(html, 'Bravo Marathon')).toBeGreaterThan(-1);
     expect(at(html, 'Bravo Marathon')).toBeLessThan(at(html, 'Alpha Marathon'));
     expect(html).not.toContain('Zulu Marathon');
-    expect(html).not.toContain('Upcoming races');
+    expect(html).not.toContain('Pick your challenge');
   });
 
   it.each([
@@ -169,7 +169,7 @@ describe('home page featured races (15.1)', () => {
   ])('falls back to the upcoming races when %s', async (_n, featured) => {
     stubCatalogue({ featured, search: { items: [named('z-race', 'Zulu Marathon')], page: 1, pageSize: 12, total: 1 } });
     const html = renderToStaticMarkup(await Home());
-    expect(html).toContain('Upcoming races');
+    expect(html).toContain('Pick your challenge');
     expect(html).toContain('Zulu Marathon');
     expect(html).not.toContain('Featured races');
   });
