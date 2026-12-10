@@ -135,7 +135,7 @@ describe('permissions', () => {
 
   it('public routes need no session and expose no admin data', async () => {
     const r = allRoutes(t.app).filter((x) => x.path.startsWith('/catalogue'));
-    expect(r.map((x) => x.marks[0]?.type)).toEqual(['public', 'public', 'public', 'public']); // races, featured races (15.1), one race, one package
+    expect(r.map((x) => x.marks[0]?.type)).toEqual(['public', 'public', 'public', 'public', 'public']); // races, collections (17.3), featured races (15.1), one race, one package
     expect((await anonymous(t).get('/catalogue/races')).status).toBe(200);
   });
 });
