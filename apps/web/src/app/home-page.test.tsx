@@ -2,18 +2,17 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PublicImage } from '@mt/shared';
 import Home from './[locale]/page';
-import { HeroControls } from '@/components/home/hero-controls';
 import { detail, stubCatalogue, summary } from '@/test/catalogue-fixtures';
 
-// Task 17.5: the new home page, rendered on the server (what a visitor gets with JavaScript off). The slide buttons, the pause
-// button and the alert form's behaviour run in e2e/home-page.spec.ts.
+// Task 17.5: the new home page, rendered on the server. It has no client component: the hero turns with CSS and the slide
+// buttons are radio buttons. How it looks and behaves in a browser (rotation, pause, keyboard, 320 px, axe) runs in e2e/home-page.spec.ts.
 
 afterEach(() => vi.unstubAllGlobals());
 
 const render = async () => renderToStaticMarkup(await Home());
 const src = (kind: string, w: number, h: number) => ({ url: `/media/0190a0b0-0000-7000-8000-000000000001/${kind}-${w}.webp`, width: w, height: h });
 const image = (): PublicImage => ({
-  alt: 'Runners', width: 2400, height: 1600, credit: null, licenceUrl: null,
+  alt: 'Runners', width: 2400, height: 1600, credit: 'Jo Citizen', licenceUrl: null,
   sources: { card: [src('card', 480, 360), src('card', 960, 720)], hero: [src('hero', 960, 540), src('hero', 1600, 900)], full: [src('full', 480, 320)], og: { url: '/media/x/og-1200.jpg', width: 1200, height: 630 } },
 });
 const noPackages = detail({ editions: [{ year: 2027, startDate: '2027-05-01', endDate: null, dateStatus: 'confirmed', dateConfirmed: true, status: 'announced', notes: {}, packages: [] }] });
@@ -27,13 +26,31 @@ describe('hero (17.5-1)', () => {
     expect(h1).toBe('Run the world. We sort the travel.');
     expect(h1).not.toMatch(/Polar|Kangerlussuaq|Greenland/);
   });
-  it('shows the first slide with no JavaScript: only slide 0 is active, and the buttons are not in the server markup', async () => {
+  it('slide 1 is the one every slide starts from; the others are hidden until the CSS turn reaches them', async () => {
     stubCatalogue({ featured: [named('a', 'Alpha Marathon'), named('b', 'Bravo Marathon')] });
     const html = await render();
-    expect([...html.matchAll(/<div class="home-hero__slide"[^>]*>/g)].map((m) => m[0]!.includes('data-active="true"'))).toEqual([true, false]);
+    expect([...html.matchAll(/<div class="home-hero__slide" data-slide="(\d)"/g)].map((m) => m[1])).toEqual(['0', '1']);
+    expect(html).toContain('home-hero--rotating home-hero--2');
     expect(html).toContain('href="/races/a"');
-    expect(html).not.toContain('home-hero__controls');
-    expect(renderToStaticMarkup(<HeroControls labels={['A', 'B']} groupLabel="g" pauseLabel="p" playLabel="q" />)).toBe('');
+    // Each slide starts part way round its turn (negative delay), slide 0 already fully shown.
+    expect(html).toMatch(/data-slide="0" style="--hero-delay:-15s"/);
+    expect(html).toMatch(/data-slide="1" style="--hero-delay:-8s"/);
+  });
+  it('slide buttons are real radio buttons in a named group, each with a visible label, plus a pause checkbox', async () => {
+    stubCatalogue({ featured: [named('a', 'Alpha Marathon'), named('b', 'Bravo Marathon')] });
+    const html = await render();
+    expect(html).toContain('<legend class="visually-hidden">Featured races slideshow</legend>');
+    expect(html.match(/type="radio" id="hero-slide-\d" name="hero-slide"/g)).toHaveLength(2);
+    expect(html).toContain('for="hero-slide-0">Alpha Marathon</label>');
+    expect(html).toMatch(/type="checkbox" id="hero-pause"/);
+    expect(html).toContain('for="hero-pause">Pause slideshow</label>');
+  });
+  it('one featured race: no rotation, no buttons; the caption still links to the race', async () => {
+    stubCatalogue({ featured: [named('only', 'Only Marathon')] });
+    const html = await render();
+    expect(html).not.toContain('home-hero--rotating');
+    expect(html).not.toContain('hero-slide-0');
+    expect(html).toContain('href="/races/only"');
   });
   it('uses each race main image (hero crop), the first loaded at once; a race with no image gets the brand artwork', async () => {
     stubCatalogue({ featured: [named('a', 'Alpha Marathon', { mainImage: image() }), named('b', 'Bravo Marathon')] });
@@ -85,7 +102,7 @@ describe('collections and tiles (17.5-3)', () => {
     expect(tiles).toContain('Open for booking · 1 May 2027');
     expect(tiles).toContain('Coming soon · 1 May 2027');
     expect(tiles).toMatch(/href="\/races\/open-race"[^>]*>See the race/);
-    expect(tiles).toMatch(/href="#alerts"[^>]*>Tell me when it opens/);
+    expect(tiles).toMatch(/href="\/races\/soon-race#alert-heading"[^>]*>Tell me when it opens/);
     expect(tiles).toContain('race-tile--coming-soon');
   });
   it('an unconfirmed date says so; a race with no date shows no date; a detail that cannot be read claims no state', async () => {
@@ -119,13 +136,13 @@ describe('steps, commitments and alerts (17.5-4)', () => {
     expect(html.match(/<ul class="home-why__list">(.*?)<\/ul>/)![1]!.match(/<li>/g)).toHaveLength(4);
     expect(html).not.toMatch(/founder|Óscar|Oscar|our story/i);
   });
-  it('the alert band lists only the races that are coming soon, and is left out when there are none', async () => {
+  it('the alert band links the races that are coming soon to their pages (where the alert form is), and is left out when there are none', async () => {
     stubCatalogue({ featured: [named('soon-race', 'Soon Marathon'), named('open-race', 'Open Marathon')], details: { 'soon-race': noPackages, 'open-race': detail() } });
     const html = await render();
     const band = html.slice(html.indexOf('id="alerts"'));
     expect(band).toContain('Your race not open yet?');
-    expect(band).toMatch(/<option value="soon-race"[^>]*>Soon Marathon<\/option>/);
-    expect(band).not.toContain('<option value="open-race">');
+    expect(band).toMatch(/href="\/races\/soon-race#alert-heading"[^>]*>Alert me: Soon Marathon/);
+    expect(band).not.toContain('Alert me: Open Marathon');
     stubCatalogue({ featured: [named('open-race', 'Open Marathon')] });
     expect(await render()).not.toContain('Your race not open yet?');
   });

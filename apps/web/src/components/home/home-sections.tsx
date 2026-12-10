@@ -6,8 +6,7 @@ import { countryName, editionDateText, formatDistance, nextEdition } from '@/lib
 import type { HomeTile } from '@/lib/home';
 import { lp, t } from '@/lib/i18n';
 import { ResponsiveImage } from '@/components/media/responsive-image';
-import { ArtPlaceholder, Band, CardGrid, CollectionChips, Eyebrow, RaceTile, SectionHeading } from '@/components/ui';
-import { HomeAlertForm } from './home-alert-form';
+import { ArtPlaceholder, Band, Button, CardGrid, CollectionChips, Eyebrow, RaceTile, SectionHeading } from '@/components/ui';
 
 const TILE_SIZES = '(min-width: 75rem) 25vw, (min-width: 48rem) 33vw, 100vw';
 
@@ -32,7 +31,7 @@ function Tile({ tile }: { tile: HomeTile }) {
   return (
     <RaceTile
       name={name}
-      href={soon ? '#alerts' : `/races/${race.slug}`}
+      href={soon ? `/races/${race.slug}#alert-heading` : `/races/${race.slug}`}
       ctaLabel={soon ? t('home.tileNotify') : t('home.tileSee')}
       variant={soon ? 'coming-soon' : 'open'}
       eyebrow={tileEyebrow(tile)}
@@ -105,9 +104,16 @@ export function WhySection(): ReactNode {
   );
 }
 
-/** The alert band: only when some race on the page is not open yet. */
+function isComingSoon(tile: HomeTile): boolean {
+  return tile.status === 'soon';
+}
+
+/**
+ * The red band for races that are not open yet: each race links to its page, where the opening alert form (5.3) lives, so the
+ * band needs no script. Only races that are coming soon are listed; with none, the band is left out.
+ */
 export function AlertsSection({ tiles }: { tiles: readonly HomeTile[] }) {
-  const soon = tiles.filter((x) => x.status === 'soon').map((x) => ({ slug: x.race.slug, name: localisedText(x.race.name) }));
+  const soon = tiles.filter(isComingSoon);
   if (soon.length === 0) return null;
   return (
     <Band tone="red" id="alerts" labelledBy="alerts-heading">
@@ -116,7 +122,15 @@ export function AlertsSection({ tiles }: { tiles: readonly HomeTile[] }) {
           <h2 id="alerts-heading" className="section-heading__title">{t('home.alertsHeading')}</h2>
           <p>{t('home.alertsIntro')}</p>
         </div>
-        <HomeAlertForm races={soon} />
+        <ul className="home-alerts__races" aria-label={t('home.alertsList')}>
+          {soon.map(({ race }) => (
+            <li key={race.slug}>
+              <Button href={`/races/${race.slug}#alert-heading`} variant="dark">
+                {t('home.alertsLink', { name: localisedText(race.name) })}
+              </Button>
+            </li>
+          ))}
+        </ul>
       </div>
     </Band>
   );

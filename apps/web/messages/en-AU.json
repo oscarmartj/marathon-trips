@@ -11,7 +11,6 @@
     "heroCaption": "{name}, {place}",
     "heroControls": "Featured races slideshow",
     "heroPause": "Pause slideshow",
-    "heroPlay": "Play slideshow",
     "searchHeading": "Search races",
     "searchPlace": "Race or place",
     "searchPlaceholder": "A city or race name",
@@ -46,10 +45,9 @@
     "whyPoint3": "Supporters travel with you, with their own price.",
     "whyPoint4": "Your documents and key dates in one account.",
     "alertsHeading": "Your race not open yet?",
-    "alertsIntro": "Leave your email and we will write once, when its packages open.",
-    "alertsRace": "Race",
-    "alertsPick": "Choose a race",
-    "alertsChoose": "Choose the race you want to hear about."
+    "alertsIntro": "Find it below and leave your email on its page. We will write once, when its packages open.",
+    "alertsList": "Races that are not open yet",
+    "alertsLink": "Alert me: {name}"
   },
   "common": {
     "skipToContent": "Skip to main content",

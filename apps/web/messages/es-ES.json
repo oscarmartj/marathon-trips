@@ -11,7 +11,6 @@
     "heroCaption": "{name}, {place}",
     "heroControls": "Presentación de carreras destacadas",
     "heroPause": "Pausar la presentación",
-    "heroPlay": "Reanudar la presentación",
     "searchHeading": "Buscar carreras",
     "searchPlace": "Carrera o lugar",
     "searchPlaceholder": "Una ciudad o el nombre de una carrera",
@@ -46,10 +45,9 @@
     "whyPoint3": "Los acompañantes viajan contigo, con su propio precio.",
     "whyPoint4": "Tus documentos y fechas clave en una sola cuenta.",
     "alertsHeading": "¿Tu carrera aún no ha abierto?",
-    "alertsIntro": "Déjanos tu correo y te escribiremos una sola vez, cuando abran sus paquetes.",
-    "alertsRace": "Carrera",
-    "alertsPick": "Elige una carrera",
-    "alertsChoose": "Elige la carrera de la que quieres recibir aviso."
+    "alertsIntro": "Búscala más abajo y deja tu correo en su página. Te escribiremos una sola vez, cuando abran sus paquetes.",
+    "alertsList": "Carreras que aún no han abierto",
+    "alertsLink": "Avísame: {name}"
   },
   "common": {
     "skipToContent": "Saltar al contenido principal",

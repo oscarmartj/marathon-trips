@@ -78,16 +78,14 @@ describe('the home page refreshes after the featured races change (15.1)', () =>
 });
 
 // Task 17.5: the home page's collection links come from a tagged cache the panel purges after a collection changes, and the
-// page ships only two small client components (the hero's slide buttons and the alert form).
+// page adds no client JavaScript.
 describe('the new home page stays generated and light (17.5-5)', () => {
   it('reads the collections through a cache tag the purge route expires', () => {
     expect(read('lib/home.ts')).toMatch(/getCollections/);
     expect(read('lib/catalogue.ts')).toMatch(/RACE_COLLECTIONS_TAG = 'race-collections'/);
     expect(read('app/admin/(panel)/races/featured/refresh/route.ts')).toMatch(/revalidateTag\(RACE_COLLECTIONS_TAG, \{ expire: 0 \}\)/);
   });
-  it('only the slide buttons and the alert form are client components', () => {
-    const client = ['components/home/hero-controls.tsx', 'components/home/home-alert-form.tsx'];
-    for (const rel of client) expect(read(rel)).toMatch(/^['"]use client['"]/m);
+  it('the home page ships no client component of its own: the hero turns with CSS and the alert links are plain links', () => {
     for (const rel of ['components/home/hero.tsx', 'components/home/home-sections.tsx', 'components/home/search-band.tsx', 'lib/home.ts', 'app/[locale]/page.tsx']) {
       const src = read(rel);
       expect(src).not.toMatch(/^['"]use client['"]/m);

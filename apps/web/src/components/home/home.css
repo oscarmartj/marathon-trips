@@ -3,11 +3,11 @@
  * the 17.1 components do the rest. Loaded by the home page alone.
  */
 
-/* Hero: full height, one slide shown, the headline panel at the bottom. */
+/* Hero: full height, one slide shown, the headline panel at the bottom. No script: CSS animations turn the slides. */
 .home-hero { position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: max(32rem, calc(100svh - 5rem)); background: var(--color-night); color: var(--color-on-night); overflow: hidden; }
 .home-hero__slides { position: absolute; inset: 0; }
 .home-hero__slide { position: absolute; inset: 0; opacity: 0; visibility: hidden; }
-.home-hero__slide[data-active] { opacity: 1; visibility: visible; }
+.home-hero__slide[data-slide="0"], .home-hero__caption[data-slide="0"] { opacity: 1; visibility: visible; }
 .home-hero__slide > .media-image, .home-hero__slide > .art { display: block; width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; }
 .home-hero__content { position: relative; padding-block: var(--space-12) var(--space-8); display: grid; gap: var(--space-6); }
 .home-hero__panel { max-width: 47.5rem; padding: var(--space-6); border-radius: 0.25rem; background: color-mix(in srgb, var(--color-night) 88%, transparent); }
@@ -16,17 +16,70 @@
 .home-hero__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .home-hero__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-6); }
 .home-hero__captions { display: grid; max-width: 100%; }
-.home-hero__caption { grid-area: 1 / 1; margin: 0; padding: var(--space-2) var(--space-4); border-radius: 999px; background: var(--color-night); color: var(--color-on-night); max-width: 100%; overflow-wrap: anywhere; visibility: hidden; opacity: 0; }
-.home-hero__caption[data-active] { visibility: visible; opacity: 1; }
+.home-hero__caption { grid-area: 1 / 1; margin: 0; padding: var(--space-2) var(--space-4); border-radius: 999px; background: var(--color-night); color: var(--color-on-night); max-width: 100%; overflow-wrap: anywhere; opacity: 0; visibility: hidden; }
 .home-hero__caption a { color: var(--color-on-night); font-weight: 700; display: inline-block; padding-block: var(--space-2); }
 .home-hero__caption-lead { color: var(--color-accent); font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
-.home-hero__controls { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.home-hero__dot { min-height: 2.75rem; padding: 0 var(--space-4); border: 2px solid var(--color-on-night); border-radius: 999px; background: var(--color-night); color: var(--color-on-night); font: 700 0.875rem var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; }
-.home-hero__dot[aria-pressed="true"] { background: var(--color-on-night); color: var(--color-night); }
+
+/* Slide buttons (radio buttons) and the pause switch (a checkbox): the real inputs stay in the page, focusable, and the labels are the pills. */
+.home-hero__controls { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+.home-hero__choice { position: relative; display: inline-flex; max-width: 100%; }
+.home-hero__radio { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.home-hero__dot { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-4); border: 2px solid var(--color-on-night); border-radius: 999px; background: var(--color-night); color: var(--color-on-night); font: 700 0.875rem var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; }
+.home-hero__radio:checked + .home-hero__dot { background: var(--color-on-night); color: var(--color-night); }
+.home-hero__radio:focus-visible + .home-hero__dot { outline: 3px solid var(--color-accent); outline-offset: 3px; }
 .home-hero__pause { border-style: dashed; }
+
+/* Rotation: only with more than one slide and only for people who have not asked for reduced motion. Each slide runs the same
+   turn, started at its own offset (--hero-delay, set inline). Holding the pointer over the caption bar, keyboard focus in the
+   hero or the pause switch stop it. Choosing a slide stops it and shows that slide. */
 @media (prefers-reduced-motion: no-preference) {
-  .home-hero__slide, .home-hero__caption { transition: opacity 0.7s ease, visibility 0s linear 0.7s; }
-  .home-hero__slide[data-active], .home-hero__caption[data-active] { transition: opacity 0.7s ease, visibility 0s; }
+  .home-hero--rotating .home-hero__slide, .home-hero--rotating .home-hero__caption { animation-duration: calc(var(--hero-count) * 7s); animation-timing-function: linear; animation-iteration-count: infinite; animation-delay: var(--hero-delay); }
+  .home-hero--2 { --hero-count: 2; } .home-hero--3 { --hero-count: 3; } .home-hero--4 { --hero-count: 4; } .home-hero--5 { --hero-count: 5; }
+  .home-hero--2 [data-slide] { animation-name: home-hero-2; }
+  .home-hero--3 [data-slide] { animation-name: home-hero-3; }
+  .home-hero--4 [data-slide] { animation-name: home-hero-4; }
+  .home-hero--5 [data-slide] { animation-name: home-hero-5; }
+  .home-hero--rotating:focus-within [data-slide],
+  .home-hero--rotating:has(.home-hero__foot:hover) [data-slide],
+  .home-hero--rotating:has(.home-hero__pause-input:checked) [data-slide] { animation-play-state: paused; }
+}
+.home-hero--rotating:has(.home-hero__radio[name="hero-slide"]:checked) [data-slide] { animation: none; opacity: 0; visibility: hidden; }
+.home-hero--rotating:has(#hero-slide-0:checked) [data-slide="0"],
+.home-hero--rotating:has(#hero-slide-1:checked) [data-slide="1"],
+.home-hero--rotating:has(#hero-slide-2:checked) [data-slide="2"],
+.home-hero--rotating:has(#hero-slide-3:checked) [data-slide="3"],
+.home-hero--rotating:has(#hero-slide-4:checked) [data-slide="4"] { opacity: 1; visibility: visible; }
+@keyframes home-hero-2 {
+  0% { opacity: 0; visibility: visible; }
+  5.714% { opacity: 1; }
+  50.000% { opacity: 1; }
+  55.714% { opacity: 0; visibility: visible; }
+  55.724% { opacity: 0; visibility: hidden; }
+  100% { opacity: 0; visibility: hidden; }
+}
+@keyframes home-hero-3 {
+  0% { opacity: 0; visibility: visible; }
+  3.810% { opacity: 1; }
+  33.333% { opacity: 1; }
+  37.143% { opacity: 0; visibility: visible; }
+  37.153% { opacity: 0; visibility: hidden; }
+  100% { opacity: 0; visibility: hidden; }
+}
+@keyframes home-hero-4 {
+  0% { opacity: 0; visibility: visible; }
+  2.857% { opacity: 1; }
+  25.000% { opacity: 1; }
+  27.857% { opacity: 0; visibility: visible; }
+  27.867% { opacity: 0; visibility: hidden; }
+  100% { opacity: 0; visibility: hidden; }
+}
+@keyframes home-hero-5 {
+  0% { opacity: 0; visibility: visible; }
+  2.286% { opacity: 1; }
+  20.000% { opacity: 1; }
+  22.286% { opacity: 0; visibility: visible; }
+  22.296% { opacity: 0; visibility: hidden; }
+  100% { opacity: 0; visibility: hidden; }
 }
 
 /* Search band */
@@ -34,7 +87,7 @@
 .home-search__field { flex: 1 1 10rem; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .home-search__field--wide { flex: 2 1 15rem; }
 .home-search__field label { font-weight: 700; font-size: 0.875rem; }
-.home-search input, .home-search select, .home-alerts input, .home-alerts select { min-height: 3rem; padding: 0 var(--space-3); border: 2px solid var(--color-night); border-radius: 0.375rem; font: inherit; background: var(--color-surface); color: var(--color-ink); max-width: 100%; }
+.home-search input, .home-search select { min-height: 3rem; padding: 0 var(--space-3); border: 2px solid var(--color-night); border-radius: 0.375rem; font: inherit; background: var(--color-surface); color: var(--color-ink); max-width: 100%; }
 .home-search input:focus-visible, .home-search select:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 .home-search .pill { flex: 0 0 auto; }
 
@@ -59,8 +112,5 @@
 .home-alerts { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; justify-content: space-between; }
 .home-alerts__intro { flex: 1 1 22rem; min-width: 0; }
 .home-alerts__intro p { margin: var(--space-3) 0 0; font-size: 1.125rem; line-height: 1.5; max-width: none; }
-.home-alerts__form { flex: 1 1 22rem; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; }
-.home-alerts .home-search__field label { color: inherit; }
-.home-alerts input:focus-visible, .home-alerts select:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
-.home-alerts__error, .home-alerts__sent { flex-basis: 100%; margin: 0; font-weight: 700; }
-.home-alerts__sent { flex: 1 1 22rem; }
+.home-alerts__races { flex: 1 1 22rem; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
+.home-alerts__races > li { min-width: 0; max-width: 100%; }
