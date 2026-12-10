@@ -5,7 +5,7 @@ import { loadHome, MAX_SLIDES, MAX_TILES, orderTiles, tileStatus, type HomeTile 
 afterEach(() => vi.unstubAllGlobals());
 
 const tile = (slug: string, status: HomeTile['status']): HomeTile => ({ race: summary({ slug }), status });
-const closed = detail({ editions: [{ year: 2027, startDate: '2027-05-01', endDate: null, dateStatus: 'confirmed', dateConfirmed: true, status: 'announced', notes: {}, packages: [{ id: 'p', slug: 'x', name: {}, saleStatus: 'closed', checkInDate: '2027-04-29', checkOutDate: '2027-05-03', currency: 'AUD', guaranteedEntry: false }] }] });
+const closed = detail({ editions: [{ year: 2027, startDate: '2027-05-01', endDate: null, dateStatus: 'confirmed', dateConfirmed: true, status: 'announced', notes: {}, packages: [{ id: 'p', slug: 'x', name: {}, saleStatus: 'closed', checkInDate: '2027-04-29', checkOutDate: '2027-05-03', currency: 'AUD', guaranteedEntry: false, fromPrice: null, supporterFromPrice: null }] }] });
 
 describe('tileStatus and orderTiles (17.5)', () => {
   it('open when a package is open, coming soon when none is, unknown when the detail could not be read', () => {

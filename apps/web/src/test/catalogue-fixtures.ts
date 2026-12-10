@@ -20,7 +20,7 @@ export const detail = (over: Partial<RaceDetail> = {}): RaceDetail => ({
   ...base,
   editions: [{
     ...edition, notes: {},
-    packages: [{ id: 'p1', slug: 'classic', name: { 'en-AU': 'Classic weekend' }, saleStatus: 'open', checkInDate: '2027-04-29', checkOutDate: '2027-05-03', currency: 'AUD', guaranteedEntry: false }],
+    packages: [{ id: 'p1', slug: 'classic', name: { 'en-AU': 'Classic weekend' }, saleStatus: 'open', checkInDate: '2027-04-29', checkOutDate: '2027-05-03', currency: 'AUD', guaranteedEntry: false, fromPrice: null, supporterFromPrice: null }],
   }],
   gallery: [],
   ...over,

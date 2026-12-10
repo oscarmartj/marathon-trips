@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { AuditActor } from '../../platform/audit/audit.service';
 import { AppError } from '../../platform/errors/safe-error';
 import type { Tx } from './support';
@@ -120,5 +120,66 @@ export class PackageCopyHooks {
     const out: Record<string, string | null> = {};
     for (const hook of this.hooks.values()) Object.assign(out, (await hook(tx, copy)) ?? {});
     return out;
+  }
+}
+
+/**
+ * The "from" price of a package as the public race page shows it (task 17.4): computed by pricing's engine, amounts in
+ * minor units as strings of digits. `perPersonMinor` is the display share rounded up, so it times `travellers` is never
+ * below `totalMinor`, the quote's total for that configuration.
+ */
+export interface PublicFromPrice {
+  currency: string;
+  perPersonMinor: string;
+  totalMinor: string;
+  travellers: number;
+  rooms: number;
+  occupancy: number;
+  roomOptionId: string;
+  hotelName: string;
+  participationType: 'runner_with_entry' | 'runner_own_entry' | 'supporter';
+  raceDistanceId: string | null;
+  priceVersionId: string;
+  computedAt: string;
+}
+
+export interface PublicPackagePrice {
+  /** Among the runner kinds the package offers; null when there is none to sell. */
+  fromPrice: PublicFromPrice | null;
+  /** Supporters only, when the package takes them. */
+  supporterFromPrice: PublicFromPrice | null;
+}
+
+export type PublicPackagePricesProvider = (packageIds: readonly string[]) => Promise<ReadonlyMap<string, PublicPackagePrice>>;
+
+export const NO_PUBLIC_PRICE: PublicPackagePrice = Object.freeze({ fromPrice: null, supporterFromPrice: null });
+
+/**
+ * Pricing registers the provider of "from" prices at start-up (task 17.4), so the public catalogue shows them without
+ * importing pricing. With no provider, or for a package it leaves out, a package has no "from" price.
+ */
+@Injectable()
+export class PublicPackagePrices {
+  private provider: PublicPackagePricesProvider | null = null;
+
+  register(provider: PublicPackagePricesProvider): void {
+    if (this.provider) throw new AppError('public_prices_duplicate', 'A provider of public prices is already registered');
+    this.provider = provider;
+  }
+
+  private readonly logger = new Logger('Catalogue');
+
+  /**
+   * Never throws (code review 17.4, round 1): if the provider fails as a whole (its transaction times out, the pool is
+   * exhausted, the commit fails), the race page still answers, with no "from" price, and the failure is logged.
+   */
+  async forPackages(packageIds: readonly string[]): Promise<ReadonlyMap<string, PublicPackagePrice>> {
+    if (!this.provider || packageIds.length === 0) return new Map();
+    try {
+      return await this.provider(packageIds);
+    } catch (e) {
+      this.logger.error(`public prices unavailable for ${packageIds.length} package(s): ${e instanceof Error ? e.name : 'unknown'}`);
+      return new Map();
+    }
   }
 }

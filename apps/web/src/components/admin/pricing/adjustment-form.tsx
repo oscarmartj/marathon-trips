@@ -11,6 +11,7 @@ import {
 } from '@/lib/pricing-panel';
 import { t } from '@/lib/i18n-admin';
 import { type Action, type AsyncAction, isVersionConflict, CheckField, CheckGroup, SelectField, TextField, useRunner } from './pricing-kit';
+import { purgeAfterAdjustment } from '@/lib/prices-refresh-client';
 
 export interface ScopeOption {
   value: string;
@@ -92,6 +93,7 @@ export function AdjustmentFormView({ audience, row, editions, packages, defaultS
     }
     const r = await runner.run(call, t(editing ? 'admin.pricing.form.saved' : 'admin.pricing.form.created'));
     if (r) {
+      purgeAfterAdjustment(audience);
       if (!editing) {
         setForm({ ...emptyAdjustmentForm(), ...(defaultScope ?? {}) });
         setReason('');

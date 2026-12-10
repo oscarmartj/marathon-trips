@@ -119,8 +119,11 @@ test('create_version_set_rates_preview_publish_and_manage_a_promo_code', async (
   execFileSync('pnpm', ['exec', 'tsx', 'scripts/e2e-stale-step-up.ts', owner().email], { cwd: apiDir, env: { ...process.env, APP_ENV: process.env.APP_ENV ?? 'test' }, encoding: 'utf8' });
   const session = await (await page.request.get('/api/auth/staff/session')).json();
   expect([session.stepUpValidUntil, session.stepUpBySession, session.freshCodeRequired.includes('pricing.priceVersion.publish')]).toEqual([null, true, false]);
+  // Task 17.4: publishing asks the web server to render the public pages again ("from" prices).
+  const purged = page.waitForResponse((r) => r.url().endsWith('/admin/pricing/refresh') && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Publish prices now' }).click();
   await expect(page.getByText('Published. These prices are in force now.')).toBeVisible();
+  expect((await purged).status()).toBe(200);
   await expect(page.getByRole('heading', { name: "Confirm it's you" })).toHaveCount(0);
   await expect(page.getByText(/In force now\. Its prices are frozen\./)).toBeVisible();
   const listed = await (await page.request.get(`/api/admin/pricing/packages/${packageId}/price-versions`)).json();
@@ -202,8 +205,10 @@ test('create_version_set_rates_preview_publish_and_manage_a_promo_code', async (
   const versions = page.getByRole('table', { name: 'Price versions' });
   await expect(versions.getByRole('row', { name: new RegExp(`${scheduledName} Scheduled`) })).toBeVisible();
   await expect(versions.getByRole('row', { name: new RegExp(`${versionName} In force now`) })).toBeVisible();
+  const purgedAgain = page.waitForResponse((r) => r.url().endsWith('/admin/pricing/refresh') && r.request().method() === 'POST');
   await page.getByRole('button', { name: `Withdraw ${scheduledName}` }).click();
   await expect(page.getByText('The scheduled version was withdrawn.')).toBeVisible();
+  expect((await purgedAgain).status()).toBe(200);
   await expect(versions.getByRole('row', { name: new RegExp(`${scheduledName} Discarded or withdrawn`) })).toBeVisible();
 
   // No script error on any of the screens visited.

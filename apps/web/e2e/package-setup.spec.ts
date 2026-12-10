@@ -142,8 +142,11 @@ test('set_up_a_package_from_nothing_to_open_without_leaving_its_page', async ({ 
   await deposit.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Everything needed is in place. You can open this package for booking.')).toBeVisible();
   await expect(open).not.toHaveAttribute('aria-disabled', 'true');
+  // Task 17.4: opening asks the web server to render the public pages again ("from" prices).
+  const purged = page.waitForResponse((r) => r.url().endsWith('/admin/pricing/refresh') && r.request().method() === 'POST');
   await open.click();
   await expect(page.getByText('Current status: Open for booking.')).toBeVisible();
+  expect((await purged).status()).toBe(200);
   await expect(page.getByText('Open for booking: the package is shown on the website and travellers can book it.')).toBeVisible();
   await expect(page.getByText(/draft package is hidden/i)).toHaveCount(0);
   const readiness = await call('get', `/admin/catalogue/packages/${pkg.id}/readiness`);

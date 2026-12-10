@@ -11,6 +11,7 @@ import { Status } from '../../auth/field';
 import { Section, useLoad } from '../catalogue/kit';
 import { type AsyncAction, CheckField, TextField, isVersionConflict, useRunner } from './pricing-kit';
 import type { PricedPackage } from './pricing-types';
+import { requestPricesRefresh } from '@/lib/prices-refresh-client';
 
 /** The price versions of a package: which is in force, which are scheduled, and a form for a new draft. */
 export function VersionsPanel({ packageId }: { packageId: string }) {
@@ -123,7 +124,10 @@ function VersionRowView({ v, phase, isLast, base, runner, onChanged }: { v: Vers
               type="button" className="link-button" disabled={runner.busy}
               onClick={async () => {
                 const r = await runner.run(() => api(`/admin/pricing/price-versions/${v.id}/withdraw`, { method: 'POST', body: { version: v.version } }), t('admin.pricing.versions.withdrawn'));
-                if (r) await onChanged();
+                if (r) {
+                  void requestPricesRefresh();
+                  await onChanged();
+                }
               }}
             >
               {t('admin.pricing.versions.withdraw', { label: v.label })}

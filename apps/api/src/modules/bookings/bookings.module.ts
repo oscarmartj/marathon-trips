@@ -5,7 +5,7 @@ import { EntityRegistry } from '../../platform/entities/entity-registry';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { CommonModule } from '../../platform/common/common.module';
 import { CatalogueModule } from '../catalogue';
-import { PricingModule } from '../pricing';
+import { FromPriceLimits, PricingModule } from '../pricing';
 import { WaitlistModule } from '../waitlist';
 import { BookingAdminService } from './admin.service';
 import { BookingAmendmentHooks } from './amendment-hooks';
@@ -25,7 +25,7 @@ import { bookingsManifest } from './manifest';
 import { setOwnershipDb } from './ownership';
 import { BookingRequestRateLimitGuard } from './rate-limit.guard';
 import { BookingRequestService } from './request.service';
-import { defineBookingSettings } from './settings';
+import { BOOKING_SETTINGS, defineBookingSettings } from './settings';
 import { BookingStateMachine } from './state-machine';
 import { WaitlistOffersService } from './waitlist-offers.service';
 import { ReferenceGenerator } from './support';
@@ -46,6 +46,7 @@ export class BookingsModule implements OnModuleInit {
     @Inject(EntityRegistry) private readonly entities: EntityRegistry,
     @Inject(SettingsService) private readonly settings: SettingsService,
     @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(FromPriceLimits) private readonly fromPriceLimits: FromPriceLimits,
   ) {}
 
   /** Permissions, settings, the customer links of every bookings table and the ownership check, before serving. */
@@ -54,5 +55,7 @@ export class BookingsModule implements OnModuleInit {
     defineBookingSettings(this.settings);
     for (const e of BOOKING_ENTITIES) this.entities.register(e);
     setOwnershipDb(this.prisma);
+    // Task 17.4: a "from" price is only for a party one customer can request (too_many_places_held).
+    this.fromPriceLimits.registerMaxHeldPlaces(() => this.settings.get(BOOKING_SETTINGS.maxHeldPlaces.key, BOOKING_SETTINGS.maxHeldPlaces.fallback));
   }
 }

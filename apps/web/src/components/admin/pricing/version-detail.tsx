@@ -14,6 +14,7 @@ import { PreviewPanel } from './preview-panel';
 import { PublishPanel } from './publish-panel';
 import { Completeness, RateEditor } from './rate-editor';
 import type { PricedPackage } from './pricing-types';
+import { requestPricesRefresh } from '@/lib/prices-refresh-client';
 
 /** One price version: its rates, what it lacks, a preview with the API's engine, and publishing. */
 export function VersionDetailView({ packageId, versionId }: { packageId: string; versionId: string }) {
@@ -74,7 +75,10 @@ export function VersionDetailView({ packageId, versionId }: { packageId: string;
               type="button" className="btn" disabled={runner.busy}
               onClick={async () => {
                 const r = await runner.run(() => api(`/admin/pricing/price-versions/${version.id}/withdraw`, { method: 'POST', body: { version: version.version } }));
-                if (r) window.location.assign(base);
+                if (r) {
+                  await requestPricesRefresh();
+                  window.location.assign(base);
+                }
               }}
             >
               {t('admin.pricing.detail.withdrawButton')}
