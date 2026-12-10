@@ -14,7 +14,7 @@
 | 17.1 | Base de diseño: marca, tipografías, componentes, cabecera y pie. | | Medio | Pendiente |
 | 17.2 | Historia de la carrera: datos, API y panel (cifras del reto, "know before you go", itinerario día a día, color de acento). | | Medio | Pendiente |
 | 17.3 | Colecciones de carreras: datos, API y panel. | | Medio | Pendiente |
-| 17.4 | Precio "desde" por paquete, calculado por el motor de precios. | | Alto | En curso (plan) |
+| 17.4 | Precio "desde" por paquete, calculado por el motor de precios. | #144 | Alto | Hecha (pendiente de revisor) |
 | 17.5 | Portada nueva. | | Medio | Pendiente |
 | 17.6 | Página de carrera nueva. | | Medio | Pendiente |
 | 17.7 | Resto de la web pública y coherencia del panel con la marca nueva. | | Medio | Pendiente |
