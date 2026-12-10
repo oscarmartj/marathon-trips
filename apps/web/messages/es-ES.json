@@ -42,6 +42,7 @@
     }
   },
   "nav": {
+    "findRace": "Buscar carrera",
     "home": "Inicio",
     "races": "Carreras",
     "race": "Carrera",
@@ -78,7 +79,7 @@
   },
   "footer": {
     "rights": "{brand}. Todos los derechos reservados.",
-    "note": "Pie de página provisional. Los datos de la empresa se añadirán antes del lanzamiento."
+    "tagline": "Una agencia de viajes que piensa como un corredor."
   },
   "races": {
     "title": "Encuentra una carrera",

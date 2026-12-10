@@ -20,7 +20,7 @@ const ISR_PAGES = [
   'app/[locale]/legal/privacy/page.tsx',
   'app/[locale]/legal/complaints/page.tsx',
 ];
-const SHARED = ['app/[locale]/layout.tsx', 'components/site-header.tsx', 'lib/seo.ts', 'lib/site-locales.ts', 'lib/content.ts', 'lib/locales.ts', 'app/global-not-found.tsx'];
+const SHARED = ['app/[locale]/layout.tsx', 'components/site-header.tsx', 'components/site-footer.tsx', 'app/fonts.ts', 'lib/seo.ts', 'lib/site-locales.ts', 'lib/content.ts', 'lib/locales.ts', 'app/global-not-found.tsx'];
 
 describe('public pages stay incrementally generated (12.1 i)', () => {
   it.each(ISR_PAGES)('%s keeps revalidate = 60 and is not forced to render per request', (rel) => {
@@ -73,5 +73,24 @@ describe('the home page refreshes after the featured races change (15.1)', () =>
     expect(route).toMatch(/revalidateTag\(FEATURED_RACES_TAG, \{ expire: 0 \}\)/);
     expect(route).toMatch(/revalidatePath\('\/\[locale\]', 'page'\)/);
     expect(route).toMatch(/POST/);
+  });
+});
+
+// Task 17.1 (criterion 5): the redesign's building blocks are plain server components. Fonts are CSS files bundled by the build.
+describe('design foundation adds no client JavaScript (17.1-5)', () => {
+  const UI = ['button', 'eyebrow', 'section-heading', 'band', 'art-placeholder', 'race-tile', 'stat-strip', 'day-card', 'card-grid', 'collection-chips'].map((f) => `components/ui/${f}.tsx`);
+  it.each(UI)('%s is not a client component and uses no per-request API', (rel) => {
+    const src = read(rel);
+    expect(src).not.toMatch(/^['"]use client['"]/m);
+    expect(src.replace(/^\s*(\/\/|\*).*$/gm, '')).not.toMatch(/force-dynamic|next\/headers|\bcookies\(|\bheaders\(\)|no-store|unstable_noStore|connection\(\)/);
+  });
+  it('the header and footer are server components', () => {
+    for (const rel of ['components/site-header.tsx', 'components/site-footer.tsx']) expect(read(rel)).not.toMatch(/^['"]use client['"]/m);
+  });
+  it('the fonts come from the self-hosted packages, never from a stylesheet link or an outside host', () => {
+    const fonts = read('app/fonts.ts');
+    expect(fonts).toMatch(/@fontsource\/archivo-black/);
+    expect(fonts).toMatch(/@fontsource-variable\/inter/);
+    expect(read('app/[locale]/layout.tsx')).not.toMatch(/fonts\.googleapis|fonts\.gstatic|<link[^>]+stylesheet/);
   });
 });

@@ -7,7 +7,9 @@ import { SkipLink } from '@/components/skip-link';
 import { setRequestLocale } from '@/lib/locale-server';
 import { DEFAULT_LOCALE } from '@/lib/locales';
 import { t } from '@/lib/i18n';
+import './fonts';
 import './globals.css';
+import '@/components/ui/ui.css';
 
 export const metadata: Metadata = { title: `${t('pages.notFoundTitle')} | ${brand.name}`, robots: { index: false } };
 

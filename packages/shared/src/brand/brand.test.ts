@@ -29,6 +29,27 @@ describe('brand colours', () => {
   });
 });
 
+describe('brand typography (17.1)', () => {
+  it('names the self-hosted headline and text families first, with system fallbacks', () => {
+    expect(brand.fonts.display.startsWith('"Archivo Black"')).toBe(true);
+    expect(brand.fonts.body.startsWith('"Inter Variable"')).toBe(true);
+    expect(brand.fonts.display).toMatch(/sans-serif$/);
+    expect(brand.fonts.body).toMatch(/sans-serif$/);
+  });
+
+  it('never points at an outside host', () => {
+    expect(JSON.stringify(brand.fonts)).not.toMatch(/https?:|\/\//);
+    expect(brandCssVariables()).not.toMatch(/https?:|@import/);
+  });
+
+  it('checks every text pair the redesigned blocks use: lime band, red band, tint, muted text on night, small labels', () => {
+    const has = (a: string, b: string) => brand.contrastPairs.some(([x, y]) => x === a && y === b);
+    for (const [a, b] of [['onAccent', 'accent'], ['onPrimary', 'primary'], ['onNight', 'primary'], ['inkSoft', 'surfaceTint'], ['primary', 'surfaceTint'], ['onNightMuted', 'night'], ['accent', 'night'], ['primary', 'surface']] as const) {
+      expect(has(a, b), `${a} on ${b}`).toBe(true);
+    }
+  });
+});
+
 describe('business details', () => {
   it('have a valid ABN, trading name equal to the brand name, and the confirmed contact details', () => {
     expect(isValidAbn(business.abn)).toBe(true);
