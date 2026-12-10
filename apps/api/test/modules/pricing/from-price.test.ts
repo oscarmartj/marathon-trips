@@ -3,7 +3,7 @@
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FromPriceService, QuoteService } from '../../../src/modules/pricing';
-import { PublicPackagePrices } from '../../../src/modules/catalogue';
+import { PackagePricingReader, PublicPackagePrices } from '../../../src/modules/catalogue';
 import type { PublicFromPrice } from '../../../src/modules/catalogue';
 import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
 import { Client, anonymous, closeCatalogue, packageBody, raceBody, setSale, slug, staffClient } from '../../support/catalogue';
@@ -425,6 +425,25 @@ describe('failures', () => {
       expect(page.status).toBe(200);
       expect(page.body.editions[0].packages[0]).toMatchObject({ saleStatus: 'open', fromPrice: null, supporterFromPrice: null });
       expect(log).toHaveBeenCalledWith('public prices unavailable for 1 package(s): Error');
+    } finally {
+      spy.mockRestore();
+      log.mockRestore();
+    }
+  });
+
+  it('a package above the cap of configurations: null and logged, nothing priced', async () => {
+    const w = await world({ rooms: [{ 2: '40000' }], kinds: ['runner_own_entry'], ownEntry: '0' });
+    const reader = t.app.get(PackagePricingReader);
+    const real = reader.load.bind(reader);
+    // 300 room options taking 1 to 4 people: 1200 configurations for runners, above MAX_FROM_PRICE_CANDIDATES (1000).
+    const spy = vi.spyOn(reader, 'load').mockImplementation(async (tx, id) => {
+      const v = await real(tx, id);
+      return v && { ...v, rooms: Array.from({ length: 300 }, (_, i) => ({ id: `${w.roomIds[0]}-${i}`, minOccupancy: 1, maxOccupancy: 4 })) };
+    });
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      expect((await fromPrices.forPackages([w.pkgId])).get(w.pkgId)).toEqual({ fromPrice: null, supporterFromPrice: null });
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(`from-price unavailable for package ${w.pkgId}: from_price_candidates_exceeded`));
     } finally {
       spy.mockRestore();
       log.mockRestore();
