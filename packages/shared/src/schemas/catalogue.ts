@@ -193,6 +193,49 @@ export const updateEditionItinerarySchema = z.strictObject({
 export type ChallengeFact = z.infer<typeof challengeFactSchema>;
 export type StoryDay = z.infer<typeof storyDaySchema>;
 
+// ---- Task 17.3: race collections ----
+// Plan: docs/plans/17.3-race-collections.md. Staff manage collections; "Leaving soon" is computed from edition dates and has no row.
+
+/** The slug of the automatic collection. Reserved: no managed collection can use it. */
+export const LEAVING_SOON_SLUG = 'leaving-soon';
+/** A race is "leaving soon" when a visible edition with a confirmed date starts today or within this many days. */
+export const LEAVING_SOON_DAYS = 90;
+export const MAX_COLLECTION_RACES = 100;
+export const COLLECTION_LIMITS = { name: 60, description: 200 } as const;
+
+const collectionSlug = slugSchema.refine((s) => s !== LEAVING_SOON_SLUG, { message: `"${LEAVING_SOON_SLUG}" is reserved for the automatic collection` });
+const collectionFields = {
+  slug: collectionSlug,
+  name: localisedTextSchema(COLLECTION_LIMITS.name),
+  description: optionalLocalisedTextSchema(COLLECTION_LIMITS.description),
+  displayOrder: z.number().int().min(0).max(999),
+  published: z.boolean(),
+};
+export const createCollectionSchema = z.strictObject({
+  ...collectionFields,
+  description: collectionFields.description.default({}),
+  displayOrder: collectionFields.displayOrder.default(0),
+  published: collectionFields.published.default(false),
+  reason,
+});
+export const updateCollectionSchema = z
+  .strictObject({
+    slug: collectionFields.slug.optional(),
+    name: collectionFields.name.optional(),
+    description: collectionFields.description.optional(),
+    displayOrder: collectionFields.displayOrder.optional(),
+    published: collectionFields.published.optional(),
+    version: versionSchema,
+    reason,
+  })
+  .refine((v) => Object.entries(v).some(([k, x]) => !['version', 'reason'].includes(k) && x !== undefined), { message: 'Send at least one field to change' });
+/** The whole set of races in a collection (replaces the old set). */
+export const setCollectionRacesSchema = z.strictObject({
+  raceIds: z.array(z.uuid()).max(MAX_COLLECTION_RACES).refine((ids) => new Set(ids).size === ids.length, { message: 'Each race can be listed once' }),
+  version: versionSchema,
+  reason,
+});
+
 // ---- Packages ----
 
 const amountMinor = z
@@ -398,6 +441,8 @@ export const publicRaceQuerySchema = z.strictObject({
   month: z.coerce.number().int().min(1).max(12).optional(),
   distance: z.enum(DISTANCE_KINDS).optional(),
   year: z.coerce.number().int().min(2000).max(2200).optional(),
+  /** Task 17.3: the slug of a collection (a published one, or `leaving-soon`). */
+  collection: slugSchema.optional(),
   page,
   pageSize,
 });

@@ -65,3 +65,16 @@ export function assertNoStoryClaimText(enabled: ReadonlySet<string>, ...texts: u
     }
   }
 }
+
+/**
+ * Task 17.3: the same check for the names and descriptions of race collections. A collection belongs to no race, so no claim
+ * is ever switched on for it: words such as official, accredited and guaranteed are refused. Throws 422 collection_claim_text.
+ */
+export function assertNoCollectionClaimText(...texts: unknown[]): void {
+  const none: ReadonlySet<string> = new Set();
+  for (const t of texts) {
+    if (valuesOf(t).some((s) => makesUnapprovedClaim(s, none))) {
+      throw unprocessable('collection_claim_text', 'A collection name or description cannot claim a partnership, accreditation or guaranteed entry');
+    }
+  }
+}

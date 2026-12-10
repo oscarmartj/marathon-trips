@@ -16,6 +16,7 @@ import { PackageReadiness } from './readiness';
 import { PackagePricingReader } from './pricing-view';
 import { CataloguePublicController } from './public.controller';
 import { PublicCatalogueService } from './public.service';
+import { RaceCollectionsService } from './race-collections.service';
 import { RaceExtrasService } from './race-extras.service';
 import { RaceService } from './race.service';
 import { RacePageRateLimitGuard } from './race-page-rate-limit.guard';
@@ -26,7 +27,7 @@ import { RaceMediaService } from './race-media.service';
 @Module({
   imports: [CommonModule],
   controllers: [CatalogueAdminController, CataloguePublicController, RaceMediaController],
-  providers: [RacePageRateLimitGuard, RaceService, RaceStoryService, RaceExtrasService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, PackageCopyHooks, PublicPackagePrices, PackageReadiness, CatalogueChangeGuards, PackagePricingReader, CataloguePanelService, CatalogueCsvService],
+  providers: [RacePageRateLimitGuard, RaceService, RaceStoryService, RaceCollectionsService, RaceExtrasService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, PackageCopyHooks, PublicPackagePrices, PackageReadiness, CatalogueChangeGuards, PackagePricingReader, CataloguePanelService, CatalogueCsvService],
   exports: [InventoryService, PublicCatalogueService, PackageOpenGates, PublicPackagePrices, PackageCopyHooks, CatalogueChangeGuards, PackagePricingReader],
 })
 export class CatalogueModule implements OnModuleInit, NestModule {

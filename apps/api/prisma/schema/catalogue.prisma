@@ -173,6 +173,7 @@ model Race {
   contentGuides  ContentGuide[]
   mediaItems     RaceMediaItem[]
   extras         RaceExtra[]
+  collections    RaceCollectionRace[]
 
   @@unique([externalSource, externalId])
   @@index([status])
@@ -637,4 +638,43 @@ model RaceMediaItem {
   @@unique([raceId, position], map: "race_media_items_position_key")
   @@index([raceId])
   @@map("race_media_items")
+}
+
+/// Task 17.3: a named group of races the home page and the race list can filter by. Managed in the panel; "Leaving soon" is computed, not stored.
+model RaceCollection {
+  id           String               @id @default(uuid(7)) @db.Uuid
+  /// @nopii public URL slug ("leaving-soon" is reserved for the automatic collection)
+  slug         String               @unique
+  /// @nopii LocalizedText
+  name         Json
+  /// @nopii LocalizedText, optional
+  description  Json                 @default("{}")
+  /// @nopii position among the collections, 0 to 999, lowest first
+  displayOrder Int                  @default(0)
+  /// @nopii only a published collection reaches the public API
+  published    Boolean              @default(false)
+  /// @nopii optimistic lock for the admin panel
+  version      Int                  @default(0)
+  /// @nopii timestamp
+  createdAt    DateTime             @default(now()) @db.Timestamptz(3)
+  /// @nopii timestamp
+  updatedAt    DateTime             @updatedAt @db.Timestamptz(3)
+  races        RaceCollectionRace[]
+
+  @@map("race_collections")
+}
+
+/// Task 17.3: a race belongs to a collection. A race can be in several; the pair is unique.
+model RaceCollectionRace {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  collectionId String         @db.Uuid
+  collection   RaceCollection @relation(fields: [collectionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  raceId       String         @db.Uuid
+  race         Race           @relation(fields: [raceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// @nopii timestamp
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@unique([collectionId, raceId])
+  @@index([raceId])
+  @@map("race_collection_races")
 }

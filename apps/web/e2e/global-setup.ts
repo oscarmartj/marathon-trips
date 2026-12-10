@@ -90,4 +90,7 @@ export default function globalSetup(): void {
   // The race story and the edition itinerary in the panel (race-story.spec.ts, task 17.2): an owner per test.
   process.env.E2E_STAFF_92 = create();
   process.env.E2E_STAFF_93 = create();
+  // Race collections in the panel (race-collections.spec.ts, task 17.3): an owner per test.
+  process.env.E2E_STAFF_94 = create();
+  process.env.E2E_STAFF_95 = create();
 }
