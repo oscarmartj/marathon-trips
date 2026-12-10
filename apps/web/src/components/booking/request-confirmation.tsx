@@ -1,5 +1,6 @@
 import { PageHeader } from '@/components/page-header';
 import { formatMoney } from '@/lib/builder';
+import { Button } from '@/components/ui';
 import { localisedText } from '@/lib/catalogue';
 import { formatDate } from '@/lib/catalogue-format';
 import { t, lp } from '@/lib/i18n';
@@ -52,11 +53,11 @@ export function RequestConfirmation({ view, instant = false }: { view: RequestVi
         {requested && instant ? (
           <div className="stack">
             <p>{t('checkout.instant.notice')}</p>
-            <p><a className="btn" href={lp(`/checkout/${encodeURIComponent(view.reference)}`)}>{t('checkout.instant.payAndConfirm')}</a></p>
+            <p><Button href={`/checkout/${encodeURIComponent(view.reference)}`} variant="dark">{t('checkout.instant.payAndConfirm')}</Button></p>
           </div>
         ) : null}
         {view.status === 'approved' || view.status === 'deposit_paid' ? (
-          <p><a className="btn" href={lp(`/checkout/${encodeURIComponent(view.reference)}`)}>{t('bookingRequest.confirmation.continueToPayment')}</a></p>
+          <p><Button href={`/checkout/${encodeURIComponent(view.reference)}`} variant="dark">{t('bookingRequest.confirmation.continueToPayment')}</Button></p>
         ) : null}
         <p><a href={lp(`/account/bookings/${encodeURIComponent(view.reference)}`)}>{t('bookingRequest.confirmation.inAccount')}</a></p>
         <dl>

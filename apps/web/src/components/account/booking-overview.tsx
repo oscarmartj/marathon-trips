@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { AccountPaymentRecord, BookingTravellersView, PaymentPlanView } from '@mt/shared';
 import { formatMoney } from '@/lib/builder';
+import { Button } from '@/components/ui';
 import { localisedText } from '@/lib/catalogue';
 import { formatDate } from '@/lib/catalogue-format';
 import { formatInstant, notPayableKey } from '@/lib/checkout';
@@ -108,7 +109,7 @@ export function BookingOverview({ view, travellers = null, receipts = null }: { 
         {plan.depositDueBy ? <p>{t('checkout.payNowUntil', { when: formatInstant(plan.depositDueBy) })}</p> : null}
         {plan.instant ? <p className="notice" role="status">{t('checkout.instant.notice')}</p> : null}
         {plan.payable && plan.nextPayable ? (
-          <p><Link className="btn" href={lp(`/checkout/${encodeURIComponent(b.reference)}`)}>{t('account.detail.payNow', { amount: formatMoney(plan.nextPayable.amountMinor, plan.currency) })}</Link></p>
+          <p><Button href={`/checkout/${encodeURIComponent(b.reference)}`} variant="dark">{t('account.detail.payNow', { amount: formatMoney(plan.nextPayable.amountMinor, plan.currency) })}</Button></p>
         ) : plan.items.length > 0 && plan.notPayableReason && plan.notPayableReason !== 'nothing_to_pay' && plan.notPayableReason !== 'booking_not_payable' ? (
           <p>{t(`checkout.notPayable.${notPayableKey(plan.notPayableReason)}`)}</p>
         ) : null}

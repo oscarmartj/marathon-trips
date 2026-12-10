@@ -19,7 +19,7 @@ export async function SiteFooter() {
           <Logo />
           <p className="site-footer__tagline">{t('footer.tagline')}</p>
         </div>
-        <nav aria-label={t('common.footerNavigation')} className="footer-nav grid grid--2">
+        <nav aria-label={t('common.footerNavigation')} className="footer-nav footer-nav--cols">
           <div>
             <h2>{t('common.company')}</h2>
             <MenuLinks items={menu.footer_company.length > 0 ? menu.footer_company : builtIn('company')} />

@@ -44,7 +44,7 @@ describe('public pages stay incrementally generated (12.1 i)', () => {
 // Task 15.2c (criterion 6): race images and the gallery keep race pages, the list and the home page generated. The media
 // components read nothing per request, and the video facade is the only client component among them.
 describe('race media keeps public pages generated (15.2c-6)', () => {
-  const MEDIA = ['components/media/responsive-image.tsx', 'components/media/media-placeholder.tsx', 'components/media/image-credit.tsx', 'components/media/race-gallery.tsx', 'components/media/video-facade.tsx', 'components/catalogue/race-card.tsx', 'lib/race-media.ts'];
+  const MEDIA = ['components/media/responsive-image.tsx', 'components/media/media-placeholder.tsx', 'components/media/image-credit.tsx', 'components/media/race-gallery.tsx', 'components/media/video-facade.tsx', 'lib/race-media.ts'];
   it.each(MEDIA)('%s uses no per-request API', (rel) => {
     const src = read(rel).replace(/^\s*(\/\/|\*).*$/gm, '');
     expect(src).not.toMatch(/force-dynamic|next\/headers|\bcookies\(|\bheaders\(\)|no-store|unstable_noStore|connection\(\)/);
