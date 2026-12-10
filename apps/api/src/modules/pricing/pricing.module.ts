@@ -2,7 +2,7 @@ import { Inject, Module, OnModuleInit } from '@nestjs/common';
 import { PermissionRegistry } from '../../platform/access/permissions';
 import { EntityRegistry } from '../../platform/entities/entity-registry';
 import { CatalogueModule, CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates, PublicPackagePrices } from '../catalogue';
-import { FromPriceService } from './from-price';
+import { FromPriceLimits, FromPriceService } from './from-price';
 import { CancellationPoliciesController, PricingAdjustmentsController, PricingAdminController, PricingPublicController } from './controllers';
 import { pricingManifest } from './manifest';
 import { PriceVersionService } from './price-version.service';
@@ -17,8 +17,8 @@ import { CancellationPolicyService } from './cancellation-policy.service';
 @Module({
   imports: [CatalogueModule],
   controllers: [PricingAdminController, PricingAdjustmentsController, PricingPublicController, CancellationPoliciesController],
-  providers: [PriceVersionService, QuoteService, QuoteRateLimitGuard, PromoAttemptGuard, PriceRuleService, PromoCodeService, PromoRedemptionService, CancellationPolicyService, FromPriceService],
-  exports: [QuoteService, FromPriceService, PromoRedemptionService, PromoAttemptGuard, CancellationPolicyService],
+  providers: [PriceVersionService, QuoteService, QuoteRateLimitGuard, PromoAttemptGuard, PriceRuleService, PromoCodeService, PromoRedemptionService, CancellationPolicyService, FromPriceService, FromPriceLimits],
+  exports: [QuoteService, FromPriceService, FromPriceLimits, PromoRedemptionService, PromoAttemptGuard, CancellationPolicyService],
 })
 export class PricingModule implements OnModuleInit {
   constructor(

@@ -1,7 +1,8 @@
 // Task 17.4: the pure parts of the from-price (plan docs/plans/17.4-from-price.md): which configurations are tried, how
 // an engine failure is classified, the winner order and the display share.
 import { describe, expect, it } from 'vitest';
-import { RUNNER_KINDS, SUPPORTER_KINDS, candidates, classifyFailure, pickFromPrice, priceCandidates } from '../../../src/modules/pricing/from-price';
+import { MAX_FROM_PRICE_CANDIDATES, RUNNER_KINDS, SUPPORTER_KINDS, bookableNow, candidates, classifyFailure, pickFromPrice, priceCandidates } from '../../../src/modules/pricing/from-price';
+import type { PackageStockView } from '../../../src/modules/catalogue';
 import { PricingError, displayShareCeil, price } from '../../../src/modules/pricing/engine';
 import { NOW, RATES, VIEW, rule } from './engine/fixture';
 
@@ -26,6 +27,38 @@ describe('candidates: minimal parties in identical rooms', () => {
     const shape = candidates(view, RUNNER_KINDS).map((c) => [c.roomOptionId, c.occupancy, c.rooms, c.travellers]);
     // double × 1: 3 rooms (3 people); double × 2: 2 rooms (4); dorm 3 and 4: one room; dorm 5, 6 not tried.
     expect(shape).toEqual([['double', 1, 3, 3], ['double', 2, 2, 4], ['dorm', 3, 1, 3], ['dorm', 4, 1, 4]]);
+  });
+});
+
+describe('limits of what can be booked', () => {
+  it('no party needs more rooms than one quote takes (MAX_QUOTE_ROOMS = 20)', () => {
+    const view = { ...VIEW, minTravellers: 21, maxTravellers: 21, rooms: [{ id: 'single', minOccupancy: 1, maxOccupancy: 1 }, { id: 'double', minOccupancy: 2, maxOccupancy: 2 }], participationTypes: ['runner_own_entry' as const] };
+    expect(candidates(view, RUNNER_KINDS).map((c) => [c.roomOptionId, c.rooms])).toEqual([]);
+    const twenty = { ...view, minTravellers: 20, maxTravellers: 21 };
+    expect(candidates(twenty, RUNNER_KINDS).map((c) => [c.roomOptionId, c.rooms])).toEqual([['single', 20], ['double', 10]]);
+  });
+
+  it('above the hard cap of configurations the package fails (null and logged by the service)', () => {
+    const many = { ...VIEW, rooms: Array.from({ length: 100 }, (_, i) => ({ id: `r${i}`, minOccupancy: 1, maxOccupancy: 4 })), entryDistanceIds: Array.from({ length: 3 }, (_, i) => `d${i}`) };
+    expect(() => candidates(many, RUNNER_KINDS)).toThrow(expect.objectContaining({ code: 'from_price_candidates_exceeded' }));
+    expect(MAX_FROM_PRICE_CANDIDATES).toBe(1000);
+  });
+
+  const stock = (remaining: Record<string, number>): PackageStockView => ({
+    rooms: new Map([['double', { poolId: 'rooms', hotelName: 'H' }]]), entries: new Map([['marathon', 'entries']]), extras: new Map([['transfer', null]]), remaining: new Map(Object.entries(remaining)),
+  });
+  const config = (travellers: number) => ({ packageId: 'pkg', extraNightsBefore: 0, extraNightsAfter: 0, extras: [{ extraId: 'transfer', travellerSlots: [], quantity: 1 }], rooms: [{ roomOptionId: 'double', occupancy: travellers, travellers: Array.from({ length: travellers }, (_, i) => ({ slot: i + 1, participationType: 'runner_with_entry' as const, raceDistanceId: 'marathon' })) }] });
+
+  it.each<[string, Record<string, number>, number | null, boolean]>([
+    ['enough of everything, no limit', { rooms: 1, entries: 2 }, null, true],
+    ['places within the limit (1 room + 2 entries = 3)', { rooms: 1, entries: 2 }, 3, true],
+    ['places above the limit', { rooms: 1, entries: 2 }, 2, false],
+    ['an entry pool short by one', { rooms: 1, entries: 1 }, null, false],
+    ['the room pool empty', { rooms: 0, entries: 5 }, null, false],
+  ])('bookableNow: %s', (_n, remaining, max, want) => expect(bookableNow(config(2), stock(remaining), max)).toBe(want));
+
+  it('bookableNow: a part no longer in the package is not bookable', () => {
+    expect(bookableNow({ ...config(1), extras: [{ extraId: 'gone', travellerSlots: [], quantity: 1 }] }, stock({ rooms: 5, entries: 5 }), null)).toBe(false);
   });
 });
 
@@ -59,6 +92,15 @@ describe('priceCandidates and pickFromPrice', () => {
     const priced = priceCandidates(candidates(VIEW, RUNNER_KINDS), VIEW, rates, [], NOW);
     expect(priced).toHaveLength(18);
     expect(priced.some((p) => p.candidate.roomOptionId === 'quad' && p.candidate.occupancy === 4)).toBe(false);
+  });
+
+  it('dropped candidates are reported, so the service can log a rule line above the limit', () => {
+    const rates = { ...RATES, roomRates: RATES.roomRates.map((r) => ({ ...r, pricePerPersonMinor: 30_000_000n })) };
+    const huge = rule({ direction: 'surcharge', valueBps: 100_000, appliesTo: 'subtotal' });
+    const drops: string[] = [];
+    const priced = priceCandidates(candidates(VIEW, RUNNER_KINDS), VIEW, rates, [huge], NOW, (e) => drops.push(e.code));
+    expect(priced).toEqual([]);
+    expect(new Set(drops)).toEqual(new Set(['adjustment_above_limit']));
   });
 
   it('a stored rule the engine refuses makes the whole package fail', () => {

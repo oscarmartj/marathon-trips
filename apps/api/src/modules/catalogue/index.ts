@@ -5,7 +5,7 @@ export { InventoryService, stockOf } from './inventory.service';
 export type { DemandConfiguration, HoldContext, StockState } from './inventory.service';
 export { CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates, PublicPackagePrices, NO_PUBLIC_PRICE } from './open-gates';
 export type { PublicFromPrice, PublicPackagePrice, PublicPackagePricesProvider, PackageCopy, PackageCopyHook, OpenGate, OpenGateResult, GatedPackage, ChangeGuard, ChangeTarget } from './open-gates';
-export { PackagePricingReader, stockFits } from './pricing-view';
+export { PackagePricingReader, stockDemand } from './pricing-view';
 export type { PackagePricingView, PackageStockView } from './pricing-view';
 export { lockPackage } from './support';
 export { LIVE_SALE_STATUSES } from './transitions';

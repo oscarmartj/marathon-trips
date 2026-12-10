@@ -13,7 +13,7 @@ import { formatMinor, parseMoney, participationCell, ratesToCells, type CellFail
 import { Status } from '../../auth/field';
 import { PublishPanel } from '../pricing/publish-panel';
 import { ActionButton, Section, catalogueError, useLoad } from './kit';
-import { requestPricesRefresh } from '@/lib/prices-refresh-client';
+import { purgeAfterSaleStatus } from '@/lib/prices-refresh-client';
 
 /** The id of a step's section heading on the package page (the checklist links to it). */
 export const stepAnchor = (step: PackageSetupStep) => (step === 'extras' ? 'package-extras-title' : `package-step-${step}-title`);
@@ -100,7 +100,7 @@ export function SaleStatusStep({ saleStatus, version, base, readiness, onDone, c
                   }
                   const r = await api(`${base}/sale-status`, { method: 'POST', body: { status: s, version } });
                   if (r.status >= 200 && r.status < 300) {
-                    void requestPricesRefresh();
+                    purgeAfterSaleStatus(r.status);
                     setMessage(null);
                     onDone();
                   } else {
@@ -116,7 +116,7 @@ export function SaleStatusStep({ saleStatus, version, base, readiness, onDone, c
           ) : (
             <ActionButton key={s} text={t(`admin.catalogue.saleStatusActions.${s}`)} run={async () => {
               const r = await api(`${base}/sale-status`, { method: 'POST', body: { status: s, version } });
-              if (r.status >= 200 && r.status < 300) void requestPricesRefresh();
+              purgeAfterSaleStatus(r.status);
               return r;
             }} onDone={onDone} />
           )

@@ -3,6 +3,7 @@
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FromPriceService, QuoteService } from '../../../src/modules/pricing';
+import { PublicPackagePrices } from '../../../src/modules/catalogue';
 import type { PublicFromPrice } from '../../../src/modules/catalogue';
 import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
 import { Client, anonymous, closeCatalogue, packageBody, raceBody, setSale, slug, staffClient } from '../../support/catalogue';
@@ -66,7 +67,7 @@ const ok = async <B>(r: Promise<{ status: number; body: B }>, what: string): Pro
 async function world(spec: Spec): Promise<Built> {
   const race = await ok(admin.post('/admin/catalogue/races', raceBody()), 'race');
   const edition = await ok(admin.post(`/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' }), 'edition');
-  const pool = async (kind: string, capacity = 20) => (await ok(admin.post(`/admin/catalogue/editions/${edition.id}/pools`, { kind, label: `${kind} ${slug('p')}`, capacity, lowStockThreshold: 1 }), 'pool')).id as string;
+  const pool = async (kind: string, capacity = 60) => (await ok(admin.post(`/admin/catalogue/editions/${edition.id}/pools`, { kind, label: `${kind} ${slug('p')}`, capacity, lowStockThreshold: 1 }), 'pool')).id as string;
   const pkg = await ok(admin.post(`/admin/catalogue/editions/${edition.id}/packages`, packageBody({ minTravellers: spec.minTravellers ?? 1, maxTravellers: spec.maxTravellers ?? 4 })), 'package');
   const distanceIds: string[] = [];
   const entryPoolIds: string[] = [];
@@ -178,6 +179,18 @@ describe('which configuration is the from-price', () => {
   it('equal shares resolve the same way every time (fewer travellers first)', async () => {
     const w = await world({ rooms: [{ 1: '40000', 2: '40000' }], kinds: ['runner_own_entry'], ownEntry: '0' });
     for (let i = 0; i < 3; i++) expect(pick((await priced(w.pkgId)).fromPrice)).toMatchObject({ occupancy: 1, travellers: 1, perPersonMinor: '40000' });
+  });
+
+  it('a party one customer cannot request is skipped: 10 twin travellers hold 15 places (> 12), three triples hold 12', async () => {
+    const w = await world({ rooms: [{ 2: '10000' }, { 3: '20000' }], kinds: ['runner_with_entry'], distances: ['30000'], minTravellers: 9, maxTravellers: 12 });
+    expect(pick((await priced(w.pkgId)).fromPrice)).toEqual({ perPersonMinor: '50000', totalMinor: '450000', travellers: 9, rooms: 3, occupancy: 3, participationType: 'runner_with_entry' });
+  });
+
+  it('13 singles (13 places > 12) and 21 singles (more rooms than a quote takes): null', async () => {
+    const a = await world({ rooms: [{ 1: '10000' }], kinds: ['runner_own_entry'], ownEntry: '0', minTravellers: 13, maxTravellers: 13 });
+    expect((await priced(a.pkgId)).fromPrice).toBeNull();
+    const b = await world({ rooms: [{ 1: '10000' }], kinds: ['runner_own_entry'], ownEntry: '0', minTravellers: 21, maxTravellers: 21 });
+    expect((await priced(b.pkgId)).fromPrice).toBeNull();
   });
 
   it('minimum of travellers: two single rooms; a party above the maximum is skipped', async () => {
@@ -314,6 +327,32 @@ describe('stock', () => {
 });
 
 describe('packages that show no from-price', () => {
+  it('a demo race or a draft edition is not listed at all', async () => {
+    // isDemo is fixed at creation (the demo seed's way) and the database never lets a demo race be published.
+    const demo = await t.prisma.race.create({ data: { slug: slug('demo'), name: { 'en-AU': 'Demo' }, countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: { 'en-AU': 'Demo' }, isDemo: true } });
+    expect((await anonymous(t).get(`/catalogue/races/${demo.slug}`)).status).toBe(404);
+    await expect(sql(`UPDATE races SET status = 'published' WHERE id = $1::uuid`, demo.id)).rejects.toThrow();
+    const b = await world({ rooms: [{ 2: '40000' }], kinds: ['runner_own_entry'], ownEntry: '0' });
+    await sql(`UPDATE race_editions SET status = 'draft' WHERE id = $1::uuid`, b.editionId);
+    const page = await ok(anonymous(t).get(`/catalogue/races/${b.raceSlug}`), 'race');
+    expect(page.editions).toEqual([]);
+  });
+
+  it('catalogue nulls a price the provider returns for a package its own read did not see open', async () => {
+    const w = await world({ rooms: [{ 2: '40000' }], kinds: ['runner_own_entry'], ownEntry: '0' });
+    await ok(setSale(admin, w.pkgId, 'closed'), 'closed');
+    const real = (await fromPrices.forPackages([w.pkgId])).get(w.pkgId);
+    expect(real).toEqual({ fromPrice: null, supporterFromPrice: null });
+    const fake = { currency: 'AUD', perPersonMinor: '1', totalMinor: '2', travellers: 2, rooms: 1, occupancy: 2, roomOptionId: w.roomIds[0]!, hotelName: 'x', participationType: 'runner_own_entry' as const, raceDistanceId: null, priceVersionId: w.versionId, computedAt: new Date().toISOString() };
+    const spy = vi.spyOn(t.app.get(PublicPackagePrices), 'forPackages').mockResolvedValue(new Map([[w.pkgId, { fromPrice: fake, supporterFromPrice: fake }]]));
+    try {
+      const page = await ok(anonymous(t).get(`/catalogue/races/${w.raceSlug}`), 'race');
+      expect(page.editions[0].packages[0]).toMatchObject({ saleStatus: 'closed', fromPrice: null, supporterFromPrice: null });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it.each(['waitlist', 'sold_out', 'closed'])('%s → null, through the race page too', async (status) => {
     const w = await world({ rooms: [{ 2: '40000' }], kinds: ['runner_own_entry', 'supporter'], ownEntry: '0' });
     await ok(setSale(admin, w.pkgId, status), status);
@@ -361,6 +400,33 @@ describe('failures', () => {
       expect(page.status).toBe(200);
       expect(page.body.editions[0].packages[0].fromPrice).toBeNull();
     } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('a rule line above the limit drops the candidate (no from-price here) and is logged like the quote logs it', async () => {
+    const w = await world({ rooms: [{ 1: '30000000' }], kinds: ['runner_own_entry'], ownEntry: '0' });
+    const rule = await createRule(admin, { scopeType: 'package', packageId: w.pkgId, kind: 'custom', direction: 'surcharge', valueBps: 100000, appliesTo: 'subtotal' });
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      expect((await priced(w.pkgId)).fromPrice).toBeNull();
+      expect(log).toHaveBeenCalledWith(`from-price configuration error for package ${w.pkgId}: adjustment_above_limit rule ${rule.id}`);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('the provider failing as a whole (its transaction): the race page answers 200 without from prices, logged', async () => {
+    const w = await world({ rooms: [{ 2: '40000' }], kinds: ['runner_own_entry'], ownEntry: '0' });
+    const spy = vi.spyOn(fromPrices, 'forPackages').mockRejectedValue(new Error('pool exhausted'));
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const page = await anonymous(t).get(`/catalogue/races/${w.raceSlug}`);
+      expect(page.status).toBe(200);
+      expect(page.body.editions[0].packages[0]).toMatchObject({ saleStatus: 'open', fromPrice: null, supporterFromPrice: null });
+      expect(log).toHaveBeenCalledWith('public prices unavailable for 1 package(s): Error');
+    } finally {
+      spy.mockRestore();
       log.mockRestore();
     }
   });
@@ -452,5 +518,17 @@ describe('public race page', () => {
     const q = await t.http().post('/pricing/quotes').set(STATE_HEADERS).send(requestFor(w.pkgId, p.fromPrice));
     expect(q.status).toBe(200);
     expect(q.body.totalMinor).toBe(p.fromPrice.totalMinor);
+  });
+});
+
+describe('race page limit per visitor', () => {
+  it('visitor requests through the web proxy are limited per address; the web server\'s own reads are not', async () => {
+    const path = `/catalogue/races/${slug('no-such-race')}`;
+    for (let i = 0; i < 70; i++) expect((await t.http().get(path)).status).toBe(404);
+    const statuses: number[] = [];
+    for (let i = 0; i < 61; i++) statuses.push((await t.http().get(path).set('x-mt-proxied', '1')).status);
+    expect(statuses.slice(0, 60).every((s) => s === 404)).toBe(true);
+    expect(statuses[60]).toBe(429);
+    expect((await t.http().get(path)).status).toBe(404);
   });
 });

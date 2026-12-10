@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { AuditActor } from '../../platform/audit/audit.service';
 import { AppError } from '../../platform/errors/safe-error';
 import type { Tx } from './support';
@@ -167,8 +167,19 @@ export class PublicPackagePrices {
     this.provider = provider;
   }
 
+  private readonly logger = new Logger('Catalogue');
+
+  /**
+   * Never throws (code review 17.4, round 1): if the provider fails as a whole (its transaction times out, the pool is
+   * exhausted, the commit fails), the race page still answers, with no "from" price, and the failure is logged.
+   */
   async forPackages(packageIds: readonly string[]): Promise<ReadonlyMap<string, PublicPackagePrice>> {
     if (!this.provider || packageIds.length === 0) return new Map();
-    return this.provider(packageIds);
+    try {
+      return await this.provider(packageIds);
+    } catch (e) {
+      this.logger.error(`public prices unavailable for ${packageIds.length} package(s): ${e instanceof Error ? e.name : 'unknown'}`);
+      return new Map();
+    }
   }
 }

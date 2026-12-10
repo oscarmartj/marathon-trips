@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PRICES_REFRESH_PATH, refreshPublicPrices } from './prices-refresh';
-import { requestPricesRefresh } from './prices-refresh-client';
+import { purgeAfterAdjustment, purgeAfterSaleStatus, requestPricesRefresh } from './prices-refresh-client';
 
 // Task 17.4: the purge after prices, rules, a sale status or a deposit change ("from" prices on the public pages).
 const cache = vi.hoisted(() => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
@@ -36,7 +36,7 @@ describe('refreshPublicPrices', () => {
 
   it('staff without any of the permissions: 403', async () => {
     const revalidate = vi.fn();
-    const res = await refreshPublicPrices(request(good), { fetchFn: api(Response.json({ isOwner: false, permissions: ['pricing.rule.read', 'catalogue.race.manage'] })), revalidate });
+    const res = await refreshPublicPrices(request(good), { fetchFn: api(Response.json({ isOwner: false, permissions: ['pricing.rule.read', 'catalogue.race.manage', 'catalogue.package.manage'] })), revalidate });
     expect(res.status).toBe(403);
     expect(revalidate).not.toHaveBeenCalled();
   });
@@ -46,7 +46,6 @@ describe('refreshPublicPrices', () => {
     ['publish prices', { permissions: ['pricing.priceVersion.publish'] }],
     ['manage rules', { permissions: ['pricing.rule.manage'] }],
     ['set a sale status', { permissions: ['catalogue.package.setSaleStatus'] }],
-    ['manage packages (deposit)', { permissions: ['catalogue.package.manage'] }],
   ])('%s: 200 and purged once', async (_n, body) => {
     const revalidate = vi.fn();
     const res = await refreshPublicPrices(request(good), { fetchFn: api(Response.json(body)), revalidate });
@@ -78,5 +77,20 @@ describe('requestPricesRefresh (client)', () => {
     ['a network error', async () => { throw new Error('offline'); }],
   ])('never throws on %s', async (_n, impl) => {
     expect(await requestPricesRefresh(vi.fn(impl) as unknown as typeof fetch)).toBe(false);
+  });
+});
+
+describe('panel hooks (rules, promo codes, sale status)', () => {
+  it('saving, archiving or switching a rule purges; a promo code never does', () => {
+    const refresh = vi.fn(async () => true);
+    purgeAfterAdjustment('rule', refresh);
+    purgeAfterAdjustment('promo', refresh);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([[200, 1], [204, 1], [409, 0], [422, 0], [0, 0]])('a sale status answer %i purges %i time(s)', (status, times) => {
+    const refresh = vi.fn(async () => true);
+    purgeAfterSaleStatus(status, refresh);
+    expect(refresh).toHaveBeenCalledTimes(times);
   });
 });

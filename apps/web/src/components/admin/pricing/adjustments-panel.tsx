@@ -10,7 +10,7 @@ import { t } from '@/lib/i18n-admin';
 import { Section, useLoad } from '../catalogue/kit';
 import { AdjustmentFormView, type Audience, type ScopeOption } from './adjustment-form';
 import { isVersionConflict, useRunner } from './pricing-kit';
-import { requestPricesRefresh } from '@/lib/prices-refresh-client';
+import { purgeAfterAdjustment } from '@/lib/prices-refresh-client';
 
 interface Row {
   id: string;
@@ -107,7 +107,7 @@ export function AdjustmentsPanel({ packageId, editionId }: { packageId?: string;
       : () => api(`${base}/${r.id}/archive`, { method: 'POST', body: { version: r.version } });
     const done = await runner.run(call, t(what === 'archive' ? 'admin.pricing.list.archived' : r.enabled ? 'admin.pricing.list.disabled' : 'admin.pricing.list.enabledNow'));
     if (done) {
-      if (audience === 'rule') void requestPricesRefresh();
+      purgeAfterAdjustment(audience);
       if (what === 'archive' && editing?.id === r.id) setEditing(null);
       await reloadAll();
     }

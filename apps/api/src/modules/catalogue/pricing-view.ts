@@ -42,12 +42,13 @@ export interface PackageStockView {
   remaining: ReadonlyMap<string, number>;
 }
 
-/** True when a booking of this configuration could hold its places now: the same demand bookings hold (demandOf). */
-export function stockFits(configuration: DemandConfiguration, stock: PackageStockView): boolean {
-  const demand = demandOf(configuration, (kind, ref) =>
+/**
+ * The places a booking of this configuration would hold, pool by pool (the same demand bookings hold: demandOf), or null
+ * when a part of it is not in the package.
+ */
+export function stockDemand(configuration: DemandConfiguration, stock: PackageStockView): Array<{ poolId: string; quantity: number }> | null {
+  return demandOf(configuration, (kind, ref) =>
     kind === 'room' ? stock.rooms.get(ref)?.poolId : kind === 'entry' ? stock.entries.get(ref) : stock.extras.get(ref));
-  if (demand === null) return false;
-  return demand.every((d) => (stock.remaining.get(d.poolId) ?? 0) >= d.quantity);
 }
 
 /** The catalogue's read-only door for pricing, so pricing never reads catalogue tables itself (plan 3.1). */
