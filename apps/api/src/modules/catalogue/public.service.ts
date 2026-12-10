@@ -13,6 +13,8 @@ import { enabledMediaClaims } from './media-claims';
 import { publicAccent, publicChallengeFacts, publicItinerary, publicKnowBeforeYouGo } from './race-story';
 import { notFound } from '../../platform/http/api-error';
 import { FeaturedRacesService } from './featured.service';
+import { RaceCollectionsService } from './race-collections.service';
+import { collectionWhere } from './race-collections';
 import { stockOf } from './inventory.service';
 import { depositView } from './package.service';
 import { PUBLIC_SALE_STATUSES } from './transitions';
@@ -90,6 +92,7 @@ export class PublicCatalogueService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CustomFieldsService) private readonly customFields: CustomFieldsService,
     @Inject(FeaturedRacesService) private readonly featured: FeaturedRacesService,
+    @Inject(RaceCollectionsService) private readonly collections: RaceCollectionsService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(FeatureFlagService) private readonly flags: FeatureFlagService,
   ) {}
@@ -108,6 +111,8 @@ export class PublicCatalogueService {
     }
     if (q.year) and.push({ editions: { some: { ...VISIBLE_EDITION, year: q.year } } });
     if (q.distance) and.push({ distances: { some: { kind: q.distance } } });
+    // Task 17.3: a collection narrows the list; PUBLIC_RACE below still applies, so a collection never shows a draft, demo or deleted race.
+    if (q.collection) and.push(collectionWhere(q.collection, new Date()));
     const where: Prisma.RaceWhereInput = { ...PUBLIC_RACE, ...(q.country ? { countryCode: q.country } : {}), ...(q.type ? { raceType: q.type } : {}), ...(and.length ? { AND: and } : {}) };
     const [total, rows] = await Promise.all([
       this.prisma.race.count({ where }),
@@ -136,6 +141,11 @@ export class PublicCatalogueService {
       // Task 15.2a: the approved main image (null shows a placeholder); claims are checked again on read (plan 15.2, section 8).
       mainImage: publicImage(r.mainImage, this.config.PUBLIC_MEDIA_BASE_URL, name['en-AU'] ?? r.slug, enabledMediaClaims(r.claims)),
     };
+  }
+
+  /** Task 17.3: published collections with at least one visible race, and "Leaving soon" when it has any. */
+  publicCollections() {
+    return this.collections.publicList();
   }
 
   /** The home page's featured races in the owner's order (task 15.1): the same filters and summary as the race list. */

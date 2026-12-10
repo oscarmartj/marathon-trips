@@ -1197,6 +1197,23 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     createdAt: 'nopii',
     updatedAt: 'nopii'
   },
+  RaceCollection: {
+    id: 'nopii',
+    slug: 'nopii',
+    name: 'nopii',
+    description: 'nopii',
+    displayOrder: 'nopii',
+    published: 'nopii',
+    version: 'nopii',
+    createdAt: 'nopii',
+    updatedAt: 'nopii'
+  },
+  RaceCollectionRace: {
+    id: 'nopii',
+    collectionId: 'nopii',
+    raceId: 'nopii',
+    createdAt: 'nopii'
+  },
   RaceDailyStat: {
     raceId: 'nopii',
     day: 'nopii',
