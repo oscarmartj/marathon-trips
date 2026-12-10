@@ -53,3 +53,15 @@ export function withoutClaims(v: unknown, enabled: ReadonlySet<string>): Record<
   if (!v || typeof v !== 'object') return {};
   return Object.fromEntries(Object.entries(v as Record<string, unknown>).filter((e): e is [string, string] => isSiteLocale(e[0]) && typeof e[1] === 'string' && !makesUnapprovedClaim(e[1], enabled)));
 }
+
+/**
+ * Task 17.2: the same check for the race story (challenge facts, "know before you go", itinerary), with its own code so the
+ * panel can say which texts are meant. Throws 422 story_claim_text.
+ */
+export function assertNoStoryClaimText(enabled: ReadonlySet<string>, ...texts: unknown[]): void {
+  for (const t of texts) {
+    if (valuesOf(t).some((s) => makesUnapprovedClaim(s, enabled))) {
+      throw unprocessable('story_claim_text', 'The race story cannot claim a partnership, accreditation or guaranteed entry that this race does not have switched on');
+    }
+  }
+}

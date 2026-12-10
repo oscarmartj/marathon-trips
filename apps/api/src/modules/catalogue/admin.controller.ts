@@ -3,7 +3,7 @@ import type { Response } from 'express';
 import {
   addPackageExtraSchema, addPackageHotelSchema, adminPackageQuerySchema, adminRaceQuerySchema, catalogueExportBodySchema, csvImportSchema, duplicatePackageSchema, createEditionSchema, createHotelSchema, createRaceExtraSchema, createPackageSchema, createPoolSchema, createRaceSchema, distanceSchema,
   editionStatusChangeSchema, entryOptionSchema, raceStatusChangeSchema, reorderFeaturedRacesSchema, roomOptionSchema, setRaceFeaturedSchema, saleStatusChangeSchema, setClaimSchema, setInstantBookingSchema, setParticipationSchema, updateDistanceSchema,
-  updateEditionSchema, updateExtraSchema, updateRaceExtraSchema, updateRoomOptionSchema, updateHotelSchema, updatePackageSchema, updatePoolSchema, updateRaceSchema, CLAIM_KINDS,
+  updateEditionSchema, updateExtraSchema, updateRaceExtraSchema, updateEditionItinerarySchema, updateRaceStorySchema, updateRoomOptionSchema, updateHotelSchema, updatePackageSchema, updatePoolSchema, updateRaceSchema, CLAIM_KINDS,
 } from '@mt/shared';
 import type { ClaimKind } from '@mt/shared';
 import type { z } from 'zod';
@@ -22,6 +22,7 @@ import { CataloguePanelService } from './panel.service';
 import { PackageService } from './package.service';
 import { RaceExtrasService } from './race-extras.service';
 import { RaceService } from './race.service';
+import { RaceStoryService } from './race-story.service';
 import { contentDisposition } from '../../platform/http/content-disposition';
 
 const uuid = () => new ParseUUIDPipe();
@@ -42,6 +43,7 @@ export class CatalogueAdminController {
     @Inject(CataloguePanelService) private readonly panel: CataloguePanelService,
     @Inject(CatalogueCsvService) private readonly csv: CatalogueCsvService,
     @Inject(RaceExtrasService) private readonly raceExtras: RaceExtrasService,
+    @Inject(RaceStoryService) private readonly story: RaceStoryService,
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(PrismaService) private readonly prisma: PrismaService,
   ) {}
@@ -106,6 +108,10 @@ export class CatalogueAdminController {
   @Put('races/:id/featured') @RequirePermission(P.raceManage)
   setFeatured(@Param('id', uuid()) id: string, @Body(new ZodPipe(setRaceFeaturedSchema)) b: In<typeof setRaceFeaturedSchema>, @Req() req: ApiRequest) { return this.featured.setFeatured(actorOf(req), id, b); }
 
+  // Task 17.2: the race story (accent, challenge facts, know before you go). Same permission as editing the race.
+  @Put('races/:id/story') @RequirePermission(P.raceManage)
+  updateRaceStory(@Param('id', uuid()) id: string, @Body(new ZodPipe(updateRaceStorySchema)) b: In<typeof updateRaceStorySchema>, @Req() req: ApiRequest) { return this.story.updateRaceStory(actorOf(req), id, b); }
+
   @Delete('races/:id') @HttpCode(204) @RequirePermission(P.raceManage)
   async deleteRace(@Param('id', uuid()) id: string, @Req() req: ApiRequest) { await this.races.remove(actorOf(req), id); }
 
@@ -130,6 +136,10 @@ export class CatalogueAdminController {
 
   @Patch('editions/:id') @RequirePermission(P.raceManage)
   updateEdition(@Param('id', uuid()) id: string, @Body(new ZodPipe(updateEditionSchema)) b: In<typeof updateEditionSchema>, @Req() req: ApiRequest) { return this.races.updateEdition(actorOf(req), id, b); }
+
+  // Task 17.2: the day-by-day itinerary of an edition.
+  @Put('editions/:id/itinerary') @RequirePermission(P.raceManage)
+  updateItinerary(@Param('id', uuid()) id: string, @Body(new ZodPipe(updateEditionItinerarySchema)) b: In<typeof updateEditionItinerarySchema>, @Req() req: ApiRequest) { return this.story.updateItinerary(actorOf(req), id, b); }
 
   @Post('editions/:id/status') @HttpCode(200) @RequirePermission(P.raceManage)
   editionStatus(@Param('id', uuid()) id: string, @Body(new ZodPipe(editionStatusChangeSchema)) b: In<typeof editionStatusChangeSchema>, @Req() req: ApiRequest) { return this.races.setEditionStatus(actorOf(req), id, b); }

@@ -12,6 +12,7 @@ import { raceBody, raceFields } from './races-panel';
 import { RaceExtrasSection } from './race-extras-section';
 import { FeaturedToggle, purgeHome } from './featured-races-panel';
 import { RaceMediaSection } from './race-media/race-media';
+import { RaceStorySection } from './race-story-section';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
 
 interface Distance {
@@ -52,6 +53,9 @@ export interface RaceView {
   claims: Claim[];
   editions: EditionRow[];
   customFields?: Record<string, unknown>;
+  accent?: string | null;
+  challengeFacts?: Array<{ value?: unknown; label?: unknown }>;
+  knowBeforeYouGo?: unknown[];
 }
 
 const pickOptions = (keys: readonly string[], prefix: string) => keys.map((k) => ({ value: k, label: t(`${prefix}.${k}`) }));
@@ -186,6 +190,8 @@ export function RaceDetail({ id }: { id: string }) {
           );
         })}
       </Section>
+
+      <RaceStorySection raceId={id} race={race} onSaved={() => void reload()} />
 
       <RaceExtrasSection raceId={id} />
 
