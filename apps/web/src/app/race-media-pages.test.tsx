@@ -41,8 +41,8 @@ describe('main image on cards (15.2c-1)', () => {
   it('a race without an image shows the brand placeholder, hidden from assistive technology, and no <img>', async () => {
     stubCatalogue({ search: { items: [summary()], page: 1, pageSize: 12, total: 1 } });
     const html = renderToStaticMarkup(await Races({ searchParams: Promise.resolve({}) }));
-    const card = html.slice(html.indexOf('race-card'));
-    expect(card).toMatch(/<svg class="media-placeholder"[^>]*aria-hidden="true"/);
+    const card = html.slice(html.indexOf('race-tile'));
+    expect(card).toMatch(/<svg class="art"[^>]*aria-hidden="true"/);
     expect(imgTags(card)).toEqual([]);
   });
 
@@ -55,7 +55,7 @@ describe('main image on cards (15.2c-1)', () => {
       expect(tag).toContain('alt=""');
       expect(tag).toMatch(/width="960" height="720"/);
       expect(tag).toContain('srcSet="/media/0190a0b0-0000-7000-8000-000000000001/card-480.webp 480w, /media/0190a0b0-0000-7000-8000-000000000001/card-960.webp 960w"');
-      expect(tag).toMatch(/sizes="\(min-width: 48rem\) 50vw, 100vw"/);
+      expect(tag).toMatch(/sizes="\(min-width: 64rem\) 33vw, \(min-width: 48rem\) 50vw, 100vw"/);
       expect(tag).toContain('decoding="async"');
     }
     // The first two results load at once, the rest lazily.

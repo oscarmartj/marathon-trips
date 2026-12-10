@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/page-header';
-import { RaceCard } from '@/components/catalogue/race-card';
+import { RaceTileCard } from '@/components/catalogue/race-tile-card';
+import { Band, CardGrid, SectionHeading } from '@/components/ui';
 import { RaceFiltersForm } from '@/components/catalogue/race-filters';
 import { CatalogueUnavailableError, PAGE_SIZE, listCountryCodes, parseFilters, racesHref, searchRaces, type RaceSearchResult } from '@/lib/catalogue';
 import { pageMetadata } from '@/lib/seo';
@@ -38,34 +39,36 @@ export default async function Races({ params, searchParams }: Props) {
   return (
     <>
       <PageHeader title={t('races.title')} intro={t('races.intro')} />
-      <div className="container finder">
+      <Band tone="tint" size="sm">
         <RaceFiltersForm filters={filters} countries={countries} years={years} />
-        <section aria-labelledby="results-heading" className="stack">
-          <h2 id="results-heading">{t('races.resultsHeading')}</h2>
-          {result === null ? (
-            <p className="notice" role="alert">
-              {t('races.unavailable')}
-            </p>
-          ) : (
-            <>
-              <p aria-live="polite">{result.total === 1 ? t('races.resultsCountOne') : t('races.resultsCount', { count: result.total })}</p>
-              {result.items.length === 0 ? <p>{t('races.noResults')}</p> : null}
-              <div className="grid grid--2">
+      </Band>
+      <Band tone="surface" labelledBy="results-heading">
+        <SectionHeading id="results-heading" title={t('races.resultsHeading')} />
+        {result === null ? (
+          <p className="notice" role="alert">
+            {t('races.unavailable')}
+          </p>
+        ) : (
+          <>
+            <p aria-live="polite">{result.total === 1 ? t('races.resultsCountOne') : t('races.resultsCount', { count: result.total })}</p>
+            {result.items.length === 0 ? <p>{t('races.noResults')}</p> : null}
+            {result.items.length > 0 ? (
+              <CardGrid min="lg">
                 {result.items.map((race, i) => (
-                  <RaceCard key={race.slug} race={race} eager={i < 2} />
+                  <RaceTileCard key={race.slug} race={race} eager={i < 2} />
                 ))}
-              </div>
-              {pages > 1 ? (
-                <nav aria-label={t('races.pagination')} className="pager">
-                  {page > 1 ? <Link href={lp(racesHref({ ...filters, page: page - 1 }))}>{t('races.previousPage')}</Link> : null}
-                  <span>{t('races.pageOf', { page, pages })}</span>
-                  {page < pages ? <Link href={lp(racesHref({ ...filters, page: page + 1 }))}>{t('races.nextPage')}</Link> : null}
-                </nav>
-              ) : null}
-            </>
-          )}
-        </section>
-      </div>
+              </CardGrid>
+            ) : null}
+            {pages > 1 ? (
+              <nav aria-label={t('races.pagination')} className="pager">
+                {page > 1 ? <Link className="pill pill--outline-dark" href={lp(racesHref({ ...filters, page: page - 1 }))}>{t('races.previousPage')}</Link> : null}
+                <span>{t('races.pageOf', { page, pages })}</span>
+                {page < pages ? <Link className="pill pill--outline-dark" href={lp(racesHref({ ...filters, page: page + 1 }))}>{t('races.nextPage')}</Link> : null}
+              </nav>
+            ) : null}
+          </>
+        )}
+      </Band>
     </>
   );
 }
