@@ -1,13 +1,13 @@
-import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { RaceBeacon } from '@/components/race-beacon';
 import { PackageBuilder } from '@/components/builder/package-builder';
 import { PageHeader } from '@/components/page-header';
+import { Band, Button } from '@/components/ui';
 import { parseBuilderParams } from '@/lib/builder';
 import { getPackage, localisedText } from '@/lib/catalogue';
 import { formatDate } from '@/lib/catalogue-format';
-import { t, lp } from '@/lib/i18n';
+import { t } from '@/lib/i18n';
 import { localeFromParams } from '@/lib/locale-server';
 
 type Props = { params: Promise<{ slug: string; locale?: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -38,7 +38,7 @@ export default async function Build(props: Props) {
   const name = localisedText(pkg.name);
   const back = (
     <p>
-      <Link className="link-block" href={lp(`/races/${slug}`)}>{t('builder.backToRace')}</Link>
+      <Button href={`/races/${slug}`} variant="outline-dark">{t('builder.backToRace')}</Button>
     </p>
   );
   const joinable = pkg.saleStatus === 'waitlist' || pkg.saleStatus === 'sold_out';
@@ -46,10 +46,12 @@ export default async function Build(props: Props) {
     return (
       <>
         <PageHeader title={t('builder.notOpenTitle')} intro={name} />
-        <div className="container stack section">
-          <p>{t('builder.notOpenBody')}</p>
-          {back}
-        </div>
+        <Band tone="tint">
+          <div className="stack">
+            <p>{t('builder.notOpenBody')}</p>
+            {back}
+          </div>
+        </Band>
       </>
     );
   }
@@ -58,21 +60,23 @@ export default async function Build(props: Props) {
     <>
       <RaceBeacon raceSlug={slug} kind="builder" />
       <PageHeader title={t('builder.packageHeading', { package: name })} intro={t('builder.datesLine', { checkIn: formatDate(pkg.checkInDate), checkOut: formatDate(pkg.checkOutDate), nights: pkg.nights })} />
-      <div className="container stack section">
-        <p>{t(joinable ? 'builder.waitlistIntro' : 'races.build.intro')}</p>
-        {pkg.guaranteedEntry ? <p className="chips">{t('races.guaranteedEntry')}</p> : null}
-        {hasRooms ? (
-          <>
-            <noscript>
-              <p className="notice">{t('builder.needsScript')}</p>
-            </noscript>
-            <PackageBuilder pkg={pkg} initial={parseBuilderParams(pkg, sp)} urlBase={`?edition=${year}&package=${encodeURIComponent(packageSlug)}`} />
-          </>
-        ) : (
-          <p className="notice">{t('builder.noRooms')}</p>
-        )}
-        {back}
-      </div>
+      <Band tone="tint">
+        <div className="stack">
+          <p>{t(joinable ? 'builder.waitlistIntro' : 'races.build.intro')}</p>
+          {pkg.guaranteedEntry ? <p className="chips">{t('races.guaranteedEntry')}</p> : null}
+          {hasRooms ? (
+            <>
+              <noscript>
+                <p className="notice">{t('builder.needsScript')}</p>
+              </noscript>
+              <PackageBuilder pkg={pkg} initial={parseBuilderParams(pkg, sp)} urlBase={`?edition=${year}&package=${encodeURIComponent(packageSlug)}`} />
+            </>
+          ) : (
+            <p className="notice">{t('builder.noRooms')}</p>
+          )}
+          {back}
+        </div>
+      </Band>
     </>
   );
 }

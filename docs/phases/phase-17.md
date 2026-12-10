@@ -17,7 +17,7 @@
 | 17.4 | Precio "desde" por paquete, calculado por el motor de precios. | | Alto | Pendiente |
 | 17.5 | Portada nueva. | #147 | Medio | En revisión |
 | 17.6 | Página de carrera nueva. | | Medio | Pendiente |
-| 17.7 | Resto de la web pública y coherencia del panel con la marca nueva. | | Medio | Pendiente |
+| 17.7 | Resto de la web pública y coherencia del panel con la marca nueva. | en curso | Medio | En revisión |
 
 **Modelo:** 17.4 es de riesgo alto (precios): Opus con esfuerzo alto, plan revisado por un Opus independiente y revisor antes de fusionar. El resto, riesgo medio: Sonnet con esfuerzo medio, plan en `docs/plans/` y verificador; si una tarea media toca permisos o datos personales, pasa también el revisor. Migraciones reservadas para no chocar: 17.2 usa la 0050 y 17.3 la 0051. 17.1, 17.2, 17.3 y 17.4 no dependen entre sí; 17.5 depende de 17.1 y 17.3; 17.6 de 17.1, 17.2 y 17.4; 17.7 de 17.1.
 

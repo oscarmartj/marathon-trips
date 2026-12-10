@@ -18,6 +18,8 @@ export interface RaceTileProps {
   /** `open`: lime action. `coming-soon`: outlined action and a muted frame. */
   variant?: 'open' | 'coming-soon';
   headingLevel?: 2 | 3;
+  /** Optional extra content between the subtitle and the action (claim badges, a date notice). Only what the API reports. */
+  extra?: ReactNode;
 }
 
 /**
@@ -25,7 +27,7 @@ export interface RaceTileProps {
  * name, place and one action. It works the same for 3 races or 50: nothing in it is specific to a race. Never pass sample
  * text: a race without dates passes no `eyebrow`. The action is the only link, so the card has one tab stop.
  */
-export function RaceTile({ name, href, ctaLabel, eyebrow, subtitle, media, variant = 'open', headingLevel = 3 }: RaceTileProps) {
+export function RaceTile({ name, href, ctaLabel, eyebrow, subtitle, media, variant = 'open', headingLevel = 3, extra }: RaceTileProps) {
   const Heading = `h${headingLevel}` as 'h2' | 'h3';
   return (
     <article className={`race-tile race-tile--${variant}`}>
@@ -34,6 +36,7 @@ export function RaceTile({ name, href, ctaLabel, eyebrow, subtitle, media, varia
         {eyebrow ? <p className="race-tile__eyebrow">{eyebrow}</p> : null}
         <Heading className="race-tile__name">{name}</Heading>
         {subtitle ? <p className="race-tile__subtitle">{subtitle}</p> : null}
+        {extra}
         <Button href={href} variant={variant === 'open' ? 'lime' : 'outline-light'} className="race-tile__cta">
           {ctaLabel}
           <span className="visually-hidden">: {name}</span>

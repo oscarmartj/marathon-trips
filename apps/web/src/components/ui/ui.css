@@ -127,3 +127,48 @@
   .site-footer__grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr); }
   .site-footer .footer-nav { grid-column: auto; }
 }
+
+/* ---- Task 17.7: the rest of the public site -------------------------------------------------------------------------
+   Page header: the night block that opens every public page (PageHeader). Title in the display face, intro in the muted tone. */
+.page-hero { background: var(--color-night); color: var(--color-on-night); }
+.page-hero .page-header { padding-block: clamp(2rem, 1.5rem + 2vw, 3rem); }
+/* Pages that fill in after load (a payment link, a confirmation) swap a short message for a short result: the room is held so the footer stays put. */
+body > main { min-height: max(70vh, 36rem); }
+.page-hero h1 { margin-bottom: var(--space-3); font-size: clamp(2rem, 1.4rem + 3vw, 3.5rem); line-height: 1.02; color: var(--color-on-night); overflow-wrap: break-word; max-width: 22ch; }
+.page-hero .page-header__intro { margin: 0; color: var(--color-on-night-muted); font-size: var(--text-lg); max-width: 60ch; }
+.page-hero a { color: var(--color-on-night); }
+.page-hero .eyebrow { color: var(--color-accent); }
+
+/* The body under the header has room above and below (a `.section` already has its own). */
+.page-hero + .container:not(.section) { padding-block: var(--space-12); }
+
+/* Race list: the filters in a tint band, laid out across; results as tiles. */
+.filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); align-items: end; gap: var(--space-4); }
+.filters__heading, .filters__actions { grid-column: 1 / -1; }
+.filters__heading { margin: 0; font-family: var(--font-body); font-size: 0.875rem; letter-spacing: 0.12em; color: var(--color-ink-soft); }
+.filters__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.pager { margin-top: var(--space-8); }
+.chips--on-night { margin: 0; }
+.chips--on-night li { border-color: var(--color-on-night); color: var(--color-on-night); }
+.race-tile .notice { margin: 0; }
+.race-tile .chips { margin: 0; }
+
+/* Look of the shared form and card classes on the public pages (they keep their names until 17.5 and 17.6 stop using them). */
+.field input, .field select, .field textarea, .builder select, .filters select { border-radius: var(--radius-lg); }
+.field label, .filters label { font-weight: 600; }
+.panel, .builder__result, .terms-text, fieldset { border-radius: var(--radius-lg); }
+.builder__result { background: var(--color-surface); border-color: var(--color-night); }
+.quote-total strong { font-family: var(--font-display); }
+.builder fieldset { background: var(--color-surface); padding: var(--space-6); }
+.builder legend { font-family: var(--font-display); text-transform: uppercase; padding-inline: var(--space-2); }
+.band--tint .card, .band--tint .panel { background: var(--color-surface); }
+.notice { border-radius: var(--radius-lg); }
+.chips li { border-color: var(--color-ink); }
+.table { border-radius: var(--radius-lg); }
+
+/* Answer cards on the FAQ and other lists of text cards. */
+.card--text { border-color: var(--color-hairline); }
+.card--text h3 { font-family: var(--font-body); font-size: 1.1875rem; font-weight: 700; text-transform: none; letter-spacing: 0; line-height: 1.3; }
+
+/* Action row under a message (404, empty and error states). */
+.state-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-6); }

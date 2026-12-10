@@ -53,7 +53,7 @@ const ALLOWED: Record<string, (v: string) => boolean> = {
   month: (v) => /^([1-9]|1[0-2])$/.test(v),
   country: (v) => /^[A-Z]{2}$/.test(v),
   year: (v) => /^20\d{2}$/.test(v),
-  collection: (v) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) && v.length <= 80,
+  collection: (v) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) && v.length <= 100,
 };
 
 /** Reads filters from the page's search parameters. Anything unknown or invalid is dropped, so a bad link never breaks the page. */
@@ -105,6 +105,18 @@ export async function searchRaces(filters: RaceFilters): Promise<RaceSearchResul
   const result = await getJson<RaceSearchResult>(`/catalogue/races?${filtersToSearch(filters, { pageSize: PAGE_SIZE })}`);
   if (!result) throw new CatalogueUnavailableError('Catalogue search returned 404');
   return result;
+}
+
+/** One published collection from the public API (task 17.3). `description` is already in the request's language. */
+export interface RaceCollection { slug: string; name: string | Record<string, string>; description?: string | Record<string, string> | null; automatic: boolean; raceCount: number }
+
+/** The published collections that hold at least one visible race. Empty when there are none or the API is unreachable: the chips are then left out. */
+export async function listCollections(): Promise<RaceCollection[]> {
+  try {
+    return (await getJson<{ items: RaceCollection[] }>('/catalogue/collections'))?.items ?? [];
+  } catch {
+    return [];
+  }
 }
 
 /** The cache tag of the featured list: the panel purges it after a change (task 15.1). */
