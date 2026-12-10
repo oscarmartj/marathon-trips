@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Race page template</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0d1321;background:#ffffff}
+a{color:#b5320d}a:hover{color:#8a2509}
+</style>
+</helmet>
+<div style="width: 100%; overflow: hidden">
+
+<header style="background: #ffffff; border-bottom: 1px solid #e3e7ec">
+<div style="max-width: 1200px; margin: 0 auto; padding: 16px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px">
+<a href="Main.dc.html" style="font-family: 'Archivo Black', sans-serif; font-size: 20px; color: #0d1321; text-decoration: none; display: flex; align-items: center; gap: 10px"><svg aria-hidden="true" width="28" height="20" viewBox="0 0 28 20"><path d="M2 2l8 8-8 8M14 2l8 8-8 8" fill="none" stroke="#d13a0f" stroke-width="4"/></svg>TABISO RUN</a>
+<nav style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+<a href="Main.dc.html" style="padding: 12px 14px; color: #0d1321; text-decoration: none; font-weight: 600">All races</a>
+<a href="#packages" style="padding: 12px 20px; background: #0d1321; color: #ffffff; text-decoration: none; font-weight: 700; border-radius: 999px">See packages</a>
+</nav>
+</div>
+</header>
+
+<section style="position: relative; background: #0d1321; min-height: 600px; display: flex; align-items: flex-end">
+<div data-picture-slot style="position: absolute; inset: 0; width: 100%; height: 100%; background: #24405e; color: #dfe6ee; display: flex; align-items: flex-start; justify-content: flex-end; padding: 24px; box-sizing: border-box; font-size: 14px">Full-width race photo or video</div>
+<div style="position: relative; max-width: 1200px; width: 100%; margin: 0 auto; padding: 48px 24px 56px; box-sizing: border-box">
+<div style="max-width: 820px; background: rgba(13,19,33,0.82); padding: 32px; border-radius: 4px">
+<p style="margin: 0 0 12px; color: {{accent}}; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; font-size: 14px">Kangerlussuaq, Greenland · 30 to 31 October 2027</p>
+<h1 style="margin: 0; font-family: 'Archivo Black', sans-serif; font-size: clamp(40px, 7vw, 84px); line-height: 0.98; color: #ffffff; text-transform: uppercase">Polar Circle Marathon</h1>
+<p style="margin: 20px 0 28px; color: #e6eaf0; font-size: 20px; line-height: 1.5; max-width: 600px">Start on the Greenland ice cap. Finish on a gravel road north of the Arctic Circle. Run one race, or both.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<a href="#packages" style="padding: 16px 28px; background: {{accent}}; color: #0d1321; font-weight: 700; text-decoration: none; border-radius: 999px; font-size: 17px">Build your trip</a>
+<a href="#days" style="padding: 16px 28px; border: 2px solid #ffffff; color: #ffffff; font-weight: 700; text-decoration: none; border-radius: 999px; font-size: 17px">See the five days</a>
+</div>
+</div>
+</div>
+</section>
+
+<section style="background: #0d1321; border-top: 1px solid #2a3547">
+<div style="max-width: 1200px; margin: 0 auto; padding: 32px 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 24px">
+<div><p style="margin: 0; font-family: 'Archivo Black', sans-serif; font-size: 40px; color: {{accent}}">42.2 km</p><p style="margin: 4px 0 0; color: #c9d1dc">Marathon, Saturday</p></div>
+<div><p style="margin: 0; font-family: 'Archivo Black', sans-serif; font-size: 40px; color: {{accent}}">21.1 km</p><p style="margin: 4px 0 0; color: #c9d1dc">Half marathon, Sunday</p></div>
+<div><p style="margin: 0; font-family: 'Archivo Black', sans-serif; font-size: 40px; color: {{accent}}">[TEMP]</p><p style="margin: 4px 0 0; color: #c9d1dc">Typical race-day temperature</p></div>
+<div><p style="margin: 0; font-family: 'Archivo Black', sans-serif; font-size: 40px; color: {{accent}}">Ice + gravel</p><p style="margin: 4px 0 0; color: #c9d1dc">Spikes are mandatory on the ice</p></div>
+</div>
+</section>
+
+<section style="max-width: 1200px; margin: 0 auto; padding: 72px 24px; display: flex; flex-wrap: wrap; gap: 48px">
+<div style="flex: 1 1 380px">
+<p style="margin: 0 0 8px; color: #b5320d; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; font-size: 14px">The challenge</p>
+<h2 style="margin: 0 0 20px; font-family: 'Archivo Black', sans-serif; font-size: clamp(28px, 4vw, 44px); line-height: 1.05; text-transform: uppercase">Not a race you run for a time</h2>
+<p style="margin: 0 0 16px; font-size: 18px; line-height: 1.6; color: #3c4656">Both races start near the ice sheet. Expect snow, uneven ground and big swings in temperature, and plan your kit with care.</p>
+<p style="margin: 0; font-size: 18px; line-height: 1.6; color: #3c4656">Run the marathon on Saturday, the half marathon on Sunday, or take on both for the Polar Bear Challenge.</p>
+</div>
+<div style="flex: 1 1 320px; background: #eef1f4; border-radius: 10px; padding: 28px; display: flex; flex-direction: column; gap: 14px">
+<h3 style="margin: 0; font-size: 20px">Know before you go</h3>
+<p style="margin: 0; color: #3c4656; line-height: 1.5">Gels and race nutrition are not sold in Greenland. Bring your own.</p>
+<p style="margin: 0; color: #3c4656; line-height: 1.5">Shoe spikes and race-day clothing are not included.</p>
+<p style="margin: 0; color: #3c4656; line-height: 1.5">Flights to Copenhagen and nights there are booked separately.</p>
+<p style="margin: 0; color: #3c4656; line-height: 1.5">The Northern Lights tour depends on the weather.</p>
+</div>
+</section>
+
+<section id="days" style="background: #eef1f4">
+<div style="max-width: 1200px; margin: 0 auto; padding: 72px 24px">
+<h2 style="margin: 0 0 32px; font-family: 'Archivo Black', sans-serif; font-size: clamp(28px, 4vw, 44px); line-height: 1.05; text-transform: uppercase">Five days, day by day</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px">
+<div style="background: #ffffff; border-radius: 10px; padding: 20px"><p style="margin: 0; font-weight: 700; color: #b5320d; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase">Thu 28 Oct</p><h3 style="margin: 8px 0; font-size: 19px">Fly in</h3><p style="margin: 0; color: #3c4656; line-height: 1.5">Copenhagen to Kangerlussuaq. Check in. [CONFIRM PROGRAMME]</p></div>
+<div style="background: #ffffff; border-radius: 10px; padding: 20px"><p style="margin: 0; font-weight: 700; color: #b5320d; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase">Fri 29 Oct</p><h3 style="margin: 8px 0; font-size: 19px">Walk the ice</h3><p style="margin: 0; color: #3c4656; line-height: 1.5">Route inspection and a walk on the ice sheet. [CONFIRM DAY]</p></div>
+<div style="background: #0d1321; border-radius: 10px; padding: 20px"><p style="margin: 0; font-weight: 700; color: {{accent}}; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase">Sat 30 Oct</p><h3 style="margin: 8px 0; font-size: 19px; color: #ffffff">Marathon</h3><p style="margin: 0; color: #c9d1dc; line-height: 1.5">Transfer to the start. 42.2 km from the ice cap to town.</p></div>
+<div style="background: #0d1321; border-radius: 10px; padding: 20px"><p style="margin: 0; font-weight: 700; color: {{accent}}; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase">Sun 31 Oct</p><h3 style="margin: 8px 0; font-size: 19px; color: #ffffff">Half marathon</h3><p style="margin: 0; color: #c9d1dc; line-height: 1.5">21.1 km, then the celebration dinner and awards. [CONFIRM DAY]</p></div>
+<div style="background: #ffffff; border-radius: 10px; padding: 20px"><p style="margin: 0; font-weight: 700; color: #b5320d; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase">Mon 1 Nov</p><h3 style="margin: 8px 0; font-size: 19px">Fly out</h3><p style="margin: 0; color: #3c4656; line-height: 1.5">Back to Copenhagen, or on to Ilulissat for three more nights.</p></div>
+</div>
+</div>
+</section>
+
+<section style="max-width: 1200px; margin: 0 auto; padding: 72px 24px">
+<h2 style="margin: 0 0 24px; font-family: 'Archivo Black', sans-serif; font-size: clamp(28px, 4vw, 44px); line-height: 1.05; text-transform: uppercase">See it</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px">
+<div data-picture-slot style="width: 100%; aspect-ratio: 4 / 3; background: #d9dee5; color: #3c4656; display: flex; align-items: center; justify-content: center; font-size: 14px; border-radius: 10px">Gallery photo</div>
+<div data-picture-slot style="width: 100%; aspect-ratio: 4 / 3; background: #d9dee5; color: #3c4656; display: flex; align-items: center; justify-content: center; font-size: 14px; border-radius: 10px">Gallery photo</div>
+<div data-picture-slot style="width: 100%; aspect-ratio: 4 / 3; background: #d9dee5; color: #3c4656; display: flex; align-items: center; justify-content: center; font-size: 14px; border-radius: 10px">Gallery photo</div>
+</div>
+</section>
+
+<section id="packages" style="background: #0d1321">
+<div style="max-width: 1200px; margin: 0 auto; padding: 72px 24px">
+<p style="margin: 0 0 8px; color: {{accent}}; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; font-size: 14px">2027 edition</p>
+<h2 style="margin: 0 0 32px; font-family: 'Archivo Black', sans-serif; font-size: clamp(28px, 4vw, 44px); line-height: 1.05; color: #ffffff; text-transform: uppercase">Choose your challenge</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px">
+<sc-for list="{{packages}}" as="p" hint-placeholder-count="4">
+<article style="background: #ffffff; border-radius: 10px; padding: 24px; display: flex; flex-direction: column; gap: 10px">
+<p style="margin: 0; font-weight: 700; color: #b5320d; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase">{{p.tag}}</p>
+<h3 style="margin: 0; font-family: 'Archivo Black', sans-serif; font-size: 22px; line-height: 1.15; text-transform: uppercase">{{p.name}}</h3>
+<p style="margin: 0; color: #3c4656; line-height: 1.5">{{p.text}}</p>
+<p style="margin: 8px 0 0; font-weight: 700">From [PRICE] per person</p>
+<p style="margin: 0; color: #3c4656; font-size: 14px">Deposit $300 per person</p>
+<a href="#packages" style="margin-top: auto; align-self: flex-start; padding: 12px 20px; background: #0d1321; color: #ffffff; font-weight: 700; text-decoration: none; border-radius: 999px">Build this package</a>
+</article>
+</sc-for>
+</div>
+<p style="margin: 24px 0 0; color: #c9d1dc; font-size: 14px">Prices come from the pricing service. Nothing is booked until we confirm it with you.</p>
+</div>
+</section>
+
+<section style="max-width: 1200px; margin: 0 auto; padding: 72px 24px">
+<h2 style="margin: 0 0 24px; font-family: 'Archivo Black', sans-serif; font-size: clamp(28px, 4vw, 44px); line-height: 1.05; text-transform: uppercase">Make it more than a race</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px">
+<sc-for list="{{extras}}" as="x" hint-placeholder-count="4">
+<div style="border: 2px solid #0d1321; border-radius: 10px; padding: 20px"><h3 style="margin: 0 0 8px; font-size: 19px">{{x.name}}</h3><p style="margin: 0; color: #3c4656; line-height: 1.5">{{x.text}}</p></div>
+</sc-for>
+</div>
+</section>
+
+<section style="background: #d13a0f">
+<div style="max-width: 1200px; margin: 0 auto; padding: 56px 24px; display: flex; flex-wrap: wrap; gap: 24px; align-items: center; justify-content: space-between">
+<h2 style="margin: 0; flex: 1 1 360px; font-family: 'Archivo Black', sans-serif; font-size: clamp(26px, 4vw, 40px); line-height: 1.05; color: #ffffff; text-transform: uppercase">The ice will be there in October. Will you?</h2>
+<a href="#packages" style="padding: 16px 28px; background: #0d1321; color: #ffffff; font-weight: 700; text-decoration: none; border-radius: 999px; font-size: 17px">Build your trip</a>
+</div>
+</section>
+
+<footer style="background: #0d1321">
+<div style="max-width: 1200px; margin: 0 auto; padding: 40px 24px; display: flex; flex-wrap: wrap; gap: 24px; justify-content: space-between; color: #c9d1dc">
+<p style="margin: 0; font-family: 'Archivo Black', sans-serif; color: #ffffff">TABISO RUN</p>
+<p style="margin: 0">Races · About · FAQ · Contact · Terms · Privacy</p>
+</div>
+</footer>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#c8f02c","options":["#c8f02c","#7fd6ff","#ffb347","#ff8a7a"]},"$preview":{"width":1360,"height":3500}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      accent: this.props.accent ?? '#c8f02c',
+      packages: [
+        { tag: '5 days · 28 Oct to 1 Nov', name: 'Marathon', text: 'Marathon entry, four nights in Kangerlussuaq and return flights from Copenhagen.' },
+        { tag: '5 days · 28 Oct to 1 Nov', name: 'Half marathon', text: 'Half marathon entry, four nights in Kangerlussuaq and return flights from Copenhagen.' },
+        { tag: '5 days · both races', name: 'Polar Bear Challenge', text: 'Run both races and earn three medals, the Polar Bear medal among them.' },
+        { tag: '4 days · 1 to 4 Nov', name: 'Ilulissat extension', text: 'Three more nights in Ilulissat after the race. [CONFIRM WHAT IS INCLUDED]' }
+      ],
+      extras: [
+        { name: 'Russell Glacier tour', text: '[SHORT DESCRIPTION]' },
+        { name: 'Northern Lights tour', text: 'Weather permitting. [SHORT DESCRIPTION]' },
+        { name: 'Tundra and town sightseeing', text: '[SHORT DESCRIPTION]' },
+        { name: 'Copenhagen running tour', text: '[SHORT DESCRIPTION]' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

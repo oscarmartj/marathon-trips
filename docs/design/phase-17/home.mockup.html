@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tabiso Run home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0d1321;background:#ffffff}
+a{color:#b5320d}a:hover{color:#8a2509}
+</style>
+</helmet>
+<div style="width: 100%; overflow: hidden">
+
+<header style="background: #ffffff; border-bottom: 1px solid #e3e7ec">
+<div style="max-width: 1200px; margin: 0 auto; padding: 16px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px">
+<a href="Main.dc.html" style="font-family: 'Archivo Black', sans-serif; font-size: 20px; color: #0d1321; text-decoration: none; display: flex; align-items: center; gap: 10px"><svg aria-hidden="true" width="28" height="20" viewBox="0 0 28 20"><path d="M2 2l8 8-8 8M14 2l8 8-8 8" fill="none" stroke="#d13a0f" stroke-width="4"/></svg>TABISO RUN</a>
+<nav style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+<a href="Race.dc.html" style="padding: 12px 14px; color: #0d1321; text-decoration: none; font-weight: 600">Races</a>
+<a href="#how" style="padding: 12px 14px; color: #0d1321; text-decoration: none; font-weight: 600">How it works</a>
+<a href="#why" style="padding: 12px 14px; color: #0d1321; text-decoration: none; font-weight: 600">About</a>
+<a href="#alerts" style="padding: 12px 20px; background: #0d1321; color: #ffffff; text-decoration: none; font-weight: 700; border-radius: 999px">Find a race</a>
+</nav>
+</div>
+</header>
+
+<section style="position: relative; background: #0d1321; min-height: 640px; display: flex; align-items: flex-end">
+<div data-picture-slot style="position: absolute; inset: 0; width: 100%; height: 100%; background: #1b2a41; color: #b8c0cc; display: flex; align-items: flex-start; justify-content: flex-end; padding: 24px; box-sizing: border-box; font-size: 14px">Hero photo or video, one per featured race</div>
+<div style="position: relative; max-width: 1200px; width: 100%; margin: 0 auto; padding: 48px 24px 96px; box-sizing: border-box">
+<div style="max-width: 760px; background: rgba(13,19,33,0.82); padding: 32px; border-radius: 4px">
+<p style="margin: 0 0 12px; color: #c8f02c; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; font-size: 14px">{{kicker}}</p>
+<h1 style="margin: 0; font-family: 'Archivo Black', sans-serif; font-size: clamp(40px, 7vw, 84px); line-height: 0.98; color: #ffffff; text-transform: uppercase">{{line}}</h1>
+<p style="margin: 20px 0 28px; color: #e6eaf0; font-size: 20px; line-height: 1.5; max-width: 560px">Marathons and half marathons worth crossing the world for. You train. We sort the entry, the hotel and the way to the start line.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<a href="#races" style="padding: 16px 28px; background: #c8f02c; color: #0d1321; font-weight: 700; text-decoration: none; border-radius: 999px; font-size: 17px">Choose your next race</a>
+<a href="#how" style="padding: 16px 28px; border: 2px solid #ffffff; color: #ffffff; font-weight: 700; text-decoration: none; border-radius: 999px; font-size: 17px">How it works</a>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px">
+<sc-for list="{{heroes}}" as="h" hint-placeholder-count="4">
+<button onClick="{{h.pick}}" style="min-height: 44px; padding: 0 18px; border-radius: 999px; border: 2px solid #ffffff; font: 700 14px Inter, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; background: {{h.bg}}; color: {{h.fg}}">{{h.label}}</button>
+</sc-for>
+</div>
+</div>
+</section>
+
+<section style="background: #c8f02c">
+<div style="max-width: 1200px; margin: 0 auto; padding: 24px; display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end">
+<div style="flex: 2 1 240px; display: flex; flex-direction: column; gap: 6px"><label for="q" style="font-weight: 700; font-size: 14px">Race or place</label><input id="q" type="text" placeholder="Try Greenland or marathon" style="height: 48px; padding: 0 14px; border: 2px solid #0d1321; border-radius: 6px; font: 16px Inter, sans-serif; background: #ffffff"></div>
+<div style="flex: 1 1 160px; display: flex; flex-direction: column; gap: 6px"><label for="m" style="font-weight: 700; font-size: 14px">Month</label><select id="m" style="height: 52px; padding: 0 12px; border: 2px solid #0d1321; border-radius: 6px; font: 16px Inter, sans-serif; background: #ffffff"><option>Any month</option></select></div>
+<div style="flex: 1 1 160px; display: flex; flex-direction: column; gap: 6px"><label for="d" style="font-weight: 700; font-size: 14px">Distance</label><select id="d" style="height: 52px; padding: 0 12px; border: 2px solid #0d1321; border-radius: 6px; font: 16px Inter, sans-serif; background: #ffffff"><option>Any distance</option></select></div>
+<button style="height: 52px; padding: 0 28px; background: #0d1321; color: #ffffff; border: 0; border-radius: 6px; font: 700 16px Inter, sans-serif; cursor: pointer">Search races</button>
+</div>
+</section>
+
+<section id="races" style="max-width: 1200px; margin: 0 auto; padding: 72px 24px 48px">
+<p style="margin: 0 0 8px; color: #b5320d; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; font-size: 14px">Pick your challenge</p>
+<h2 style="margin: 0 0 20px; font-family: 'Archivo Black', sans-serif; font-size: clamp(30px, 4vw, 48px); line-height: 1.05; text-transform: uppercase">Where will you run next?</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 32px">
+<a href="#races" style="padding: 12px 18px; background: #0d1321; color: #ffffff; border-radius: 999px; text-decoration: none; font-weight: 600">All races</a>
+<a href="#races" style="padding: 12px 18px; border: 2px solid #0d1321; color: #0d1321; border-radius: 999px; text-decoration: none; font-weight: 600">Most extreme</a>
+<a href="#races" style="padding: 12px 18px; border: 2px solid #0d1321; color: #0d1321; border-radius: 999px; text-decoration: none; font-weight: 600">Big city classics</a>
+<a href="#races" style="padding: 12px 18px; border: 2px solid #0d1321; color: #0d1321; border-radius: 999px; text-decoration: none; font-weight: 600">First marathon abroad</a>
+<a href="#races" style="padding: 12px 18px; border: 2px solid #0d1321; color: #0d1321; border-radius: 999px; text-decoration: none; font-weight: 600">Leaving soon</a>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px">
+<article style="background: #0d1321; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column">
+<div data-picture-slot style="width: 100%; aspect-ratio: 4 / 3; background: #24405e; color: #dfe6ee; display: flex; align-items: center; justify-content: center; font-size: 14px">Race photo</div>
+<div style="padding: 24px; display: flex; flex-direction: column; gap: 10px">
+<p style="margin: 0; color: #c8f02c; font-weight: 700; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase">Open for booking · 30 to 31 Oct 2027</p>
+<h3 style="margin: 0; font-family: 'Archivo Black', sans-serif; font-size: 26px; line-height: 1.1; color: #ffffff; text-transform: uppercase">Polar Circle Marathon</h3>
+<p style="margin: 0; color: #c9d1dc">Kangerlussuaq, Greenland · Marathon, half marathon or both</p>
+<a href="Race.dc.html" style="margin-top: 8px; align-self: flex-start; padding: 12px 20px; background: #c8f02c; color: #0d1321; font-weight: 700; text-decoration: none; border-radius: 999px">See the race</a>
+</div>
+</article>
+<article style="background: #0d1321; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column">
+<div data-picture-slot style="width: 100%; aspect-ratio: 4 / 3; background: #5a2a1c; color: #f1e3dd; display: flex; align-items: center; justify-content: center; font-size: 14px">Race photo</div>
+<div style="padding: 24px; display: flex; flex-direction: column; gap: 10px">
+<p style="margin: 0; color: #c8f02c; font-weight: 700; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase">Coming soon · [DATES]</p>
+<h3 style="margin: 0; font-family: 'Archivo Black', sans-serif; font-size: 26px; line-height: 1.1; color: #ffffff; text-transform: uppercase">[Race name]</h3>
+<p style="margin: 0; color: #c9d1dc">[City, country] · [Distances]</p>
+<a href="#alerts" style="margin-top: 8px; align-self: flex-start; padding: 12px 20px; border: 2px solid #ffffff; color: #ffffff; font-weight: 700; text-decoration: none; border-radius: 999px">Tell me when it opens</a>
+</div>
+</article>
+<article style="background: #0d1321; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column">
+<div data-picture-slot style="width: 100%; aspect-ratio: 4 / 3; background: #2f4a2a; color: #e3eedf; display: flex; align-items: center; justify-content: center; font-size: 14px">Race photo</div>
+<div style="padding: 24px; display: flex; flex-direction: column; gap: 10px">
+<p style="margin: 0; color: #c8f02c; font-weight: 700; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase">Coming soon · [DATES]</p>
+<h3 style="margin: 0; font-family: 'Archivo Black', sans-serif; font-size: 26px; line-height: 1.1; color: #ffffff; text-transform: uppercase">[Race name]</h3>
+<p style="margin: 0; color: #c9d1dc">[City, country] · [Distances]</p>
+<a href="#alerts" style="margin-top: 8px; align-self: flex-start; padding: 12px 20px; border: 2px solid #ffffff; color: #ffffff; font-weight: 700; text-decoration: none; border-radius: 999px">Tell me when it opens</a>
+</div>
+</article>
+</div>
+</section>
+
+<section id="how" style="background: #eef1f4">
+<div style="max-width: 1200px; margin: 0 auto; padding: 72px 24px">
+<h2 style="margin: 0 0 32px; font-family: 'Archivo Black', sans-serif; font-size: clamp(30px, 4vw, 48px); line-height: 1.05; text-transform: uppercase">You run. We handle the rest.</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 24px">
+<div style="border-top: 6px solid #d13a0f; padding-top: 16px"><p style="margin: 0; font-family: 'Archivo Black', sans-serif; font-size: 40px; color: #b5320d">01</p><h3 style="margin: 8px 0; font-size: 20px">Pick a race and a package</h3><p style="margin: 0; color: #3c4656; line-height: 1.55">Each package lists the entry, hotel and nights it includes, with the full price before you ask for anything.</p></div>
+<div style="border-top: 6px solid #d13a0f; padding-top: 16px"><p style="margin: 0; font-family: 'Archivo Black', sans-serif; font-size: 40px; color: #b5320d">02</p><h3 style="margin: 8px 0; font-size: 20px">Build your trip</h3><p style="margin: 0; color: #3c4656; line-height: 1.55">Choose your room, add nights, bring supporters and add the excursions each race offers.</p></div>
+<div style="border-top: 6px solid #d13a0f; padding-top: 16px"><p style="margin: 0; font-family: 'Archivo Black', sans-serif; font-size: 40px; color: #b5320d">03</p><h3 style="margin: 8px 0; font-size: 20px">We confirm it with you</h3><p style="margin: 0; color: #3c4656; line-height: 1.55">Pay the deposit once we confirm your places. The balance is due closer to the race.</p></div>
+<div style="border-top: 6px solid #d13a0f; padding-top: 16px"><p style="margin: 0; font-family: 'Archivo Black', sans-serif; font-size: 40px; color: #b5320d">04</p><h3 style="margin: 8px 0; font-size: 20px">Get to the start line</h3><p style="margin: 0; color: #3c4656; line-height: 1.55">Your documents, key dates and race-week plan sit in your account. All you carry is your kit.</p></div>
+</div>
+</div>
+</section>
+
+<section id="why" style="max-width: 1200px; margin: 0 auto; padding: 72px 24px; display: flex; flex-wrap: wrap; gap: 40px; align-items: center">
+<div data-picture-slot style="flex: 1 1 320px; width: 100%; aspect-ratio: 5 / 4; background: #d9dee5; color: #3c4656; display: flex; align-items: center; justify-content: center; font-size: 14px; border-radius: 10px">Runners at a start line</div>
+<div style="flex: 1 1 360px">
+<p style="margin: 0 0 8px; color: #b5320d; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; font-size: 14px">Why Tabiso Run</p>
+<h2 style="margin: 0 0 20px; font-family: 'Archivo Black', sans-serif; font-size: clamp(30px, 4vw, 48px); line-height: 1.05; text-transform: uppercase">A travel agency that thinks like a runner</h2>
+<p style="margin: 0 0 16px; font-size: 18px; line-height: 1.6; color: #3c4656">Every trip is planned around race day: where you sleep, how you reach the start and what your supporters do while you run.</p>
+<ul style="margin: 0; padding-left: 22px; font-size: 18px; line-height: 1.7; color: #3c4656"><li>One clear price, with every mandatory part included.</li><li>Nothing is booked until we confirm it with you.</li><li>Supporters travel with you, with their own price.</li><li>Your documents and key dates in one account.</li></ul>
+</div>
+</section>
+
+<section id="alerts" style="background: #d13a0f">
+<div style="max-width: 1200px; margin: 0 auto; padding: 64px 24px; display: flex; flex-wrap: wrap; gap: 32px; align-items: center; justify-content: space-between">
+<div style="flex: 1 1 360px"><h2 style="margin: 0 0 12px; font-family: 'Archivo Black', sans-serif; font-size: clamp(28px, 4vw, 44px); line-height: 1.05; color: #ffffff; text-transform: uppercase">Your race not open yet?</h2><p style="margin: 0; color: #ffffff; font-size: 18px; line-height: 1.5">Leave your email and we will write once, when its packages open.</p></div>
+<div style="flex: 1 1 360px; display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end">
+<div style="flex: 1 1 220px; display: flex; flex-direction: column; gap: 6px"><label for="e" style="color: #ffffff; font-weight: 700; font-size: 14px">Email address</label><input id="e" type="email" style="height: 48px; padding: 0 14px; border: 2px solid #0d1321; border-radius: 6px; font: 16px Inter, sans-serif"></div>
+<button style="height: 52px; padding: 0 28px; background: #0d1321; color: #ffffff; border: 0; border-radius: 6px; font: 700 16px Inter, sans-serif; cursor: pointer">Alert me</button>
+</div>
+</div>
+</section>
+
+<footer style="background: #0d1321">
+<div style="max-width: 1200px; margin: 0 auto; padding: 40px 24px; display: flex; flex-wrap: wrap; gap: 24px; justify-content: space-between; color: #c9d1dc">
+<p style="margin: 0; font-family: 'Archivo Black', sans-serif; color: #ffffff">TABISO RUN</p>
+<p style="margin: 0">Races · About · FAQ · Contact · Terms · Privacy</p>
+</div>
+</footer>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":3100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const all = [
+      { id: 'ice', label: 'Ice', kicker: 'Run on the ice cap', line: 'Go where the road ends.' },
+      { id: 'city', label: 'City', kicker: 'Run the great cities', line: 'Own the streets for a day.' },
+      { id: 'desert', label: 'Desert', kicker: 'Run the desert', line: 'Find out what you carry.' },
+      { id: 'mountain', label: 'Mountain', kicker: 'Run the mountains', line: 'Earn every view.' }
+    ];
+    const cur = (this.state && this.state.hero) || 'ice';
+    const now = all.find((h) => h.id === cur) || all[0];
+    return {
+      kicker: now.kicker,
+      line: now.line,
+      heroes: all.map((h) => ({ label: h.label, bg: h.id === cur ? '#ffffff' : 'rgba(13,19,33,0.82)', fg: h.id === cur ? '#0d1321' : '#ffffff', pick: () => this.setState({ hero: h.id }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>
