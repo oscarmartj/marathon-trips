@@ -36,6 +36,16 @@ export interface BrandColours {
   /** Notice banners such as "pending legal review". */
   notice: string;
   onNotice: string;
+  /** Task 17.1: full-width section band that sets one block apart from the white page (home, race page). */
+  surfaceTint: string;
+  /** Task 17.1: body copy on `surface`, `surfaceTint` and `accent`: softer than `ink`, still AA. */
+  inkSoft: string;
+  /** Task 17.1: secondary text on `night` and `nightRaised`. */
+  onNightMuted: string;
+  /** Task 17.1: a slightly lifted dark, for placeholder art and tiles on `night`. */
+  nightRaised: string;
+  /** Task 17.1: decorative hairline between regions (not the only cue for anything, so no contrast rule). */
+  hairline: string;
 }
 
 export interface BrandConfig {
@@ -75,11 +85,18 @@ export const brand: BrandConfig = {
     danger: '#b00020',
     notice: '#fff1b8',
     onNotice: '#3d2f00',
+    surfaceTint: '#eef1f4',
+    inkSoft: '#3c4656',
+    onNightMuted: '#c9d1dc',
+    nightRaised: '#1b2a41',
+    hairline: '#e3e7ec',
   },
-  // System fonts only: no font files are downloaded, so the site stays light and works offline.
+  // Task 17.1: Archivo Black for headlines and Inter for text, both SIL OFL 1.1 and self-hosted (the @fontsource packages
+  // are imported in apps/web/src/app/fonts.ts, so the files are served from our own origin and the CSP is unchanged).
+  // The fallbacks are what shows until a file loads (font-display: swap) or if it ever fails.
   fonts: {
-    display: '"Arial Black", "Helvetica Neue", Impact, system-ui, sans-serif',
-    body: 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+    display: '"Archivo Black", "Arial Black", "Helvetica Neue", Impact, system-ui, sans-serif',
+    body: '"Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
   },
   logo: {
     // A forward-leaning chevron pair: motion and a finish line.
@@ -99,11 +116,30 @@ export const brand: BrandConfig = {
     ['accent', 'night'],
     ['danger', 'surface'],
     ['onNotice', 'notice'],
+    // Task 17.1: the text pairs the redesigned blocks use.
+    ['inkSoft', 'surface'],
+    ['inkSoft', 'surfaceTint'],
+    ['inkSoft', 'accent'],
+    ['ink', 'surfaceTint'],
+    ['primary', 'surfaceTint'],
+    ['onNightMuted', 'night'],
+    ['onNightMuted', 'nightRaised'],
+    ['onNight', 'nightRaised'],
+    ['accent', 'nightRaised'],
+    ['onNight', 'primary'],
   ],
   nonTextPairs: [
     ['border', 'surface'],
     ['focus', 'surface'],
     ['primary', 'night'],
+    // Task 17.1: focus rings and shapes on the coloured bands (lime ring on night and on the red band, blue ring on lime
+    // and on the tint) and the dark button on the red band.
+    ['accent', 'night'],
+    ['accent', 'primary'],
+    ['focus', 'accent'],
+    ['focus', 'surfaceTint'],
+    ['night', 'primary'],
+    ['night', 'accent'],
   ],
 };
 
