@@ -9,10 +9,15 @@ import { Status } from '../../auth/field';
 import { Section, catalogueError } from './kit';
 import { ItineraryPreview } from './story-preview';
 
+interface Message {
+  text: string;
+  tone: 'error' | 'info';
+}
+
 /** Task 17.2: "Itinerary" on the edition page: the days of the trip, with the race days marked. All days use dates, or all use day numbers. */
 export function EditionItinerarySection({ editionId, itinerary, version, accent, onSaved }: { editionId: string; itinerary: readonly StoredDay[]; version: number; accent: string | null; onSaved: () => void }) {
-  const [draft, setDraft] = useState<ItineraryDraft>(() => itineraryDraftOf(itinerary));
-  const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
+  const [draft, setDraft] = useState(() => { return itineraryDraftOf(itinerary); });
+  const [message, setMessage] = useState(null as Message | null);
   const [busy, setBusy] = useState(false);
   const setDay = (i: number, patch: Partial<ItineraryDraft['days'][number]>) => setDraft((d) => ({ ...d, days: d.days.map((r, n) => (n === i ? { ...r, ...patch } : r)) }));
 
@@ -24,6 +29,8 @@ export function EditionItinerarySection({ editionId, itinerary, version, accent,
     const r = await api(`/admin/catalogue/editions/${editionId}/itinerary`, { method: 'PUT', body: itineraryBody(draft, version) });
     setBusy(false);
     if (r.status === 200) {
+      // The answer is the saved edition: the days come back sorted, with the other languages kept.
+      setDraft(itineraryDraftOf((r.body as unknown as { itinerary: StoredDay[] }).itinerary));
       setMessage({ text: t('admin.catalogue.story.itinerarySaved'), tone: 'info' });
       void refreshPublicPages();
       onSaved();

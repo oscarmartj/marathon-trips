@@ -87,7 +87,7 @@ export function EditionDetail({ id }: { id: string }) {
         />
       </Section>
 
-      <EditionItinerarySection key={edition.version} editionId={id} itinerary={edition.itinerary ?? []} version={edition.version} accent={race?.accent ?? null} onSaved={() => void reload()} />
+      <EditionItinerarySection editionId={id} itinerary={edition.itinerary ?? []} version={edition.version} accent={race?.accent ?? null} onSaved={() => void reload()} />
 
       <Section id="edition-pools" title={t('admin.catalogue.pools.title')}>
         <p>{t('admin.catalogue.pools.help')}</p>

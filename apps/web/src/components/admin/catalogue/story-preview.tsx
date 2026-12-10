@@ -9,7 +9,7 @@ const night = { background: brand.colours.night, color: brand.colours.onNight, p
 
 export function FactsPreview({ accent, facts }: { accent: string; facts: readonly FactRow[] }) {
   const colour = raceAccentHex(accent) ?? brand.colours.accent;
-  const shown = facts.filter((f) => f.value.trim() && f.label.trim());
+  const shown = facts.filter((f) => { return f.value.trim() && f.label.trim(); });
   if (shown.length === 0) return <p>{t('admin.catalogue.story.previewEmpty')}</p>;
   return (
     <div style={night} data-testid="facts-preview">
@@ -26,7 +26,7 @@ export function FactsPreview({ accent, facts }: { accent: string; facts: readonl
 }
 
 export function KnowPreview({ items }: { items: readonly ListRow[] }) {
-  const shown = items.filter((i) => i.text.trim());
+  const shown = items.filter((i) => { return i.text.trim(); });
   if (shown.length === 0) return <p>{t('admin.catalogue.story.previewEmpty')}</p>;
   return (
     <ul data-testid="know-preview">
@@ -40,7 +40,7 @@ export function KnowPreview({ items }: { items: readonly ListRow[] }) {
 /** Day cards in the order the API will store them (by date, or by day number); a race day has the accent colour on night. */
 export function ItineraryPreview({ mode, days, accent }: { mode: DayMode; days: readonly DayRow[]; accent: string }) {
   const colour = raceAccentHex(accent) ?? brand.colours.accent;
-  const shown = days.filter((d) => d.title.trim() && d.when.trim());
+  const shown = days.filter((d) => { return d.title.trim() && d.when.trim(); });
   if (shown.length === 0) return <p>{t('admin.catalogue.story.previewEmpty')}</p>;
   const sorted = [...shown].sort((a, b) => (mode === 'dates' ? a.when.localeCompare(b.when) : Number(a.when) - Number(b.when)));
   return (

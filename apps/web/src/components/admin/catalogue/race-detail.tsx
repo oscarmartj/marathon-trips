@@ -191,7 +191,7 @@ export function RaceDetail({ id }: { id: string }) {
         })}
       </Section>
 
-      <RaceStorySection key={race.version} raceId={id} race={race} onSaved={() => void reload()} />
+      <RaceStorySection raceId={id} race={race} onSaved={() => void reload()} />
 
       <RaceExtrasSection raceId={id} />
 
