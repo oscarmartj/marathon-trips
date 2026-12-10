@@ -1180,6 +1180,9 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     deletedById: 'nopii',
     featuredRank: 'nopii',
     mainImageId: 'nopii',
+    accent: 'nopii',
+    challengeFacts: 'nopii',
+    knowBeforeYouGo: 'nopii',
     createdAt: 'nopii',
     updatedAt: 'nopii'
   },
@@ -1218,6 +1221,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     dateStatus: 'nopii',
     status: 'nopii',
     notes: 'nopii',
+    itinerary: 'nopii',
     version: 'nopii',
     createdAt: 'nopii',
     updatedAt: 'nopii'
