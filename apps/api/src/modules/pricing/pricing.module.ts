@@ -1,7 +1,8 @@
 import { Inject, Module, OnModuleInit } from '@nestjs/common';
 import { PermissionRegistry } from '../../platform/access/permissions';
 import { EntityRegistry } from '../../platform/entities/entity-registry';
-import { CatalogueModule, CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates } from '../catalogue';
+import { CatalogueModule, CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates, PublicPackagePrices } from '../catalogue';
+import { FromPriceService } from './from-price';
 import { CancellationPoliciesController, PricingAdjustmentsController, PricingAdminController, PricingPublicController } from './controllers';
 import { pricingManifest } from './manifest';
 import { PriceVersionService } from './price-version.service';
@@ -16,8 +17,8 @@ import { CancellationPolicyService } from './cancellation-policy.service';
 @Module({
   imports: [CatalogueModule],
   controllers: [PricingAdminController, PricingAdjustmentsController, PricingPublicController, CancellationPoliciesController],
-  providers: [PriceVersionService, QuoteService, QuoteRateLimitGuard, PromoAttemptGuard, PriceRuleService, PromoCodeService, PromoRedemptionService, CancellationPolicyService],
-  exports: [QuoteService, PromoRedemptionService, PromoAttemptGuard, CancellationPolicyService],
+  providers: [PriceVersionService, QuoteService, QuoteRateLimitGuard, PromoAttemptGuard, PriceRuleService, PromoCodeService, PromoRedemptionService, CancellationPolicyService, FromPriceService],
+  exports: [QuoteService, FromPriceService, PromoRedemptionService, PromoAttemptGuard, CancellationPolicyService],
 })
 export class PricingModule implements OnModuleInit {
   constructor(
@@ -27,6 +28,8 @@ export class PricingModule implements OnModuleInit {
     @Inject(PackageCopyHooks) private readonly copies: PackageCopyHooks,
     @Inject(PriceVersionService) private readonly versions: PriceVersionService,
     @Inject(EntityRegistry) private readonly entities: EntityRegistry,
+    @Inject(PublicPackagePrices) private readonly publicPrices: PublicPackagePrices,
+    @Inject(FromPriceService) private readonly fromPrices: FromPriceService,
   ) {}
 
   /** Permissions, the open gate (pending since 1.1) and the change guards, before the app serves anything. */
@@ -35,6 +38,8 @@ export class PricingModule implements OnModuleInit {
     this.gates.register('pricing.current_price_version', (tx, pkg) => this.versions.openGate(tx, pkg.id));
     this.changes.register('pricing.rates', (tx, target) => this.versions.changeGate(tx, target));
     this.copies.register('pricing.price_version', (tx, copy) => this.versions.copyForDuplicate(tx, copy));
+    // Task 17.4: the public race page's "from" prices, computed by the engine on each read.
+    this.publicPrices.register((ids) => this.fromPrices.forPackages(ids));
     // A redemption links a promo code to the customer's booking (task 5.5): the code and dates are theirs to see; no
     // personal data, so erasure keeps it.
     this.entities.register({

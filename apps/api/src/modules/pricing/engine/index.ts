@@ -4,7 +4,7 @@ export type { ConfigOrigin } from './engine';
 export { missingRates } from './completeness';
 export type { MissingRate } from './completeness';
 export { PricingError, NOT_READY_CODES, INTERNAL_CODES } from './errors';
-export { applyBps, mulDivHalfUp } from './rounding';
+export { applyBps, displayShareCeil, mulDivHalfUp } from './rounding';
 export { priceDifference } from './difference';
 export { BUSINESS_TIME_ZONE, calendarDateIn, daysBetween, addDays } from './calendar';
 export { quoteCancellation, tierFor, tierPenalty, basisFor, validatePolicy, CANCELLABLE_STATES, CONTRACTED_STATES, MAX_TIERS } from './cancellation';

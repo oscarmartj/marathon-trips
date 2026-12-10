@@ -2,6 +2,7 @@
 export { PricingModule } from './pricing.module';
 export { pricingManifest, PRICING_PERMISSIONS } from './manifest';
 export { QuoteService, publicPromoStatus } from './quote.service';
+export { FromPriceService } from './from-price';
 export type { AmendmentBasis, AmendmentPriceRequest, PromoRef } from './quote.service';
 export { PromoRedemptionService, REDEEM_TX_OPTIONS, publicRedemptionError } from './promo-redemption.service';
 export type { RedeemInput } from './promo-redemption.service';

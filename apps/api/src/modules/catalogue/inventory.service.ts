@@ -49,6 +49,41 @@ export interface DemandConfiguration {
   extras: Array<{ extraId: string; quantity: number }>;
 }
 
+/**
+ * Where a part of a package takes its places from: a pool id, null for no pool (an extra without stock), or undefined
+ * when the part is not in the package (any more).
+ */
+export type PoolLookup = (kind: 'room' | 'entry' | 'extra', ref: string) => string | null | undefined;
+
+/**
+ * The places a configuration holds, pool by pool in id order (plan 5.2): one per room on the room's pool, one per runner
+ * with an entry on the distance's entry pool, `quantity` per extra with a pool. Null when a part is not in the package.
+ * Pure: demandFor (bookings) and the from-price (task 17.4) both use it, so the two never disagree.
+ */
+export function demandOf(configuration: DemandConfiguration, poolOf: PoolLookup): Array<{ poolId: string; quantity: number }> | null {
+  const demand = new Map<string, number>();
+  const add = (poolId: string | null | undefined, n: number) => {
+    if (poolId) demand.set(poolId, (demand.get(poolId) ?? 0) + n);
+  };
+  for (const room of configuration.rooms) {
+    const pool = poolOf('room', room.roomOptionId);
+    if (pool === undefined) return null;
+    add(pool, 1);
+    for (const t of room.travellers) {
+      if (t.participationType !== 'runner_with_entry') continue;
+      const entry = t.raceDistanceId ? poolOf('entry', t.raceDistanceId) : undefined;
+      if (entry === undefined) return null;
+      add(entry, 1);
+    }
+  }
+  for (const e of configuration.extras) {
+    const pool = poolOf('extra', e.extraId);
+    if (pool === undefined) return null;
+    add(pool, e.quantity);
+  }
+  return [...demand.entries()].map(([poolId, quantity]) => ({ poolId, quantity })).sort((a, b) => (a.poolId < b.poolId ? -1 : a.poolId > b.poolId ? 1 : 0));
+}
+
 /** Remaining places and the three-way state the public site may show (never the numbers). */
 export function stockOf(p: { capacity: number; consumed: number; lowStockThreshold: number | null }): { remaining: number; lowStock: boolean; state: StockState } {
   const remaining = p.capacity - p.consumed;
@@ -123,25 +158,9 @@ export class InventoryService {
         FROM extras x
        WHERE x."packageId" = ${configuration.packageId}::uuid AND x."deletedAt" IS NULL AND x.id = ANY(${extraIds}::uuid[])`;
     const found = new Map(rows.map((r) => [`${r.kind}:${r.ref}`, r.poolId]));
-    const changed = () => conflict('catalogue_changed', 'This trip changed while you were booking. Check the price and try again.');
-    const demand = new Map<string, number>();
-    const add = (poolId: string | null | undefined, n: number) => {
-      if (poolId) demand.set(poolId, (demand.get(poolId) ?? 0) + n);
-    };
-    for (const room of configuration.rooms) {
-      if (!found.has(`room:${room.roomOptionId}`)) throw changed();
-      add(found.get(`room:${room.roomOptionId}`), 1);
-      for (const t of room.travellers) {
-        if (t.participationType !== 'runner_with_entry') continue;
-        if (!t.raceDistanceId || !found.has(`entry:${t.raceDistanceId}`)) throw changed();
-        add(found.get(`entry:${t.raceDistanceId}`), 1);
-      }
-    }
-    for (const e of configuration.extras) {
-      if (!found.has(`extra:${e.extraId}`)) throw changed();
-      add(found.get(`extra:${e.extraId}`), e.quantity);
-    }
-    return [...demand.entries()].map(([poolId, quantity]) => ({ poolId, quantity })).sort((a, b) => (a.poolId < b.poolId ? -1 : a.poolId > b.poolId ? 1 : 0));
+    const demand = demandOf(configuration, (kind, ref) => found.get(`${kind}:${ref}`));
+    if (demand === null) throw conflict('catalogue_changed', 'This trip changed while you were booking. Check the price and try again.');
+    return demand;
   }
 
   private assertPlaces(places: number): void {

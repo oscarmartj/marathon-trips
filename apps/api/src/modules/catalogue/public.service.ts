@@ -14,6 +14,7 @@ import { notFound } from '../../platform/http/api-error';
 import { FeaturedRacesService } from './featured.service';
 import { stockOf } from './inventory.service';
 import { depositView } from './package.service';
+import { NO_PUBLIC_PRICE, PublicPackagePrices } from './open-gates';
 import { PUBLIC_SALE_STATUSES } from './transitions';
 import { fromDate } from './support';
 
@@ -91,6 +92,7 @@ export class PublicCatalogueService {
     @Inject(FeaturedRacesService) private readonly featured: FeaturedRacesService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(FeatureFlagService) private readonly flags: FeatureFlagService,
+    @Inject(PublicPackagePrices) private readonly prices: PublicPackagePrices,
   ) {}
 
   /** The customer-visible custom fields of a package, for the public view and for the panel preview. */
@@ -162,6 +164,10 @@ export class PublicCatalogueService {
     const guaranteedClaim = race.claims.some((c) => c.kind === 'guaranteed_entry');
     const raceName = localised(race.name)['en-AU'] ?? race.slug;
     const videos = await this.flags.isEnabled(VIDEO_EMBEDS_FLAG);
+    // Task 17.4: "from" prices, only for packages this read saw open (the provider checks again in its own snapshot).
+    const openIds = race.editions.flatMap((e) => e.packages.filter((p) => p.saleStatus === 'open').map((p) => p.id));
+    const prices = await this.prices.forPackages(openIds);
+    const priceOf = (p: { id: string; saleStatus: string }) => (p.saleStatus === 'open' ? (prices.get(p.id) ?? NO_PUBLIC_PRICE) : NO_PUBLIC_PRICE);
     return {
       ...this.raceSummary(race),
       gallery: publicGallery(race.mediaItems, this.config.PUBLIC_MEDIA_BASE_URL, raceName, enabledMediaClaims(race.claims), videos),
@@ -171,6 +177,7 @@ export class PublicCatalogueService {
         packages: e.packages.map((p) => ({
           id: p.id, slug: p.slug, name: localised(p.name), saleStatus: p.saleStatus, checkInDate: fromDate(p.checkInDate), checkOutDate: fromDate(p.checkOutDate), currency: p.currency,
           guaranteedEntry: guaranteedEntryOf(guaranteedClaim, p.entryOptions.map((o) => o.entryPool)),
+          fromPrice: priceOf(p).fromPrice, supporterFromPrice: priceOf(p).supporterFromPrice,
         })),
       })),
     };

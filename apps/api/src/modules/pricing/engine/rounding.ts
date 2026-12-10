@@ -24,3 +24,15 @@ export function applyBps(amount: bigint, bps: number, max: number = MAX_DISCOUNT
   if (!Number.isInteger(bps) || bps < 0 || bps > max) throw new PricingError('rounding_invalid', 'Basis points out of range');
   return mulDivHalfUp(amount, BigInt(bps), BPS_DENOMINATOR);
 }
+
+/**
+ * DISPLAY ONLY (task 17.4): `⌈total / travellers⌉`, the "from … per person" figure of a package card, rounded up so that
+ * it times `travellers` is never below the total. It never feeds a charge, a quote line, a snapshot or the ledger; every
+ * amount anyone pays keeps the one rule above. `total ≥ 0`, `travellers` a whole number from 1.
+ */
+export function displayShareCeil(total: bigint, travellers: number): bigint {
+  if (!Number.isInteger(travellers) || travellers < 1) throw new PricingError('rounding_invalid', 'Travellers must be a whole number from 1');
+  if (total < 0n) throw new PricingError('rounding_invalid', 'The total cannot be negative');
+  const n = BigInt(travellers);
+  return (total + n - 1n) / n;
+}
