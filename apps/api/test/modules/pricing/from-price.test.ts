@@ -141,7 +141,7 @@ const soldOut = (poolId: string) => sql('UPDATE inventory_pools SET consumed = c
 const pick = (fp: PublicFromPrice | null) => fp && { perPersonMinor: fp.perPersonMinor, totalMinor: fp.totalMinor, travellers: fp.travellers, rooms: fp.rooms, occupancy: fp.occupancy, participationType: fp.participationType };
 
 describe('which configuration is the from-price', () => {
-  it.each([
+  it.each<{ name: string; rooms: Array<Record<number, string>>; want: { occupancy: number; totalMinor: string; perPersonMinor: string } }>([
     { name: 'quad share', rooms: [{ 1: '90000', 2: '55000', 3: '42000', 4: '35000' }], want: { occupancy: 4, totalMinor: '260000', perPersonMinor: '65000' } },
     { name: 'single cheapest per person', rooms: [{ 1: '10000', 2: '55000' }], want: { occupancy: 1, totalMinor: '40000', perPersonMinor: '40000' } },
     { name: 'triple share', rooms: [{ 1: '90000', 2: '55000', 3: '20000', 4: '35000' }], want: { occupancy: 3, totalMinor: '150000', perPersonMinor: '50000' } },

@@ -136,7 +136,7 @@ export class FromPriceService {
   /** The from-prices of these packages, in one read-only snapshot, at the server clock (or `now` in tests). */
   async forPackages(packageIds: readonly string[], now: Date = new Date()): Promise<Map<string, PublicPackagePrice>> {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+      await tx.$executeRaw`SET TRANSACTION READ ONLY`;
       const out = new Map<string, PublicPackagePrice>();
       for (const id of packageIds) out.set(id, await this.forPackageIn(tx, id, now));
       return out;
