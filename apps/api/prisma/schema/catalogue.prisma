@@ -155,6 +155,12 @@ model Race {
   /// Task 15.2a: the image used wherever customers find the race. Only a ready, approved asset of this race (migration 0047)
   mainImageId    String?             @db.Uuid
   mainImage      ImageAsset?         @relation(fields: [mainImageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// @nopii Task 17.2: the race accent colour, a key of the closed list in the brand file (packages/shared/src/brand/race-accents.ts); null = none
+  accent         String?
+  /// @nopii Task 17.2: up to 4 figures of the challenge strip, `[{ value: LocalizedText, label: LocalizedText }]`
+  challengeFacts Json                @default("[]")
+  /// @nopii Task 17.2: the "Know before you go" list, up to 12 LocalizedText
+  knowBeforeYouGo Json               @default("[]")
   /// @nopii timestamp
   createdAt      DateTime            @default(now()) @db.Timestamptz(3)
   /// @nopii timestamp
@@ -233,6 +239,8 @@ model RaceEdition {
   status            EditionStatus       @default(draft)
   /// @nopii LocalizedText
   notes             Json                @default("{}")
+  /// @nopii Task 17.2: the day-by-day itinerary, up to 21 days of `{ dayNumber | date, title, text, raceDay }`, sorted
+  itinerary         Json                @default("[]")
   /// @nopii optimistic lock for the admin panel
   version           Int                 @default(0)
   /// @nopii timestamp

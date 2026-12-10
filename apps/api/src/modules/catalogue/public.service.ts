@@ -10,6 +10,7 @@ import type { ImageAsset } from '../../generated/prisma/client';
 import { VIDEO_EMBEDS_FLAG } from './manifest';
 import { publicGallery, publicImage } from './media-public';
 import { enabledMediaClaims } from './media-claims';
+import { publicAccent, publicChallengeFacts, publicItinerary, publicKnowBeforeYouGo } from './race-story';
 import { notFound } from '../../platform/http/api-error';
 import { FeaturedRacesService } from './featured.service';
 import { stockOf } from './inventory.service';
@@ -164,16 +165,22 @@ export class PublicCatalogueService {
     const guaranteedClaim = race.claims.some((c) => c.kind === 'guaranteed_entry');
     const raceName = localised(race.name)['en-AU'] ?? race.slug;
     const videos = await this.flags.isEnabled(VIDEO_EMBEDS_FLAG);
+    const claimsOn = enabledMediaClaims(race.claims);
     // Task 17.4: "from" prices, only for packages this read saw open (the provider checks again in its own snapshot).
     const openIds = race.editions.flatMap((e) => e.packages.filter((p) => p.saleStatus === 'open').map((p) => p.id));
     const prices = await this.prices.forPackages(openIds);
     const priceOf = (p: { id: string; saleStatus: string }) => (p.saleStatus === 'open' ? (prices.get(p.id) ?? NO_PUBLIC_PRICE) : NO_PUBLIC_PRICE);
     return {
       ...this.raceSummary(race),
+      // Task 17.2: the race story. Empty when staff wrote nothing; text is checked again against the claims switched on now.
+      accent: publicAccent(race.accent),
+      challengeFacts: publicChallengeFacts(race.challengeFacts, claimsOn),
+      knowBeforeYouGo: publicKnowBeforeYouGo(race.knowBeforeYouGo, claimsOn),
       gallery: publicGallery(race.mediaItems, this.config.PUBLIC_MEDIA_BASE_URL, raceName, enabledMediaClaims(race.claims), videos),
       customFields: await this.customFields.publicView('Race', race.customFields),
       editions: race.editions.map((e) => ({
         year: e.year, startDate: fromDate(e.startDate), endDate: fromDate(e.endDate), dateStatus: e.dateStatus, dateConfirmed: e.dateStatus === 'confirmed', status: e.status, notes: localised(e.notes),
+        itinerary: publicItinerary(e.itinerary, claimsOn),
         packages: e.packages.map((p) => ({
           id: p.id, slug: p.slug, name: localised(p.name), saleStatus: p.saleStatus, checkInDate: fromDate(p.checkInDate), checkOutDate: fromDate(p.checkOutDate), currency: p.currency,
           guaranteedEntry: guaranteedEntryOf(guaranteedClaim, p.entryOptions.map((o) => o.entryPool)),
