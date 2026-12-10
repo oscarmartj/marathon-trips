@@ -131,7 +131,9 @@
 /* ---- Task 17.7: the rest of the public site -------------------------------------------------------------------------
    Page header: the night block that opens every public page (PageHeader). Title in the display face, intro in the muted tone. */
 .page-hero { background: var(--color-night); color: var(--color-on-night); }
-.page-hero .page-header { padding-block: var(--band-pad); }
+.page-hero .page-header { padding-block: clamp(2rem, 1.5rem + 2vw, 3rem); }
+/* Pages that fill in after load (a payment link, a confirmation) swap a short message for a short result: the room is held so the footer stays put. */
+body > main { min-height: max(70vh, 36rem); }
 .page-hero h1 { margin-bottom: var(--space-3); font-size: clamp(2rem, 1.4rem + 3vw, 3.5rem); line-height: 1.02; color: var(--color-on-night); overflow-wrap: break-word; max-width: 22ch; }
 .page-hero .page-header__intro { margin: 0; color: var(--color-on-night-muted); font-size: var(--text-lg); max-width: 60ch; }
 .page-hero a { color: var(--color-on-night); }
