@@ -350,3 +350,30 @@ Notas de los revisores que no bloquean:
 - 16.1b: el POST antiguo de extras de paquete sigue en la API por compatibilidad y puede retirarse.
 - Sin verificar en local: e2e de 16.2, 16.4 y 16.5 y copias y restauración (8.6) con los triggers nuevos; manda CI.
 - **Flaky e2e:** `templates.spec.ts › template_draft_preview_pdf_publish_and_permission` falló dos veces en CI por un borrador ajeno; arreglo en #139 (`16.fix-1`), sin fusionar hasta que lo revises.
+
+### Fase 17 (2026-12-11): rediseño de la web pública
+
+Detalle en `docs/done/17.1.md` a `17.7.md`. Migraciones nuevas: 0050 (historia de la carrera e itinerario) y 0051 (colecciones). Dependencias nuevas: `@fontsource/archivo-black` y `@fontsource-variable/inter` (OFL 1.1).
+
+Qué hacer y comprobar tras desplegar staging desde `main`:
+
+- **Migraciones 0050 y 0051:** se aplican con el arranque de siempre; sin datos que migrar (todo nace vacío). No hace falta volver a entrar.
+- **Fotos reales:** el diseño depende de ellas. Sube la imagen principal y la galería de cada carrera en el panel (15.2). Sin foto todo sale con arte de marca (color y forma), digno pero sin el impacto de la maqueta. Mira la portada con 1 y con 3 carreras destacadas, con y sin foto.
+- **"Race story" en cada carrera** (panel, carrera): color de acento, hasta 4 cifras del reto y "know before you go"; y el **itinerario día a día en cada edición**. Si no los rellenas, esas secciones no se muestran (no hay textos de ejemplo). Los textos no pueden decir "official", acreditación ni "guaranteed".
+- **Colecciones:** crea las reales en el panel (sección "Collections" de Races) y asigna carreras; la pertenencia se edita desde la colección, no desde la carrera. "Leaving soon" es automática (ediciones con fecha confirmada que empiezan en 90 días) y no se gestiona.
+- **Destacadas:** elige las carreras destacadas de la portada (hasta 6, máximo 5 diapositivas); sin ninguna, la portada usa las próximas.
+- **Precio "desde":** compara el "From $X per person" de cada tarjeta de paquete con el constructor (ocupación y tipo de viajero indicados en la tarjeta). Si un paquete no muestra precio es que no tiene versión de precios en vigor, no está abierto o no hay configuración reservable.
+- **Textos nuevos de la web:** lee la portada ("A travel agency that thinks like a runner" y sus cuatro compromisos, los cuatro pasos), la cabecera y el pie, y la página de carrera, en inglés australiano y es-ES donde exista la clave. Revisa también móvil (320 px) y escritorio de listado, constructor, FAQ y acceso.
+- **Panel:** el botón principal es ahora una píldora oscura en toda la web, también en el panel (se deshace en `globals.css`).
+
+Notas de los revisores y de los hilos que no bloquean:
+
+- **17.4 (ISR):** un early bird que acaba a medianoche puede verse una vez en una página generada a las 23:59, para la primera visita tras un rato sin tráfico; el constructor muestra el precio real. Cambios de extras u opciones sin purga tardan hasta 60 s. La cifra "desde" es la de un grupo mínimo en habitaciones iguales: puede ser mayor que la de una reserva mixta más barata, nunca menor que algo reservable. Límite de 60 lecturas por minuto y visitante en `GET /catalogue/races/:slug` (no cuenta el ISR).
+- **17.5:** la portada lee hasta 12 carreras por regeneración y calcula el precio "desde" de cada una (cada cálculo es una lectura al motor). Los navegadores anteriores a Chrome 105, Safari 15.4 o Firefox 121 giran la cabecera pero no pueden pausarla ni elegir diapositiva. Una carrera cuyo detalle no se puede leer se muestra sin estado.
+- **17.2:** el itinerario es por edición, no por paquete (un paquete con días extra necesitaría su propio itinerario: tarea futura).
+- **17.3:** la pertenencia a colecciones se edita desde la colección. Sin purga del listado al cambiarla más allá de la etiqueta `race-collections` (60 s).
+- **17.6:** los extras de la página no llevan precio (la API pública no lo da) y solo salen los de la edición vigente; sin cambiar la API, depósito y extras se leen con una llamada por paquete (caché de 60 s).
+- **17.7:** todas las fichas del listado se muestran como `open` (la lista no dice qué carreras tienen paquetes abiertos). Quedan `.link-block` sueltos (13 usos) y `.btn` en botones de formulario y de componentes de cliente, a propósito para no cambiar el JavaScript de cliente.
+- **Sin verificar en local:** e2e y axe de 17.1, 17.2, 17.3, 17.5, 17.6 y 17.7 (manda CI); el aspecto con foto real; lector de pantalla y Lighthouse sobre el sitio desplegado; copia y restauración (8.6) con las tablas nuevas (`backup.test.ts` necesita superusuario).
+- **Seguimiento (tiempo del e2e):** el trabajo `e2e` de CI tardó 9 min 29 s sobre un límite de 10 min de su paso en #148 y se cortó una vez en el límite sin ninguna prueba fallida. Ver `docs/BLOCKED.md`.
+

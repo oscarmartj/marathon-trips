@@ -14,9 +14,9 @@
 | 17.1 | Base de diseño: marca, tipografías, componentes, cabecera y pie. | #142 | Medio | Hecha |
 | 17.2 | Historia de la carrera: datos, API y panel (cifras del reto, "know before you go", itinerario día a día, color de acento). | #143 | Medio | Hecha |
 | 17.3 | Colecciones de carreras: datos, API y panel. | #145 | Medio | Hecha |
-| 17.4 | Precio "desde" por paquete, calculado por el motor de precios. | #144 | Alto | En revisión |
+| 17.4 | Precio "desde" por paquete, calculado por el motor de precios. | #144 | Alto | Hecha |
 | 17.5 | Portada nueva. | #147 | Medio | Hecha |
-| 17.6 | Página de carrera nueva. | #148 | Medio | En revisión |
+| 17.6 | Página de carrera nueva. | #148 | Medio | Hecha |
 | 17.7 | Resto de la web pública y coherencia del panel con la marca nueva. | #146 | Medio | Hecha |
 
 **Modelo:** 17.4 es de riesgo alto (precios): Opus con esfuerzo alto, plan revisado por un Opus independiente y revisor antes de fusionar. El resto, riesgo medio: Sonnet con esfuerzo medio, plan en `docs/plans/` y verificador; si una tarea media toca permisos o datos personales, pasa también el revisor. Migraciones reservadas para no chocar: 17.2 usa la 0050 y 17.3 la 0051. 17.1, 17.2, 17.3 y 17.4 no dependen entre sí; 17.5 depende de 17.1 y 17.3; 17.6 de 17.1, 17.2 y 17.4; 17.7 de 17.1.
@@ -62,3 +62,7 @@
   3. El panel de administración sigue legible y con AA tras el cambio de marca (no se rediseña).
   4. `docs/web.md` y cualquier documento de referencia del diseño quedan al día con la marca nueva.
   5. Recorrido e2e completo en verde y axe en cada página tocada.
+
+## Revisión de Oscar
+
+Ver `docs/FINAL-REVIEW.md` (sección de la fase 17): subir fotos reales, rellenar "Race story" e itinerarios, crear colecciones, elegir destacadas y comprobar los precios "desde". Cierre: todos los criterios tienen prueba automática o constancia en `docs/done/17.*.md`; sin tareas `17.fix-N`.
