@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import 'swagger-ui-dist/swagger-ui.css';
+import './swagger-view.css';
 import { type DocProblem, type DocVariant, problemOf, swaggerOptions } from '@/lib/api-docs';
 
 export interface SwaggerViewText {

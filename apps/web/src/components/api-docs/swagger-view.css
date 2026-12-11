@@ -1,0 +1,15 @@
+/*
+ * Task 18.1: Swagger UI inside the site. Our own header and introduction replace Swagger's information block (a second h1),
+ * and the method badges, the Authorize button and the small tab buttons are brought up to WCAG 2.2 AA (contrast 4.5:1,
+ * targets of 24px). What cannot be fixed from outside is listed in docs/done/18.1.md.
+ */
+.api-docs .swagger-ui .information-container { display: none; }
+.api-docs .swagger-ui .opblock-get .opblock-summary-method { background: #0b5cad; }
+.api-docs .swagger-ui .opblock-post .opblock-summary-method { background: #1f6b3a; }
+.api-docs .swagger-ui .opblock-put .opblock-summary-method { background: #8a4b00; }
+.api-docs .swagger-ui .opblock-delete .opblock-summary-method { background: #b3261e; }
+.api-docs .swagger-ui .opblock-patch .opblock-summary-method { background: #0f6e63; }
+.api-docs .swagger-ui .btn.authorize { color: #1f6b3a; border-color: #1f6b3a; }
+.api-docs .swagger-ui .btn.authorize svg { fill: #1f6b3a; }
+.api-docs .swagger-ui .tab li button.tablinks { min-height: 24px; min-width: 24px; }
+.api-docs .swagger-ui :focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }

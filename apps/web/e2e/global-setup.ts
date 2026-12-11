@@ -98,4 +98,6 @@ export default function globalSetup(): void {
   // The new race page (race-page.spec.ts, task 17.6): an owner per test.
   process.env.E2E_STAFF_98 = create();
   process.env.E2E_STAFF_99 = create();
+  // API documentation in the panel (api-docs.spec.ts, task 18.1): an owner.
+  process.env.E2E_STAFF_181 = create();
 }

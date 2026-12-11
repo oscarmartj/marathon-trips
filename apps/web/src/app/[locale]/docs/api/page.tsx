@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { PageHeader } from '@/components/page-header';
+import { pillClass } from '@/components/ui/button';
 import { SwaggerView } from '@/components/api-docs/swagger-view';
 import { PUBLIC_DOC_URL, loadApiDocsStatus } from '@/lib/api-docs';
 import { localeFromParams } from '@/lib/locale-server';
@@ -29,7 +30,9 @@ export default async function Page({ params }: Props = {}) {
       <div className="container stack">
         <p>{t('apiDocs.howTo')}</p>
         <p>
-          <a href={PUBLIC_DOC_URL}>{t('apiDocs.jsonLink')}</a>
+          <a className={pillClass('outline-dark')} href={PUBLIC_DOC_URL}>
+            {t('apiDocs.jsonLink')}
+          </a>
         </p>
         <h2 id="api-operations">{t('apiDocs.operationsHeading')}</h2>
         <SwaggerView
