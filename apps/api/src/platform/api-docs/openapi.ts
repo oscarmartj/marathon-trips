@@ -3,7 +3,7 @@ import * as shared from '@mt/shared';
 import { z, type ZodType } from 'zod';
 import type { PermissionRegistry } from '../access/permissions';
 import { AppError } from '../errors/safe-error';
-import { BODY_DOCS, DOC_EXCLUSIONS, DOCUMENTED_HEADERS, PUBLIC_DOC_ROUTES } from './classification';
+import { BODY_DOCS, DOC_EXCLUSIONS, DOCUMENTED_HEADERS, PUBLIC_DOC_ROUTES, REQUEST_WITHOUT_BODY } from './classification';
 import type { RouteDoc } from './routes';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- OpenAPI documents are plain JSON trees. */
@@ -177,8 +177,13 @@ function operation(r: RouteDoc, input: BuildInput, c: Components): Json {
   let body: Json | undefined;
   for (const a of r.args) {
     if (a.in === 'path') {
-      parameters.push({ name: a.name, in: 'path', required: true, schema: a.type === 'uuid' ? { type: 'string', format: 'uuid' } : { type: a.type } });
-      if (a.type !== 'string') malformed = true;
+      if (a.schema) {
+        parameters.push({ name: a.name, in: 'path', required: true, schema: toJsonSchema(a.schema) });
+        validates = true;
+      } else {
+        parameters.push({ name: a.name, in: 'path', required: true, schema: a.type === 'uuid' ? { type: 'string', format: 'uuid' } : { type: a.type } });
+        if (a.type !== 'string') malformed = true;
+      }
     } else if (a.in === 'header') {
       parameters.push({ name: a.name, in: 'header', required: true, description: DOCUMENTED_HEADERS[a.name], schema: { type: 'string', pattern: '^[A-Za-z0-9-]{16,64}$' } });
       validates = true;
@@ -259,6 +264,13 @@ function refsIn(node: unknown, out = new Set<string>()): Set<string> {
 /** The two documents (plan sections 1 and 2): the full one for staff, and the public selection of it. */
 export function buildDocuments(input: BuildInput): { full: Json; public: Json } {
   if (!input.partial) for (const k of Object.keys(BODY_DOCS)) if (!input.routes.some((r) => r.key === k)) fail('api_docs_body_doc_stale', `BODY_DOCS has ${k}, which is not a route`);
+  if (!input.partial) for (const k of Object.keys(REQUEST_WITHOUT_BODY)) if (!input.routes.some((r) => r.key === k)) fail('api_docs_request_list_stale', `REQUEST_WITHOUT_BODY has ${k}, which is not a route`);
+  // Task 18.fix-1: a handler that changes something and takes the raw request could read a body nobody documented.
+  for (const r of input.routes) {
+    if (r.method === 'GET' || !r.readsRequest || DOC_EXCLUSIONS[r.key] || BODY_DOCS[r.key] || REQUEST_WITHOUT_BODY[r.key]) continue;
+    if (r.args.some((a) => a.in === 'body')) continue;
+    fail('api_docs_request_unclassified', `${r.key}: takes the request object and documents no body; add it to BODY_DOCS or REQUEST_WITHOUT_BODY`);
+  }
   const c = new Components();
   const paths: Json = {};
   const publicPaths: Json = {};

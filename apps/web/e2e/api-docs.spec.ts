@@ -26,13 +26,19 @@ async function watchCsp(page: Page): Promise<() => Promise<string[]>> {
   return () => page.evaluate(() => (window as unknown as { __csp: string[] }).__csp);
 }
 
-test('public_api_docs_render_from_our_origin_without_csp_violations', async ({ page }) => {
-  const violations = await watchCsp(page);
+/** Every request the page makes to another origin. */
+function watchOrigins(page: Page): string[] {
   const foreign: string[] = [];
   page.on('request', (r) => {
     const u = new URL(r.url());
     if (u.protocol !== 'data:' && u.protocol !== 'blob:' && u.origin !== 'http://localhost:3000') foreign.push(r.url());
   });
+  return foreign;
+}
+
+test('public_api_docs_render_from_our_origin_without_csp_violations', async ({ page }) => {
+  const violations = await watchCsp(page);
+  const foreign = watchOrigins(page);
   await page.goto('/docs/api');
   await expect(page.getByRole('heading', { level: 1, name: 'Tabiso Run API' })).toBeVisible();
   await expect(page.locator('.swagger-ui .opblock-tag').first()).toBeVisible();
@@ -73,8 +79,9 @@ test('full_api_docs_only_for_staff_with_the_permission', async ({ page, request,
   expect((await cpage.request.get('/admin/api-docs/openapi.json')).status()).toBe(401);
   await customer.close();
 
-  // Staff with the system monitor permission: the panel view shows the administration operations.
+  // Staff with the system monitor permission: the panel view shows the administration operations, from our origin only.
   const violations = await watchCsp(page);
+  const foreign = watchOrigins(page);
   const s = owner();
   await page.goto('/admin/sign-in');
   await page.getByLabel('Email').fill(s.email);
@@ -88,4 +95,5 @@ test('full_api_docs_only_for_staff_with_the_permission', async ({ page, request,
   await page.locator('.swagger-ui .opblock-tag[data-tag="access"]').click();
   await expect(page.locator('.swagger-ui [data-path="/admin/staff"]').first()).toBeVisible();
   expect(await violations()).toEqual([]);
+  expect(foreign).toEqual([]);
 });

@@ -1,20 +1,24 @@
 import { randomUUID } from 'node:crypto';
-import { Body, Controller, Get, Headers, Post, UseGuards } from '@nestjs/common';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import type { CanActivate } from '@nestjs/common';
 import { ModulesContainer } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { Validator } from '@seriousme/openapi-schema-validator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { Public } from '../../src/platform/access/access.decorators';
 import { PERMISSIONS, PermissionRegistry } from '../../src/platform/access/permissions';
 import { ApiDocsModule } from '../../src/platform/api-docs/api-docs.module';
 import { ApiDocsService } from '../../src/platform/api-docs/api-docs.service';
-import { BODY_DOCS, DOC_EXCLUSIONS, PUBLIC_DOC_ROUTES, PUBLIC_NOT_FOR_THIRD_PARTIES } from '../../src/platform/api-docs/classification';
+import { BODY_DOCS, DOC_EXCLUSIONS, PUBLIC_DOC_ROUTES, PUBLIC_NOT_FOR_THIRD_PARTIES, REQUEST_WITHOUT_BODY } from '../../src/platform/api-docs/classification';
 import { buildDocuments, type Json } from '../../src/platform/api-docs/openapi';
 import { collectRoutes } from '../../src/platform/api-docs/routes';
 import type { AppConfig } from '../../src/platform/config/config';
 import { FLAGS } from '../../src/platform/flags/flag-registry';
 import { FeatureFlagService } from '../../src/platform/flags/flags.service';
+import { ZodPipe } from '../../src/platform/http/zod.pipe';
 import { INTEGRATIONS_PERMISSIONS as IP } from '../../src/platform/integrations/permissions';
 import { KINDS } from '../../src/modules/content/kinds';
 import * as shared from '@mt/shared';
@@ -131,6 +135,60 @@ describe('coverage (criterion 2)', () => {
 
   it('no schema part is unrepresentable today (it would show as an empty schema)', () => {
     expect(JSON.stringify(full).split('x-mt-unrepresentable').length - 1).toBe(0);
+  });
+});
+
+describe('stricter generator (task 18.fix-1)', () => {
+  const build = async (ctrl: new () => object) => {
+    const mod = await Test.createTestingModule({ controllers: [ctrl], providers: [PermissionRegistry] }).compile();
+    return buildDocuments({ routes: collectRoutes(mod.get(ModulesContainer)), permissions: mod.get(PermissionRegistry), staffCookie: 's', customerCookie: 'c', production: false, brandName: 'B', partial: true });
+  };
+  const code = async (ctrl: new () => object) => build(ctrl).then(() => 'built', (e: { code?: string }) => e.code);
+
+  it('a route that changes something and takes @Req without a documented body makes the generator throw', async () => {
+    @Controller('probe-req') class R { @Post() @Public('t') r(@Req() _req: unknown) { return {}; } }
+    @Controller('probe-req-body') class RB { @Post() @Public('t') r(@Body(new ZodPipe(z.object({ a: z.string() }))) _b: unknown, @Req() _req: unknown) { return {}; } }
+    @Controller('probe-req-get') class RG { @Get() @Public('t') r(@Req() _req: unknown) { return {}; } }
+    expect(await code(R)).toBe('api_docs_request_unclassified');
+    expect(await code(RB)).toBe('built');
+    expect(await code(RG)).toBe('built');
+  });
+
+  it('every REQUEST_WITHOUT_BODY entry is a non-GET route that takes @Req and has no body argument', () => {
+    const routes = new Map(collectRoutes(t.app.get(ModulesContainer)).map((r) => [r.key, r]));
+    for (const [key, reason] of Object.entries(REQUEST_WITHOUT_BODY)) {
+      const r = routes.get(key)!;
+      expect(r, key).toBeDefined();
+      expect(r.method, key).not.toBe('GET');
+      expect(r.readsRequest, key).toBe(true);
+      expect(r.args.some((a) => a.in === 'body'), key).toBe(false);
+      expect(reason, key).toMatch(/no body$/);
+    }
+  });
+
+  it('only the excluded webhook and the documented image upload read a body from the request object', () => {
+    const src = join(__dirname, '../../src');
+    const files: string[] = [];
+    const walk = (d: string) => readdirSync(d).forEach((n) => (statSync(join(d, n)).isDirectory() ? n !== 'generated' && walk(join(d, n)) : n.endsWith('.ts') && files.push(join(d, n))));
+    walk(src);
+    // Controllers only: guards may read the body a ZodPipe documents (the promo code attempts, for instance).
+    const reading = files.filter((f) => readFileSync(f, 'utf8').includes('@Controller(')).filter((f) => /\breq\.(body|pipe\(|on\()|readUpload\(req\b/.test(readFileSync(f, 'utf8'))).map((f) => relative(src, f).split('\\').join('/')).sort();
+    expect(reading).toEqual(['modules/catalogue/race-media.controller.ts', 'modules/payments/controllers.ts']);
+    expect(DOC_EXCLUSIONS['POST /payments/webhooks/:pathToken']).toBeDefined();
+    expect(BODY_DOCS['POST /admin/catalogue/races/:raceId/media/images']).toBeDefined();
+  });
+
+  it('a ZodPipe on a path parameter is documented from its schema, never as a plain string', async () => {
+    @Controller('probe-zod')
+    class ZP {
+      @Post(':code') @Public('t')
+      z(@Param('code', new ZodPipe(z.string().regex(/^[a-z]{3}$/))) _c: string) { return {}; }
+    }
+    @Controller('probe-zod-two') class Two { @Get(':id') @Public('t') z(@Param('id', new ParseUUIDPipe(), new ZodPipe(z.uuid())) _i: string) { return {}; } }
+    const op = (await build(ZP)).full.paths['/probe-zod/{code}'].post;
+    expect(op.parameters.find((p: Json) => p.in === 'path').schema).toEqual({ type: 'string', pattern: '^[a-z]{3}$' });
+    expect(op.responses['422']).toBeDefined();
+    expect(await code(Two)).toBe('api_docs_param_pipes');
   });
 });
 

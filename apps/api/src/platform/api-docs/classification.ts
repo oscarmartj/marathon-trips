@@ -100,7 +100,8 @@ export type BodyDoc =
 /**
  * Routes whose body is not validated by a ZodPipe on @Body: the per-kind content routes validate with the kind's own
  * schema (content/kinds.ts, `KINDS[k].create/update`, the same shared schemas named here, pinned by a test), and the image
- * upload reads the raw stream. A body argument without a pipe, or a body-reading route, not in this map makes the generator throw.
+ * upload reads the raw stream. A body argument without a pipe not in this map makes the generator throw, and so does a
+ * non-GET route that takes the request object (@Req) and is in neither this map, DOC_EXCLUSIONS nor REQUEST_WITHOUT_BODY.
  */
 export const BODY_DOCS: Readonly<Record<string, BodyDoc>> = {
   'POST /admin/content/:kind': {
@@ -118,6 +119,68 @@ export const BODY_DOCS: Readonly<Record<string, BodyDoc>> = {
     mediaTypes: Object.keys(DECLARED_TYPES),
     note: 'The raw image bytes, with Content-Type and Content-Length.',
   },
+};
+
+/** Why a handler takes the request object without reading a body (REQUEST_WITHOUT_BODY). */
+const ACTOR = 'reads only the signed-in user from the request (actorOf / req.auth); no body';
+const SESSION = 'reads only the session cookie and the signed-in user from the request; no body';
+const CLIENT_ADDRESS = 'reads only the client address from the request, to limit failed attempts; no body';
+
+/**
+ * Task 18.fix-1: the routes that change something, take the request object (@Req) and document no body, each with the
+ * reason it reads no body. A non-GET route with @Req that is in none of BODY_DOCS, DOC_EXCLUSIONS or this list makes the
+ * generator throw; test/platform/api-docs.test.ts also checks that only the excluded webhook and the BODY_DOCS upload
+ * read a body from the request object in the controllers.
+ */
+export const REQUEST_WITHOUT_BODY: Readonly<Record<string, string>> = {
+  'DELETE /account/bookings/:reference/travellers/:slot': ACTOR,
+  'DELETE /admin/automations/:id': ACTOR,
+  'DELETE /admin/catalogue/collections/:id': ACTOR,
+  'DELETE /admin/catalogue/distances/:id': ACTOR,
+  'DELETE /admin/catalogue/editions/:id': ACTOR,
+  'DELETE /admin/catalogue/hotels/:id': ACTOR,
+  'DELETE /admin/catalogue/packages/:id': ACTOR,
+  'DELETE /admin/catalogue/packages/:id/entry-options/:entryId': ACTOR,
+  'DELETE /admin/catalogue/packages/:id/extras/:extraId': ACTOR,
+  'DELETE /admin/catalogue/packages/:id/hotels/:packageHotelId': ACTOR,
+  'DELETE /admin/catalogue/packages/:id/rooms/:roomId': ACTOR,
+  'DELETE /admin/catalogue/pools/:id': ACTOR,
+  'DELETE /admin/catalogue/races/:id': ACTOR,
+  'DELETE /admin/catalogue/races/:raceId/gallery/:itemId': ACTOR,
+  'DELETE /admin/catalogue/races/:raceId/media/images/:imageId': ACTOR,
+  'DELETE /admin/content/:kind/:id': ACTOR,
+  'DELETE /admin/content/redirects/:id': ACTOR,
+  'POST /admin/integrations/api-keys/:id/revoke': ACTOR,
+  'POST /admin/integrations/webhook-deliveries/:id/retry': ACTOR,
+  'DELETE /admin/integrations/webhooks/:id': ACTOR,
+  'POST /admin/integrations/webhooks/:id/rotate-secret': ACTOR,
+  'POST /admin/integrations/webhooks/:id/test': ACTOR,
+  'DELETE /admin/key-dates/:id': ACTOR,
+  'POST /admin/payments/payment-links/:id/revoke': ACTOR,
+  'POST /admin/payments/provider-accounts/:id/connection-test': ACTOR,
+  'POST /admin/payments/reconciliation/accounts/:id/run': ACTOR,
+  'POST /admin/pricing/cancellation-policies/:id/duplicate': ACTOR,
+  'DELETE /admin/pricing/price-versions/:id': ACTOR,
+  'POST /admin/privacy/customers/:id/erasure': ACTOR,
+  'DELETE /admin/reports/:id': ACTOR,
+  'POST /admin/reports/:id/run': ACTOR,
+  'DELETE /admin/suppliers/:id': ACTOR,
+  'DELETE /admin/suppliers/allotments/:id': ACTOR,
+  'DELETE /admin/suppliers/contacts/:id': ACTOR,
+  'DELETE /admin/suppliers/contracts/:id': ACTOR,
+  'DELETE /admin/tables/:entityType/:id/notes/:noteId': ACTOR,
+  'DELETE /admin/tables/:entityType/views/:viewId': ACTOR,
+  'DELETE /admin/tags/:id': ACTOR,
+  'POST /waitlist/entries/:id/withdraw': ACTOR,
+  'POST /account/security/two-factor/disable': SESSION,
+  'POST /account/security/two-factor/setup': SESSION,
+  'POST /account/sessions/:sessionId/revoke': SESSION,
+  'POST /account/sessions/revoke-others': SESSION,
+  'POST /auth/customer/sign-out': SESSION,
+  'POST /auth/customer/step-up/email-code': SESSION,
+  'POST /auth/staff/sessions/revoke-others': SESSION,
+  'POST /auth/staff/sign-out': SESSION,
+  'POST /unsubscribe/:ref': CLIENT_ADDRESS,
 };
 
 /** Tags for controllers outside the business modules (by Nest module class name, or controller name where needed). */
