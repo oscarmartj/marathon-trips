@@ -12,6 +12,7 @@
 | # | Tarea | PR | Riesgo | Estado |
 |---|---|---|---|---|
 | 18.1 | Documento OpenAPI generado desde el código y página Swagger UI. | #151 | Alto | Hecha con pendientes |
+| 18.2 | Trabajo `e2e` de CI dividido en fragmentos sin quitar cobertura. | | Medio | En curso |
 
 **Modelo:** riesgo alto (expone la superficie de la API, toca permisos y la CSP): Opus con esfuerzo alto, plan revisado por un Opus independiente antes del código y revisor antes de fusionar.
 
@@ -26,3 +27,8 @@
   6. **Accesible y con la marca:** cabecera y pie del sitio, título y texto de introducción por la capa de traducción (en-AU), enlace desde el pie ("API") solo si el flag está encendido; axe sin fallos graves propios (los internos de Swagger UI que no podamos arreglar se listan en el done).
   7. **Cliente tipado:** si `packages/shared` tiene un cliente de API escrito a mano, no se reescribe en esta tarea; se anota en el done si generarlo desde el OpenAPI es viable como tarea futura.
   8. `docs/architecture.md` y `docs/deploy/guide.md` al día (dónde está la página, el flag, cómo apagarla); e2e de las dos vistas y de los controles de acceso (anónimo no ve el completo; cliente tampoco).
+- **18.2 (riesgo medio; Sonnet; sin dependencias nuevas; toca `.github/workflows/ci.yml`, que es una guarda).** Plan: `docs/plans/18.2-e2e-shards.md`. Sigue el modelo de 15.3.
+  1. Cada fragmento de `e2e` tarda bastante menos de 10 minutos en una ejecución verde, sin subir `timeout-minutes` y sin quitar pruebas: mismo número de pruebas que antes (68 en 42 archivos), ninguna saltada, pendiente ni debilitada. Cada fragmento (`e2e-shard (i/3)`, `playwright --shard=i/3`) tiene su PostgreSQL, su compilación y su `global-setup`.
+  2. El trabajo llamado exactamente `e2e` falla si cualquier fragmento falla, se salta o se cancela (`if: always()` y comprobación explícita), y falla si falta un informe, si una prueba de la lista completa no se ejecutó o se ejecutó dos veces, o si hay pruebas saltadas, inestables o fallidas (`scripts/check-e2e-shards.mjs`, con `scripts/check-e2e-shards.test.mjs` dentro de `pnpm lint`).
+  3. `checks`, `compose-smoke`, `ubuntu-24.04` y `postgres:16` no cambian.
+  4. `docs/done/18.2.md` da el número nuevo de check-runs en verde para la guarda de fusión y los tiempos de cada fragmento.
