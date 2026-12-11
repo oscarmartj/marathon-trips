@@ -48,6 +48,8 @@ export const publicRoutes: readonly RouteDef[] = [
   { path: '/pay/secure-fields/[ref]', file: '[locale]/pay/secure-fields/[ref]/page.tsx', labelKey: 'nav.payCard' },
   { path: '/account/sign-in', file: '[locale]/account/sign-in/page.tsx', labelKey: 'nav.signIn' },
   { path: '/account/sign-in/verify', file: '[locale]/account/sign-in/verify/page.tsx', labelKey: 'nav.verifySignIn' },
+  // Task 18.1: behind docs.public_api; the footer links to it only while the flag is on.
+  { path: '/docs/api', file: '[locale]/docs/api/page.tsx', labelKey: 'nav.apiDocs' },
 ];
 
 export const adminRoutes: readonly RouteDef[] = [
@@ -90,6 +92,7 @@ export const adminRoutes: readonly RouteDef[] = [
   { path: '/admin/settings/languages', file: 'admin/(panel)/settings/languages/page.tsx', labelKey: 'admin.nav.languages' },
   { path: '/admin/flags', file: 'admin/(panel)/flags/page.tsx', labelKey: 'admin.nav.flags', nav: true },
   { path: '/admin/integrations', file: 'admin/(panel)/integrations/page.tsx', labelKey: 'admin.nav.integrations', nav: true },
+  { path: '/admin/api-docs', file: 'admin/(panel)/api-docs/page.tsx', labelKey: 'admin.nav.apiDocs', nav: true },
   { path: '/admin/gateways', file: 'admin/(panel)/gateways/page.tsx', labelKey: 'admin.nav.gateways', nav: true },
   { path: '/admin/gateways/connect', file: 'admin/(panel)/gateways/connect/page.tsx', labelKey: 'admin.nav.gatewaysConnect' },
   { path: '/admin/gateways/connect/[adapterKey]', file: 'admin/(panel)/gateways/connect/[adapterKey]/page.tsx', labelKey: 'admin.nav.gatewayConnect' },

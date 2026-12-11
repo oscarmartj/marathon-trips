@@ -11,8 +11,8 @@
 
 | # | Tarea | PR | Riesgo | Estado |
 |---|---|---|---|---|
-| 18.1 | Documento OpenAPI generado desde el código y página Swagger UI. | | Alto | Pendiente |
 | 18.2 | Trabajo `e2e` de CI dividido en fragmentos sin quitar cobertura. | | Medio | En curso |
+| 18.1 | Documento OpenAPI generado desde el código y página Swagger UI. | #151 | Alto | Hecha con pendientes |
 
 **Modelo:** riesgo alto (expone la superficie de la API, toca permisos y la CSP): Opus con esfuerzo alto, plan revisado por un Opus independiente antes del código y revisor antes de fusionar.
 

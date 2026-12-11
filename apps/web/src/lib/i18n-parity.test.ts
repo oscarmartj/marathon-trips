@@ -33,6 +33,8 @@ const spanish = new Map(leaves(esES as Json));
  */
 const SAME_AS_ENGLISH = new Set([
   'common.legal',
+  // Task 18.1: "API" is the same word in Spanish.
+  'footer.apiDocs',
   // Task 15.2c: product names of the two video providers.
   'races.media.providers.youtube',
   'races.media.providers.vimeo',

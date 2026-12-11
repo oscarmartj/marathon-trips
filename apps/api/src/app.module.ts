@@ -9,6 +9,7 @@ import { RequiresModuleGuard } from './platform/flags/requires-module.guard';
 import { MODULES } from './modules.registry';
 import { HealthController } from './platform/health/health.controller';
 import { CsrfGuard } from './platform/http/csrf.guard';
+import { ApiDocsModule } from './platform/api-docs/api-docs.module';
 import { AuthRateLimitGuard } from './platform/http/rate-limit.guard';
 import { MaintenanceGuard } from './platform/http/maintenance.guard';
 import { SystemController } from './platform/monitor/system.controller';
@@ -20,7 +21,7 @@ import { PlatformModule } from './platform/platform.module';
 // then a switched-off module or flag is a 404 for everyone, then CSRF, then the auth rate
 // limit, then access marks (sessions, permissions, step-up).
 @Module({
-  imports: [PlatformModule, AuthModule, CommonModule, IntegrationsModule, ...MODULES],
+  imports: [PlatformModule, AuthModule, CommonModule, IntegrationsModule, ApiDocsModule, ...MODULES],
   controllers: [HealthController, SystemController, PublicMediaController],
   providers: [
     { provide: APP_GUARD, useExisting: MaintenanceGuard },

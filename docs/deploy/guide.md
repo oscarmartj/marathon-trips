@@ -157,6 +157,13 @@ Registro de la prueba hecha en la tarea 8.6 (en este repositorio, con PostgreSQL
 - **Reintentos.** Hasta 7 intentos en unas 21 horas. Tras 50 fallos seguidos, el webhook se desactiva solo y el monitor lo avisa (`webhooks_auto_disabled`).
 - `WEBHOOK_DEV_ALLOWLIST` solo vale fuera de producción: en producción se ignora y la API lo avisa al arrancar.
 
+## Documentación de la API (tarea 18.1)
+
+- **Pública, en `/docs/api`.** Muestra el catálogo y el contenido publicados y las operaciones que puede llamar una clave de API. Depende del flag `docs.public_api` (panel → Flags): al arrancar, la API lo crea **encendido en staging** (y en desarrollo y pruebas) y **apagado en producción** si no existe; nunca cambia el valor que pongas tú. Apagado, el documento responde 404 al momento, la página pasa a 404 y el enlace "API" del pie desaparece en como mucho un minuto.
+- **Completa, en el panel (`/admin/api-docs`).** Todas las operaciones con su acceso. Solo para quien tenga el permiso del monitor del sistema (`platform.system.read`); no depende del flag.
+- **"Try it out".** En la pública solo hace lecturas y no envía las cookies del navegador. En la completa, solo lecturas fuera de producción y nada en producción.
+- Para apagarla del todo: flag `docs.public_api` apagado. Para quitar la vista del panel a alguien: quitarle `platform.system.read`.
+
 ## Actualizaciones
 
 - **Actualizar:** haz una copia a mano, activa el modo mantenimiento, `git fetch && git checkout <nueva etiqueta>`, y de nuevo el paso 7. Si falla, `git checkout` de la etiqueta anterior y paso 7 (las migraciones no se deshacen solas: lee las notas de cada versión; si una migración dañó datos, restaura la copia de antes). Apaga el modo mantenimiento al comprobar que todo está `healthy`.
