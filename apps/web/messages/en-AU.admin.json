@@ -53,7 +53,8 @@
       "customerMoney": "Customer money",
       "tripResults": "Trip results",
       "account": "Your sessions",
-      "languages": "Languages"
+      "languages": "Languages",
+      "apiDocs": "API documentation"
     },
     "placeholder": "This admin page is a placeholder. Its content arrives in a later task.",
     "dashboard": {
@@ -4598,6 +4599,20 @@
       "names": {
         "en-AU": "English (Australia)",
         "es-ES": "Spanish (Spain)"
+      }
+    },
+    "apiDocs": {
+      "title": "API documentation",
+      "intro": "Every operation of the API, with the access each one needs: public, customer session, staff permission (and whether it needs a recent authenticator check) or API key scope. Needs the permission to see the system monitor.",
+      "jsonLink": "Download the full OpenAPI document (JSON)",
+      "publicNote": "The public page at /docs/api shows only the public operations and those an API key can call. Switch it on or off with the docs.public_api flag.",
+      "operationsHeading": "Operations",
+      "loading": "Loading the API description…",
+      "problems": {
+        "off": "The API description is not available.",
+        "signIn": "Your session has ended. Sign in again to see the API documentation.",
+        "forbidden": "You need the permission to see the system monitor to read the full API documentation.",
+        "unavailable": "The API description could not be loaded. Try again soon."
       }
     }
   }

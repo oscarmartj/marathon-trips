@@ -7,7 +7,7 @@ import { APP_CONFIG } from '../database/prisma.service';
 import { tooManyRequests } from './api-error';
 import { rateLimitKey } from './client-ip-watch';
 
-const RATE_LIMITED = 'auth-rate-limit';
+export const RATE_LIMITED = 'auth-rate-limit';
 /** Sign-in, code and magic-link routes: AUTH_RATE_LIMIT_PER_MINUTE requests per minute and IP, per route (plan 4.1). */
 export const AuthRateLimit = () => SetMetadata(RATE_LIMITED, true);
 

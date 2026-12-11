@@ -103,11 +103,13 @@
     "mailUnsubscribe": "Darse de baja de los correos promocionales",
     "accountChange": "Modifica tu reserva",
     "accountCancel": "Cancelar la reserva",
-    "accountSecurity": "Seguridad e inicio de sesión"
+    "accountSecurity": "Seguridad e inicio de sesión",
+    "apiDocs": "Documentación de la API"
   },
   "footer": {
     "rights": "{brand}. Todos los derechos reservados.",
-    "tagline": "Una agencia de viajes que piensa como un corredor."
+    "tagline": "Una agencia de viajes que piensa como un corredor.",
+    "apiDocs": "API"
   },
   "races": {
     "title": "Encuentra una carrera",
@@ -1211,5 +1213,19 @@
       "challengeUnavailable": "No se ha podido mostrar la comprobación de tu banco. Recarga la página o inténtalo más tarde."
     },
     "secureFieldsNote": "Los campos de la tarjeta los gestiona nuestro proveedor de pagos con tarjeta. Tu banco te pedirá confirmar el pago antes de que se cobre nada."
+  },
+  "apiDocs": {
+    "title": "API de {brand}",
+    "intro": "Consulta nuestro catálogo de carreras y contenidos publicados desde tu propio software, o gestiónalo con una clave de API. Esta página describe cada operación que puedes llamar.",
+    "howTo": "Las operaciones públicas no necesitan iniciar sesión. Las que llevan un ámbito necesitan una clave de API, que te crea alguien de nuestro equipo; envíala como token Bearer. Aquí «Try it out» solo hace lecturas y nunca envía las cookies de tu navegador.",
+    "jsonLink": "Descargar el documento OpenAPI (JSON)",
+    "operationsHeading": "Operaciones",
+    "loading": "Cargando la descripción de la API…",
+    "problems": {
+      "off": "La documentación de la API no está disponible en este momento.",
+      "signIn": "Inicia sesión para ver la documentación de la API.",
+      "forbidden": "No tienes permiso para ver la documentación de la API.",
+      "unavailable": "No se ha podido cargar la descripción de la API. Inténtalo de nuevo en unos minutos."
+    }
   }
 }

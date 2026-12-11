@@ -103,11 +103,13 @@
     "mailUnsubscribe": "Unsubscribe from marketing emails",
     "accountChange": "Change your booking",
     "accountCancel": "Cancel booking",
-    "accountSecurity": "Security and sign-in"
+    "accountSecurity": "Security and sign-in",
+    "apiDocs": "API documentation"
   },
   "footer": {
     "rights": "{brand}. All rights reserved.",
-    "tagline": "A travel agency that thinks like a runner."
+    "tagline": "A travel agency that thinks like a runner.",
+    "apiDocs": "API"
   },
   "races": {
     "title": "Find a race",
@@ -1252,5 +1254,19 @@
       "challengeUnavailable": "Your bank's check could not be shown. Reload the page or try again later."
     },
     "secureFieldsNote": "The card fields are run by our card payment provider. Your bank will ask you to confirm the payment before anything is charged."
+  },
+  "apiDocs": {
+    "title": "{brand} API",
+    "intro": "Read our published race catalogue and content from your own software, or manage it with an API key. This page describes every operation you can call.",
+    "howTo": "Public operations need no sign-in. Operations marked with a scope need an API key, which a member of our staff creates for you; send it as a Bearer token. “Try it out” here only reads, and never sends your browser’s cookies.",
+    "jsonLink": "Download the OpenAPI document (JSON)",
+    "operationsHeading": "Operations",
+    "loading": "Loading the API description…",
+    "problems": {
+      "off": "The API documentation is not available at the moment.",
+      "signIn": "Sign in to see the API documentation.",
+      "forbidden": "You do not have permission to see the API documentation.",
+      "unavailable": "The API description could not be loaded. Try again soon."
+    }
   }
 }

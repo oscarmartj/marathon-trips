@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { notFound } from '../http/api-error';
 import { FeatureFlagService } from './flags.service';
 
-const FLAG_KEY = 'requires-flag';
+export const FLAG_KEY = 'requires-flag';
 
 /** The route answers 404 while the flag is off (or missing). */
 export const RequiresFlag = (key: string) => SetMetadata(FLAG_KEY, key);

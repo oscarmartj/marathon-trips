@@ -39,6 +39,18 @@ export function mediaRewrites(apiBase = process.env.API_BASE_URL ?? 'http://loca
   return [{ source: '/media/:path*', destination: `${apiBase.replace(/\/$/, '')}/public/media/:path*` }];
 }
 
+/**
+ * Task 18.1: the OpenAPI documents next to their pages. Both go through the same API proxy as every other call (src/app/api),
+ * so the API alone decides who may read them: the public one while docs.public_api is on, the full one for staff with the
+ * system monitor permission.
+ */
+export function apiDocsRewrites() {
+  return [
+    { source: '/docs/api/openapi.json', destination: '/api/docs/public/openapi.json' },
+    { source: '/admin/api-docs/openapi.json', destination: '/api/admin/docs/openapi.json' },
+  ];
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
@@ -49,7 +61,7 @@ const nextConfig = {
     return headerRules();
   },
   async rewrites() {
-    return mediaRewrites();
+    return [...mediaRewrites(), ...apiDocsRewrites()];
   },
 };
 export default nextConfig;

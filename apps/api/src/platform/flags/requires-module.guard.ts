@@ -2,7 +2,7 @@ import { CanActivate, ExecutionContext, Inject, Injectable, NotFoundException, S
 import { Reflector } from '@nestjs/core';
 import { FeatureFlagService } from './flags.service';
 
-const MODULE_KEY = 'requires-module';
+export const MODULE_KEY = 'requires-module';
 
 /** Routes of a module answer 404 while its flag is off (plan 3.1). Register RequiresModuleGuard globally. */
 export const RequiresModule = (module: string) => SetMetadata(MODULE_KEY, module);
