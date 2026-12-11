@@ -11,8 +11,10 @@
 
 | # | Tarea | PR | Riesgo | Estado |
 |---|---|---|---|---|
-| 18.1 | Documento OpenAPI generado desde el código y página Swagger UI. | #151 | Alto | Hecha con pendientes |
-| 18.2 | Trabajo `e2e` de CI dividido en fragmentos sin quitar cobertura. | | Medio | En curso |
+| 18.1 | Documento OpenAPI generado desde el código y página Swagger UI. | #151 | Alto | Hecha (respuestas sin esquema; ver huecos abajo) |
+| 18.fix-1 | Generador de OpenAPI más estricto (notas menores del revisor de 18.1). | #153 | Bajo | Hecha |
+| 18.2 | Trabajo `e2e` de CI dividido en fragmentos sin quitar cobertura. | #152 | Medio | Hecha |
+| 18.close | Cierre de fase 18. | (este PR) | Bajo | Hecha |
 
 **Modelo:** riesgo alto (expone la superficie de la API, toca permisos y la CSP): Opus con esfuerzo alto, plan revisado por un Opus independiente antes del código y revisor antes de fusionar.
 
@@ -32,3 +34,13 @@
   2. El trabajo llamado exactamente `e2e` falla si cualquier fragmento falla, se salta o se cancela (`if: always()` y comprobación explícita), y falla si falta un informe, si una prueba de la lista completa no se ejecutó o se ejecutó dos veces, o si hay pruebas saltadas, inestables o fallidas (`scripts/check-e2e-shards.mjs`, con `scripts/check-e2e-shards.test.mjs` dentro de `pnpm lint`).
   3. `checks`, `compose-smoke`, `ubuntu-24.04` y `postgres:16` no cambian.
   4. `docs/done/18.2.md` da el número nuevo de check-runs en verde para la guarda de fusión y los tiempos de cada fragmento.
+
+## Cierre (2026-12-12)
+
+Las tres tareas están en `main` (#151, #153, #152). Todos los criterios tienen prueba o constancia en `docs/done/18.1.md`, `18.fix-1.md` y `18.2.md`. Huecos que quedan, sin bloquear la fase:
+
+- **18.1 criterio 1, respuestas:** solo parcial. No existen esquemas de respuesta en la API, así que las respuestas de éxito salen como `x-mt-response-schema: 'undocumented'`; los errores sí están documentados. Documentar respuestas es tarea futura (y requisito para generar el cliente tipado, criterio 7).
+- **18.1 criterio 6, accesibilidad:** cuatro fallos internos de Swagger UI que no se pueden arreglar desde fuera (segundo landmark `main`, tablas de parámetros sin celdas de cabecera, un id duplicado, `aria-controls` a nada); sin lector de pantalla real.
+- **18.1 criterio 5:** navegadores distintos de Chrome sin verificar; el HTML de `/docs/api` construido sin API puede quedar en caché hasta 60 s.
+- **18.2 criterio 1:** los tiempos por fragmento (4m25s a 6m04s) son de dos ejecuciones verdes; la evidencia son los runs 48834338300 y 48840212519 citados en el done.
+- **18.2 criterio 2:** la guarda no fija un total esperado de pruebas (compara con `--list`), así que no detecta que se quite una prueba de la lista y de los fragmentos a la vez.

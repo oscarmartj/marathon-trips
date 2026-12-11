@@ -6,7 +6,7 @@ En modo autónomo (`docs/autonomous.md`) lo actualiza solo el hilo de cierre de 
 
 ## Ahora
 
-Fases 0 a 13 cerradas; fases 14 a 17 en `main`. Migraciones en `main`: 0001 a 0051 (la 0052 es la siguiente libre).
+Fases 0 a 13 cerradas; fases 14 a 18 en `main`. Migraciones en `main`: 0001 a 0051 (la 0052 es la siguiente libre).
 
 - **Fases 0 a 12 completas; no hay siguiente tarea automática** (`phase-12.md` no define fase 13). La 12: interruptor de `es-ES` en el panel (12.1), plantillas de correo propias y envío de prueba (12.2), borradores de `terms`, `privacy` y `complaints` (12.3) y arreglo de una prueba dependiente de la fecha (12.4). Después: datos de contacto, fecha y plazos en los textos (12.5), proveedores de privacidad por categoría (12.6) y cláusulas de `terms` tras comparar con otros operadores (12.7).
 - **Ninguna pasarela es `verified`:** sin modo real, claves reales ni cuentas externas. **Antes de cobrar:** publicar `terms` y resolver sus `[TO CONFIRM]` (ya no queda ninguno desde 12.8; falta correr la orden en el entorno real, quitar `legalReviewPending` en el panel y publicar) (orden `pnpm api:cli content:legal-drafts`, revisión legal).
@@ -15,13 +15,16 @@ Fases 0 a 13 cerradas; fases 14 a 17 en `main`. Migraciones en `main`: 0001 a 00
 - **Fase 13 (2026-12-04):** asistente de conexión de pasarelas en el panel (`/admin/gateways/connect`): 13.1a API (#117) y 13.1b web (#118) fusionadas; 13.1c (registro automático del webhook) bloqueada. El asistente solo trabaja con cuentas de prueba: el modo real sigue sin existir y exige un adaptador `verified`.
 
 - **Fase 14 (2026-12-05):** 14.1 arranque de staging (`scripts/deploy/bootstrap.sh`, `deploy/docker-compose.staging.yml`, guía; #120) y 14.2 formulario de carrera con país, ciudad y zona horaria enlazados y fecha exacta (#121).
-- **Fase 15 (2026-12-05):** 15.1 carreras destacadas en la portada (#123, migración 0046); 15.2a datos e API de imágenes con `sharp` (#124, migración 0047), 15.2b panel de imágenes (#126) y 15.2c imágenes y fachada de vídeo en la web pública (#125); 15.3 `checks` de CI dividido en trabajos paralelos (#127; 9 comprobaciones por commit). Vídeos apagados (`catalogue.video_embeds`) hasta que Oscar apruebe el texto de privacidad.
+- **Fase 15 (2026-12-05):** 15.1 carreras destacadas en la portada (#123, migración 0046); 15.2a datos e API de imágenes con `sharp` (#124, migración 0047), 15.2b panel de imágenes (#126) y 15.2c imágenes y fachada de vídeo en la web pública (#125); 15.3 `checks` de CI dividido en trabajos paralelos (#127; 9 comprobaciones por commit, 12 desde 18.2). Vídeos apagados (`catalogue.video_embeds`) hasta que Oscar apruebe el texto de privacidad.
 
 - **Fase 16 (2026-12-08):** panel de paquetes más fácil y extras por carrera. 16.1a catálogo de extras por carrera (#135, migración 0049, une extras por coincidencia exacta) y 16.1b su panel (#137); 16.2 stock que se borra o cambia de tipo si no se usa (#134); 16.3 paquete por pasos con lista de lo que falta y precios en el borrador (#138); 16.4 duplicar paquete (#136); 16.5 hoteles de la ciudad de la carrera (#133).
 - **Fase 16, pendiente:** el e2e de plantillas fallaba a veces en CI por un borrador ajeno; arreglo en `16.fix-1` (#139). Tras desplegar staging, ver `docs/FINAL-REVIEW.md` (sección de la fase 16).
 
 - **Fase 17 (2026-12-11):** rediseño de la web pública, aprobado por Oscar desde las maquetas de `docs/design/phase-17/`. 17.1 marca, Archivo Black e Inter autoalojadas y componentes (#142); 17.2 historia de la carrera e itinerario (#143, migración 0050); 17.3 colecciones y "Leaving soon" (#145, migración 0051); 17.4 precio "desde" por paquete del motor de precios (#144); 17.5 portada (#147), 17.6 página de carrera (#148), 17.7 resto de la web (#146).
-- **Fase 17, pendiente:** sin fotos ni textos de "Race story" la web se ve con arte de marca y sin esas secciones; tras desplegar staging ver `docs/FINAL-REVIEW.md` (fase 17). El `e2e` de CI tarda ~9 min 29 s sobre un límite de 10: partirlo en fragmentos (`docs/BLOCKED.md`).
+- **Fase 17, pendiente:** sin fotos ni textos de "Race story" la web se ve con arte de marca y sin esas secciones; tras desplegar staging ver `docs/FINAL-REVIEW.md` (fase 17).
+
+- **Fase 18 (2026-12-12):** documentación de la API. 18.1 dos documentos OpenAPI 3.1 generados del código y Swagger UI autoalojado: `/docs/api` (público, tras `docs.public_api`) y `/admin/api-docs` (personal con `platform.system.read`) (#151); 18.fix-1 generador más estricto (#153); 18.2 el `e2e` de CI en 3 fragmentos con un trabajo `e2e` que actúa de guarda (#152).
+- **Fase 18, pendiente:** respuestas sin esquema; Oscar decide si enciende `docs.public_api` en producción (`docs/FINAL-REVIEW.md`). CI: **12 check-runs por commit** (`static`, `test-api` x4, `test-web`, `checks`, `e2e-shard` x3, `e2e`, `compose-smoke`). Sin migraciones nuevas.
 
 - **Paso reforzado del owner (2026-12-06, #129 y #130):** el TOTP de entrada vale toda la sesión del owner, salvo personal, roles, claves de API, pasarelas, datos de cobro, destino de reembolsos y borrado de datos personales. Tras desplegar, los owners deben volver a entrar.
 
@@ -31,7 +34,7 @@ Fases 0 a 13 cerradas; fases 14 a 17 en `main`. Migraciones en `main`: 0001 a 00
 
 ## Hecho
 
-Fases 0 a 17 completas (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
+Fases 0 a 18 completas (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
 
 ## Sin verificar
 
