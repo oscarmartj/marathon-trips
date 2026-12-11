@@ -47,7 +47,7 @@ El coordinador es la conversación del proyecto. No escribe código: reparte y v
 6. **Comprueba.** Lanza el verificador. En riesgo alto, lanza después el revisor con el número de tarea, el plan y el rango de commits. Corrige todo lo que marque como grave y repite. Tres rondas como máximo.
 7. **Deja constancia.** Crea `docs/done/N.M.md` con la plantilla de `docs/done/README.md`. No edites `docs/STATE.md`, `docs/BLOCKED.md`, `docs/FINAL-REVIEW.md` ni `docs/decisions.md`: eso lo hace el cierre de fase, para que los hilos en paralelo no choquen.
 8. **Fusiona.** Abre el PR, trae `main` a tu rama si ha avanzado, espera a CI y fusiona con squash solo si se cumple todo esto:
-   - CI en verde sobre el último commit (antes de la tarea 0.2 no hay CI: valen las comprobaciones locales).
+   - CI en verde sobre el último commit (antes de la tarea 0.2 no hay CI: valen las comprobaciones locales). Desde 18.2 cada commit tiene **12 check-runs**: `static`, `test-api (1/4)` a `(4/4)`, `test-web`, `checks`, `e2e-shard (1/3)` a `(3/3)`, `e2e` y `compose-smoke`. `checks`, `e2e` y `compose-smoke` deben estar en `success` por nombre y ninguno en failure, cancelled o timed_out.
    - El verificador no informa de fallos.
    - En riesgo alto, el último veredicto del revisor es "aprobar".
    - `docs/done/N.M.md` existe y dice cómo se comprobó cada criterio.

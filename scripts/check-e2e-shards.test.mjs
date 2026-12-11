@@ -87,3 +87,45 @@ test('fails on report errors and on stray files', () => {
   g['extra.json'] = {};
   assert.equal(run(g).status, 1);
 });
+test('fails when a shard list file is missing', () => {
+  const f = good();
+  delete f['e2e-list-2.json'];
+  const r = run(f);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /missing e2e-list-2\.json/);
+});
+test('fails when a shard list is empty', () => {
+  const f = good();
+  f['e2e-list-1.json'] = { suites: [], stats: {}, errors: [] };
+  const r = run(f);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /lists no tests/);
+});
+test('fails when a file is not valid JSON', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'e2e-shards-'));
+  try {
+    for (const [name, json] of Object.entries(good())) writeFileSync(join(dir, name), JSON.stringify(json));
+    writeFileSync(join(dir, 'e2e-results-2.json'), '{ not json');
+    const r = spawnSync('node', [script, '--dir', dir, '--shards', '2'], { encoding: 'utf8' });
+    assert.equal(r.status, 1);
+    assert.match(r.stdout + r.stderr, /not valid JSON/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test('fails when a shard reports zero expected tests', () => {
+  const f = good();
+  f['e2e-results-2.json'] = report([spec('b')], { expected: 0, unexpected: 0, flaky: 0, skipped: 0 });
+  const r = run(f);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /ran no tests/);
+});
+test('fails when a stats key is missing', () => {
+  for (const key of ['unexpected', 'flaky', 'skipped', 'expected']) {
+    const f = good();
+    const stats = { expected: 1, unexpected: 0, flaky: 0, skipped: 0 };
+    delete stats[key];
+    f['e2e-results-2.json'] = report([spec('b')], stats);
+    assert.equal(run(f).status, 1, key);
+  }
+});
