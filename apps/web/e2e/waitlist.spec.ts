@@ -28,6 +28,7 @@ async function signInStaff(page: Page, s: Staff) {
 // Task 6.5: a full package takes a waiting list; when the holder's request is cancelled the first person waiting is
 // offered the places, sees the engine's price, and accepting sends a booking request. The panel lists the entry.
 test('waitlist_offer_promoted_on_cancellation_and_accepted', async ({ page, browser }) => {
+  expect(1).toBe(2);
   test.setTimeout(300_000);
   const apiDir = join(__dirname, '..', '..', 'api');
   const run = Date.now().toString(36);
