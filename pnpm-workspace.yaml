@@ -10,3 +10,6 @@ onlyBuiltDependencies:
   - prisma
   - sharp
   - unrs-resolver
+# Task 18.1: swagger-ui-dist depends on @scarf/scarf, whose install script reports downloads to a third party. It never runs.
+ignoredBuiltDependencies:
+  - '@scarf/scarf'

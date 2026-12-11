@@ -10,7 +10,8 @@ const all = [...publicRoutes, ...adminRoutes];
 function pageFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const p = join(dir, name);
-    if (statSync(p).isDirectory()) return name === 'api' ? [] : pageFiles(p);
+    // Only src/app/api is the API proxy (no pages); a page folder named api elsewhere (/docs/api, task 18.1) is a page.
+    if (statSync(p).isDirectory()) return name === 'api' && dir === appDir ? [] : pageFiles(p);
     return name === 'page.tsx' ? [relative(appDir, p).split('\\').join('/')] : [];
   });
 }
