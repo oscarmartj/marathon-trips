@@ -195,13 +195,21 @@ jobs:
       - name: Fail on skipped or todo tests, and unless every test file ran exactly once
         run: node scripts/check-no-skipped.mjs --dir ci-reports --expect api=4,web=1,shared=1
 
-  # Staff sign-in with password and TOTP through the real web app and API (task 0.3, phase 0 criterion).
-  e2e:
+  # End-to-end tests through the real web app and API (task 0.3 and every phase since), split (task 18.2) with Playwright
+  # --shard into e2e-shard legs because the single job ran 9.5 to 10 minutes against its 10 minute step limit. Every leg
+  # has its own PostgreSQL service, its own build and its own global-setup (each leg seeds its own staff in its own
+  # database), so no test shares state with a test in another leg. The job named "e2e" below is the gate.
+  e2e-shard:
+    name: e2e-shard (${{ matrix.shard }}/3)
     # Pinned (fix-ci-runner-pin): ubuntu-latest moved to ubuntu-26.04, whose pg_dump/pg_restore are newer than the
     # postgres:16 service and write a "transaction_timeout" setting that PostgreSQL 16 rejects on restore. Revisit when the
     # postgres service image moves to a version that matches the runner's client tools.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     services:
       postgres:
         image: postgres:16
@@ -234,20 +242,68 @@ jobs:
           pnpm db:migrate
       - name: Build shared package and web app
         run: pnpm --filter @mt/shared build && pnpm --filter @mt/web build
+      # The full, unsharded list of tests: the "e2e" gate compares it with what the shards ran.
+      - name: List every end-to-end test
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/ci-reports/e2e-list-${{ matrix.shard }}.json
+        run: |
+          mkdir -p ci-reports
+          pnpm --filter @mt/web exec playwright test --list --reporter=json > /dev/null
       # The runner image ships Google Chrome: Playwright uses it (PW_CHANNEL=chrome) instead of downloading Chromium
       # and its system packages, which can stall on the apt mirrors.
-      - name: End-to-end tests
+      - name: End-to-end tests, shard ${{ matrix.shard }} of 3
         timeout-minutes: 10
         env:
           PW_CHANNEL: chrome
-        run: google-chrome --version && pnpm test:e2e
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/ci-reports/e2e-results-${{ matrix.shard }}.json
+        run: google-chrome --version && pnpm --filter @mt/web exec playwright test --shard=${{ matrix.shard }}/3 --reporter=list,html,json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-report-${{ matrix.shard }}
+          path: ci-reports/
+          if-no-files-found: error
+          retention-days: 3
       - name: Upload the Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: apps/web/playwright-report
           retention-days: 7
+
+  # The required status check "e2e" (same name as before the split). It runs even when a shard failed, was skipped or
+  # was cancelled (always()), and then fails unless every shard succeeded; after that scripts/check-e2e-shards.mjs fails
+  # unless every test in the full list ran exactly once and none was skipped, flaky or failed.
+  e2e:
+    needs: [e2e-shard]
+    if: always()
+    # Pinned (fix-ci-runner-pin): ubuntu-latest moved to ubuntu-26.04, whose pg_dump/pg_restore are newer than the
+    # postgres:16 service and write a "transaction_timeout" setting that PostgreSQL 16 rejects on restore. Revisit when the
+    # postgres service image moves to a version that matches the runner's client tools.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Every end-to-end shard must have succeeded
+        env:
+          SHARDS: ${{ needs.e2e-shard.result }}
+        run: |
+          echo "e2e-shard=$SHARDS"
+          if [ "$SHARDS" != "success" ]; then
+            echo "::error::An end-to-end shard did not succeed"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-report-*
+          path: e2e-reports
+          merge-multiple: true
+      - name: Fail unless every end-to-end test ran exactly once and passed
+        run: node scripts/check-e2e-shards.mjs --dir e2e-reports --shards 3
 
   compose-smoke:
     # Pinned (fix-ci-runner-pin): ubuntu-latest moved to ubuntu-26.04, whose pg_dump/pg_restore are newer than the
