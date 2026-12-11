@@ -18,7 +18,7 @@ export type ArgDoc =
   | { in: 'body'; schema: ZodType | null }
   | { in: 'query'; schema: ZodType }
   | { in: 'query'; name: string; type: 'string' | 'integer' }
-  | { in: 'path'; name: string; type: 'string' | 'uuid' | 'integer' }
+  | { in: 'path'; name: string; type: 'string' | 'uuid' | 'integer'; schema?: ZodType }
   | { in: 'header'; name: string };
 
 /** One registered route, as the generator sees it: everything comes from the decorators already on the controllers. */
@@ -32,7 +32,7 @@ export interface RouteDoc {
   tag: string;
   mark: AccessMark;
   args: ArgDoc[];
-  /** The handler reads the request itself (@Req), so a body may be read without @Body. */
+  /** The handler takes the request object (@Req), so it could read a body without @Body (checked by buildDocuments). */
   readsRequest: boolean;
   httpCode: number | undefined;
   contentType: string | undefined;
@@ -77,6 +77,7 @@ function argsOf(ctrl: object, name: string, key: string, path: string): { args: 
   let customResponse = false;
   const params = new Set(path.split('/').filter((s) => s.startsWith(':')).map((s) => s.slice(1)));
   const typed = new Map<string, 'string' | 'uuid' | 'integer'>();
+  const zodParams = new Map<string, ZodType>();
   for (const [k, raw] of Object.entries(meta)) {
     const type = Number(k.split(':')[0]);
     if (Number.isNaN(type)) fail('api_docs_custom_argument', `${key}: custom parameter decorators are not documented (${k})`);
@@ -109,10 +110,17 @@ function argsOf(ctrl: object, name: string, key: string, path: string): { args: 
         if (!name) fail('api_docs_param_object', `${key}: @Param() without a name is not documented`);
         if (!params.has(name!)) fail('api_docs_param_missing', `${key}: @Param('${name}') is not in the path`);
         typed.set(name!, pipes.some((p) => isPipe(p, ParseUUIDPipe)) ? 'uuid' : pipes.some((p) => isPipe(p, ParseIntPipe)) ? 'integer' : 'string');
+        // A ZodPipe on a path parameter is documented from its schema, never as a plain string (task 18.fix-1).
+        if (zod) {
+          if (pipes.length > 1) fail('api_docs_param_pipes', `${key}: @Param('${name}') with a ZodPipe and another pipe is not documented`);
+          zodParams.set(name!, zod.schema);
+        }
         break;
       case RouteParamtypes.HEADERS:
         if (!name) fail('api_docs_headers_object', `${key}: @Headers() without a name is not documented`);
         if (!DOCUMENTED_HEADERS[name!.toLowerCase()]) fail('api_docs_header_unknown', `${key}: header ${name} is not in DOCUMENTED_HEADERS`);
+        // Nest's @Headers takes no pipes; any pipe found here is not something the generator knows how to document.
+        if (pipes.length > 0) fail('api_docs_header_pipes', `${key}: header ${name} with a pipe is not documented`);
         if (!args.some((a) => a.in === 'header' && a.name === name!.toLowerCase())) args.push({ in: 'header', name: name!.toLowerCase() });
         break;
       case RouteParamtypes.IP:
@@ -122,7 +130,7 @@ function argsOf(ctrl: object, name: string, key: string, path: string): { args: 
         fail('api_docs_argument', `${key}: argument type ${RouteParamtypes[type] ?? type} is not documented`);
     }
   }
-  for (const p of params) args.push({ in: 'path', name: p, type: typed.get(p) ?? 'string' });
+  for (const p of params) args.push({ in: 'path', name: p, type: typed.get(p) ?? 'string', ...(zodParams.has(p) ? { schema: zodParams.get(p)! } : {}) });
   return { args, readsRequest, customResponse };
 }
 
