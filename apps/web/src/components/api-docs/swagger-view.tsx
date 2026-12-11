@@ -1,7 +1,5 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import 'swagger-ui-dist/swagger-ui.css';
-import './swagger-view.css';
 import { type DocProblem, type DocVariant, problemOf, swaggerOptions } from '@/lib/api-docs';
 
 export interface SwaggerViewText {
@@ -28,7 +26,10 @@ export function SwaggerView({ url, variant, labelledBy, text }: { url: string; v
           return;
         }
         const doc = (await res.json()) as object;
-        const { default: SwaggerUIBundle } = (await import('swagger-ui-dist/swagger-ui-es-bundle.js')) as { default: (o: Record<string, unknown>) => unknown };
+        const [{ default: SwaggerUIBundle }] = await Promise.all([
+          import('swagger-ui-dist/swagger-ui-es-bundle.js') as Promise<{ default: (o: Record<string, unknown>) => unknown }>,
+          import('./swagger-styles'),
+        ]);
         if (cancelled || !node.current) return;
         SwaggerUIBundle(swaggerOptions(doc, variant, node.current));
         setState('ready');

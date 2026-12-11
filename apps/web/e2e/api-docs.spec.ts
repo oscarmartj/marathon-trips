@@ -41,6 +41,8 @@ test('public_api_docs_render_from_our_origin_without_csp_violations', async ({ p
   const op = page.locator('.swagger-ui .opblock-post').filter({ has: page.locator('[data-path="/admin/catalogue/races"]') }).first();
   await op.locator('.opblock-summary-control').click();
   await expect(op.getByText('Request body')).toBeVisible();
+  // Swagger UI's styles and ours arrived with it (loaded on demand, from our origin).
+  await expect(op.locator('.opblock-summary-method')).toHaveCSS('background-color', 'rgb(31, 107, 58)');
   expect(await violations()).toEqual([]);
   expect(foreign).toEqual([]);
   // Our own page passes the audit; Swagger UI's own markup is judged apart (its findings are listed in docs/done/18.1.md).
