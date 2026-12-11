@@ -14,7 +14,11 @@ export const FLAGS = {
   /** Task 10.3: customers may turn on two-step verification. Off never removes it from those who have it (plan D2). */
   customerTwoFactor: 'auth.customer_two_factor',
   maintenance: 'platform.maintenance',
+  /** Task 18.1: the public API documentation (/docs/api). On everywhere but production until Oscar decides. */
+  publicApiDocs: 'docs.public_api',
 } as const;
+
+export const PUBLIC_API_DOCS_DESCRIPTION = 'The public API documentation page (/docs/api) and its OpenAPI document; the full document for staff does not depend on it';
 
 /** The platform's own flags. Business modules add `module.<key>` through the module registry. */
 export const PLATFORM_FLAGS: readonly FlagDef[] = [
@@ -25,6 +29,7 @@ export const PLATFORM_FLAGS: readonly FlagDef[] = [
     description: 'Maintenance mode: everything except the health check, staff sign-in and the admin API answers 503',
     seedEnabled: false,
   },
+  { key: FLAGS.publicApiDocs, description: PUBLIC_API_DOCS_DESCRIPTION, seedEnabled: true },
 ];
 
 /** Flags declared in code; only these can be changed through the admin API (M12). */

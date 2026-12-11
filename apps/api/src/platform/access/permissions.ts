@@ -54,7 +54,7 @@ export const PLATFORM_PERMISSIONS: readonly PermissionDef[] = [
   { key: PERMISSIONS.settingRead, module: 'platform', description: 'See business settings' },
   { key: PERMISSIONS.settingManage, module: 'platform', description: 'Change business settings' },
   { key: PERMISSIONS.settingManageFinancial, module: 'platform', description: 'Change settings that affect money (currency, GST)', requiresStepUp: true },
-  { key: PERMISSIONS.systemRead, module: 'platform', description: 'See the system monitor: queues, mail, events, backups (counts and ages, no personal data)' },
+  { key: PERMISSIONS.systemRead, module: 'platform', description: 'See the system monitor: queues, mail, events, backups (counts and ages, no personal data), and the full API document' },
 ];
 
 /** Every permission declared in code; synchronised to the Permission table at start-up. */
