@@ -13,6 +13,7 @@
 |---|---|---|---|---|
 | 18.1 | Documento OpenAPI generado desde el código y página Swagger UI. | #151 | Alto | Hecha (respuestas sin esquema; ver huecos abajo) |
 | 18.fix-1 | Generador de OpenAPI más estricto (notas menores del revisor de 18.1). | #153 | Bajo | Hecha |
+| 18.fix-2 | E2E del vídeo de carrera estable: el foco vuelve al reproductor al cargar. | (este PR) | Medio | Hecha |
 | 18.2 | Trabajo `e2e` de CI dividido en fragmentos sin quitar cobertura. | #152 | Medio | Hecha |
 | 18.close | Cierre de fase 18. | (este PR) | Bajo | Hecha |
 

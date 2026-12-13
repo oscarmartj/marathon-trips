@@ -19,6 +19,14 @@ export function VideoFacade({
   useEffect(() => {
     if (playing) frame.current?.focus();
   }, [playing]);
+  // The player is a new document in another site: when it commits, the browser may drop the focus given above (it can
+  // be left on the page body). Once the frame has loaded, give it back, but only if nothing else has taken focus since
+  // (a keyboard user who has already tabbed on is not pulled back).
+  const keepFocusInPlayer = () => {
+    const el = frame.current;
+    const active = document.activeElement;
+    if (el && (!active || active === document.body || active === el)) el.focus();
+  };
 
   if (playing) {
     return (
@@ -31,6 +39,7 @@ export function VideoFacade({
           referrerPolicy="strict-origin-when-cross-origin"
           sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
           allowFullScreen
+          onLoad={keepFocusInPlayer}
         />
       </div>
     );
