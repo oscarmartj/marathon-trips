@@ -135,73 +135,81 @@ test('the owner sets up bank transfers from the booking and records a transfer o
   await expect(page.getByTestId('bank-saved')).toContainText('Not set');
   await audit(page);
 
-  // The account first: it cannot pass its test without bank details.
-  await page.getByLabel('Account name').fill(`E2E bank transfer ${run}`);
-  await page.getByRole('button', { name: 'Add test account' }).click();
-  await confirmIfAsked(page, owner(), page.getByRole('status').filter({ hasText: 'Test account added.' }));
-  await expect(page.getByRole('status').filter({ hasText: 'Test account added. Connection test: No bank transfer method is switched on with valid details.' })).toBeVisible();
-  await expect(page).toHaveURL(/\/admin\/gateways\/connect\/manual\?account=[0-9a-f-]{36}$/);
+  // From here on an account exists: whatever happens, it is paused again at the end (see `finally`).
+  let accountId: string | null = null;
+  try {
+    // The account first: it cannot pass its test without bank details.
+    await page.getByLabel('Account name').fill(`E2E bank transfer ${run}`);
+    await page.getByRole('button', { name: 'Add test account' }).click();
+    await confirmIfAsked(page, owner(), page.getByRole('status').filter({ hasText: 'Test account added.' }));
+    await expect(page.getByRole('status').filter({ hasText: 'Test account added. Connection test: No bank transfer method is switched on with valid details.' })).toBeVisible();
+    await expect(page).toHaveURL(/\/admin\/gateways\/connect\/manual\?account=[0-9a-f-]{36}$/);
+    accountId = new URL(page.url()).searchParams.get('account');
 
-  // A wrong BSB is refused by the API on its field, and nothing is kept in the form.
-  const bank = page.getByTestId('bank-details');
-  await bank.getByLabel('Account holder name').fill('Tabiso Run Test');
-  await bank.getByLabel('BSB').fill('12-345');
-  await bank.getByLabel('Account number').fill(ACCOUNT_NUMBER);
-  await page.getByRole('button', { name: 'Save bank details' }).click();
-  const errors = page.getByTestId('bank-errors');
-  await confirmIfAsked(page, owner(), errors);
-  await expect(errors).toContainText('Enter the BSB as six digits, such as 123-456.');
-  await expect(errors).toBeFocused();
-  await expect(errors.getByRole('link')).toHaveAttribute('href', '#bank-bsb');
-  await expect(bank.getByLabel('BSB')).toHaveAttribute('aria-invalid', 'true');
-  await expect(bank.getByLabel('Account number')).toHaveValue('');
-  await audit(page);
+    // A wrong BSB is refused by the API on its field, and nothing is kept in the form.
+    const bank = page.getByTestId('bank-details');
+    await bank.getByLabel('Account holder name').fill('Tabiso Run Test');
+    await bank.getByLabel('BSB').fill('12-345');
+    await bank.getByLabel('Account number').fill(ACCOUNT_NUMBER);
+    await page.getByRole('button', { name: 'Save bank details' }).click();
+    const errors = page.getByTestId('bank-errors');
+    await confirmIfAsked(page, owner(), errors);
+    await expect(errors).toContainText('Enter the BSB as six digits, such as 123-456.');
+    await expect(errors).toBeFocused();
+    await expect(errors.getByRole('link')).toHaveAttribute('href', '#bank-bsb');
+    await expect(bank.getByLabel('BSB')).toHaveAttribute('aria-invalid', 'true');
+    await expect(bank.getByLabel('Account number')).toHaveValue('');
+    await audit(page);
 
-  // The real (test) details: saved, shown masked, the connection test runs again and passes.
-  await bank.getByLabel('Account holder name').fill('Tabiso Run Test');
-  await bank.getByLabel('BSB').fill('000-000');
-  await bank.getByLabel('Account number').fill(ACCOUNT_NUMBER);
-  await bank.getByLabel('PayID type').selectOption('email');
-  await bank.getByLabel('PayID', { exact: true }).fill(PAYID);
-  await page.getByRole('button', { name: 'Save bank details' }).click();
-  const saved = page.getByTestId('bank-messages').getByRole('status');
-  await confirmIfAsked(page, owner(), saved);
-  await expect(saved).toHaveText('Bank details saved. Connection test: Passed.');
-  const shown = page.getByTestId('bank-saved');
-  await expect(shown).toContainText('Tabiso Run Test');
-  await expect(shown).toContainText('•••-000');
-  await expect(shown).toContainText('•••••678');
-  await expect(shown).toContainText('p•••@example.test');
-  await expect(shown.locator('div').filter({ hasText: 'Offered to customers' }).locator('dd')).toHaveText('Yes');
-  for (const v of [ACCOUNT_NUMBER, PAYID]) expect(await page.content()).not.toContain(v);
-  expect(page.url()).not.toContain(ACCOUNT_NUMBER);
-  expect(await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))).not.toContain(ACCOUNT_NUMBER);
-  await expect(page.locator('[data-step="connection_tested"]')).toContainText('Done');
-  await audit(page);
+    // The real (test) details: saved, shown masked, the connection test runs again and passes.
+    await bank.getByLabel('Account holder name').fill('Tabiso Run Test');
+    await bank.getByLabel('BSB').fill('000-000');
+    await bank.getByLabel('Account number').fill(ACCOUNT_NUMBER);
+    await bank.getByLabel('PayID type').selectOption('email');
+    await bank.getByLabel('PayID', { exact: true }).fill(PAYID);
+    await page.getByRole('button', { name: 'Save bank details' }).click();
+    const saved = page.getByTestId('bank-messages').getByRole('status');
+    await confirmIfAsked(page, owner(), saved);
+    await expect(saved).toHaveText('Bank details saved. Connection test: Passed.');
+    const shown = page.getByTestId('bank-saved');
+    await expect(shown).toContainText('Tabiso Run Test');
+    await expect(shown).toContainText('•••-000');
+    await expect(shown).toContainText('•••••678');
+    await expect(shown).toContainText('p•••@example.test');
+    await expect(shown.locator('div').filter({ hasText: 'Offered to customers' }).locator('dd')).toHaveText('Yes');
+    for (const v of [ACCOUNT_NUMBER, PAYID]) expect(await page.content()).not.toContain(v);
+    expect(page.url()).not.toContain(ACCOUNT_NUMBER);
+    expect(await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))).not.toContain(ACCOUNT_NUMBER);
+    await expect(page.locator('[data-step="connection_tested"]')).toContainText('Done');
+    await audit(page);
 
-  await page.getByRole('button', { name: 'Activate in test mode' }).click();
-  await confirmIfAsked(page, owner(), page.getByRole('status').filter({ hasText: 'Account active in test mode.' }));
-  await expect(page.getByRole('status').filter({ hasText: 'Account active in test mode.' })).toBeVisible();
-  const accountId = new URL(page.url()).searchParams.get('account')!;
+    await page.getByRole('button', { name: 'Activate in test mode' }).click();
+    await confirmIfAsked(page, owner(), page.getByRole('status').filter({ hasText: 'Account active in test mode.' }));
+    await expect(page.getByRole('status').filter({ hasText: 'Account active in test mode.' })).toBeVisible();
 
-  // Back on the booking: the transfer is recorded, and recording it again changes nothing.
-  await page.goto(bookingUrl);
-  await recordTransfer();
-  await expect(page.getByRole('status').filter({ hasText: 'Transfer recorded.' })).toBeVisible();
-  const transfers = page.locator('#booking-transfers li').filter({ hasText: `statement ID ${statementId}` });
-  await expect(transfers).toHaveCount(1);
-  await expect(transfers).toContainText('500.00, recorded');
-  await recordTransfer();
-  await expect(page.getByRole('status').filter({ hasText: 'This transfer was already recorded. Nothing changed.' })).toBeVisible();
-  await expect(transfers).toHaveCount(1);
-  await expect(page.getByTestId('set-up-bank-transfers')).toHaveCount(0);
-
-  // Leave no bank transfer offered to the other suites: the account is paused again (confirming the coverage loss).
-  const paused = await page.evaluate(async (account) => {
-    const go = (path: string, init: RequestInit = {}) => fetch(`/api${path}`, { credentials: 'same-origin', ...init, headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-MT-CSRF': '1' } });
-    const { version } = (await (await go(`/admin/payments/provider-accounts/${account}/setup`)).json()) as { version: number };
-    const r = await go(`/admin/payments/provider-accounts/${account}/status`, { method: 'POST', body: JSON.stringify({ version, status: 'paused', confirmCoverageLoss: true }) });
-    return { status: r.status, code: ((await r.json()) as { code?: string }).code };
-  }, accountId);
-  expect(paused.status, paused.code).toBe(200);
+    // Back on the booking: the transfer is recorded, and recording it again changes nothing.
+    await page.goto(bookingUrl);
+    await recordTransfer();
+    await expect(page.getByRole('status').filter({ hasText: 'Transfer recorded.' })).toBeVisible();
+    const transfers = page.locator('section[aria-labelledby="booking-transfers-title"] li').filter({ hasText: `statement ID ${statementId}` });
+    await expect(transfers).toHaveCount(1);
+    await expect(transfers).toContainText('500.00, recorded');
+    await recordTransfer();
+    await expect(page.getByRole('status').filter({ hasText: 'This transfer was already recorded. Nothing changed.' })).toBeVisible();
+    await expect(transfers).toHaveCount(1);
+    await expect(page.getByTestId('set-up-bank-transfers')).toHaveCount(0);
+  } finally {
+    // Leave no bank transfer offered to the other suites (checkout.spec.ts expects none): the account is paused again,
+    // confirming the coverage loss. Runs even when a step above failed.
+    if (accountId) {
+      const paused = await page.evaluate(async (account) => {
+        const go = (path: string, init: RequestInit = {}) => fetch(`/api${path}`, { credentials: 'same-origin', ...init, headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-MT-CSRF': '1' } });
+        const { version, status } = (await (await go(`/admin/payments/provider-accounts/${account}/setup`)).json()) as { version: number; status: string };
+        if (status !== 'active') return { status: 200, code: 'not_active' };
+        const r = await go(`/admin/payments/provider-accounts/${account}/status`, { method: 'POST', body: JSON.stringify({ version, status: 'paused', confirmCoverageLoss: true }) });
+        return { status: r.status, code: ((await r.json()) as { code?: string }).code };
+      }, accountId);
+      expect(paused.status, paused.code).toBe(200);
+    }
+  }
 });
