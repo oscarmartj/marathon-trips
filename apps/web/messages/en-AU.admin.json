@@ -2510,6 +2510,16 @@
         "offered": "Offered to customers",
         "offeredYes": "Yes",
         "offeredNo": "No",
+        "offeredIn": "Available in",
+        "offeredInDefault": "(none saved yet, so saving offers Australia)",
+        "confirmRemove": {
+          "title": "Remove a saved payment detail?",
+          "bank": "You left the BSB and account number blank, so saving will remove them from the payment instructions customers see. Customers will be shown the PayID only.",
+          "payId": "You left the PayID blank, so saving will remove it from the payment instructions customers see. Customers will be shown the BSB and account number only.",
+          "both": "Saving will remove both the PayID and the BSB and account number from the payment instructions customers see.",
+          "next": "Next, you will be asked for your authenticator code.",
+          "confirm": "Remove and continue"
+        },
         "notSet": "Not set",
         "missingTitle": "Still needed before customers can pay this way:",
         "formTitle": "Enter bank details",

@@ -2,6 +2,7 @@
 // and a real PostgreSQL. The dead end of the admin audit (B-flows F3/F5, bug 2), the masking after saving, the audit trail
 // without the values, the connection test and activation, a transfer recorded once in the ledger, and the failure paths.
 // Test data only: BSB 000-000, account 12345678 and addresses at example.test.
+import { ConsoleLogger, Logger } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ManualMethodsService } from '../../../src/modules/payments/core/manual-methods.service';
 import { PaymentLedgerCheckService } from '../../../src/modules/payments/core/ledger-check.service';
@@ -32,6 +33,7 @@ let c: PayingCustomer;
 let simId: string;
 let manualId: string;
 let output: string[] = [];
+let previousLogger: unknown;
 const writes: Array<ReturnType<typeof vi.spyOn>> = [];
 
 type MethodView = { method: string; version: number; enabled: boolean; payeeName: string | null; payId: { type: string; value: string } | null; bank: { bsb: string; accountNumber: string } | null; problems: string[] };
@@ -58,6 +60,10 @@ beforeAll(async () => {
     const r = await save({ enabled: false, countries: [], payeeName: null, payId: null, bank: null, confirmCoverageLoss: true }, admin, m);
     if (r.status !== 200) throw new Error(`reset ${m} failed ${r.status} ${JSON.stringify(r.body)}`);
   }
+  // The testing module installs a logger that drops every level below "error" whatever `allLogs` says (found by the control
+  // in the last test of this file), so "log", "warn", "debug" and "verbose" lines would never reach the spies. Print them.
+  previousLogger = (Logger as unknown as { staticInstanceRef?: unknown }).staticInstanceRef;
+  Logger.overrideLogger(new ConsoleLogger({ logLevels: ['error', 'warn', 'log', 'debug', 'verbose'] }));
   // Everything the API prints from here on is kept, to check that no bank detail reaches a log line.
   for (const stream of [process.stdout, process.stderr]) {
     writes.push(vi.spyOn(stream, 'write').mockImplementation(((chunk: unknown, ...rest: unknown[]) => {
@@ -72,6 +78,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const w of writes) w.mockRestore();
+  Logger.overrideLogger(previousLogger as never);
   // Leave the shared database as other files expect it: no manual account taking money, the method off.
   if (manualId) await t.prisma.providerAccount.update({ where: { id: manualId }, data: { status: 'paused' } });
   await t.prisma.providerAccount.update({ where: { id: simId }, data: { status: 'paused' } });
@@ -191,8 +198,17 @@ describe('bank details in the bank transfer setup (task 19.4)', () => {
     expect(await t.app.get(PaymentLedgerCheckService).check({ bookingIds: [b.bookingId] })).toEqual([]);
   });
 
-  it('no bank detail reached a log line', () => {
+  it('no bank detail reached a log line, and the capture is proven to work', () => {
+    // Control: a known marker sent through the API's logger, console and stderr must be in the captured output. If the
+    // spies caught nothing, the "not.toContain" checks below would pass for nothing, so this fails first.
+    const marker = `capture-control-${Date.now().toString(36)}`;
+    new Logger('BankTransferSetupControl').log(`${marker}-nest-log`);
+    new Logger('BankTransferSetupControl').error(`${marker}-nest-error`);
+    console.warn(`${marker}-console`);
     const all = output.join('\n');
+    for (const via of ['nest-log', 'nest-error', 'console']) expect(all).toContain(`${marker}-${via}`);
+    // The output of the whole file is checked, not only the marker.
+    expect(output.length).toBeGreaterThan(3);
     for (const v of SECRET_VALUES) expect(all).not.toContain(v);
     output = [];
   });

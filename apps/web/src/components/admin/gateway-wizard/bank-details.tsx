@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { api, type ApiResult } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { actionProblemText, isVersionConflict } from '@/lib/gateway-wizard-panel';
+import { countryName } from '@/lib/catalogue-format';
 import { Status } from '../../auth/field';
+import { ConfirmDialog } from '../catalogue/race-media/confirm-dialog';
 import { useStepUp } from '../step-up';
 
 /** Runs after a save and returns the words that follow "Bank details saved." */
@@ -85,6 +87,25 @@ export function bankBody(m: ManualMethodView, data: FormData): Record<string, un
   };
 }
 
+/** The countries saving offers the method in: the stored ones, or Australia when none is stored (what `bankBody` sends). */
+export const offeredCountries = (m: ManualMethodView): string[] => (m.countries.length > 0 ? m.countries : ['AU']);
+
+const countryList = (codes: string[]): string => new Intl.ListFormat('en-AU', { style: 'long', type: 'conjunction' }).format(codes.map(countryName));
+
+export type RemovedDetail = 'bank' | 'payId';
+
+/** What saving would delete from the customers' payment instructions: a stored detail the form being saved does not have. */
+export function removedDetails(m: ManualMethodView, body: Record<string, unknown>): RemovedDetail[] {
+  const removed: RemovedDetail[] = [];
+  if (m.bank && !body.bank) removed.push('bank');
+  if (m.payId && !body.payId) removed.push('payId');
+  return removed;
+}
+
+/** One clear sentence for the confirmation: which detail goes, and what customers are left with. */
+export const removalText = (removed: RemovedDetail[]): string =>
+  removed.length > 1 ? t('admin.gatewaySetup.bank.confirmRemove.both') : t(`admin.gatewaySetup.bank.confirmRemove.${removed[0] ?? 'bank'}`);
+
 /** Checks the browser can make without the API: a holder, and a PayID or both bank fields. The API checks the formats. */
 export function missingFields(body: Record<string, unknown>): BankProblem | null {
   const fields: BankProblem['fields'] = {};
@@ -142,6 +163,10 @@ export function BankDetailsView({ method, problem, message, onSubmit, busy = fal
               <dd>{method.payId ? t('admin.gatewaySetup.bank.payIdShown', { kind: t(`admin.gatewaySetup.bank.payIdTypes.${method.payId.type}`), value: method.payId.value }) : shown(null)}</dd>
             </div>
             <div><dt>{t('admin.gatewaySetup.bank.offered')}</dt><dd>{t(method.enabled ? 'admin.gatewaySetup.bank.offeredYes' : 'admin.gatewaySetup.bank.offeredNo')}</dd></div>
+            <div>
+              <dt>{t('admin.gatewaySetup.bank.offeredIn')}</dt>
+              <dd>{countryList(offeredCountries(method))}{method.countries.length === 0 ? ` ${t('admin.gatewaySetup.bank.offeredInDefault')}` : ''}</dd>
+            </div>
           </dl>
           {method.problems.length > 0 ? (
             <div className="notice" role="note">
@@ -193,7 +218,10 @@ export function BankDetails({ onSaved }: { onSaved: AfterSave }) {
   const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
   const [busy, setBusy] = useState(false);
   const [announced, setAnnounced] = useState(0);
+  const [removing, setRemoving] = useState<RemovedDetail[] | null>(null);
   const result = useRef<HTMLDivElement>(null);
+  // The form stays on screen (and filled) while the question is open; only the element is kept, never its values.
+  const pendingForm = useRef<HTMLFormElement | null>(null);
   const { run, prompt } = useStepUp();
 
   const load = useCallback(async () => {
@@ -223,6 +251,19 @@ export function BankDetails({ onSaved }: { onSaved: AfterSave }) {
       setAnnounced((n) => n + 1);
       return;
     }
+    // Saving replaces everything: ask first when a stored detail would be dropped. The authenticator code comes after.
+    const removed = removedDetails(method, body);
+    if (removed.length > 0) {
+      pendingForm.current = form;
+      setRemoving(removed);
+      return;
+    }
+    await save(form);
+  }
+
+  async function save(form: HTMLFormElement) {
+    if (!method) return;
+    const body = bankBody(method, new FormData(form));
     setBusy(true);
     try {
       const r = await run(() => api(`/admin/payments/methods/${BANK_METHOD}`, { method: 'PUT', body }));
@@ -248,6 +289,23 @@ export function BankDetails({ onSaved }: { onSaved: AfterSave }) {
   return (
     <>
       {prompt}
+      <ConfirmDialog
+        open={removing !== null}
+        title={t('admin.gatewaySetup.bank.confirmRemove.title')}
+        confirmLabel={t('admin.gatewaySetup.bank.confirmRemove.confirm')}
+        danger
+        busy={busy}
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          const form = pendingForm.current;
+          setRemoving(null);
+          pendingForm.current = null;
+          if (form) void save(form);
+        }}
+      >
+        <p>{removing ? removalText(removing) : null}</p>
+        <p>{t('admin.gatewaySetup.bank.confirmRemove.next')}</p>
+      </ConfirmDialog>
       <BankDetailsView
         method={method}
         problem={problem}
