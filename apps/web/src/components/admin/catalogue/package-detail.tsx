@@ -122,9 +122,9 @@ export function PackageDetail({ id }: { id: string }) {
   return (
     <div className="stack">
       <p>
-        <Link href={`/admin/packages/${id}/preview`}>{t('admin.catalogue.packages.previewLink')}</Link>
+        <Link className="link-block" href={`/admin/packages/${id}/preview`}>{t('admin.catalogue.packages.previewLink')}</Link>
         {' | '}
-        <Link href={`/admin/packages/${id}/prices`}>{t('admin.catalogue.packages.pricesLink')}</Link>
+        <Link className="link-block" href={`/admin/packages/${id}/prices`}>{t('admin.catalogue.packages.pricesLink')}</Link>
       </p>
       <h2>{enAU(pkg.name) || pkg.slug}</h2>
       <PricesNotCopiedFromUrl />

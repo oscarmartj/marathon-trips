@@ -29,11 +29,11 @@ export async function AdminPage({ current, title, intro, crumbs, status, action,
   const groups = visibleGroups(session ? { isOwner: session.isOwner, permissions: session.permissions, enabledModules: session.enabledModules ?? [] } : null);
   return (
     <div className="admin">
-      <div className="admin__bar on-night">
+      <header className="admin__bar on-night">
         <Logo />
         <GlobalSearch />
         <SignOutButton />
-      </div>
+      </header>
       <div className="admin__body">
         <main id="main" className="admin__main">
           <div className="admin__head">

@@ -127,8 +127,8 @@ test('tasks_table_uses_every_shared_capability', async ({ page }) => {
   await page.getByLabel('Show', { exact: true }).selectOption({ label: 'Active records' });
   await expect(page.getByRole('status').filter({ hasText: 'of 4' })).toBeVisible();
 
-  // Global search in the sidebar reaches the same record.
+  // Global search in the top bar reaches the same record.
   await page.getByLabel('Search all records').fill(`${run} impo`);
-  await page.getByRole('complementary').getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByRole('link', { name: `${run} imported` })).toBeVisible();
 });

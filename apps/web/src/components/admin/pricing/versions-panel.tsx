@@ -44,7 +44,7 @@ export function VersionsPanel({ packageId }: { packageId: string }) {
   return (
     <div className="stack">
       <p>
-        <Link href={`/admin/pricing?packageId=${packageId}`}>{t('admin.pricing.versions.rulesLink')}</Link>
+        <Link className="link-block" href={`/admin/pricing?packageId=${packageId}`}>{t('admin.pricing.versions.rulesLink')}</Link>
       </p>
       <h2>{enAU(pkg.name) || pkg.slug}</h2>
       {runner.prompt}
