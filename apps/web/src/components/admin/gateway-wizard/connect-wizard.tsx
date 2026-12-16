@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, type ApiResult } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { credentialsFrom, statusText, testResultText } from '@/lib/gateways-panel';
@@ -13,6 +13,7 @@ import type { AccountSetupView, CredentialProblem, SetupGuideItem } from '@/lib/
 import { formatInstant } from '@/lib/panel-time';
 import { Field, Status } from '../../auth/field';
 import { errorMessage, useStepUp } from '../step-up';
+import { BankDetails } from './bank-details';
 import { HumanOnly, LiveBlockers, MethodsTable, ProviderSteps, SecretForm, SetupStepper, SignedEvents, WebhookEvents } from './wizard-parts';
 
 type Problems = { create: CredentialProblem | null; credentials: CredentialProblem | null; webhookSecret: CredentialProblem | null };
@@ -42,6 +43,8 @@ export interface WizardState {
   /** The webhook address, only right after it was made, for the account it was made for. Never stored. */
   url: { account: string; accountId: string; value: string } | null;
   problems: Problems;
+  /** Task 19.4: the bank details form, shown only on the manual (bank transfer) gateway's page, before the account. */
+  bankDetails?: ReactNode;
 }
 
 const when = (iso: string): string => formatInstant(iso);
@@ -95,6 +98,8 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
           <SetupStepper steps={stepperView(setup.steps)} />
         </>
       ) : null}
+
+      {item.adapterKey === 'manual' ? state.bankDetails ?? null : null}
 
       <section className="stack" aria-labelledby="account-title">
         <h2 id="account-title">{t('admin.gatewaySetup.account.title')}</h2>
@@ -333,6 +338,14 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
     } else announce({ error: actionProblemText(r) });
   }
 
+  /** Task 19.4: after the bank details are saved, the chosen account's connection test runs again; the answer says how it went. */
+  async function afterBankSave(): Promise<string> {
+    if (!setup) return t('admin.gatewaySetup.bank.savedNoAccount');
+    const r = await run(() => api(`/admin/payments/provider-accounts/${setup.accountId}/connection-test`, { method: 'POST' }));
+    await load(setup.accountId);
+    return r.status === 200 ? t('admin.gatewaySetup.account.tested', { result: testResultText(String(r.body.result)) }) : actionProblemText(r);
+  }
+
   async function activate() {
     if (!setup) return;
     // The only status change this page offers. Activation is within test mode; nothing here can change `mode`.
@@ -373,7 +386,7 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
       </div>
       {prompt}
       <WizardView
-        state={{ guide: item, adapter, accounts, setup, url, problems, setupFailed }}
+        state={{ guide: item, adapter, accounts, setup, url, problems, setupFailed, bankDetails: adapterKey === 'manual' ? <BankDetails onSaved={afterBankSave} /> : undefined }}
         actions={{
           onCreate: (e) => void create(e),
           onChoose: choose,

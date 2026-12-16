@@ -7,7 +7,7 @@ import type { AuditActor } from '../../../platform/audit/audit.service';
 import { PrismaService } from '../../../platform/database/prisma.service';
 import { runTransaction } from '../../../platform/database/transaction';
 import { conflict, notFound, unprocessable } from '../../../platform/http/api-error';
-import { bsbDigits, configProblems, payeeProblems } from '../adapters/manual/instructions';
+import { bsbDigits, configProblems, maskPayee, payeeProblems } from '../adapters/manual/instructions';
 import type { PayeeDetails } from '../adapters/manual/instructions';
 
 type Db = Prisma.TransactionClient | PrismaService;
@@ -69,10 +69,11 @@ export class ManualMethodsService {
     if (!isManualMethod(method)) throw notFound('payment_method_not_found', 'No such manual payment method');
     const problems = configProblems({ enabled: input.enabled, countries: input.countries, payeeName: input.payeeName, payId: input.payId, bank: input.bank });
     // Saved details may be incomplete while the method is off; a method that is on needs valid ones.
-    if (input.enabled && problems.length > 0) throw unprocessable('payee_details_invalid', `The payment details are not valid: ${problems.join(', ')}`);
+    // Task 19.4 (plan A3): `problems` holds the same fixed codes as the message, so the panel can mark each field.
+    if (input.enabled && problems.length > 0) throw unprocessable('payee_details_invalid', `The payment details are not valid: ${problems.join(', ')}`, { problems });
     if (!input.enabled && (input.payId || input.bank)) {
       const p = payeeProblems({ payeeName: input.payeeName ?? 'x', payId: input.payId, bank: input.bank }).filter((c) => c !== 'payee_name_missing');
-      if (p.length > 0) throw unprocessable('payee_details_invalid', `The payment details are not valid: ${p.join(', ')}`);
+      if (p.length > 0) throw unprocessable('payee_details_invalid', `The payment details are not valid: ${p.join(', ')}`, { problems: p });
     }
     if (input.instructions && !input.instructions['en-AU']) throw unprocessable('instructions_need_en_au', 'The instructions need an en-AU text');
     const data = methodData(input);
@@ -149,11 +150,12 @@ const methodData = (input: ManualMethodConfigInput) => ({
   bsb: input.bank ? bsbDigits(input.bank.bsb) : null, accountNumber: input.bank?.accountNumber ?? null,
 });
 
+/** The panel's view of a method. The payee details are masked (task 19.4, plan A1); `problems` is worked out on the real ones. */
 function view(method: ManualPaymentMethod, r: ConfigRow | undefined) {
   const base = r ? payeeOf(r) : { payeeName: null, payId: null, bank: null };
   return {
     method, version: r?.version ?? 0, enabled: r?.enabled ?? false, countries: r?.countries ?? [], displayOrder: r?.displayOrder ?? 0,
-    instructions: (r?.instructions as Record<string, string> | null) ?? null, ...base,
+    instructions: (r?.instructions as Record<string, string> | null) ?? null, ...maskPayee(base),
     problems: configProblems({ enabled: true, countries: r?.countries ?? [], ...base }),
   };
 }

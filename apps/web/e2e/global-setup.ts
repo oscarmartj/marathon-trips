@@ -110,4 +110,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_1913 = create();
   process.env.E2E_STAFF_1914 = create();
   process.env.E2E_STAFF_1915 = create();
+  // Bank details in the bank transfer setup and a transfer recorded from the booking (bank-transfer-setup.spec.ts, task 19.4): an owner.
+  process.env.E2E_STAFF_194 = create();
 }

@@ -686,11 +686,11 @@ model PaymentMethodConfig {
   payeeName     String?
   /// @nopii
   payIdType     PayIdType?
-  /// @nopii the business's PayID
+  /// @secret the business's PayID; never in the audit trail, masked in the panel (task 19.4)
   payId         String?
-  /// @nopii six digits
+  /// @secret six digits; never in the audit trail, masked in the panel (task 19.4)
   bsb           String?       @db.Char(6)
-  /// @nopii the business's account number
+  /// @secret the business's account number; never in the audit trail, masked in the panel (task 19.4)
   accountNumber String?
   /// @nopii optimistic lock for the admin panel
   version       Int           @default(0)
