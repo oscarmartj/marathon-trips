@@ -118,7 +118,11 @@ function useAllRaces(enabled: boolean): { data: ListResponse | null; error: stri
   useEffect(() => {
     if (!enabled) return;
     let current = true;
-    void loadAllPages<Row>(racePagePath, (path) => api<ListResponse>(path) as never).then((r) => {
+    async function fetchPage(path: string): Promise<{ status: number; body: ListResponse }> {
+      const r = await api<ListResponse>(path);
+      return { status: r.status, body: r.body as unknown as ListResponse };
+    }
+    void loadAllPages<Row>(racePagePath, fetchPage).then((r) => {
       if (current) setState('items' in r ? { data: { items: r.items }, error: null } : { data: null, error: t('admin.catalogue.errors.validation_failed') });
     });
     return () => {
