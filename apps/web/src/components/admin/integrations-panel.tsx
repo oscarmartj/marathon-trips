@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import { ConfirmButton } from './kit';
 import { api, type ApiResult } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { Field, Status } from '../auth/field';
@@ -162,9 +163,7 @@ export function IntegrationsPanel() {
                 <td>{t(`admin.integrations.status.${k.status}`)}</td>
                 <td>
                   {k.status === 'active' ? (
-                    <button className="btn" type="button" onClick={() => revoke(k)}>
-                      {t('admin.integrations.revoke')}
-                    </button>
+                    <ConfirmButton text={t('admin.integrations.revoke')} body={t('admin.integrations.revokeConfirm')} onConfirm={() => revoke(k)} />
                   ) : null}
                 </td>
               </tr>
@@ -229,9 +228,7 @@ export function IntegrationsPanel() {
                   <button className="btn" type="button" onClick={() => hookAction(w, 'rotate')}>
                     {t('admin.integrations.rotate')}
                   </button>
-                  <button className="btn" type="button" onClick={() => hookAction(w, 'delete')}>
-                    {t('admin.integrations.delete')}
-                  </button>
+                  <ConfirmButton text={t('admin.integrations.delete')} body={t('admin.integrations.deleteConfirm')} onConfirm={() => hookAction(w, 'delete')} />
                 </td>
               </tr>
             ))}

@@ -54,9 +54,18 @@
       "tripResults": "Trip results",
       "account": "Your sessions",
       "languages": "Languages",
-      "apiDocs": "API documentation"
+      "apiDocs": "API documentation",
+      "menu": "Menu",
+      "groups": {
+        "today": "Today",
+        "trips": "Trips",
+        "bookings": "Bookings & customers",
+        "money": "Money",
+        "website": "Website",
+        "settings": "Settings",
+        "advanced": "Advanced"
+      }
     },
-    "placeholder": "This admin page is a placeholder. Its content arrives in a later task.",
     "dashboard": {
       "title": "Dashboard",
       "intro": "What needs attention today. Each section shows only what your role can see.",
@@ -141,11 +150,18 @@
     },
     "settings": {
       "title": "Settings",
-      "intro": "Brand, payment methods and site settings.",
+      "intro": "Your team, payments, languages and account.",
       "customFieldsLink": "Custom fields",
       "customFieldsHelp": "Add your own fields to races, packages and suppliers.",
       "languagesLink": "Languages",
-      "languagesHelp": "Switch Spanish (Spain) on or off for the public website."
+      "languagesHelp": "Switch Spanish (Spain) on or off for the public website.",
+      "teamLink": "Team",
+      "teamHelp": "Staff accounts, sign-in set-up links and the roles that decide what each person can do.",
+      "accountLink": "My account",
+      "accountHelp": "Where you are signed in, and signing out your other sessions.",
+      "gatewaysLink": "Payment gateways",
+      "gatewaysHelp": "Connect the services that take card payments, and choose which one is used.",
+      "crumb": "Settings"
     },
     "flags": {
       "title": "Feature flags",
@@ -316,7 +332,8 @@
         "deleted": "View deleted.",
         "applied": "View applied: {name}",
         "shared": "{name} (shared)",
-        "stale": "This view uses fields that no longer exist."
+        "stale": "This view uses fields that no longer exist.",
+        "deleteConfirm": "Delete this saved view? This cannot be undone."
       },
       "bulk": {
         "heading": "Selected records",
@@ -375,7 +392,8 @@
         "deleted": "This record is deleted. Restore it to change it.",
         "actorStaff": "Staff",
         "actorSystem": "System",
-        "actorOther": "Other"
+        "actorOther": "Other",
+        "deleteNoteConfirm": "Delete this note? This cannot be undone."
       },
       "errors": {
         "forbidden": "You do not have permission to do this.",
@@ -1338,7 +1356,8 @@
           "removeLabel": "Remove {name} from the gallery",
           "remove": "Remove",
           "moved": "{name} is now number {position} of {count}.",
-          "removed": "{name} was removed from the gallery."
+          "removed": "{name} was removed from the gallery.",
+          "removeConfirm": "Remove this item from the gallery? The image stays in the library."
         },
         "providers": {
           "youtube": "YouTube",
@@ -1972,7 +1991,9 @@
       "delete": "Delete",
       "newHook": "New webhook",
       "createHook": "Create webhook",
-      "invalid": "Check the details: the address must be public and use https, and you can only choose permissions and events you have."
+      "invalid": "Check the details: the address must be public and use https, and you can only choose permissions and events you have.",
+      "revokeConfirm": "Revoke this API key? Anything using it stops working straight away. This cannot be undone.",
+      "deleteConfirm": "Delete this webhook? Events stop being sent to it. This cannot be undone."
     },
     "gateways": {
       "title": "Payment gateways",
@@ -2678,7 +2699,8 @@
         "withdrawButton": "Withdraw this version",
         "discardTitle": "Discard this draft",
         "discardHelp": "Discarding removes the draft from the list. Its prices stay in the audit log. This cannot be undone.",
-        "discardButton": "Discard this draft"
+        "discardButton": "Discard this draft",
+        "discardConfirm": "Discard this draft? Its prices are lost. Prices already published are not affected."
       },
       "editor": {
         "formLabel": "Prices of this version",
@@ -3347,7 +3369,8 @@
         "sent": "Payment link queued for the customer's email.",
         "revoke": "Revoke",
         "revoked": "Payment link revoked.",
-        "forbidden": "You do not have permission to send or revoke payment links."
+        "forbidden": "You do not have permission to send or revoke payment links.",
+        "revokeConfirm": "Revoke this payment link? The customer will no longer be able to pay with it."
       },
       "transfers": {
         "title": "Bank transfers",
@@ -3566,7 +3589,8 @@
           "cancellation_refund_cap_reached": "Everything this cancellation left refundable has been refunded or is on its way."
         },
         "latePending": "This is our refund: it was marked as not made, but the payment gateway is still processing it. No other refund can be made on this booking until it settles. Check with the gateway to settle it.",
-        "forCancellation": "(cancellation refund)"
+        "forCancellation": "(cancellation refund)",
+        "withdrawConfirm": "Withdraw this refund? It will no longer be waiting to be sent."
       },
       "cancellation": {
         "title": "Cancel",
@@ -4614,6 +4638,82 @@
         "forbidden": "You need the permission to see the system monitor to read the full API documentation.",
         "unavailable": "The API description could not be loaded. Try again soon."
       }
+    },
+    "kit": {
+      "breadcrumb": "Breadcrumb",
+      "optional": "(optional)",
+      "cancel": "Cancel",
+      "confirm": "Confirm",
+      "confirmBody": "This changes live data. Are you sure?",
+      "confirmTitle": "{name}?",
+      "status": {
+        "race": {
+          "draft": "Draft",
+          "published": "Published",
+          "archived": "Archived"
+        },
+        "edition": {
+          "draft": "Draft",
+          "announced": "Announced",
+          "active": "Active",
+          "completed": "Completed",
+          "cancelled": "Cancelled"
+        },
+        "sale": {
+          "draft": "Draft",
+          "coming_soon": "Coming soon",
+          "open": "Open for booking",
+          "waitlist": "Waiting list",
+          "sold_out": "Sold out",
+          "closed": "Closed"
+        },
+        "booking": {
+          "requested": "Waiting for approval",
+          "approved": "Approved",
+          "deposit_paid": "Deposit paid",
+          "confirmed": "Confirmed",
+          "balance_paid": "Fully paid",
+          "completed": "Completed",
+          "declined": "Declined",
+          "expired": "Expired",
+          "cancelled": "Cancelled",
+          "refunded": "Refunded"
+        },
+        "quote": {
+          "draft": "Draft",
+          "sent": "Sent",
+          "accepted": "Accepted",
+          "expired": "Expired",
+          "withdrawn": "Withdrawn"
+        },
+        "complaint": {
+          "received": "Received",
+          "acknowledged": "Acknowledged",
+          "investigating": "Investigating",
+          "resolved": "Resolved",
+          "closed": "Closed",
+          "withdrawn": "Withdrawn"
+        }
+      }
+    },
+    "crumbs": {
+      "races": "Races",
+      "race": "Race",
+      "packages": "Packages",
+      "prices": "Prices",
+      "preview": "Preview",
+      "bookings": "Bookings",
+      "quotes": "Quotes",
+      "customers": "Customers",
+      "complaints": "Complaints",
+      "suppliers": "Suppliers",
+      "automations": "Automations",
+      "cancellationPolicies": "Cancellation policies",
+      "content": "Content",
+      "settings": "Settings",
+      "gateways": "Payment gateways",
+      "setup": "Set up",
+      "priceVersion": "Price version"
     }
   }
 }

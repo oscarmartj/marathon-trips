@@ -76,9 +76,6 @@ export function RaceDetail({ id }: { id: string }) {
 
   return (
     <div className="stack">
-      <p>
-        <Link href="/admin/races">{t('admin.catalogue.races.backToList')}</Link>
-      </p>
       <h2>{enAU(race.name) || race.slug}</h2>
       {race.isDemo ? <p className="notice" role="note">{t('admin.catalogue.races.demoNotice')}</p> : null}
 

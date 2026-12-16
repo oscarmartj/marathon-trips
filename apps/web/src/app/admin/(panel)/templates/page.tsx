@@ -4,7 +4,7 @@ import { t } from '@/lib/i18n-admin';
 
 export default function Page() {
   return (
-    <AdminPage current="/admin/templates" title={t('admin.templates.title')} intro={t('admin.templates.intro')} placeholder={false}>
+    <AdminPage current="/admin/templates" title={t('admin.templates.title')} intro={t('admin.templates.intro')}>
       <TemplatesPanel />
     </AdminPage>
   );

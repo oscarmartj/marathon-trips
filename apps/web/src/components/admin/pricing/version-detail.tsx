@@ -1,14 +1,13 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useState } from 'react';
 import { api } from '@/lib/api-client';
-import { enAU } from '@/lib/catalogue-panel';
 import { formatInstant } from '@/lib/panel-time';
 import { versionPhase, type VersionDetail, type VersionList } from '@/lib/pricing-panel';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
 import { Section, useLoad } from '../catalogue/kit';
+import { ConfirmButton } from '../kit';
 import { useRunner } from './pricing-kit';
 import { PreviewPanel } from './preview-panel';
 import { PublishPanel } from './publish-panel';
@@ -45,9 +44,6 @@ export function VersionDetailView({ packageId, versionId }: { packageId: string;
 
   return (
     <div className="stack">
-      <p>
-        <Link href={base}>{t('admin.pricing.detail.back', { name: enAU(pkg.name) || pkg.slug })}</Link>
-      </p>
       {notice ? <p role="status" className="notice">{notice}</p> : null}
       <h2>{version.label}</h2>
       <p>
@@ -93,15 +89,14 @@ export function VersionDetailView({ packageId, versionId }: { packageId: string;
           <p>{t('admin.pricing.detail.discardHelp')}</p>
           {runner.prompt}
           <div className="actions">
-            <button
-              type="button" className="link-button" disabled={runner.busy}
-              onClick={async () => {
+            <ConfirmButton
+              text={t('admin.pricing.detail.discardButton')}
+              body={t('admin.pricing.detail.discardConfirm')}
+              onConfirm={async () => {
                 const r = await runner.run(() => api(`/admin/pricing/price-versions/${version.id}`, { method: 'DELETE' }));
                 if (r) window.location.assign(base);
               }}
-            >
-              {t('admin.pricing.detail.discardButton')}
-            </button>
+            />
           </div>
           {runner.status}
         </Section>

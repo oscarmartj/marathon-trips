@@ -44,8 +44,6 @@ export function VersionsPanel({ packageId }: { packageId: string }) {
   return (
     <div className="stack">
       <p>
-        <Link href={`/admin/packages/${packageId}`}>{t('admin.pricing.versions.backToPackage', { name: enAU(pkg.name) || pkg.slug })}</Link>
-        {' | '}
         <Link href={`/admin/pricing?packageId=${packageId}`}>{t('admin.pricing.versions.rulesLink')}</Link>
       </p>
       <h2>{enAU(pkg.name) || pkg.slug}</h2>

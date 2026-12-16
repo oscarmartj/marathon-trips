@@ -11,7 +11,7 @@ const one = (v: string | string[] | undefined): string | undefined => {
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
   return (
-    <AdminPage current="/admin/pricing" title={t('admin.pricing.title')} intro={t('admin.pricing.intro')} placeholder={false}>
+    <AdminPage current="/admin/pricing" title={t('admin.pricing.title')} intro={t('admin.pricing.intro')}>
       <AdjustmentsPanel packageId={one(params.packageId)} editionId={one(params.editionId)} />
     </AdminPage>
   );

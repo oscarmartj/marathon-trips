@@ -5,6 +5,7 @@ import { api, type ApiResult } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
 import { errorMessage } from '../step-up';
+import { ConfirmButton, SectionCard } from '../kit';
 
 /** A message for an API error: the catalogue's own wording for the code when there is one, else the general one. */
 export function catalogueError(r: { status: number; body: { code?: string } }): string {
@@ -202,12 +203,7 @@ export function EntityForm({
 
 /** A section of a panel page with its own heading (h2), so screen reader users can jump between sections. */
 export function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return (
-    <section aria-labelledby={`${id}-title`} className="card stack">
-      <h2 id={`${id}-title`}>{title}</h2>
-      {children}
-    </section>
-  );
+  return <SectionCard id={id} title={title}>{children}</SectionCard>;
 }
 
 /** Runs an API call and turns the result into an Outcome for a form. */
@@ -216,24 +212,32 @@ export async function outcome(call: ApiCall, okMessage?: string): Promise<Outcom
   return r.status >= 200 && r.status < 300 ? { ok: true, message: okMessage } : { ok: false, message: catalogueError(r) };
 }
 
-/** A button that asks nothing and runs one API call; the message appears beside it. */
-export function ActionButton({ text, run, onDone, danger = false }: { text: string; run: ApiCall; onDone: () => void; danger?: boolean }) {
+/**
+ * A button that runs one API call; the message appears beside it. A `danger` button looks like one and asks first: the call
+ * runs only after "Confirm" in the dialog (task 19.1), and an authenticator prompt, where the call asks for one, still comes after.
+ */
+export function ActionButton({ text, run, onDone, danger = false, confirmBody }: { text: string; run: ApiCall; onDone: () => void; danger?: boolean; confirmBody?: string }) {
   const [message, setMessage] = useState<string | null>(null);
+  const go = async (): Promise<string | undefined> => {
+    const r = await run();
+    if (r.status >= 200 && r.status < 300) {
+      setMessage(null);
+      onDone();
+      return undefined;
+    }
+    const failed = catalogueError(r);
+    setMessage(failed);
+    return failed;
+  };
   return (
     <span className="action">
-      <button
-        type="button"
-        className={danger ? 'link-button' : 'btn'}
-        onClick={async () => {
-          const r = await run();
-          if (r.status >= 200 && r.status < 300) {
-            setMessage(null);
-            onDone();
-          } else setMessage(catalogueError(r));
-        }}
-      >
-        {text}
-      </button>
+      {danger ? (
+        <ConfirmButton text={text} title={t('admin.kit.confirmTitle', { name: text })} body={confirmBody} onConfirm={async () => { await go(); }} />
+      ) : (
+        <button type="button" className="btn" onClick={() => void go()}>
+          {text}
+        </button>
+      )}
       <Status message={message} />
     </span>
   );

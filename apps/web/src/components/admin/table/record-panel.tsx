@@ -1,6 +1,7 @@
 'use client';
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { ConfirmButton } from '../kit';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
@@ -82,9 +83,7 @@ function Notes({ meta, id, canAnnotate }: { meta: Meta; id: string; canAnnotate:
               <time dateTime={n.createdAt}>{formatDate(n.createdAt)}</time>
             </p>
             {n.author.you ? (
-              <button className="link-button" type="button" onClick={() => remove(n)}>
-                {t('admin.table.record.deleteNote')}
-              </button>
+              <ConfirmButton text={t('admin.table.record.deleteNote')} body={t('admin.table.record.deleteNoteConfirm')} onConfirm={() => remove(n)} />
             ) : null}
           </li>
         ))}

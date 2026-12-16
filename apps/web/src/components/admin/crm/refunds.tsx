@@ -8,6 +8,7 @@ import { t } from '@/lib/i18n-admin';
 import { canMarkEvidence, canRequest, canResolve, destinationBody, isLatePending, manualStep, newIdempotencyKey, refundAmount, refundBody, refundPurpose } from '@/lib/refunds-panel';
 import type { DisputeRow, RefundRow, RefundableRow } from '@/lib/refunds-panel';
 import { Section, useLoad } from '../catalogue/kit';
+import { ConfirmButton } from '../kit';
 import { useStepUp } from '../step-up';
 import { crmError, formatMoment } from './crm-kit';
 
@@ -196,13 +197,13 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
                       <Field label={t('admin.crm.refunds.bankReference')} id={`bank-ref-${r.id}`} {...{ name: 'bankReference' }} autoComplete="off" maxLength={100} required />
                       <div className="actions">
                         <button className="btn" type="submit" disabled={busy}>{t('admin.crm.refunds.confirmSent')}</button>
-                        <button className="link-button" type="button" disabled={busy} onClick={() => void run(() => api(`/admin/payments/refunds/${r.id}/cancel-manual`, { method: 'POST', body: { version: r.version } }), 'admin.crm.refunds.withdrawn')}>{t('admin.crm.refunds.withdraw')}</button>
+                        <ConfirmButton text={t('admin.crm.refunds.withdraw')} body={t('admin.crm.refunds.withdrawConfirm')} onConfirm={async () => { await run(() => api(`/admin/payments/refunds/${r.id}/cancel-manual`, { method: 'POST', body: { version: r.version } }), 'admin.crm.refunds.withdrawn'); }} />
                       </div>
                     </form>
                   </div>
                 ) : null}
                 {step === 'destination' ? (
-                  <p><button className="link-button" type="button" disabled={busy} onClick={() => void run(() => api(`/admin/payments/refunds/${r.id}/cancel-manual`, { method: 'POST', body: { version: r.version } }), 'admin.crm.refunds.withdrawn')}>{t('admin.crm.refunds.withdraw')}</button></p>
+                  <p><ConfirmButton text={t('admin.crm.refunds.withdraw')} body={t('admin.crm.refunds.withdrawConfirm')} onConfirm={async () => { await run(() => api(`/admin/payments/refunds/${r.id}/cancel-manual`, { method: 'POST', body: { version: r.version } }), 'admin.crm.refunds.withdrawn'); }} /></p>
                 ) : null}
               </li>
             );

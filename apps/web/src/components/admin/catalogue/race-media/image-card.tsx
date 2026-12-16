@@ -6,7 +6,7 @@ import {
   type DetailsDraft, type ImageView, type UseBlocker, detailsProblems, draftOf, sameDraft, useBlockers, usesKeys,
 } from '@/lib/race-media-panel';
 import { t } from '@/lib/i18n-admin';
-import { ConfirmDialog } from './confirm-dialog';
+import { ConfirmDialog } from '../../kit';
 import { FocusPicker, type Focus } from './focus-picker';
 
 export interface CardContext {

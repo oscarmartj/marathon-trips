@@ -5,6 +5,7 @@ import { Status } from '../../auth/field';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { Section, useLoad } from '../catalogue/kit';
+import { ConfirmButton } from '../kit';
 import { crmError, formatMoment } from './crm-kit';
 
 interface LinkRow {
@@ -57,7 +58,7 @@ export function PaymentLinksPanel({ bookingId, status }: { bookingId: string; st
               {l.status === 'active' && !l.expired ? (
                 <>
                   {' '}
-                  <button className="link-button" type="button" disabled={busy} onClick={() => void run(`/admin/payments/payment-links/${l.id}/revoke`, 'admin.crm.paymentLinks.revoked')}>{t('admin.crm.paymentLinks.revoke')}</button>
+                  <ConfirmButton text={t('admin.crm.paymentLinks.revoke')} body={t('admin.crm.paymentLinks.revokeConfirm')} onConfirm={() => run(`/admin/payments/payment-links/${l.id}/revoke`, 'admin.crm.paymentLinks.revoked')} />
                 </>
               ) : null}
             </li>

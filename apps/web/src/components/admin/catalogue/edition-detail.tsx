@@ -53,9 +53,6 @@ export function EditionDetail({ id }: { id: string }) {
 
   return (
     <div className="stack">
-      <p>
-        <Link href={`/admin/races/${edition.raceId}`}>{t('admin.catalogue.editions.backToRace', { race: race ? enAU(race.name) || race.slug : '' })}</Link>
-      </p>
       <h2>{t('admin.catalogue.editions.heading', { race: race ? enAU(race.name) || race.slug : '', year: edition.year })}</h2>
       {edition.dateStatus === 'provisional' ? <p className="notice" role="note">{t('admin.catalogue.editions.provisionalNotice')}</p> : null}
       <LowStockNotice editionId={id} />

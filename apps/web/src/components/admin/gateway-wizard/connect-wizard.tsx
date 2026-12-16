@@ -66,7 +66,6 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
   const webhook = webhookView(guide);
   return (
     <div className="stack">
-      <p><a className="link-block" href="/admin/gateways/connect">{t('admin.gatewaySetup.backToIndex')}</a></p>
       <p><strong>{t('admin.gatewaySetup.gatewayLine', { gateway: item.displayName, status: t(`admin.gateways.adapterStatus.${['verified', 'experimental', 'planned'].includes(item.status) ? item.status : 'unknown'}`) })}</strong></p>
       {!guide ? <p className="notice" role="note">{t('admin.gatewaySetup.noGuide')}</p> : null}
       <HumanOnly items={humanOnlyList(guide)} />

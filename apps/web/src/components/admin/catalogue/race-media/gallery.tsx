@@ -4,6 +4,7 @@ import { type FormEvent, useState } from 'react';
 import { type GalleryItemView, type ImageView, textOf } from '@/lib/race-media-panel';
 import { t } from '@/lib/i18n-admin';
 import { previewUrl } from './image-card';
+import { ConfirmButton } from '../../kit';
 
 /** What a gallery entry is called in buttons and announcements. */
 export function itemName(item: GalleryItemView, images: readonly ImageView[]): string {
@@ -47,7 +48,7 @@ export function GalleryList({
                   <span className="actions">
                     <button type="button" className="btn" data-move={`${item.id}:up`} disabled={busy || i === 0} aria-label={t('admin.catalogue.media.gallery.moveUpLabel', { name })} onClick={() => onMove(item.id, -1)}>{t('admin.catalogue.media.gallery.moveUp')}</button>
                     <button type="button" className="btn" data-move={`${item.id}:down`} disabled={busy || i === items.length - 1} aria-label={t('admin.catalogue.media.gallery.moveDownLabel', { name })} onClick={() => onMove(item.id, 1)}>{t('admin.catalogue.media.gallery.moveDown')}</button>
-                    <button type="button" className="btn btn--plain" disabled={busy} aria-label={t('admin.catalogue.media.gallery.removeLabel', { name })} onClick={() => onRemove(item)}>{t('admin.catalogue.media.gallery.remove')}</button>
+                    <ConfirmButton disabled={busy} text={t('admin.catalogue.media.gallery.remove')} ariaLabel={t('admin.catalogue.media.gallery.removeLabel', { name })} title={t('admin.catalogue.media.gallery.removeLabel', { name })} body={t('admin.catalogue.media.gallery.removeConfirm')} onConfirm={() => onRemove(item)} />
                   </span>
                 ) : null}
               </div>

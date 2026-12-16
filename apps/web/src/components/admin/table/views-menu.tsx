@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { ConfirmButton } from '../kit';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
@@ -78,9 +79,9 @@ export function ViewsMenu({ entityType, query, onApply }: { entityType: string; 
         <button className="btn" type="button" onClick={apply} disabled={!current}>
           {t('admin.table.views.apply')}
         </button>
-        <button className="btn" type="button" onClick={remove} disabled={!current}>
-          {t('admin.table.views.delete')}
-        </button>
+        {current ? <ConfirmButton text={t('admin.table.views.delete')} body={t('admin.table.views.deleteConfirm')} onConfirm={() => remove()} /> : (
+          <button className="btn" type="button" disabled>{t('admin.table.views.delete')}</button>
+        )}
       </div>
       <div className="inline-form">
         <div className="field">

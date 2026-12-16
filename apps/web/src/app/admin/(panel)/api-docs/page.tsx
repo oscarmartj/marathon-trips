@@ -7,7 +7,7 @@ import { t } from '@/lib/i18n-admin';
 // permission); this page only shows what the API answers.
 export default function Page() {
   return (
-    <AdminPage current="/admin/api-docs" title={t('admin.apiDocs.title')} intro={t('admin.apiDocs.intro')} placeholder={false}>
+    <AdminPage current="/admin/api-docs" title={t('admin.apiDocs.title')} intro={t('admin.apiDocs.intro')}>
       <p>{t('admin.apiDocs.publicNote')}</p>
       <p>
         <a href={FULL_DOC_URL}>{t('admin.apiDocs.jsonLink')}</a>

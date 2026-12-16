@@ -5,7 +5,7 @@ import { t } from '@/lib/i18n-admin';
 
 export default function Page() {
   return (
-    <AdminPage current="/admin/content" title={t('admin.content.title')} intro={t('admin.content.intro')} placeholder={false}>
+    <AdminPage current="/admin/content" title={t('admin.content.title')} intro={t('admin.content.intro')}>
       <ContentOverview kinds={ADMIN_KINDS} />
     </AdminPage>
   );

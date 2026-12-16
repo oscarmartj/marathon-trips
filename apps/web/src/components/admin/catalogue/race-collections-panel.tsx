@@ -8,6 +8,7 @@ import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
 import { purgeHome } from './featured-races-panel';
 import { EntityForm, type FieldDef, Section, catalogueError, outcome, useLoad } from './kit';
+import { ConfirmButton } from '../kit';
 
 const fields = (): FieldDef[] => [
   { key: 'name', label: t('admin.catalogue.collections.name'), type: 'text', required: true, maxLength: COLLECTION_LIMITS.name },
@@ -124,8 +125,6 @@ function CollectionRaces({ collection, onChanged }: { collection: CollectionDeta
 /** The editor of one collection: its fields, its races and a two-step delete. */
 function CollectionEditor({ id, onChanged, onClose }: { id: string; onChanged: () => void; onClose: () => void }) {
   const { data, error, reload } = useLoad<CollectionDetail>(`/admin/catalogue/collections/${id}`);
-  const [confirming, setConfirming] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
   const refresh = async () => {
     await reload();
     onChanged();
@@ -153,25 +152,23 @@ function CollectionEditor({ id, onChanged, onClose }: { id: string; onChanged: (
       />
       <CollectionRaces collection={data} onChanged={refresh} />
       <div className="actions">
-        {confirming ? (
-          <>
-            <p>{t('admin.catalogue.collections.deleteConfirm')}</p>
-            <button type="button" className="btn" onClick={async () => {
-              const r = await api(`/admin/catalogue/collections/${data.id}`, { method: 'DELETE' });
-              if (ok(r)) {
-                await purgeHome();
-                onChanged();
-                onClose();
-              } else setProblem(catalogueError(r));
-            }}>{t('admin.catalogue.collections.deleteYes')}</button>
-            <button type="button" className="link-button" onClick={() => setConfirming(false)}>{t('admin.catalogue.collections.deleteNo')}</button>
-          </>
-        ) : (
-          <button type="button" className="link-button" onClick={() => setConfirming(true)}>{t('admin.catalogue.collections.delete')}</button>
-        )}
+        <ConfirmButton
+          text={t('admin.catalogue.collections.delete')}
+          body={t('admin.catalogue.collections.deleteConfirm')}
+          confirmLabel={t('admin.catalogue.collections.deleteYes')}
+          onConfirm={async () => {
+            const r = await api(`/admin/catalogue/collections/${data.id}`, { method: 'DELETE' });
+            if (ok(r)) {
+              await purgeHome();
+              onChanged();
+              onClose();
+              return undefined;
+            }
+            return catalogueError(r);
+          }}
+        />
         <button type="button" className="link-button" onClick={onClose}>{t('admin.catalogue.collections.close')}</button>
       </div>
-      <Status message={problem} />
     </div>
   );
 }
