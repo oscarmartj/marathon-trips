@@ -6,6 +6,7 @@ import { api } from '@/lib/api-client';
 import { enAU, nightsBetween, slugify, wholeNumber, withEnAU } from '@/lib/catalogue-panel';
 import { lockReason, referenceCount, type PoolUsageView } from './stock-pools';
 import { t } from '@/lib/i18n-admin';
+import { requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
 import { PackageCsv } from './catalogue-csv';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
@@ -62,10 +63,10 @@ export function EditionDetail({ id }: { id: string }) {
 
       <Section id="edition-status" title={t('admin.catalogue.editions.statusTitle')}>
         <p>{t('admin.catalogue.editions.statusNow', { status: t(`admin.catalogue.editionStatuses.${edition.status}`) })}</p>
-        <p>{t('admin.catalogue.editions.statusHelp')}</p>
+        <p>{t(`admin.catalogue.editions.statusHelp.${edition.status}`)}</p>
         <div className="actions">
           {EDITION_STATUSES.filter((s) => s !== edition.status).map((s) => (
-            <ActionButton key={s} text={t(`admin.catalogue.editionStatusActions.${s}`)} run={() => api(`/admin/catalogue/editions/${id}/status`, { method: 'POST', body: { status: s, version: edition.version } })} onDone={() => void reload()} />
+            <ActionButton key={s} text={t(`admin.catalogue.editionStatusActions.${s}`)} run={() => api(`/admin/catalogue/editions/${id}/status`, { method: 'POST', body: { status: s, version: edition.version } })} onDone={() => { void requestPricesRefresh(); void reload(); }} />
           ))}
         </div>
       </Section>

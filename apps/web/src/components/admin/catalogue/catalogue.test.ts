@@ -54,3 +54,16 @@ describe('catalogue panel copy', () => {
     }
   });
 });
+
+// Task 19.2: the edition status help said "A draft edition is hidden from the website" whatever the status was.
+describe('edition status help', () => {
+  it('has a line for every status, and only the draft one says visitors cannot see the edition', () => {
+    const lines = EDITION_STATUSES.map((s) => t(`admin.catalogue.editions.statusHelp.${s}`));
+    expect(new Set(lines.slice(1)).size).toBeGreaterThanOrEqual(2);
+    expect(lines[0]).toMatch(/cannot see|hidden/);
+    for (const [i, s] of EDITION_STATUSES.entries()) {
+      if (s !== 'draft') expect(lines[i], s).not.toMatch(/hidden|cannot see/);
+      expect(lines[i], s).toMatch(/visitors/i);
+    }
+  });
+});

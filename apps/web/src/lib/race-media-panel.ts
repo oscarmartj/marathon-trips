@@ -318,3 +318,11 @@ export function usesKeys(uses: readonly string[]): string[] {
 
 /** Images that may be a video poster (approved: ready, with alt text or decorative, rights confirmed). */
 export const approvedImages = (images: readonly ImageView[]): ImageView[] => images.filter((i) => i.approved);
+
+/**
+ * The race version to send with a main-image change. The images section loads its own copy of the race; the story, details
+ * and status forms on the same page change the race too and the page learns the new version first. The newest version this
+ * browser has seen is the right one: sending the older copy was a false "someone else changed this". A change by another
+ * session is still unknown here, so it still gives a 409.
+ */
+export const newestRaceVersion = (sectionVersion: number, pageVersion: number | undefined): number => Math.max(sectionVersion, pageVersion ?? 0);

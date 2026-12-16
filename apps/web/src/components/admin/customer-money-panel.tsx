@@ -1,6 +1,7 @@
 'use client';
 
 import { t } from '@/lib/i18n-admin';
+import { formatMoment } from '@/lib/business-time';
 import { moneyOrDash } from '@/lib/reconciliation-panel';
 import { formatMoney } from '@/lib/builder';
 import { Section, useLoad } from './catalogue/kit';
@@ -20,7 +21,7 @@ export function CustomerMoneyPanel() {
   if (!data) return null;
   return (
     <Section id="customer-money" title={t('admin.customerMoney.title')}>
-      <p>{t('admin.customerMoney.asOf', { when: new Date(data.asOf).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane' }), today: data.today })}</p>
+      <p>{t('admin.customerMoney.asOf', { when: formatMoment(data.asOf), today: data.today })}</p>
       {data.rows.length === 0 ? <p>{t('admin.customerMoney.none')}</p> : (
         <div className="table-wrap">
           <table>

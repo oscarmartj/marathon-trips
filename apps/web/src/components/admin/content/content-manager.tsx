@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BANNER_TONES, MENU_LOCATIONS, PAGE_KINDS, REDIRECT_CODES } from '@mt/shared';
 import { api } from '@/lib/api-client';
-import { type AdminKind, CREATE_ONLY, HAS_STATUS, type Row, contentBody, contentInitial, publicPath } from '@/lib/content-admin';
+import { type AdminKind, CREATE_ONLY, HAS_STATUS, type Row, contentBody, contentInitial, loadAllPages, publicPath, racePagePath } from '@/lib/content-admin';
+import { formatMoment } from '@/lib/business-time';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
-import { ActionButton, EntityForm, type FieldDef, Section, formatDay, label, outcome, useLoad } from '../catalogue/kit';
+import { ActionButton, EntityForm, type FieldDef, Section, label, outcome, useLoad } from '../catalogue/kit';
 
 interface ListResponse { items: Row[]; total?: number }
 interface Option { value: string; label: string }
@@ -111,11 +112,31 @@ export function summaryOf(kind: AdminKind, row: Row): string {
 
 const listPath = (kind: AdminKind): string => `/admin/content/${kind}${kind === 'redirects' ? '' : '?pageSize=200'}`;
 
+/** Every race, page by page, for the guide's race list (the API caps a page at 50 and a guide can be for any race). */
+function useAllRaces(enabled: boolean): { data: ListResponse | null; error: string | null } {
+  const [state, setState] = useState<{ data: ListResponse | null; error: string | null }>({ data: null, error: null });
+  useEffect(() => {
+    if (!enabled) return;
+    let current = true;
+    async function fetchPage(path: string): Promise<{ status: number; body: ListResponse }> {
+      const r = await api<ListResponse>(path);
+      return { status: r.status, body: r.body as unknown as ListResponse };
+    }
+    void loadAllPages<Row>(racePagePath, fetchPage).then((r) => {
+      if (current) setState('items' in r ? { data: { items: r.items }, error: null } : { data: null, error: t('admin.catalogue.errors.validation_failed') });
+    });
+    return () => {
+      current = false;
+    };
+  }, [enabled]);
+  return state;
+}
+
 /** Lists one kind of content with its actions, an edit form and an add form. The API decides what each person may do. */
 export function ContentManager({ kind }: { kind: AdminKind }) {
   const list = useLoad<ListResponse>(listPath(kind));
   const media = useLoad<ListResponse>(kind === 'pages' || kind === 'guides' ? '/admin/content/media?pageSize=200' : null);
-  const races = useLoad<ListResponse>(kind === 'guides' ? '/admin/catalogue/races?pageSize=100' : null);
+  const races = useAllRaces(kind === 'guides');
   const [editing, setEditing] = useState<string | null>(null);
   const images = (media.data?.items ?? []).map((m) => ({ value: m.id, label: str(m.label) }));
   const raceOptions = (races.data?.items ?? []).map((r) => ({ value: r.id, label: str(r.slug) }));
@@ -149,7 +170,7 @@ export function ContentManager({ kind }: { kind: AdminKind }) {
                     {kind === 'pages' && r.kind === 'legal' ? <span className="badge">{r.legalReviewPending === true ? t('admin.content.legalPending') : t('admin.content.legalReviewed')}</span> : null}
                   </span>
                   {path && HAS_STATUS[kind] && r.status === 'published' ? <span className="field__hint">{t('admin.content.previewHint', { path })}</span> : null}
-                  {typeof r.updatedAt === 'string' ? <span className="field__hint">{formatDay(r.updatedAt)}</span> : null}
+                  {typeof r.updatedAt === 'string' ? <span className="field__hint">{formatMoment(r.updatedAt)}</span> : null}
                   <span className="actions">
                     <button type="button" className="btn" aria-expanded={editing === r.id} onClick={() => setEditing(editing === r.id ? null : r.id)}>
                       {editing === r.id ? t('admin.content.close') : t('admin.content.edit')}

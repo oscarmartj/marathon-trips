@@ -5,12 +5,13 @@ import { CLAIM_KINDS, DISTANCE_KINDS, RACE_STATUSES, type ClaimKind } from '@mt/
 import { api } from '@/lib/api-client';
 import { enAU, withEnAU, wholeNumber } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
+import { requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
 import { useStepUp } from '../step-up';
 import { ActionButton, type BodySubmit, EntityForm, Section, catalogueError, formatDay, outcome, useLoad } from './kit';
 import { raceBody, raceFields } from './races-panel';
 import { RaceExtrasSection } from './race-extras-section';
-import { FeaturedToggle, purgeHome } from './featured-races-panel';
+import { FeaturedToggle } from './featured-races-panel';
 import { RaceMediaSection } from './race-media/race-media';
 import { RaceStorySection } from './race-story-section';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
@@ -87,7 +88,7 @@ export function RaceDetail({ id }: { id: string }) {
         <p>{t('admin.catalogue.races.statusHelp')}</p>
         <div className="actions">
           {RACE_STATUSES.filter((s) => s !== race.status).map((s) => (
-            <ActionButton key={s} text={t(`admin.catalogue.raceStatusActions.${s}`)} run={() => api(`/admin/catalogue/races/${id}/status`, { method: 'POST', body: { status: s, version: race.version } })} onDone={() => { if (race.featuredRank != null) void purgeHome(); void reload(); }} />
+            <ActionButton key={s} text={t(`admin.catalogue.raceStatusActions.${s}`)} run={() => api(`/admin/catalogue/races/${id}/status`, { method: 'POST', body: { status: s, version: race.version } })} onDone={() => { void requestPricesRefresh(); void reload(); }} />
           ))}
         </div>
       </Section>
@@ -195,7 +196,7 @@ export function RaceDetail({ id }: { id: string }) {
 
       <RaceExtrasSection raceId={id} />
 
-      <RaceMediaSection raceId={id} raceName={enAU(race.name)} onRaceChanged={() => void reload()} />
+      <RaceMediaSection raceId={id} raceName={enAU(race.name)} raceVersion={race.version} onRaceChanged={() => void reload()} />
 
       <Section id="race-editions" title={t('admin.catalogue.races.editionsTitle')}>
         {race.editions.length === 0 ? (

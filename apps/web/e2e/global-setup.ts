@@ -100,6 +100,9 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_99 = create();
   // API documentation in the panel (api-docs.spec.ts, task 18.1): an owner.
   process.env.E2E_STAFF_181 = create();
+  // Fixes from the admin audit (race-media-admin.spec.ts, public-purge.spec.ts, task 19.2): an owner each.
+  process.env.E2E_STAFF_192 = create();
+  process.env.E2E_STAFF_193 = create();
   // Bank details in the bank transfer setup and a transfer recorded from the booking (bank-transfer-setup.spec.ts, task 19.4): an owner.
   process.env.E2E_STAFF_194 = create();
 }
