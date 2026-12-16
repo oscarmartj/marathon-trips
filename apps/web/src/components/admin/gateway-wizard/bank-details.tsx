@@ -156,7 +156,7 @@ export function BankDetailsView({ method, problem, message, onSubmit, busy = fal
             {problem && (listed.length > 0 || problem.general) ? (
               <div className="form-error" role="alert" data-testid="bank-errors" data-bank-error-summary tabIndex={-1}>
                 {listed.length > 0 ? <p>{t('admin.gatewaySetup.errors.summary')}</p> : null}
-                {listed.length > 0 ? <ul>{listed.map(([k, e]) => <li key={k}><a href={`#bank-${k}`}>{e}</a></li>)}</ul> : null}
+                {listed.length > 0 ? <ul>{listed.map(([k, e]) => <li key={k}><a className="link-block" href={`#bank-${k}`}>{e}</a></li>)}</ul> : null}
                 {problem.general ? <p>{problem.general}</p> : null}
               </div>
             ) : null}
