@@ -7,6 +7,11 @@ import { actionProblemText, isVersionConflict } from '@/lib/gateway-wizard-panel
 import { Status } from '../../auth/field';
 import { useStepUp } from '../step-up';
 
+/** Runs after a save and returns the words that follow "Bank details saved." */
+interface AfterSave {
+  (): Promise<string>;
+}
+
 /** The manual method this form sets up: "PayID or bank transfer". */
 export const BANK_METHOD = 'payid_transfer';
 const PAY_ID_TYPES = ['email', 'phone', 'abn', 'org_id'] as const;
@@ -182,7 +187,7 @@ export function BankDetailsView({ method, problem, message, onSubmit, busy = fal
  * always needs a check in the last five minutes). The form is cleared after every answer; values are never kept in the
  * page's state, the URL or browser storage. `onSaved` runs the account's connection test and says how it went.
  */
-export function BankDetails({ onSaved }: { onSaved: () => Promise<string> }) {
+export function BankDetails({ onSaved }: { onSaved: AfterSave }) {
   const [method, setMethod] = useState<ManualMethodView | null>(null);
   const [problem, setProblem] = useState<BankProblem | null>(null);
   const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
