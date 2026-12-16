@@ -183,6 +183,27 @@ test('race_images_on_public_pages_and_video_loads_only_after_play', async ({ pag
     expect(requests.filter((u) => THIRD_PARTY.test(u) && !u.startsWith('https://www.youtube-nocookie.com/'))).toEqual([]);
     expect(problems).toEqual([]);
 
+    // Task 19.fix-1: the same with the page's main thread busy when the player takes focus (as on a slow device, or a CI
+    // runner under load). Chrome loads the player in another process; a frame that is given its address before it is
+    // focused can have the player swapped in first, and then the focus is lost (the iframe stays the active element, but
+    // no document has focus and Tab goes past the player). Focusing the frame is held up for a second here: the player
+    // must still end up with focus.
+    await page.goto(pagePath);
+    await page.evaluate(() => {
+      const focus = HTMLIFrameElement.prototype.focus;
+      HTMLIFrameElement.prototype.focus = function (this: HTMLIFrameElement, options?: FocusOptions) {
+        const until = performance.now() + 1000;
+        while (performance.now() < until) {
+          // The main thread is busy; the browser and the player's process are not.
+        }
+        focus.call(this, options);
+      };
+    });
+    await play.focus();
+    await page.keyboard.press('Enter');
+    await expect(frame).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&autoplay=1');
+    await expect(frame).toBeFocused();
+
     // Without JavaScript the facade is a plain link to the provider's page.
     const noJs = await page.context().browser()!.newContext({ javaScriptEnabled: false, baseURL: 'http://localhost:3000' });
     const plain = await noJs.newPage();
