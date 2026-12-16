@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { BankDetailsView, bankBody, bankProblem, missingFields, problemText } from '@/components/admin/gateway-wizard/bank-details';
+import { BankDetailsView, bankBody, bankProblem, missingFields, problemText, removalText, removedDetails } from '@/components/admin/gateway-wizard/bank-details';
 import type { ManualMethodView } from '@/components/admin/gateway-wizard/bank-details';
 import { WizardView } from '@/components/admin/gateway-wizard/connect-wizard';
 import type { WizardState } from '@/components/admin/gateway-wizard/connect-wizard';
@@ -128,5 +128,42 @@ describe('where it appears', () => {
     expect(html).toContain(`href="${BANK_TRANSFER_SETUP_HREF}"`);
     expect(text(html).trim()).toBe('Set up bank transfers');
     expect(t('admin.crm.transfers.errors.no_manual_account')).toBe('No account is set up to receive bank transfers yet.');
+  });
+});
+
+describe('where saving offers the method', () => {
+  it('names the countries from the API, in words', () => {
+    const shown = text(renderToStaticMarkup(<BankDetailsView method={saved()} problem={null} />));
+    expect(shown).toContain('Available in Australia and New Zealand');
+  });
+
+  it('says Australia will be used when none is saved', () => {
+    const shown = text(renderToStaticMarkup(<BankDetailsView method={empty()} problem={null} />));
+    expect(shown).toContain('Available in Australia (none saved yet, so saving offers Australia)');
+  });
+});
+
+describe('a stored detail the form would remove asks first', () => {
+  const body = (v: Record<string, string>) => bankBody(saved(), form(v));
+  const both = { holder: 'Tabiso Run Test', bsb: '000000', account: '12345678', payIdType: 'email', payId: 'p@example.test' };
+
+  it('stored bank account, PayID only in the form: the bank details would go', () => {
+    const removed = removedDetails(saved(), body({ holder: 'T', payIdType: 'email', payId: 'p@example.test' }));
+    expect(removed).toEqual(['bank']);
+    expect(removalText(removed)).toContain('remove them from the payment instructions customers see');
+    expect(removalText(removed)).toContain('PayID only');
+  });
+
+  it('stored PayID, bank details only in the form: the PayID would go', () => {
+    const removed = removedDetails(saved(), body({ holder: 'T', bsb: '000000', account: '12345678' }));
+    expect(removed).toEqual(['payId']);
+    expect(removalText(removed)).toContain('remove it from the payment instructions customers see');
+  });
+
+  it('nothing removed, nothing to confirm', () => {
+    expect(removedDetails(saved(), body(both))).toEqual([]);
+    expect(removedDetails(saved({ payId: null }), body({ holder: 'T', bsb: '000000', account: '12345678' }))).toEqual([]);
+    expect(removedDetails(saved({ bank: null }), body({ holder: 'T', payIdType: 'email', payId: 'p@example.test' }))).toEqual([]);
+    expect(removedDetails(empty(), body({ holder: 'T', payIdType: 'email', payId: 'p@example.test' }))).toEqual([]);
   });
 });
