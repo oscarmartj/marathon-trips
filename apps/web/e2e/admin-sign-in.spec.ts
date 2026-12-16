@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { goThroughMenu } from './admin-menu';
 import { Secret, TOTP } from 'otpauth';
 
 interface Staff {
@@ -22,7 +23,7 @@ test('admin_signs_in_with_password_and_totp', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
 
   // A change made by the admin, recorded by the API (the audit itself is checked by the API tests).
-  await page.getByRole('link', { name: 'Feature flags' }).click();
+  await goThroughMenu(page, 'Advanced', 'Feature flags');
   const state = page.getByTestId('flag-state-auth.customer_sign_in');
   const before = await state.textContent();
   await page.getByRole('row', { name: /auth\.customer_sign_in/ }).getByRole('button').click();

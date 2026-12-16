@@ -85,6 +85,7 @@ test('stock_kind_stays_unused_stock_changes_and_deletes_used_stock_explains', as
   const edit2 = page.locator('details', { hasText: 'Edit Unused pool 2' });
   await edit2.locator('summary').click();
   await edit2.getByRole('button', { name: 'Delete Unused pool 2' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await expect(table.getByRole('rowheader', { name: 'Unused pool 2' })).toHaveCount(0);
   await expect(table.getByRole('rowheader', { name: 'Unused pool 1' })).toBeVisible();
 

@@ -152,6 +152,16 @@ describe('AdminMenu', () => {
     const advanced = out.slice(out.indexOf('>Advanced<') - 80, out.indexOf('>Advanced<'));
     expect(advanced).not.toContain('open');
     expect(out.match(/<details/g)!.length).toBe(1 + 7);
+    // Only the group of the current page is open (the outer details is the phone toggle).
+    expect(out.match(/<details class="admin-menu__group" open=""/g)).toHaveLength(1);
+    expect(out).toMatch(/<details class="admin-menu__group" open=""><summary>Bookings &amp; customers</);
+  });
+
+  it('opens the first group when the current page is not in the menu the session sees', () => {
+    const groups = visibleGroups({ isOwner: false, permissions: ['complaints.complaint.read'], enabledModules: [] });
+    const out = html(<AdminMenu groups={groups} current="/admin" />);
+    expect(out.match(/<details class="admin-menu__group" open=""/g)).toHaveLength(1);
+    expect(out).toMatch(/<details class="admin-menu__group" open=""><summary>Bookings &amp; customers</);
   });
 
   it('opens Advanced when one of its pages is shown', () => {

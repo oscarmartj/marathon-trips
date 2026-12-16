@@ -145,6 +145,7 @@ test('two_extras_created_on_the_race_offered_in_two_packages_and_seen_in_the_bui
   // Archiving an extra that packages offer breaks nothing: the packages keep offering it and say it is archived.
   await page.goto(`/admin/races/${w.race.id}`);
   await table.getByRole('row', { name: /City tour/ }).getByRole('button', { name: 'Archive' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await expect(table.getByRole('row', { name: /City tour/ })).toContainText('Archived');
   await page.goto(`/admin/packages/${w.packages[0]!.id}`);
   await expect(page.getByText('archived in the race').first()).toBeVisible();

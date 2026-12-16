@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { goThroughMenu } from './admin-menu';
 import { Secret, TOTP } from 'otpauth';
 
 interface Staff {
@@ -32,7 +33,7 @@ test('admin_creates_api_key_sees_secret_once_and_revokes', async ({ page }) => {
   await signIn(page, owner());
   await setIntegrations(page, true);
   try {
-    await page.getByRole('link', { name: 'Integrations' }).click();
+    await goThroughMenu(page, 'Advanced', 'Integrations');
     await expect(page.getByRole('heading', { level: 1, name: 'Integrations' })).toBeVisible();
     // Signing in counts as a fresh authenticator check, so no extra code is asked for within five minutes.
     await page.getByLabel('Name', { exact: true }).fill('E2E key');
@@ -52,7 +53,12 @@ test('admin_creates_api_key_sees_secret_once_and_revokes', async ({ page }) => {
     await expect(page.getByText(token, { exact: false })).toHaveCount(0);
     await expect(page.getByTestId(`api-key-${prefix}`)).toBeVisible();
 
+    // Revoking asks first (task 19.1): cancelling leaves the key as it was, confirming revokes it.
     await page.getByTestId(`api-key-${prefix}`).getByRole('button', { name: 'Revoke' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByTestId(`api-key-${prefix}`)).not.toContainText('Revoked');
+    await page.getByTestId(`api-key-${prefix}`).getByRole('button', { name: 'Revoke' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
     await expect(page.getByTestId(`api-key-${prefix}`)).toContainText('Revoked');
   } finally {
     await setIntegrations(page, false);

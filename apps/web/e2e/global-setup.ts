@@ -100,4 +100,7 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_99 = create();
   // API documentation in the panel (api-docs.spec.ts, task 18.1): an owner.
   process.env.E2E_STAFF_181 = create();
+  // The admin menu and page header (admin-menu.spec.ts, task 19.1): an owner, and a user who may only read complaints.
+  process.env.E2E_STAFF_191 = create();
+  process.env.E2E_STAFF_192 = create('--permissions', 'complaints.complaint.read,common.table.use');
 }

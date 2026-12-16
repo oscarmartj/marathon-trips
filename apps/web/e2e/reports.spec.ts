@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { goThroughMenu } from './admin-menu';
 import { Secret, TOTP } from 'otpauth';
 
 interface Staff {
@@ -56,7 +57,7 @@ test('funnel_and_report_builder', async ({ page }) => {
   }
 
   await setReports(page, true);
-  await page.getByRole('link', { name: 'Reports' }).click();
+  await goThroughMenu(page, 'Website', 'Reports');
   await expect(page.getByRole('heading', { level: 1, name: 'Reports' })).toBeVisible();
 
   // The funnel has the race with its visits.
