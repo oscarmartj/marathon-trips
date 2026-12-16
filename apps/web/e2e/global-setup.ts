@@ -103,4 +103,7 @@ export default function globalSetup(): void {
   // The admin menu and page header (admin-menu.spec.ts, task 19.1): an owner, and a user who may only read complaints.
   process.env.E2E_STAFF_191 = create();
   process.env.E2E_STAFF_192 = create('--permissions', 'complaints.complaint.read,common.table.use');
+  process.env.E2E_STAFF_193 = create();
+  process.env.E2E_STAFF_194 = create();
+  process.env.E2E_STAFF_195 = create();
 }

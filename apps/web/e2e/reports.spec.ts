@@ -96,5 +96,6 @@ test('funnel_and_report_builder', async ({ page }) => {
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByRole('row', { name: new RegExp(reportName) })).toContainText('Not sent');
   await page.getByRole('row', { name: new RegExp(reportName) }).getByRole('button', { name: `Delete ${reportName}` }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByRole('row', { name: new RegExp(reportName) })).toHaveCount(0);
 });
