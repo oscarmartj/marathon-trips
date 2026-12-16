@@ -80,8 +80,10 @@ test('admin_creates_pauses_retires_and_archives_a_gateway_account', async ({ pag
   await row.getByRole('button', { name: 'Pause' }).click();
   await settle(page, row, 'Paused');
   await row.getByRole('button', { name: 'Retire' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await settle(page, row, 'Retired');
   await row.getByRole('button', { name: 'Archive' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await settle(page, row, 'Archived');
   await expect(row.getByRole('button', { name: 'Archive' })).toHaveCount(0);
 });

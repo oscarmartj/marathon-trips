@@ -118,6 +118,7 @@ test('tasks_table_uses_every_shared_capability', async ({ page }) => {
   // Delete from the record panel, find it among deleted records, restore it.
   await page.getByRole('button', { name: `Open ${run} imported` }).click();
   await page.getByRole('button', { name: 'Delete record' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText('This record is deleted. Restore it to change it.')).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'of 3' })).toBeVisible();

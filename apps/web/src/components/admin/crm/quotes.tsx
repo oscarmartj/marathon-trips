@@ -9,6 +9,7 @@ import { formatMoney } from '@/lib/builder';
 import { localisedText } from '@/lib/catalogue';
 import { t } from '@/lib/i18n-admin';
 import { Section, formatDay, useLoad } from '../catalogue/kit';
+import { ConfirmButton } from '../kit';
 import { crmError, formatMoment, fullName, statusLabel } from './crm-kit';
 
 interface PackageRow {
@@ -252,7 +253,7 @@ export function QuoteDetail({ id }: { id: string }) {
       </dl>
       <div className="actions">
         {q.status === 'draft' ? <button className="btn" type="button" onClick={() => void act('send')}>{t('admin.crm.quote.send')}</button> : null}
-        {q.status === 'draft' || q.status === 'sent' ? <button className="link-button" type="button" onClick={() => void act('withdraw')}>{t('admin.crm.quote.withdraw')}</button> : null}
+        {q.status === 'draft' || q.status === 'sent' ? <ConfirmButton text={t('admin.crm.quote.withdraw')} body={t('admin.crm.quote.withdrawConfirm')} className="link-button link-button--danger" onConfirm={async () => { await act('withdraw'); }} /> : null}
       </div>
       <Status message={message} />
     </Section>

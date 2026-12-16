@@ -5,6 +5,7 @@ import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { Field, Status } from '../auth/field';
 import { errorMessage, useStepUp } from './step-up';
+import { ConfirmButton } from './kit';
 
 interface Staff {
   id: string;
@@ -85,9 +86,11 @@ export function StaffPanel() {
                 <td>{s.status === 'active' ? t('admin.staff.active') : t('admin.staff.disabled')}</td>
                 <td>{s.enrolled ? t('admin.staff.enrolled') : t('admin.staff.notEnrolled')}</td>
                 <td className="actions">
-                  <button className="btn" type="button" onClick={() => act(`/admin/staff/${s.id}/${s.status === 'active' ? 'disable' : 'enable'}`, {})}>
-                    {s.status === 'active' ? t('admin.staff.disable') : t('admin.staff.enable')}
-                  </button>
+                  {s.status === 'active' ? (
+                    <ConfirmButton text={t('admin.staff.disable')} body={t('admin.staff.disableConfirm')} onConfirm={async () => { await act(`/admin/staff/${s.id}/disable`, {}); }} />
+                  ) : (
+                    <button className="btn" type="button" onClick={() => act(`/admin/staff/${s.id}/enable`, {})}>{t('admin.staff.enable')}</button>
+                  )}
                   <button className="btn" type="button" onClick={() => act(`/admin/staff/${s.id}/reset-enrolment`, {}, true)}>
                     {t('admin.staff.reset')}
                   </button>

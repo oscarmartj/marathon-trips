@@ -8,6 +8,7 @@ import { actionsFor, capabilitiesText, creatableText, credentialsFrom, lostText,
 import type { AccountStatus, AccountView, AdapterView, Warning } from '@/lib/gateways-panel';
 import { Field, Status } from '../auth/field';
 import { errorMessage, useStepUp } from './step-up';
+import { ConfirmButton } from './kit';
 
 /** Sent after the accounts were (re)loaded, so the routing rules section shows the same state. */
 export const ACCOUNTS_CHANGED = 'mt:payment-accounts-changed';
@@ -223,11 +224,13 @@ export function GatewaysPanel() {
                             {t('admin.gateways.action.test')}
                           </button>
                         ) : null}
-                        {actionsFor(a).map((x) => (
+                        {actionsFor(a).map((x) => (x.to === 'retired' || x.to === 'archived' ? (
+                          <ConfirmButton key={x.to} text={x.label} body={t('admin.gateways.confirmEnd')} onConfirm={async () => { await changeStatus(a, x.to); }} />
+                        ) : (
                           <button key={x.to} className="link-button" type="button" onClick={() => void changeStatus(a, x.to)}>
                             {x.label}
                           </button>
-                        ))}
+                        )))}
                         {adapter && adapter.credentialFields.length > 0 ? (
                           <button className="link-button" type="button" onClick={() => setEditing({ id: a.id, kind: 'credentials' })}>
                             {t('admin.gateways.action.credentials')}

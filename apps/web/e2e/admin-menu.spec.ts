@@ -98,7 +98,7 @@ test('menu_hides_what_the_session_cannot_open', async ({ page }) => {
   await expect(menu(page).getByRole('link')).toHaveText(['Complaints', 'Settings', 'Your sessions']);
   await page.goto('/admin/settings');
   const content = page.locator('.admin__content');
-  await expect(content.getByRole('link')).toHaveText(['Custom fields', 'Languages', 'My account']);
+  await expect(content.getByRole('link')).toHaveText(['My account']);
   // The page of a link that is not shown is still refused by the API, as before.
   expect((await page.request.get('/api/admin/flags')).status()).toBe(403);
 });

@@ -87,18 +87,32 @@ describe('FormField, SectionCard, EmptyState, Toast', () => {
 });
 
 describe('destructive actions ask first (task 19.1)', () => {
-  it('renders an ActionButton danger as a danger button with a confirmation dialog beside it', () => {
+  it('renders an ActionButton danger as a danger button; its dialog is portalled out, so it never sits inside a span or paragraph', () => {
     const out = html(<ActionButton danger text="Delete supplier" run={async () => ({ status: 204, body: {} }) as never} onDone={() => undefined} />);
     expect(out).toContain('btn btn--danger');
-    expect(out).toContain('<dialog');
-    expect(out).toContain('Delete supplier?');
     expect(out).not.toContain('link-button');
+    // Static markup has no dialog at all: it is created on the document body after mount (valid DOM nesting).
+    expect(out).not.toContain('<dialog');
+    const src = readFileSync(join(__dirname, 'confirm-dialog.tsx'), 'utf8');
+    expect(src).toMatch(/createPortal\(\s*<dialog[\s\S]*document\.body/);
   });
 
-  it('renders ConfirmButton closed: the dialog is in the page but its confirm button is not reachable until it is opened', () => {
+  it('renders ConfirmButton as a danger button with its label', () => {
     const out = html(<ConfirmButton text="Revoke" onConfirm={() => undefined} />);
     expect(out).toContain('btn btn--danger');
-    expect(out).toContain('aria-labelledby');
+    expect(out).toContain('>Revoke<');
+  });
+
+  // Focus (WCAG 2.4.3): no DOM here, so the source is checked; the e2e specs press Cancel and Confirm.
+  it('puts initial focus on Cancel, never on the dangerous button, and keeps focus on an enabled element afterwards', () => {
+    const src = readFileSync(join(__dirname, 'confirm-dialog.tsx'), 'utf8');
+    expect(src).toMatch(/showModal\(\);\s*cancelRef\.current\?\.focus\(\)/);
+    expect(src).toMatch(/<button ref=\{cancelRef\}[^>]*onClick=\{onCancel\}/);
+    expect(src).not.toMatch(/autoFocus/);
+    // On confirm, focus moves to a stable, enabled element before the trigger is disabled, then back to the trigger.
+    expect(src).toMatch(/setOpen\(false\);[\s\S]*landing\.current\?\.focus\(\);[\s\S]*setBusy\(true\)/);
+    expect(src).toMatch(/<span ref=\{landing\} tabIndex=\{-1\}/);
+    expect(src).toMatch(/trigger\.current\.focus\(\)/);
   });
 
   // The call of a danger ActionButton must sit behind the dialog. Looking at the source is the strongest check without a
@@ -126,20 +140,85 @@ describe('destructive actions ask first (task 19.1)', () => {
     }
   });
 
-  it('keeps every other DELETE call and revoke/withdraw behind ConfirmButton or ConfirmDialog', () => {
-    // Files that send a DELETE (or revoke) straight from a button must use the kit's confirmation. Allowed without it:
-    // the extras checkbox in a package (it only links or unlinks an offer, and links again with one click) and the files
-    // that already ask in their own dialog (race media), or in the kit itself.
-    const withoutDialog = new Set(['catalogue/package-extras-section.tsx', 'catalogue/race-media/race-media.tsx']);
-    // race-media.tsx only sends the calls: the dialogs are in the image card (take-down, delete) and the gallery (remove).
+  // The guard works per button, not per file. Every plain <button> (and link-button) in the admin whose label or handler
+  // archives, retires, withdraws, deletes, revokes, voids or erases something must be a ConfirmButton or an ActionButton
+  // danger instead. The reviewed exceptions below say why each one may act at once.
+  const DESTRUCTIVE_CALL = /method: 'DELETE'|\/(?:revoke|archive|delete|withdraw|cancel-manual|void|erase|disable)\b|['"`](?:archive|archived|retired|withdraw|delete|revoke|void|erase)['"`]|\b(?:changeStatus|archive\w*|withdraw\w*|revoke\w*|erase\w*|void\w*|retire\w*)\(/;
+  const DESTRUCTIVE_LABEL = /\bt\(\s*[`'"][^`'"]*\.(?:archive|withdraw|delete|revoke|retire|erase|void|disable|remove)\w*[`'"]/i;
+  const plainButtons = (src: string): string[] => [...src.matchAll(/<button\b[^>]*?>[\s\S]*?<\/button>/g)].map((m) => m[0]);
+  const offending = (src: string): string[] => plainButtons(src).filter((b) => DESTRUCTIVE_CALL.test(b) || DESTRUCTIVE_LABEL.test(b));
+
+  it('flags each destructive pattern the reviewer found (self-check: the guard fails on all of them)', () => {
+    const bad: Record<string, string> = {
+      retireOrArchiveByStatus: `<button className="link-button" type="button" onClick={() => void changeStatus(a, x.to)}>{x.label}</button>`,
+      deleteByPost: `<button className="link-button" type="button" onClick={() => void change('x', () => api(\`/admin/payments/routing-rules/\${r.id}/delete\`, { method: 'POST' }))}>{t('admin.routing.action.delete')}</button>`,
+      deleteRecord: `<button className="btn" type="button" onClick={() => setDeleted(!deleted)}>{deleted ? t('admin.table.record.restore') : t('admin.table.record.delete')}</button>`,
+      archiveRuleOrCode: `<button type="button" className="link-button" disabled={runner.busy} onClick={() => void act(audience, r, 'archive')}>{t('admin.pricing.list.archive', { label })}</button>`,
+      archivePolicy: `<button className="link-button" type="button" onClick={() => void post('archive', t('x'))}>{t('admin.pricing.cancellation.archive')}</button>`,
+      withdrawVersion: `<button type="button" className="btn" onClick={async () => { await runner.run(() => api(\`/admin/pricing/price-versions/\${id}/withdraw\`, { method: 'POST' })); }}>{t('admin.pricing.detail.withdrawButton')}</button>`,
+      plainDelete: `<button type="button" onClick={() => api('/x', { method: 'DELETE' })}>Go</button>`,
+      revoke: `<button type="button" onClick={() => api(\`/k/\${id}/revoke\`, { method: 'POST' })}>Go</button>`,
+    };
+    for (const [name, snippet] of Object.entries(bad)) expect(offending(snippet), name).toHaveLength(1);
+    // And the confirmed form passes: the same call inside ConfirmButton is not a plain button.
+    expect(offending(`<ConfirmButton text={t('admin.pricing.list.archive')} onConfirm={async () => { await act(a, r, 'archive'); }} />`)).toHaveLength(0);
+  });
+
+  // Reviewed, one by one: a plain button that may act at once, and why. A new destructive button is not on this list, so it
+  // fails the test until it is a ConfirmButton (or is reviewed and added here with its reason).
+  const REVIEWED: ReadonlyArray<{ file: string; has: string; why: string }> = [
+    { file: 'automations/automation-detail.tsx', has: 'void disable()', why: 'switching a rule off is undone by switching it on; nothing is deleted' },
+    { file: 'automations/rule-editor.tsx', has: 'onRemove', why: 'edits the unsaved draft of a rule; nothing happens until Save' },
+    { file: 'catalogue/edition-itinerary-section.tsx', has: 'draft.days.filter', why: 'edits an unsaved draft' },
+    { file: 'catalogue/race-story-section.tsx', has: 'draft.facts.filter', why: 'edits an unsaved draft' },
+    { file: 'catalogue/race-story-section.tsx', has: 'draft.know.filter', why: 'edits an unsaved draft' },
+    { file: 'catalogue/featured-races-panel.tsx', has: 'featured.removeLabel', why: 'takes a race off a list; adding it again is one click' },
+    { file: 'catalogue/race-collections-panel.tsx', has: 'collections.removeLabel', why: 'takes a race out of a collection; adding it again is one click' },
+    { file: 'catalogue/race-media/image-card.tsx', has: 'actions.removeMain', why: 'unsets the main image; choosing it again is one click' },
+    { file: 'catalogue/race-media/image-card.tsx', has: 'delete-wh', why: 'only opens the ConfirmDialog of the image card' },
+    { file: 'crm/amendments.tsx', has: 'setTraveller(ri, ti, null)', why: 'edits an unsaved change request' },
+    { file: 'crm/transfers.tsx', has: 'setVoiding(p.id)', why: 'only opens the form that asks for a reason' },
+    { file: 'crm/transfers.tsx', has: 'transfers.voidConfirm', why: 'the submit of that form: a reason is required, then the authenticator code' },
+    { file: 'gateways-panel.tsx', has: 'confirming.account', why: 'is itself the second confirmation about lost payment coverage' },
+    { file: 'pricing/cancellation-policies.tsx', has: 'editing.filter', why: 'edits an unsaved draft of tiers' },
+    { file: 'pricing/preview-panel.tsx', has: 'filter(', why: 'edits the preview form; nothing is stored' },
+    { file: 'privacy-panel.tsx', has: 'void erase()', why: 'disabled until its own confirmation box is ticked, then the authenticator code' },
+    { file: 'suppliers/supplier-payments.tsx', has: 'payments.void', why: 'the submit of a form that requires a written reason, then the authenticator code' },
+    { file: 'table/filters-bar.tsx', has: 'filters.remove', why: 'removes a search filter on screen' },
+    { file: 'table/views-menu.tsx', has: 'disabled>', why: 'a disabled placeholder; the live delete is a ConfirmButton' },
+    { file: 'templates/templates-panel.tsx', has: 'confirmArchive', why: 'the second step of its own inline question' },
+    { file: 'templates/templates-panel.tsx', has: 'setConfirming(d.key)', why: 'only opens that inline question' },
+    { file: 'gateways-panel.tsx', has: 'changeStatus(a, x.to)', why: 'the pause and resume buttons only: retire and archive are a ConfirmButton (checked below)' },
+    { file: 'routing-panel.tsx', has: 'enabled: !r.enabled', why: 'switching a rule on or off is undone by switching it back; a coverage-loss question follows when it matters' },
+  ];
+  const isReviewed = (f: string, b: string) => REVIEWED.some((r) => r.file === f && b.includes(r.has));
+
+  it('has no plain button anywhere in the admin that archives, retires, withdraws, deletes, revokes or erases', () => {
+    const found = sources
+      .filter(({ f }) => !f.startsWith('kit/') && f !== 'catalogue/kit.tsx')
+      .flatMap(({ f, s }) => offending(s).filter((b) => !isReviewed(f, b)).map((b) => `${f}: ${b.replace(/\s+/g, ' ').slice(0, 140)}`));
+    expect(found).toEqual([]);
+  });
+
+  it('keeps every reviewed exception real: each one still matches a plain button that the guard would flag', () => {
+    for (const r of REVIEWED) {
+      const s = sources.find((x) => x.f === r.file)?.s;
+      expect(s, `${r.file} exists`).toBeDefined();
+      expect(offending(s!).some((b) => b.includes(r.has)), `${r.file}: ${r.has}`).toBe(true);
+    }
+  });
+
+  it('gives retire and archive of a payment account a ConfirmButton, and only pause and resume the plain button', () => {
+    const src = sources.find((x) => x.f === 'gateways-panel.tsx')!.s;
+    expect(src).toMatch(/x\.to === 'retired' \|\| x\.to === 'archived' \? \(\s*<ConfirmButton[\s\S]*?\) : \(\s*<button[\s\S]*?changeStatus\(a, x\.to\)/);
+    const routing = sources.find((x) => x.f === 'routing-panel.tsx')!.s;
+    expect(routing).toMatch(/<ConfirmButton[^\n]*routing-rules\/\$\{r\.id\}\/delete/);
+  });
+
+  it('keeps the dialogs of race media and the kit in place', () => {
     const at = (f: string) => sources.find((x) => x.f === f)!.s;
     expect(at('catalogue/race-media/image-card.tsx')).toContain('ConfirmDialog');
     expect(at('catalogue/race-media/gallery.tsx')).toContain('ConfirmButton');
-    const offenders = sources
-      .filter(({ f, s }) => /method: 'DELETE'|\/revoke`|cancel-manual/.test(s) && !f.startsWith('kit/') && !withoutDialog.has(f))
-      .filter(({ f, s }) => !/ConfirmButton|ConfirmDialog|ActionButton/.test(s) && !/^catalogue\/kit\.tsx$/.test(f))
-      .map(({ f }) => f);
-    expect(offenders).toEqual([]);
   });
 });
 

@@ -194,7 +194,8 @@
       "enable": "Enable",
       "reset": "Reset sign-in",
       "saveRoles": "Save roles",
-      "none": "No staff yet."
+      "none": "No staff yet.",
+      "disableConfirm": "Disable this team member? They are signed out and cannot sign in until you enable them again."
     },
     "roles": {
       "title": "Roles",
@@ -393,7 +394,8 @@
         "actorStaff": "Staff",
         "actorSystem": "System",
         "actorOther": "Other",
-        "deleteNoteConfirm": "Delete this note? This cannot be undone."
+        "deleteNoteConfirm": "Delete this note? This cannot be undone.",
+        "deleteConfirm": "Delete this record? It is hidden from lists until it is restored."
       },
       "errors": {
         "forbidden": "You do not have permission to do this.",
@@ -2167,7 +2169,8 @@
         "version_conflict": "Someone else changed this account. Reload and try again.",
         "live_mode_not_available": "Real-money accounts are not available yet.",
         "unknownField": "an unknown field"
-      }
+      },
+      "confirmEnd": "Retire or archive this payment account? Customers can no longer pay through it, and archiving cannot be undone. You will be asked for an authenticator code next."
     },
     "gatewaySetup": {
       "indexTitle": "Set up a payment gateway",
@@ -2686,7 +2689,8 @@
           "labelHint": "For example: Early season 2027.",
           "copy": "Start from the prices now in force ({label})"
         },
-        "create": "Add draft"
+        "create": "Add draft",
+        "withdrawConfirm": "Withdraw this scheduled price version? It will not take effect."
       },
       "detail": {
         "title": "Price version",
@@ -2708,7 +2712,8 @@
         "discardTitle": "Discard this draft",
         "discardHelp": "Discarding removes the draft from the list. Its prices stay in the audit log. This cannot be undone.",
         "discardButton": "Discard this draft",
-        "discardConfirm": "Discard this draft? Its prices are lost. Prices already published are not affected."
+        "discardConfirm": "Discard this draft? Its prices are lost. Prices already published are not affected.",
+        "withdrawConfirm": "Withdraw this scheduled price version? It will not take effect."
       },
       "editor": {
         "formLabel": "Prices of this version",
@@ -2961,7 +2966,8 @@
         "from": "From {from}",
         "until": "Until {to}",
         "usedOf": "{count} of {max}",
-        "used": "{count} times"
+        "used": "{count} times",
+        "archiveConfirm": "Archive this rule or promo code? It stops applying to new quotes and bookings. Existing bookings keep it."
       },
       "form": {
         "rule": {
@@ -3176,7 +3182,8 @@
         "packageNoneOption": "None",
         "packageHint": "Bookings already made keep the policy they were sold under. The public page shows the change within a minute.",
         "assign": "Save policy",
-        "assigned": "Policy saved for new bookings."
+        "assigned": "Policy saved for new bookings.",
+        "archiveConfirm": "Archive this cancellation policy? It cannot be chosen for new packages. Bookings sold under it keep it."
       }
     },
     "crm": {
@@ -3360,7 +3367,8 @@
         "notSent": "Not sent",
         "booking": "Booking",
         "send": "Send to customer",
-        "withdraw": "Withdraw quote"
+        "withdraw": "Withdraw quote",
+        "withdrawConfirm": "Withdraw this quote? The customer can no longer accept it."
       },
       "paymentLinks": {
         "title": "Payment links",
@@ -4378,7 +4386,8 @@
         "rule_has_fallbacks": "Other rules back this one up. Remove or change them first.",
         "account_not_accepting_charges": "That account takes no new payments.",
         "version_conflict": "Someone else changed this rule. Reload and try again."
-      }
+      },
+      "confirmDelete": "Delete this routing rule? Payments will follow the remaining rules. You will be asked for an authenticator code next if needed."
     },
     "reconciliation": {
       "title": "Reconciliation",
@@ -4606,7 +4615,8 @@
       "lastSeen": "Last used {date}",
       "signOutOthers": "Sign out of all other sessions",
       "none": "You're not signed in anywhere else.",
-      "done": "Other sessions signed out: {count}."
+      "done": "Other sessions signed out: {count}.",
+      "signOutOthersConfirm": "Sign out of all your other sessions? You will have to sign in again on those devices."
     },
     "siteLocales": {
       "title": "Languages",

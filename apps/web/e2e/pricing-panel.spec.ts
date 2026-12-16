@@ -207,6 +207,7 @@ test('create_version_set_rates_preview_publish_and_manage_a_promo_code', async (
   await expect(versions.getByRole('row', { name: new RegExp(`${versionName} In force now`) })).toBeVisible();
   const purgedAgain = page.waitForResponse((r) => r.url().endsWith('/admin/pricing/refresh') && r.request().method() === 'POST');
   await page.getByRole('button', { name: `Withdraw ${scheduledName}` }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText('The scheduled version was withdrawn.')).toBeVisible();
   expect((await purgedAgain).status()).toBe(200);
   await expect(versions.getByRole('row', { name: new RegExp(`${scheduledName} Discarded or withdrawn`) })).toBeVisible();

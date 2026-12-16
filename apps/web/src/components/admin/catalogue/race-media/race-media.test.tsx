@@ -81,8 +81,11 @@ describe('ImageCard', () => {
 
   it('takedown and delete wait behind dialogs that are closed until asked', () => {
     const out = card(image());
-    expect(out.match(/<dialog/g)).toHaveLength(2);
+    // The dialogs are portalled to the document body after mount, so none is in the card's markup, open or closed.
     expect(out).not.toMatch(/<dialog[^>]*\bopen/);
+    expect(out.match(/<dialog/g) ?? []).toHaveLength(0);
+    const src = readFileSync(join(__dirname, 'image-card.tsx'), 'utf8');
+    expect(src.match(/<ConfirmDialog/g)).toHaveLength(2);
   });
 });
 

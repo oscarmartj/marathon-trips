@@ -231,6 +231,7 @@ fieldset { border: 1px solid var(--color-border); border-radius: var(--radius); 
 .btn--plain:hover { background: var(--color-surface-muted); color: var(--color-ink); border-color: var(--color-ink); }
 .btn--danger { background: var(--color-surface); color: var(--color-ink); border-color: var(--color-ink); border-width: 3px; }
 .btn--danger:hover { background: var(--color-surface-muted); color: var(--color-ink); border-color: var(--color-ink); }
+.link-button--danger { font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; }
 .btn:disabled { opacity: 1; background: var(--color-surface-muted); color: var(--color-ink); border-style: dashed; border-color: var(--color-ink); cursor: not-allowed; }
 .upload-zone { display: grid; gap: var(--space-3); justify-items: start; padding: var(--space-6); border: 2px dashed var(--color-ink); border-radius: var(--radius); background: var(--color-surface-muted); }
 .upload-zone--over { border-style: solid; border-color: var(--color-primary); background: var(--color-surface); }

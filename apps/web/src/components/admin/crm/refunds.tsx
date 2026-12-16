@@ -197,13 +197,13 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
                       <Field label={t('admin.crm.refunds.bankReference')} id={`bank-ref-${r.id}`} {...{ name: 'bankReference' }} autoComplete="off" maxLength={100} required />
                       <div className="actions">
                         <button className="btn" type="submit" disabled={busy}>{t('admin.crm.refunds.confirmSent')}</button>
-                        <ConfirmButton text={t('admin.crm.refunds.withdraw')} body={t('admin.crm.refunds.withdrawConfirm')} onConfirm={async () => { await run(() => api(`/admin/payments/refunds/${r.id}/cancel-manual`, { method: 'POST', body: { version: r.version } }), 'admin.crm.refunds.withdrawn'); }} />
+                        <ConfirmButton text={t('admin.crm.refunds.withdraw')} body={t('admin.crm.refunds.withdrawConfirm')} disabled={busy} onConfirm={async () => { await run(() => api(`/admin/payments/refunds/${r.id}/cancel-manual`, { method: 'POST', body: { version: r.version } }), 'admin.crm.refunds.withdrawn'); }} />
                       </div>
                     </form>
                   </div>
                 ) : null}
                 {step === 'destination' ? (
-                  <p><ConfirmButton text={t('admin.crm.refunds.withdraw')} body={t('admin.crm.refunds.withdrawConfirm')} onConfirm={async () => { await run(() => api(`/admin/payments/refunds/${r.id}/cancel-manual`, { method: 'POST', body: { version: r.version } }), 'admin.crm.refunds.withdrawn'); }} /></p>
+                  <p><ConfirmButton text={t('admin.crm.refunds.withdraw')} body={t('admin.crm.refunds.withdrawConfirm')} disabled={busy} onConfirm={async () => { await run(() => api(`/admin/payments/refunds/${r.id}/cancel-manual`, { method: 'POST', body: { version: r.version } }), 'admin.crm.refunds.withdrawn'); }} /></p>
                 ) : null}
               </li>
             );

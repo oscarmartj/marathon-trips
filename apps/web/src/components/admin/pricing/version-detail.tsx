@@ -67,18 +67,19 @@ export function VersionDetailView({ packageId, versionId }: { packageId: string;
           <p>{t('admin.pricing.detail.withdrawHelp')}</p>
           {runner.prompt}
           <div className="actions">
-            <button
-              type="button" className="btn" disabled={runner.busy}
-              onClick={async () => {
+            <ConfirmButton
+              text={t('admin.pricing.detail.withdrawButton')}
+              body={t('admin.pricing.detail.withdrawConfirm')}
+              className="btn btn--danger"
+              disabled={runner.busy}
+              onConfirm={async () => {
                 const r = await runner.run(() => api(`/admin/pricing/price-versions/${version.id}/withdraw`, { method: 'POST', body: { version: version.version } }));
                 if (r) {
                   await requestPricesRefresh();
                   window.location.assign(base);
                 }
               }}
-            >
-              {t('admin.pricing.detail.withdrawButton')}
-            </button>
+            />
           </div>
           {runner.status}
         </Section>
@@ -92,6 +93,7 @@ export function VersionDetailView({ packageId, versionId }: { packageId: string;
             <ConfirmButton
               text={t('admin.pricing.detail.discardButton')}
               body={t('admin.pricing.detail.discardConfirm')}
+              disabled={runner.busy}
               onConfirm={async () => {
                 const r = await runner.run(() => api(`/admin/pricing/price-versions/${version.id}`, { method: 'DELETE' }));
                 if (r) window.location.assign(base);

@@ -212,9 +212,11 @@ export function RecordPanel({ meta, prefix, id, tags, editor, onChanged, onClose
       {message ? <Status message={message.text} tone={message.tone} /> : null}
       {editor && meta.can.write && !deleted ? editor(row, changed) : null}
       {meta.softDelete && meta.can.delete ? (
-        <button className="btn" type="button" onClick={() => setDeleted(!deleted)}>
-          {deleted ? t('admin.table.record.restore') : t('admin.table.record.delete')}
-        </button>
+        deleted ? (
+          <button className="btn" type="button" onClick={() => setDeleted(false)}>{t('admin.table.record.restore')}</button>
+        ) : (
+          <ConfirmButton text={t('admin.table.record.delete')} body={t('admin.table.record.deleteConfirm')} onConfirm={() => setDeleted(true)} />
+        )
       ) : null}
       {meta.taggable ? (
         <section aria-labelledby="rec-tags" className="stack">

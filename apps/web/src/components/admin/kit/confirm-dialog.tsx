@@ -1,11 +1,13 @@
 'use client';
 
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { t } from '@/lib/i18n-admin';
 
 /**
- * A modal question in a native dialog: focus moves in, Tab stays inside, Escape cancels, and focus returns to the button
- * that opened it. The confirm button can be held back (for example until a reason is written).
+ * A modal question in a native dialog: focus moves in (to Cancel, never to the dangerous button, so Enter cannot confirm
+ * by accident), Tab stays inside, Escape cancels, and focus returns to the button that opened it. The dialog is rendered
+ * through a portal on the document body, so it is never nested inside a paragraph or span of the page. The confirm button can be held back (for example until a reason is written).
  */
 export function ConfirmDialog({
   open, title, confirmLabel, confirmDisabled = false, danger = false, busy = false, onConfirm, onCancel, children,
@@ -21,24 +23,32 @@ export function ConfirmDialog({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open && typeof d.showModal === 'function') d.showModal();
+    if (open && !d.open && typeof d.showModal === 'function') {
+      d.showModal();
+      cancelRef.current?.focus();
+    }
     if (!open && d.open) d.close();
-  }, [open]);
-  return (
+  }, [open, mounted]);
+  if (!mounted) return null;
+  return createPortal(
     <dialog ref={ref} className="media-dialog" aria-labelledby={titleId} onCancel={(e) => { e.preventDefault(); onCancel(); }}>
       <div className="stack">
         <h3 id={titleId}>{title}</h3>
         {children}
         <div className="actions">
           <button type="button" className={danger ? 'btn btn--danger' : 'btn'} disabled={confirmDisabled || busy} onClick={onConfirm}>{confirmLabel}</button>
-          <button type="button" className="btn btn--plain" onClick={onCancel}>{t('admin.kit.cancel')}</button>
+          <button ref={cancelRef} type="button" className="btn btn--plain" onClick={onCancel}>{t('admin.kit.cancel')}</button>
         </div>
       </div>
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }
 
@@ -67,9 +77,22 @@ export function ConfirmButton({ text, title, body, confirmLabel, className = 'bt
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const landing = useRef<HTMLSpanElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    // When the call ends, hand focus back to the button if focus was lost while it was disabled.
+    if (busy) { wasBusy.current = true; return; }
+    if (!wasBusy.current) return;
+    wasBusy.current = false;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== landing.current) return;
+    if (trigger.current && trigger.current.isConnected && !trigger.current.disabled) trigger.current.focus();
+    else landing.current?.focus();
+  }, [busy]);
   return (
     <>
-      <button type="button" className={className} aria-label={ariaLabel} disabled={disabled || busy} onClick={() => { setError(null); setOpen(true); }}>{text}</button>
+      <button ref={trigger} type="button" className={className} aria-label={ariaLabel} disabled={disabled || busy} onClick={() => { setError(null); setOpen(true); }}>{text}</button>
       <ConfirmDialog
         open={open}
         danger
@@ -79,6 +102,8 @@ export function ConfirmButton({ text, title, body, confirmLabel, className = 'bt
         onCancel={() => setOpen(false)}
         onConfirm={async () => {
           setOpen(false);
+          // The trigger is disabled while the call runs, so keep focus on an enabled element beside it.
+          landing.current?.focus();
           setBusy(true);
           try {
             const message = await onConfirm();
@@ -90,7 +115,9 @@ export function ConfirmButton({ text, title, body, confirmLabel, className = 'bt
       >
         <p>{body ?? t('admin.kit.confirmBody')}</p>
       </ConfirmDialog>
-      {error ? <p className="form-error" role="alert">{error}</p> : null}
+      <span ref={landing} tabIndex={-1} className="confirm-landing">
+        {error ? <span className="form-error" role="alert">{error}</span> : null}
+      </span>
     </>
   );
 }
