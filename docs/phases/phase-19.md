@@ -1,0 +1,90 @@
+# Fase 19: panel de administración para una sola persona
+
+**Objetivo:** encargo de Oscar (2026-12-17): "el dashboard de administrador es muy complejo para su uso". Auditoría con tres agentes (navegación, tareas de principio a fin sobre la aplicación en marcha y pantallas) y rediseño a partir de ella. Informes en `docs/research/admin-audit/` (`A-navigation.md`, `B-flows.md`, `C-screens.md`); cada tarea cita sus hallazgos.
+
+**Lo que midió la auditoría:** 31 enlaces en una sola lista; poner una carrera a la venta cuesta 5 pantallas, 36 clics y 28 campos, y el paquete dice "Open for booking" con la página pública en 404; una transferencia bancaria no se puede registrar porque no hay pantalla para los datos del banco; el buscador solo encuentra tareas; borrar no pide confirmación.
+
+**Reglas de la fase:** no se despliega nada. Es un rediseño del panel: no se pierde ninguna pantalla ni capacidad, y ningún permiso, validación, puerta de `requiresStepUp`/`alwaysFreshStepUp`, máquina de estados ni regla de dinero cambia. Los precios y los importes los calcula solo la API; el navegador muestra lo que devuelve. Todo el texto por la capa de traducción (`en-AU.admin.json`, inglés australiano). Marca solo desde `brand.config.ts`. WCAG 2.2 AA. Ninguna afirmación de acreditación nueva. Lo que se oculta tras "Advanced" sigue alcanzable y con sus pruebas. Las pruebas e2e que cambien de selector se adaptan a la interfaz nueva sin quitar comprobaciones.
+
+**Decisiones tomadas sin Oscar (conservadoras y fáciles de deshacer; van a `docs/FINAL-REVIEW.md`):**
+- Menú de 7 grupos por trabajo del dueño: Today, Trips, Bookings & customers, Money, Website, Settings, Advanced (plegado). Las rutas no cambian de URL.
+- Los valores por defecto (un cupo por distancia y por tipo de habitación, ocupación por tipo de habitación, borrador de precios copiado de los vigentes) se aplican en la web llamando a los endpoints de siempre; la API no adivina nada.
+- El asistente "New trip" termina en la lista de comprobación; "Go live" ejecuta las transiciones existentes en orden y se detiene en la primera negativa.
+
+| # | Tarea | PR | Riesgo | Depende de | Estado |
+|---|---|---|---|---|---|
+| 19.1 | Kit del panel y armazón: menú agrupado, cabecera con migas y nombre del registro, confirmación al borrar, etiquetas de estado. | | Medio | | Pendiente |
+| 19.2 | Arreglos encontrados por la auditoría (lista de 10 fallos de `B-flows.md`, salvo los que cubren 19.3 y 19.4). | | Medio | | Pendiente |
+| 19.3 | Buscador global arriba: clientes, reservas, carreras y paquetes, sin distinguir acentos, con enlaces. | | Alto | 19.1 | Pendiente |
+| 19.4 | Datos bancarios y PayID en la configuración de transferencia; enlace desde la reserva. | | Alto | | Pendiente |
+| 19.5 | Lista "What's left before this trip is on sale" (`GET /admin/catalogue/editions/:id/go-live`, solo lectura) y texto veraz de "Open for booking". | | Alto | 19.1 | Pendiente |
+| 19.6 | Editor de paquete: una acción principal, extra y hotel creados en el sitio con su precio, precios con "cambios sin publicar", avanzado plegado. | | Alto | 19.1 | Pendiente |
+| 19.7 | Ficha de reserva que responde quién, qué y cuánto se debe; ficha de cliente. | | Alto | 19.1 | Pendiente |
+| 19.8 | Portada "Needs you", página de carrera con pestañas, listas con la acción principal arriba, glosario de textos. | | Medio | 19.1, 19.5 | Pendiente |
+| 19.9 | Asistente "New trip" de 6 pasos sobre los endpoints existentes. | | Alto | 19.5, 19.6 | Pendiente |
+| 19.close | Cierre de fase 19. | | Bajo | todas | Pendiente |
+
+**Modelo:** riesgo medio, Sonnet con esfuerzo medio y plan en `docs/plans/`; riesgo alto (pagos, precios, permisos, datos personales), Opus con esfuerzo alto, plan revisado por un Opus independiente antes del código y revisor antes de fusionar.
+
+## Criterios de aceptación
+
+### 19.1 Kit y armazón (A: F1–F5, F8, F9; C: 1, 3, 4, 6)
+- Un solo origen de datos del menú con 7 grupos; "Advanced" plegado por defecto; el grupo de la página actual abierto y el enlace marcado con `aria-current`. Menú fijo al hacer scroll; en móvil, plegado tras un botón y debajo del `h1` en el orden del documento.
+- El menú no muestra enlaces a los que la sesión no puede entrar ni a módulos con el flag apagado (hoy dan "Something went wrong"); la ruta directa sigue protegida por la API como hasta ahora. Prueba con un rol sin permisos y con un módulo apagado.
+- Las 31 rutas del menú actual y las 18 solo enlazadas siguen alcanzables: prueba que recorre el mapa de `A-navigation.md` y falla si falta una.
+- `PageHeader` común: migas (Race › Edition › Package), `h1` con el nombre del registro, una línea de propósito, etiqueta de estado y una sola acción principal. Aplicado a todas las fichas con enlace de vuelta.
+- Kit en `apps/web/src/components/admin/kit/`: `PageHeader`, `SectionCard`, `FormField`, `StatusBadge`, `ConfirmDialog` (el de `race-media`, movido), `Toast`, `EmptyState`. Sin mayúsculas forzadas en títulos.
+- Toda acción destructiva del panel pasa por `ConfirmDialog` y se ve como botón de peligro. Prueba que enumera los usos de `ActionButton danger` y falla si alguno llama a la API sin confirmar. La confirmación no sustituye al código del autenticador donde ya se pide.
+- Settings deja de mostrar el texto de página provisional y enlaza Team, Custom fields, Languages, My account y Payment gateways.
+
+### 19.2 Arreglos (B: fallos 1, 3, 5, 6, 7, 8, 9, 10 y la purga de páginas)
+- Race guides carga y permite crear una guía con más de 50 carreras (búsqueda o paginación; sin subir el máximo de la API).
+- Guardar la historia y después "Use as main image" no da 409 con un solo usuario; un cambio real de otra sesión sigue dando 409. Prueba de las dos cosas.
+- La ayuda del estado de la edición dice lo que ve el visitante en cada estado. El aviso "No hotel is set up in {city}" desaparece al enlazar un hotel. La pista del país del hotel es la suya. Fechas del panel en la zona horaria del negocio y un solo formato.
+- Una búsqueda escrita en Bookings busca en todos los estados.
+- Publicar la carrera o anunciar la edición purga la página pública de la carrera y el listado; prueba e2e: visible sin esperar al `revalidate`.
+
+### 19.3 Buscador global (A: F6; B: 7; C: 5)
+- Campo de búsqueda en la cabecera del panel, con atajo de teclado y resultados agrupados por tipo, cada uno con enlace a su ficha.
+- Encuentra clientes (nombre, correo), reservas (referencia), carreras y paquetes, sin distinguir acentos ni mayúsculas ("Fernandez" encuentra "Fernández").
+- Cada tipo de resultado exige el permiso de lectura de ese módulo; quien no lo tiene no recibe ni el recuento. Pruebas por permiso. Los términos de búsqueda no se escriben en registros. Límite de peticiones como el resto del panel.
+- Si hace falta una extensión o un índice, migración 0052 como `mt_owner`, con prueba de convenciones.
+
+### 19.4 Datos bancarios (B: 1; fallo 2)
+- En la configuración de "Bank transfer (manual)", formulario de titular, BSB, número de cuenta y PayID que llama al `PUT /admin/payments/methods/:method` existente con sus permisos y su código de autenticador; después repite la prueba de conexión y la cuenta puede activarse.
+- Los datos se muestran enmascarados tras guardar, no se escriben en registros ni en el rastro de auditoría en claro, y se validan en la API (formato de BSB y de PayID).
+- En la reserva, "No account is set up to receive bank transfers yet" enlaza a esa pantalla; con la cuenta activa, una transferencia se puede registrar de principio a fin (e2e) y queda en el libro mayor con su clave de idempotencia.
+- Pruebas de fallo: sin permiso, formato inválido, reintento.
+
+### 19.5 Lista de salida a la venta (B: 2, 3 y sección b)
+- `GET /admin/catalogue/editions/:id/go-live`, solo lectura: estado de la carrera y de la edición, términos publicados, cobertura de pago para la moneda (del servicio de cobertura existente) y, por paquete, la preparación actual más `pricesDraftDiffers`. Permiso de lectura del catálogo; los datos de pagos solo si la sesión puede leerlos. Documentado en el OpenAPI completo.
+- En la edición y en el paquete, la lista de 12 líneas de `B-flows.md`, cada una con ✓, "To do" o "Blocked" y un botón que lo hace o lleva al sitio.
+- "Prices" muestra "changes not published" cuando el borrador difiere. El texto de "Open for booking" dice lo que ve el visitante ("Hidden: the race is still a draft") y no afirma que está en la web si no lo está.
+- Abrir un paquete conserva su puerta de preparación en el servidor. Pruebas de cada línea en sus tres estados.
+
+### 19.6 Editor de paquete (B: 3, 4, 5, 12 y tabla c; C: 2)
+- Una acción principal visible siempre ("Open for booking" o "Publish changes") en una barra fija; "Duplicate" en un menú "More".
+- "New extra" en el paso de extras: nombre, tipo y precio en una fila; crea el extra en la carrera, lo enlaza al paquete y guarda su precio en el borrador. La página de la carrera muestra el precio de cada extra por paquete.
+- "New hotel in {city}" en el paso de hoteles, con ciudad y país de la carrera. La lista de hoteles pasa a tabla de lectura con "Edit".
+- Una sola rejilla de precios (habitación × personas, inscripción, acompañante, extras); barra "You have N unpublished price changes: Publish / Discard"; el borrador nuevo parte de los precios vigentes y se llama por su fecha. El historial y los precios programados, en "Advanced".
+- Cupos creados en el mismo paso con "Places available"; ocupación por defecto según el tipo de habitación; reglas de reserva plegadas con sus valores por defecto. Todo sigue editable.
+- Nada se calcula en el navegador: la vista previa usa el motor de precios. Pruebas de conflicto de versión (lo de 16.3 sigue valiendo) y e2e de crear extra y hotel sin salir de la página.
+
+### 19.7 Reserva y cliente (B: 6)
+- Tarjeta de resumen arriba: viaje, habitación y ocupación, viajeros por nombre y tipo, extras, desglose del precio de la instantánea de la reserva, "Paid · Balance due {fecha}" de la API y la siguiente acción.
+- Cancel, Refunds y Changes bajo "More actions", con la misma máquina de estados y los mismos permisos. Una línea "If cancelled today: keep X, refund Y" de la cotización de la API.
+- Los correos del cliente muestran asunto y estado. Los datos personales solo con el permiso de lectura de clientes, como hoy.
+
+### 19.8 Portada, carrera y textos (A: F7, F10, F12–F14; B: 11, 12; C: glosario)
+- Portada "Needs you": una lista de acciones de una línea con recuento y enlace, de todas las fuentes (reservas por aprobar, pagos, reclamaciones, fechas límite, bloqueos de salida a la venta de 19.5, cambios de precio sin publicar). Las secciones vacías no se muestran; sin nada pendiente, pasos de puesta en marcha.
+- Money › Overview reúne dinero de clientes y resultados por viaje.
+- Carrera con pestañas: Overview · Editions & packages · Race page (historia, imágenes, itinerario por edición, guía, "Preview race page") · Claims · Advanced. "New race" arriba en la lista.
+- Glosario de `C-screens.md` aplicado en `en-AU.admin.json`; ningún identificador interno a la vista; tablas de más de 8 columnas reducidas con el resto en el detalle.
+
+### 19.9 Asistente "New trip" (B: sección b)
+- Seis pasos (Race, Stay, Entries and rooms, Extras, Prices and deposit, Review and go live) con los valores por defecto de `B-flows.md`, sobre los endpoints listados allí; se puede dejar a medias y retomar desde la lista de 19.5.
+- "Go live" ejecuta en orden publicar precios, publicar carrera, anunciar edición y abrir paquete, informa de cada resultado y se detiene en la primera negativa con el mensaje de la API. Reintentar no duplica nada.
+- e2e: de cero a página pública visible con menos de la mitad de clics que la medición de la auditoría (36).
+
+### 19.close
+- `docs/STATE.md`, `docs/decisions.md`, `docs/FINAL-REVIEW.md` y `docs/BLOCKED.md` al día; medición repetida de los siete flujos de la auditoría, con la tabla de antes y después.
