@@ -6,7 +6,7 @@ import { t } from '@/lib/i18n-admin';
 import {
   type DetailsDraft, type GalleryItemView, type ImageView, type MediaState, MEDIA_MANAGE, VIDEO_EMBEDS_FLAG,
   afterAddImage, afterSetMain, afterVideoSaved, detailsBody, fileProblem, isVersionConflict, mediaErrorKey, megabytes, moveItem, orderBody, putImage,
-  approvedImages, refreshPublicPages, uploadImage,
+  approvedImages, newestRaceVersion, refreshPublicPages, uploadImage,
 } from '@/lib/race-media-panel';
 import { Status } from '../../../auth/field';
 import { Section } from '../kit';
@@ -46,7 +46,7 @@ const DEFAULT_LIMITS = { maxGalleryItems: 24, maxBytes: 20 * 1024 * 1024, mainMi
  * poster). Nothing is reloaded to learn a version. Only "someone else changed this" (409) and the removals, which return no
  * versions, load the list again.
  */
-export function RaceMedia({ raceId, raceName, onRaceChanged }: { raceId: string; raceName: string; onRaceChanged: () => void }) {
+export function RaceMedia({ raceId, raceName, raceVersion, onRaceChanged }: { raceId: string; raceName: string; raceVersion?: number; onRaceChanged: () => void }) {
   const [state, setState] = useState<MediaState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -158,7 +158,7 @@ export function RaceMedia({ raceId, raceName, onRaceChanged }: { raceId: string;
 
   const setMain = (image: ImageView | null) =>
     change(
-      () => api(`/admin/catalogue/races/${raceId}/main-image`, { method: 'PUT', body: image ? { imageId: image.id, imageVersion: image.version, version: state!.race.version } : { imageId: null, version: state!.race.version } }),
+      () => api(`/admin/catalogue/races/${raceId}/main-image`, { method: 'PUT', body: image ? { imageId: image.id, imageVersion: image.version, version: newestRaceVersion(state!.race.version, raceVersion) } : { imageId: null, version: newestRaceVersion(state!.race.version, raceVersion) } }),
       (b) => setState((s) => s && afterSetMain(s, b as unknown as { version: number; mainImageId: string | null; imageVersion: number | null })),
       t(image ? 'admin.catalogue.media.use.mainDone' : 'admin.catalogue.media.use.mainRemoved'),
       { race: true },
@@ -277,10 +277,10 @@ export function RaceMedia({ raceId, raceName, onRaceChanged }: { raceId: string;
 }
 
 /** The section as the race page shows it. */
-export function RaceMediaSection({ raceId, raceName, onRaceChanged }: { raceId: string; raceName: string; onRaceChanged: () => void }) {
+export function RaceMediaSection({ raceId, raceName, raceVersion, onRaceChanged }: { raceId: string; raceName: string; raceVersion?: number; onRaceChanged: () => void }) {
   return (
     <Section id="race-media" title={t('admin.catalogue.media.title')}>
-      <RaceMedia raceId={raceId} raceName={raceName} onRaceChanged={onRaceChanged} />
+      <RaceMedia raceId={raceId} raceName={raceName} raceVersion={raceVersion} onRaceChanged={onRaceChanged} />
     </Section>
   );
 }

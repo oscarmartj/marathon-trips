@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   afterAddImage, afterSetMain, afterVideoSaved, bpToPercent, detailsBody, detailsProblems, draftOf, fileProblem, focusFromKey, focusFromPointer, isVersionConflict, mediaErrorKey, moveItem, orderBody,
-  percentToBp, refreshPublicPages, uploadImage, useBlockers, type DetailsDraft, type GalleryItemView, type ImageView, type MediaState,
+  newestRaceVersion, percentToBp, refreshPublicPages, uploadImage, useBlockers, type DetailsDraft, type GalleryItemView, type ImageView, type MediaState,
 } from './race-media-panel';
 
 // Task 15.2b: the rules behind the race images section. The whole flow runs in e2e/race-media.spec.ts.
@@ -206,5 +206,21 @@ describe('refreshPublicPages', () => {
     expect(await refreshPublicPages(vi.fn(async () => Response.json({ ok: true })))).toBe(true);
     expect(await refreshPublicPages(vi.fn(async () => Response.json({ ok: false }, { status: 403 })))).toBe(false);
     expect(await refreshPublicPages(vi.fn(async () => { throw new Error('x'); }))).toBe(false);
+  });
+});
+
+// Task 19.2: saving the story raised the race version on the page, but the images section kept its own copy and sent it: a false 409.
+describe('newestRaceVersion', () => {
+  it('uses the page version after the story was saved (4 in the images section, 5 on the page)', () => {
+    expect(newestRaceVersion(4, 5)).toBe(5);
+  });
+  it('keeps the section version when it is the newer one, or the page does not know yet', () => {
+    expect(newestRaceVersion(6, 5)).toBe(6);
+    expect(newestRaceVersion(4, undefined)).toBe(4);
+  });
+  it('never invents a version: a change by someone else (unknown here) is still sent as stale and the API answers 409', () => {
+    const known = newestRaceVersion(4, 4);
+    const storedByAnotherSession = 5;
+    expect(known).toBeLessThan(storedByAnotherSession);
   });
 });

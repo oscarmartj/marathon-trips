@@ -220,3 +220,36 @@ test('a_reader_without_the_media_permission_sees_the_images_but_cannot_change_th
   await expect(section.getByRole('button', { name: 'Use as main image' })).toHaveCount(0);
   await expect(section.getByLabel('Text description (alt text)')).toBeDisabled();
 });
+
+test('saving_the_story_then_using_an_image_as_main_gives_no_false_conflict_but_a_real_one_still_does', async ({ page }) => {
+  test.setTimeout(180_000);
+  await signIn(page, owner(192));
+  const raceId = await newRace(page, `e2e${Date.now().toString(36)} Story Then Image Marathon`);
+  await page.goto(`/admin/races/${raceId}`);
+  const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images and video', level: 2 }) });
+  await section.locator('#media-upload-input').setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: png() });
+  const card = section.locator('article.media-card');
+  await expect(card).toHaveCount(1);
+  await card.getByLabel('Text description (alt text)').fill('Runners at the finish');
+  await card.getByLabel(/^Licence/).selectOption('own');
+  await card.getByLabel('I confirm we have the right to publish this image on the website').check();
+  await card.getByRole('button', { name: 'Save details' }).click();
+  await expect(card.getByText('Approved', { exact: true })).toBeVisible();
+
+  // Save the story on the same page (this raises the race version), then use the image as main: no "Someone else changed this".
+  const story = page.locator('section', { has: page.getByRole('heading', { name: 'Race story' }) });
+  await story.getByRole('radio', { name: /Sky/ }).check();
+  await story.getByRole('button', { name: 'Save' }).click();
+  await expect(story.getByText(/Saved\./)).toBeVisible();
+  await card.getByRole('button', { name: 'Use as main image' }).click();
+  await expect(section.locator('.media-live')).toContainText('The image is now the main image.');
+  await expect(section.getByRole('alert')).toHaveCount(0);
+  expect((await listOf(page, raceId)).race.mainImageId).toBe((await listOf(page, raceId)).images[0].id);
+
+  // A real change by another session still gives the conflict message.
+  const race = await (await page.request.get(`/api/admin/catalogue/races/${raceId}`)).json();
+  const other = await page.request.put(`/api/admin/catalogue/races/${raceId}/story`, { headers: WRITE, data: { version: race.version, accent: 'amber' } });
+  expect(other.status()).toBe(200);
+  await card.getByRole('button', { name: 'Remove as main image' }).click();
+  await expect(section.getByRole('alert')).toContainText('Someone else changed this');
+});

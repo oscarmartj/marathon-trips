@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, type ApiResult } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
+import { formatMoment } from '@/lib/business-time';
 import { actionsFor, capabilitiesText, creatableText, credentialsFrom, lostText, statusText, testResultText, warningText } from '@/lib/gateways-panel';
 import type { AccountStatus, AccountView, AdapterView, Warning } from '@/lib/gateways-panel';
 import { Field, Status } from '../auth/field';
@@ -11,7 +12,7 @@ import { errorMessage, useStepUp } from './step-up';
 /** Sent after the accounts were (re)loaded, so the routing rules section shows the same state. */
 export const ACCOUNTS_CHANGED = 'mt:payment-accounts-changed';
 
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-AU') : '');
+const when = formatMoment;
 const items = <T,>(r: ApiResult): T[] => (r.status === 200 ? ((r.body as { items?: T[] }).items ?? []) : []);
 
 /** The API's own codes in words; anything else is the generic message for its status. */

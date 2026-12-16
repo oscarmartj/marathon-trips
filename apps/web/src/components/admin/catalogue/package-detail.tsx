@@ -334,7 +334,7 @@ export function PackageDetail({ id }: { id: string }) {
                     </label>
                   </div>
                   <p className="field__hint" role="status">
-                    {choices.local === 0 ? t('admin.catalogue.packages.hotelsNoneInRaceCity', { city }) : choices.narrowed ? t('admin.catalogue.packages.hotelsOnlyRaceCity', { city }) : t('admin.catalogue.packages.hotelsInRaceCity', { city })}
+                    {choices.inCity === 0 ? t('admin.catalogue.packages.hotelsNoneInRaceCity', { city }) : choices.local === 0 ? t('admin.catalogue.packages.hotelsAllLinkedInRaceCity', { city }) : choices.narrowed ? t('admin.catalogue.packages.hotelsOnlyRaceCity', { city }) : t('admin.catalogue.packages.hotelsInRaceCity', { city })}
                   </p>
                 </>
               ) : null}
