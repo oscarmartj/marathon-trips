@@ -36,7 +36,7 @@ describe('refreshPublicPrices', () => {
 
   it('staff without any of the permissions: 403', async () => {
     const revalidate = vi.fn();
-    const res = await refreshPublicPrices(request(good), { fetchFn: api(Response.json({ isOwner: false, permissions: ['pricing.rule.read', 'catalogue.race.manage', 'catalogue.package.manage'] })), revalidate });
+    const res = await refreshPublicPrices(request(good), { fetchFn: api(Response.json({ isOwner: false, permissions: ['pricing.rule.read', 'catalogue.race.read', 'catalogue.package.manage'] })), revalidate });
     expect(res.status).toBe(403);
     expect(revalidate).not.toHaveBeenCalled();
   });
@@ -46,6 +46,7 @@ describe('refreshPublicPrices', () => {
     ['publish prices', { permissions: ['pricing.priceVersion.publish'] }],
     ['manage rules', { permissions: ['pricing.rule.manage'] }],
     ['set a sale status', { permissions: ['catalogue.package.setSaleStatus'] }],
+    ['publish a race or announce an edition (19.2)', { permissions: ['catalogue.race.manage'] }],
   ])('%s: 200 and purged once', async (_n, body) => {
     const revalidate = vi.fn();
     const res = await refreshPublicPrices(request(good), { fetchFn: api(Response.json(body)), revalidate });

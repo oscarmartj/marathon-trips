@@ -22,7 +22,7 @@ const fields = (): FieldDef[] => [
   { key: 'name', label: t('admin.catalogue.hotels.fields.name'), type: 'text', required: true, maxLength: 150 },
   { key: 'address', label: t('admin.catalogue.hotels.fields.address'), type: 'text', required: true, maxLength: 300 },
   { key: 'city', label: t('admin.catalogue.hotels.fields.city'), type: 'text', required: true, maxLength: 100 },
-  { key: 'countryCode', label: t('admin.catalogue.races.fields.countryCode'), type: 'text', required: true, maxLength: 2, hint: t('admin.catalogue.races.fields.countryHint') },
+  { key: 'countryCode', label: t('admin.catalogue.races.fields.countryCode'), type: 'text', required: true, maxLength: 2, hint: t('admin.catalogue.hotels.fields.countryHint') },
   {
     key: 'starRating', label: t('admin.catalogue.hotels.fields.starRating'), type: 'select',
     options: [{ value: '', label: t('admin.catalogue.common.notSet') }, ...[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: t('admin.catalogue.hotels.stars', { count: n }) }))],

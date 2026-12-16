@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { StaffPrivacyView } from '@mt/shared';
 import { api } from '@/lib/api-client';
-import { formatDate } from '@/lib/catalogue-format';
+import { formatMoment } from '@/lib/business-time';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../auth/field';
 import { errorMessage, useStepUp } from './step-up';
 
-const day = (iso: string) => formatDate(iso.slice(0, 10));
+const day = (iso: string) => formatMoment(iso);
 
 /** Saves the export the API sent as a file; nothing is kept in the page. */
 function saveFile(data: unknown) {

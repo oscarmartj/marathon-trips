@@ -3,9 +3,10 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
+import { formatMoment } from '@/lib/business-time';
 import { Status } from '../../auth/field';
 import { TagChip } from './tag-chip';
-import { type Meta, type TableRow, type TagView, errText, formatDate, maybe } from './shared';
+import { type Meta, type TableRow, type TagView, errText, maybe } from './shared';
 
 interface Note {
   id: string;
@@ -79,7 +80,7 @@ function Notes({ meta, id, canAnnotate }: { meta: Meta; id: string; canAnnotate:
               {n.pinned ? <strong>{t('admin.table.record.pinned')} </strong> : null}
               {n.author.you ? t('admin.table.record.you') : (n.author.email ?? t('admin.table.record.colleague'))}
               {' · '}
-              <time dateTime={n.createdAt}>{formatDate(n.createdAt)}</time>
+              <time dateTime={n.createdAt}>{formatMoment(n.createdAt)}</time>
             </p>
             {n.author.you ? (
               <button className="link-button" type="button" onClick={() => remove(n)}>
@@ -129,7 +130,7 @@ function History({ meta, id, prefix, refresh }: { meta: Meta; id: string; prefix
             <p>
               <strong>{e.action}</strong>
               {' · '}
-              {t('admin.table.record.by', { actor: actor(e), time: new Date(e.occurredAt).toLocaleString('en-AU') })}
+              {t('admin.table.record.by', { actor: actor(e), time: formatMoment(e.occurredAt) })}
             </p>
             {e.reason ? <p>{t('admin.table.record.reason', { reason: e.reason })}</p> : null}
             <ul>

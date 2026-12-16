@@ -883,7 +883,13 @@
         "backToRace": "Back to {race}",
         "statusTitle": "Status",
         "statusNow": "Current status: {status}.",
-        "statusHelp": "A draft edition is hidden from the website.",
+        "statusHelp": {
+          "draft": "Visitors cannot see this edition. It is hidden from the race page on the website.",
+          "announced": "Visitors can see this edition on the race page, as long as the race itself is published. Packages show only once they are open for booking.",
+          "active": "Visitors can see this edition on the race page, as long as the race itself is published. Packages show only once they are open for booking.",
+          "completed": "Visitors can still see this edition on the race page, as long as the race itself is published.",
+          "cancelled": "Visitors can still see this edition on the race page, as long as the race itself is published."
+        },
         "detailsTitle": "Dates"
       },
       "pools": {
@@ -1013,6 +1019,7 @@
         "hotelsInRaceCity": "Hotels in {city} are listed first.",
         "hotelsOnlyRaceCity": "Showing only hotels in {city}.",
         "hotelsNoneInRaceCity": "No hotel is set up in {city} yet, so every hotel is shown.",
+        "hotelsAllLinkedInRaceCity": "Every hotel set up in {city} is already in this package. Other hotels are shown.",
         "manageHotels": "Manage hotels",
         "hotel": "Hotel",
         "linkHotelButton": "Add hotel",
@@ -1171,6 +1178,7 @@
           "name": "Name",
           "address": "Address",
           "city": "City",
+          "countryHint": "Two-letter country code, for example AU.",
           "starRating": "Star rating",
           "description": "Description"
         }
@@ -3223,6 +3231,7 @@
         "tabsLabel": "Show bookings by state",
         "tab": "{status} ({count})",
         "tabAll": "All",
+        "searchingAll": "Searching every status for \"{text}\". Choose a tab to go back to that status.",
         "caption": "Bookings, newest first",
         "empty": "No bookings match.",
         "previous": "Previous page",
