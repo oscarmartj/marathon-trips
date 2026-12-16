@@ -16,7 +16,7 @@
 | 19.1 | Kit del panel y armazón: menú agrupado, cabecera con migas y nombre del registro, confirmación al borrar, etiquetas de estado. | | Medio | | Pendiente |
 | 19.2 | Arreglos encontrados por la auditoría (lista de 10 fallos de `B-flows.md`, salvo los que cubren 19.3 y 19.4). | | Medio | | Pendiente |
 | 19.3 | Buscador global arriba: clientes, reservas, carreras y paquetes, sin distinguir acentos, con enlaces. | | Alto | 19.1 | Pendiente |
-| 19.4 | Datos bancarios y PayID en la configuración de transferencia; enlace desde la reserva. | | Alto | | Pendiente |
+| 19.4 | Datos bancarios y PayID en la configuración de transferencia; enlace desde la reserva. | #158 | Alto | | Hecha |
 | 19.5 | Lista "What's left before this trip is on sale" (`GET /admin/catalogue/editions/:id/go-live`, solo lectura) y texto veraz de "Open for booking". | | Alto | 19.1 | Pendiente |
 | 19.6 | Editor de paquete: una acción principal, extra y hotel creados en el sitio con su precio, precios con "cambios sin publicar", avanzado plegado. | | Alto | 19.1 | Pendiente |
 | 19.7 | Ficha de reserva que responde quién, qué y cuánto se debe; ficha de cliente. | | Alto | 19.1 | Pendiente |
