@@ -24,6 +24,14 @@ interface PaymentRow {
 
 const METHODS = ['payid_transfer', 'manual_other'] as const;
 
+/** Where bank transfers are set up: the bank details and the account of the manual gateway (task 19.4). */
+export const BANK_TRANSFER_SETUP_HREF = '/admin/gateways/connect/manual';
+
+/** Shown with "No account is set up to receive bank transfers yet.": the way to fix it (task 19.4). */
+export function SetUpBankTransfersLink() {
+  return <p><a className="link-block" href={BANK_TRANSFER_SETUP_HREF} data-testid="set-up-bank-transfers">{t('admin.crm.transfers.setUpLink')}</a></p>;
+}
+
 type Changed = () => unknown;
 type Loaded = { booking: { currency: string; reference: string }; payments: PaymentRow[] };
 type Confirmed = { transfer: PaymentRow; replayed: boolean };
@@ -35,7 +43,7 @@ type Confirmed = { transfer: PaymentRow; replayed: boolean };
  */
 export function TransfersPanel({ bookingId, onChanged }: { bookingId: string; onChanged?: Changed }) {
   const { data, reload } = useLoad<Loaded>(`/admin/payments/bookings/${bookingId}`);
-  const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
+  const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info'; code?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [voiding, setVoiding] = useState<string | null>(null);
   const stepUp = useStepUp();
@@ -81,7 +89,7 @@ export function TransfersPanel({ bookingId, onChanged }: { bookingId: string; on
         setMessage({ text: t((r.body as Confirmed).replayed ? 'admin.crm.transfers.replayed' : 'admin.crm.transfers.confirmed'), tone: 'info' });
         form.reset();
         await refresh();
-      } else setMessage({ text: fail(r), tone: 'error' });
+      } else setMessage({ text: fail(r), tone: 'error', code: typeof r.body?.code === 'string' ? r.body.code : undefined });
     } finally {
       setBusy(false);
     }
@@ -153,6 +161,7 @@ export function TransfersPanel({ bookingId, onChanged }: { bookingId: string; on
       </form>
       {stepUp.prompt}
       <Status message={message?.text ?? null} tone={message?.tone ?? 'error'} />
+      {message?.code === 'no_manual_account' ? <SetUpBankTransfersLink /> : null}
     </Section>
   );
 }

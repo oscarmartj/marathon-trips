@@ -2284,7 +2284,7 @@
       },
       "manual": {
         "steps": {
-          "setUpPaymentMethods": "Enter your bank details and PayID under payment methods. Nothing is set up at a provider."
+          "setUpPaymentMethods": "Enter your bank details and PayID under \"Bank details\" on this page. Nothing is set up at a provider."
         }
       },
       "notes": {
@@ -2484,6 +2484,55 @@
           "adapter_unavailable": "This gateway is not available yet, so the account cannot take payments here.",
           "account_mode_not_for_environment": "Test accounts cannot take payments in this environment.",
           "test_adapter_blocked_in_environment": "This gateway is only for development and testing, so the account cannot take payments here."
+        }
+      },
+      "bank": {
+        "title": "Bank details",
+        "intro": "Customers who choose PayID or bank transfer are shown these details to pay you. Enter them here first, then add or test the bank transfer account below and activate it.",
+        "savedTitle": "Saved details",
+        "holder": "Account holder name",
+        "holderHint": "The name on the bank account, as customers will see it.",
+        "bsb": "BSB",
+        "bsbHint": "Six digits, such as 123-456.",
+        "account": "Account number",
+        "accountHint": "4 to 10 digits, no spaces needed.",
+        "payIdType": "PayID type",
+        "payId": "PayID",
+        "payIdHint": "Optional if you give a BSB and account number. A mobile number starts with +61.",
+        "payIdShown": "{kind}: {value}",
+        "payIdTypes": {
+          "none": "No PayID",
+          "email": "Email address",
+          "phone": "Mobile number",
+          "abn": "ABN",
+          "org_id": "Organisation ID"
+        },
+        "offered": "Offered to customers",
+        "offeredYes": "Yes",
+        "offeredNo": "No",
+        "notSet": "Not set",
+        "missingTitle": "Still needed before customers can pay this way:",
+        "formTitle": "Enter bank details",
+        "formIntro": "For your security, saved details are shown with most digits hidden. Saving replaces all of them, so enter every detail again each time. Saving also offers PayID or bank transfer to customers.",
+        "submit": "Save bank details",
+        "saved": "Bank details saved.",
+        "savedNoAccount": "Next, add the bank transfer account below (or choose it above) and test its connection.",
+        "reloaded": "Someone else changed the bank details. The page now shows the latest ones: enter yours again.",
+        "problems": {
+          "payee_name_missing": "Enter the account holder name.",
+          "payee_account_missing": "Enter a BSB and account number, a PayID, or both.",
+          "payid_invalid": "Enter a PayID that matches its type: an email address, a mobile number starting with +61, an 11-digit ABN or an organisation ID.",
+          "bsb_invalid": "Enter the BSB as six digits, such as 123-456.",
+          "account_number_invalid": "Enter the account number as 4 to 10 digits.",
+          "countries_missing": "Choose at least one country whose customers can pay this way.",
+          "other": "Something in these details is not right. Check them and try again."
+        },
+        "fieldErrors": {
+          "holder": "Enter the account holder name.",
+          "bsb": "Enter the BSB as six digits, such as 123-456.",
+          "account": "Enter the account number as 4 to 10 digits.",
+          "payIdType": "Choose a PayID type from the list.",
+          "payId": "Enter a PayID that matches its type."
         }
       }
     },
@@ -3396,7 +3445,8 @@
           "validation_failed": "Enter the bank statement transaction ID. A booking reference such as MT-ABC123 is not accepted.",
           "version_conflict": "Someone else changed this transfer. Reload and try again.",
           "void_would_uncover_confirmed_booking": "This booking was confirmed on this transfer. Refund or cancel the booking instead."
-        }
+        },
+        "setUpLink": "Set up bank transfers"
       },
       "amendments": {
         "title": "Changes",
