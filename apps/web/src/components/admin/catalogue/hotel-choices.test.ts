@@ -29,3 +29,21 @@ describe('hotelChoices', () => {
     expect(hotelChoices(hotels, [], undefined, false).options).toHaveLength(4);
   });
 });
+
+// Task 19.2: "No hotel is set up in {city} yet" stayed on screen after the only hotel of that city was linked.
+describe('hotelChoices: hotels of the race city that are already in the package', () => {
+  const onlyLocal: HotelRow[] = [{ id: 'd', name: 'Delta Suites', city: 'Gold Coast', countryCode: 'AU' }, { id: 'a', name: 'Alpha Inn', city: 'Cairns', countryCode: 'AU' }];
+
+  it('counts the city hotel before and after it is linked, so the "none set up" notice goes away', () => {
+    expect(hotelChoices(onlyLocal, [], race, false).inCity).toBe(1);
+    const linked = hotelChoices(onlyLocal, ['d'], race, false);
+    expect(linked.inCity).toBe(1);
+    expect(linked.local).toBe(0);
+    expect(linked.options.map((h) => h.id)).toEqual(['a']);
+  });
+
+  it('says none are set up only when the city really has no hotel', () => {
+    expect(hotelChoices(onlyLocal, [], { countryCode: 'FR', city: 'Paris' }, false).inCity).toBe(0);
+    expect(hotelChoices(onlyLocal, [], undefined, false).inCity).toBe(0);
+  });
+});

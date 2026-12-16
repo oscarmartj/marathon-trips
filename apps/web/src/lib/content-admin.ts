@@ -108,3 +108,26 @@ export function publicPath(kind: AdminKind, row: Row): string | null {
   if (kind === 'faqs') return '/faq';
   return null;
 }
+
+/** The most rows the catalogue list endpoints return a page (the API refuses more). */
+export const CATALOGUE_PAGE_SIZE = 50;
+
+/** The path of one page of the race list, within the API's page-size maximum. */
+export const racePagePath = (page: number): string => `/admin/catalogue/races?page=${page}&pageSize=${CATALOGUE_PAGE_SIZE}`;
+
+/** Reads every page of a list, so a long list (more than one page of races) is never cut short. Stops at the first failure. */
+export async function loadAllPages<T>(
+  pathFor: (page: number) => string,
+  fetchPage: (path: string) => Promise<{ status: number; body: { items?: T[]; total?: number } }>,
+  maxPages = 200,
+): Promise<{ items: T[] } | { error: number }> {
+  const items: T[] = [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    const r = await fetchPage(pathFor(page));
+    if (r.status !== 200) return { error: r.status };
+    const got = r.body.items ?? [];
+    items.push(...got);
+    if (got.length === 0 || items.length >= (r.body.total ?? 0)) break;
+  }
+  return { items };
+}

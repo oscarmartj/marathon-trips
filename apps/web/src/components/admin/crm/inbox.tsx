@@ -6,6 +6,7 @@ import { BOOKING_STATUSES } from '@mt/shared';
 import { Status } from '../../auth/field';
 import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/builder';
+import { INBOX_MIN_SEARCH, inboxParams } from '@/lib/bookings-inbox';
 import { t } from '@/lib/i18n-admin';
 import { Section, formatDay, useLoad } from '../catalogue/kit';
 import { useStepUp } from '../step-up';
@@ -37,11 +38,14 @@ export function BookingsInbox() {
   const [q, setQ] = useState('');
   const [cursors, setCursors] = useState<string[]>([]);
   const summary = useLoad<{ counts: Record<string, number> }>('/admin/bookings/summary');
-  const params = new URLSearchParams({ limit: '25', ...(status ? { status } : {}), ...(q.length >= 2 ? { q } : {}), ...(cursors.length ? { cursor: cursors[cursors.length - 1]! } : {}) });
+  const params = inboxParams({ status, q, cursor: cursors[cursors.length - 1] });
+  const searching = q.length >= INBOX_MIN_SEARCH;
   const list = useLoad<{ items: Row[]; nextCursor: string | null }>(`/admin/bookings?${params.toString()}`);
   const counts = summary.data?.counts ?? {};
   const pick = (s: string) => {
     setStatus(s);
+    setQ('');
+    setDraft('');
     setCursors([]);
   };
   const search = (e: FormEvent) => {
@@ -64,11 +68,12 @@ export function BookingsInbox() {
       </form>
       <div role="group" aria-label={t('admin.crm.inbox.tabsLabel')} className="actions">
         {tabs.map((s) => (
-          <button key={s || 'all'} type="button" className={status === s ? 'btn' : 'link-button'} aria-pressed={status === s} onClick={() => pick(s)}>
+          <button key={s || 'all'} type="button" className={(searching ? s === '' : status === s) ? 'btn' : 'link-button'} aria-pressed={searching ? s === '' : status === s} onClick={() => pick(s)}>
             {s ? t('admin.crm.inbox.tab', { status: statusLabel('booking', s), count: String(counts[s] ?? 0) }) : t('admin.crm.inbox.tabAll')}
           </button>
         ))}
       </div>
+      {searching ? <p role="status">{t('admin.crm.inbox.searchingAll', { text: q })}</p> : null}
       <Status message={summary.error ?? list.error} />
       {list.data ? (
         list.data.items.length === 0 ? (

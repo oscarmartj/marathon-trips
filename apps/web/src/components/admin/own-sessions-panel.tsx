@@ -3,11 +3,12 @@
 import { useEffect, useState } from 'react';
 import type { SessionList, SessionListItem } from '@mt/shared';
 import { api } from '@/lib/api-client';
-import { currentLocale, t } from '@/lib/i18n-admin';
+import { t } from '@/lib/i18n-admin';
+import { formatMoment } from '@/lib/business-time';
 import { Status } from '../auth/field';
 import { errorMessage, useStepUp } from './step-up';
 
-const when = (iso: string): string => new Intl.DateTimeFormat(currentLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+const when = (iso: string): string => formatMoment(iso);
 const device = (s: SessionListItem) =>
   t('admin.account.device', { browser: t(`account.security.browsers.${s.browser}`), os: t(`account.security.systems.${s.os}`) });
 

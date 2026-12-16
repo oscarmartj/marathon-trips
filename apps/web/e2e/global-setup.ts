@@ -100,10 +100,14 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_99 = create();
   // API documentation in the panel (api-docs.spec.ts, task 18.1): an owner.
   process.env.E2E_STAFF_181 = create();
-  // The admin menu and page header (admin-menu.spec.ts, task 19.1): an owner, and a user who may only read complaints.
-  process.env.E2E_STAFF_191 = create();
-  process.env.E2E_STAFF_192 = create('--permissions', 'complaints.complaint.read,common.table.use');
+  // Fixes from the admin audit (race-media-admin.spec.ts, public-purge.spec.ts, task 19.2): an owner each.
+  process.env.E2E_STAFF_192 = create();
   process.env.E2E_STAFF_193 = create();
-  process.env.E2E_STAFF_194 = create();
-  process.env.E2E_STAFF_195 = create();
+  // The admin menu and page header (admin-menu.spec.ts, task 19.1): owners (one per test: a code can be used once), and slot 1912,
+  // a user who may only read complaints.
+  process.env.E2E_STAFF_1911 = create();
+  process.env.E2E_STAFF_1912 = create('--permissions', 'complaints.complaint.read,common.table.use');
+  process.env.E2E_STAFF_1913 = create();
+  process.env.E2E_STAFF_1914 = create();
+  process.env.E2E_STAFF_1915 = create();
 }

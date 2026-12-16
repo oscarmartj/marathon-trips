@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BANNER_TONES, CONTENT_KINDS, MENU_LOCATIONS, PAGE_KINDS, REDIRECT_CODES } from '@mt/shared';
+import { adminRaceQuerySchema, BANNER_TONES, CONTENT_KINDS, MENU_LOCATIONS, PAGE_KINDS, REDIRECT_CODES } from '@mt/shared';
 import { describe, expect, it } from 'vitest';
-import { ADMIN_KINDS, HAS_STATUS, contentInitial } from '@/lib/content-admin';
+import { ADMIN_KINDS, HAS_STATUS, contentInitial, loadAllPages, racePagePath } from '@/lib/content-admin';
 import { t } from '@/lib/i18n';
 import { catalogueError } from '../catalogue/kit';
 import { summaryOf } from './content-manager';
@@ -59,5 +59,35 @@ describe('content manager copy', () => {
   it('knows which kinds are published, matching the API', () => {
     for (const k of CONTENT_KINDS) expect(HAS_STATUS[k]).toBe(k !== 'media');
     expect(HAS_STATUS.redirects).toBe(false);
+  });
+});
+
+// Task 19.2: the race guides page asked for 100 races at once, the API allows 50, and the whole page failed with "Some details are not valid".
+describe('the race list behind the guide form', () => {
+  const races = Array.from({ length: 120 }, (_v, i) => ({ id: `race-${i}` }));
+  const serve = (path: string) => {
+    const q = Object.fromEntries(new URL(path, 'http://x').searchParams);
+    const parsed = adminRaceQuerySchema.safeParse(q);
+    if (!parsed.success) return Promise.resolve({ status: 422, body: {} });
+    const { page, pageSize } = parsed.data;
+    return Promise.resolve({ status: 200, body: { items: races.slice((page - 1) * pageSize, page * pageSize), total: races.length } });
+  };
+
+  it('every request is one the real API schema accepts (page size at most its maximum)', () => {
+    for (const page of [1, 2, 3]) expect(adminRaceQuerySchema.safeParse(Object.fromEntries(new URL(racePagePath(page), 'http://x').searchParams)).success, `page ${page}`).toBe(true);
+  });
+
+  it('reads all 120 races over several pages, in order, without repeats', async () => {
+    const out = await loadAllPages<{ id: string }>(racePagePath, serve);
+    expect('items' in out && out.items.map((r) => r.id)).toEqual(races.map((r) => r.id));
+  });
+
+  it('stops at the first refused page and reports it', async () => {
+    const out = await loadAllPages<{ id: string }>(racePagePath, async (path) => (path.includes('page=2') ? { status: 500, body: {} } : serve(path)));
+    expect(out).toEqual({ error: 500 });
+  });
+
+  it('an empty list is an empty answer, not an error', async () => {
+    expect(await loadAllPages(racePagePath, async () => ({ status: 200, body: { items: [], total: 0 } }))).toEqual({ items: [] });
   });
 });

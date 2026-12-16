@@ -8,9 +8,9 @@ interface Staff {
   password: string;
   secret: string;
 }
-// Slots 191, 193, 194 and 195 are owners (one per test: a code can be used once); slot 192 may only read complaints (see global-setup.ts).
-const owner = (slot = 191): Staff => JSON.parse(process.env[`E2E_STAFF_${slot}`] ?? '{}') as Staff;
-const reader = (): Staff => JSON.parse(process.env.E2E_STAFF_192 ?? '{}') as Staff;
+// Slots 1911, 1913, 1914 and 1915 are owners (one per test: a code can be used once); slot 1912 may only read complaints (see global-setup.ts).
+const owner = (slot = 1911): Staff => JSON.parse(process.env[`E2E_STAFF_${slot}`] ?? '{}') as Staff;
+const reader = (): Staff => JSON.parse(process.env.E2E_STAFF_1912 ?? '{}') as Staff;
 const code = (secret: string) => new TOTP({ secret: Secret.fromBase32(secret), digits: 6, period: 30, algorithm: 'SHA1' }).generate();
 const STATE = { 'X-MT-CSRF': '1', Origin: 'http://localhost:3000' };
 const axe = async (page: Page) => expect((await auditPage(page)).filter((f) => f.rule !== '1.3.1 landmarks' && !f.detail.startsWith('<a>'))).toEqual([]);
@@ -78,7 +78,7 @@ test('menu_groups_page_header_and_breadcrumb', async ({ page }) => {
 });
 
 test('settings_hub_has_no_placeholder_and_links_the_rest_of_the_set_up', async ({ page }) => {
-  await signIn(page, owner(193));
+  await signIn(page, owner(1913));
   await page.goto('/admin/settings');
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   await expect(page.getByText('This admin page is a placeholder')).toHaveCount(0);
@@ -105,7 +105,7 @@ test('menu_hides_what_the_session_cannot_open', async ({ page }) => {
 
 test('menu_hides_the_links_of_a_module_that_is_off', async ({ page }) => {
   test.setTimeout(120_000);
-  await signIn(page, owner(194));
+  await signIn(page, owner(1914));
   const flag = async (on: boolean) => {
     await page.goto('/admin/flags');
     const state = page.getByTestId('flag-state-module.keydates');
@@ -130,7 +130,7 @@ test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 800 } });
 
   test('menu_is_folded_behind_a_button_below_the_heading', async ({ page }) => {
-    await signIn(page, owner(195));
+    await signIn(page, owner(1915));
     const button = page.locator('summary', { hasText: /^Menu$/ });
     await expect(button).toBeVisible();
     await expect(menu(page).getByRole('link', { name: 'Dashboard' })).toBeHidden();

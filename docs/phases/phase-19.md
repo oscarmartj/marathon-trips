@@ -14,7 +14,7 @@
 | # | Tarea | PR | Riesgo | Depende de | Estado |
 |---|---|---|---|---|---|
 | 19.1 | Kit del panel y armazón: menú agrupado, cabecera con migas y nombre del registro, confirmación al borrar, etiquetas de estado. | #159 | Medio | | Hecha |
-| 19.2 | Arreglos encontrados por la auditoría (lista de 10 fallos de `B-flows.md`, salvo los que cubren 19.3 y 19.4). | | Medio | | Pendiente |
+| 19.2 | Arreglos encontrados por la auditoría (lista de 10 fallos de `B-flows.md`, salvo los que cubren 19.3 y 19.4). | #157 | Medio | | Hecha |
 | 19.3 | Buscador global arriba: clientes, reservas, carreras y paquetes, sin distinguir acentos, con enlaces. | | Alto | 19.1 | Pendiente |
 | 19.4 | Datos bancarios y PayID en la configuración de transferencia; enlace desde la reserva. | | Alto | | Pendiente |
 | 19.5 | Lista "What's left before this trip is on sale" (`GET /admin/catalogue/editions/:id/go-live`, solo lectura) y texto veraz de "Open for booking". | | Alto | 19.1 | Pendiente |

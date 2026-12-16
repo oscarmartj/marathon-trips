@@ -19,9 +19,9 @@ export function crmError(r: { status: number; body: { code?: string } }): string
   return catalogueError(r);
 }
 
-/** A moment in the business time zone (Australia/Brisbane), as staff read it. */
-export const formatMoment = (iso: string | null | undefined): string =>
-  iso ? new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Australia/Brisbane' }).format(new Date(iso)) : '';
+/** A moment in the business time zone (Australia/Brisbane), as staff read it (one format for the whole panel: 19.2). */
+import { formatMoment } from '@/lib/business-time';
+export { formatMoment };
 
 export const fullName = (c: { givenName: string; familyName: string }): string => `${c.givenName} ${c.familyName}`.trim();
 
