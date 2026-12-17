@@ -35,7 +35,7 @@ export async function AdminPage({ current, title, intro, crumbs, status, action,
         <SignOutButton />
       </header>
       <div className="admin__body">
-        <main id="main" className="admin__main">
+        <main id="main" className="admin__main" tabIndex={-1}>
           <div className="admin__head">
             <PageHeader title={title} purpose={intro} crumbs={crumbs} status={status} action={action} />
           </div>

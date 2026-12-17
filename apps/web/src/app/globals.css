@@ -88,6 +88,7 @@ img, svg { max-width: 100%; height: auto; }
 .admin__bar .field { display: flex; flex-direction: row; align-items: center; gap: var(--space-2); }
 .admin__bar .field label { color: var(--color-on-night); }
 .admin__main { display: grid; gap: var(--space-4) var(--space-6); padding: var(--space-6) var(--space-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.admin__main:focus { outline: none; }
 .admin__head, .admin__nav, .admin__content { min-width: 0; }
 @media (min-width: 48rem) {
   .admin__main { grid-template-columns: 15rem minmax(0, 1fr); grid-template-areas: 'nav head' 'nav content'; padding-inline: var(--space-6); }

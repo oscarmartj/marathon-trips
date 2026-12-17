@@ -26,7 +26,14 @@ export function ConfirmDialog({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const [mounted, setMounted] = useState(false);
+  const confirmed = useRef(false);
   useEffect(() => { setMounted(true); }, []);
+  // If the action removes what the question was about (a deleted image, a revoked key), its button is gone and focus
+  // would fall to the page body; give it to the main region instead (WCAG 2.4.3).
+  useEffect(() => () => {
+    const active = document.activeElement;
+    if (confirmed.current && (!active || active === document.body)) document.getElementById('main')?.focus();
+  }, []);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -43,7 +50,7 @@ export function ConfirmDialog({
         <h3 id={titleId}>{title}</h3>
         {children}
         <div className="actions">
-          <button type="button" className={danger ? 'btn btn--danger' : 'btn'} disabled={confirmDisabled || busy} onClick={onConfirm}>{confirmLabel}</button>
+          <button type="button" className={danger ? 'btn btn--danger' : 'btn'} disabled={confirmDisabled || busy} onClick={() => { confirmed.current = true; onConfirm(); }}>{confirmLabel}</button>
           <button ref={cancelRef} type="button" className="btn btn--plain" onClick={onCancel}>{t('admin.kit.cancel')}</button>
         </div>
       </div>

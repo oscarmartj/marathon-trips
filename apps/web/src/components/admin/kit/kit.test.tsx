@@ -113,6 +113,8 @@ describe('destructive actions ask first (task 19.1)', () => {
     expect(src).toMatch(/setOpen\(false\);[\s\S]*landing\.current\?\.focus\(\);[\s\S]*setBusy\(true\)/);
     expect(src).toMatch(/<span ref=\{landing\} tabIndex=\{-1\}/);
     expect(src).toMatch(/trigger\.current\.focus\(\)/);
+    // If the action removes the button (a deleted row), focus goes to the main region, not the page body.
+    expect(src).toMatch(/confirmed\.current && [^\n]*getElementById\('main'\)\?\.focus\(\)/);
   });
 
   // The call of a danger ActionButton must sit behind the dialog. Looking at the source is the strongest check without a
