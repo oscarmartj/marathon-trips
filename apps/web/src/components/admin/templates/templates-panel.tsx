@@ -8,6 +8,7 @@ import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { type TemplateDefinition, type TemplateRow, actionsFor, canTestSend, createBody, customTemplateBody, customTemplates, mayTestSend, pickDefinition, placeholder } from '@/lib/templates-panel';
 import { Section, useLoad } from '../catalogue/kit';
+import { ConfirmButton } from '../kit';
 
 interface Preview {
   subject: string | null;
@@ -214,7 +215,20 @@ export function TemplatesPanel() {
                           {actionsFor(row).map((a) => {
                             if (a === 'pdf') return <a key={a} className="btn btn--secondary" href={`/api/admin/templates/document/${row.id}/pdf`} target="_blank" rel="noreferrer">{t('admin.templates.pdf')}</a>;
                             if ((a === 'edit' || a === 'activate') && def.status === 'archived') return null;
-                            return <button key={a} className="btn btn--secondary" type="button" onClick={() => (a === 'edit' ? edit(row) : void change(row, a))}>{t(`admin.templates.${a}`)}</button>;
+                            // Archiving is final in the API (an archived revision is never edited or put into use again).
+                            if (a === 'archive') {
+                              return (
+                                <ConfirmButton
+                                  key={a}
+                                  text={t('admin.templates.archive')}
+                                  ariaLabel={t('admin.templates.archiveLabel', { revision: row.revision })}
+                                  title={t('admin.templates.archiveTitle', { revision: row.revision })}
+                                  body={t(row.status === 'active' ? 'admin.templates.archiveActiveBody' : 'admin.templates.archiveBody')}
+                                  onConfirm={() => change(row, 'archive')}
+                                />
+                              );
+                            }
+                            return <button key={a} className="btn btn--secondary" type="button" onClick={() => (a === 'edit' ? edit(row) : void change(row, 'activate'))}>{t(`admin.templates.${a}`)}</button>;
                           })}
                           {canTestSend(row, canTest) ? (
                             <button className="btn btn--secondary" type="button" onClick={() => void testSend(row)} aria-label={t('admin.templates.testSendLabel', { revision: row.revision })}>
@@ -253,7 +267,6 @@ export function CustomTemplates({ defs, onChanged }: CustomTemplatesProps) {
   const mine = customTemplates(defs);
   const [label, setLabel] = useState('');
   const [audience, setAudience] = useState<CustomTemplateAudienceValue>('customer');
-  const [confirming, setConfirming] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
 
   async function create(e: FormEvent) {
@@ -269,7 +282,6 @@ export function CustomTemplates({ defs, onChanged }: CustomTemplatesProps) {
 
   async function archive(d: TemplateDefinition) {
     const r = await api<TemplateDefinition>(`/admin/templates/custom/${d.id}/archive`, { method: 'POST', body: { version: d.version } });
-    setConfirming(null);
     if (r.status === 200) {
       setMessage({ text: t('admin.templates.custom.archivedOne', { label: d.label }), tone: 'info' });
       await onChanged();
@@ -319,16 +331,14 @@ export function CustomTemplates({ defs, onChanged }: CustomTemplatesProps) {
                 <td>
                   {d.status === 'active' ? (
                     <div className="actions">
-                      {confirming === d.key ? (
-                        <>
-                          <button className="btn" type="button" onClick={() => void archive(d)}>{t('admin.templates.custom.confirmArchive', { label: d.label })}</button>
-                          <button className="btn btn--secondary" type="button" onClick={() => setConfirming(null)}>{t('admin.templates.custom.cancel')}</button>
-                        </>
-                      ) : (
-                        <button className="btn btn--secondary" type="button" onClick={() => setConfirming(d.key)} aria-label={t('admin.templates.custom.archiveLabel', { label: d.label })}>
-                          {t('admin.templates.custom.archive')}
-                        </button>
-                      )}
+                      <ConfirmButton
+                        text={t('admin.templates.custom.archive')}
+                        ariaLabel={t('admin.templates.custom.archiveLabel', { label: d.label })}
+                        title={t('admin.templates.custom.archiveLabel', { label: d.label })}
+                        body={t('admin.templates.custom.archiveBody')}
+                        confirmLabel={t('admin.templates.custom.confirmArchive', { label: d.label })}
+                        onConfirm={() => archive(d)}
+                      />
                     </div>
                   ) : null}
                 </td>

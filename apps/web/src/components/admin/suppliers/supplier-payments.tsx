@@ -122,7 +122,7 @@ export function SupplierPayments({ supplierId, costs, onChange }: { supplierId: 
                 <form className="stack form" onSubmit={(e) => { e.preventDefault(); void voidPayment(p, String(new FormData(e.currentTarget).get(`void-${p.id}`) ?? '').trim()); }}>
                   <p className="field__hint">{t('admin.suppliers.payments.voidHint')}</p>
                   <Field label={t('admin.suppliers.payments.voidReason')} id={`void-${p.id}`} required maxLength={500} />
-                  <div className="actions"><button className="btn" type="submit">{t('admin.suppliers.payments.void')}</button></div>
+                  <div className="actions"><button className="btn btn--danger" type="submit">{t('admin.suppliers.payments.void')}</button></div>
                 </form>
               </details>
             )}

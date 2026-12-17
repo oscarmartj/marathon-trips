@@ -50,7 +50,13 @@ export function ConfirmDialog({
         <h3 id={titleId}>{title}</h3>
         {children}
         <div className="actions">
-          <button type="button" className={danger ? 'btn btn--danger' : 'btn'} disabled={confirmDisabled || busy} onClick={() => { confirmed.current = true; onConfirm(); }}>{confirmLabel}</button>
+          <button type="button" className={danger ? 'btn btn--danger' : 'btn'} disabled={confirmDisabled || busy} onClick={() => {
+            confirmed.current = true;
+            // Close the modal now, before the action runs: while it is open the rest of the page is inert, so focus could
+            // not move out of it, and it would sit in front of any authenticator prompt the call raises.
+            ref.current?.close();
+            onConfirm();
+          }}>{confirmLabel}</button>
           <button ref={cancelRef} type="button" className="btn btn--plain" onClick={onCancel}>{t('admin.kit.cancel')}</button>
         </div>
       </div>
@@ -109,7 +115,8 @@ export function ConfirmButton({ text, title, body, confirmLabel, className = 'bt
         onCancel={() => setOpen(false)}
         onConfirm={async () => {
           setOpen(false);
-          // The trigger is disabled while the call runs, so keep focus on an enabled element beside it.
+          // The dialog is already closed (see ConfirmDialog), so the page is no longer inert. The trigger is disabled while
+          // the call runs: focus waits on the landing spot beside it (which also holds any error) until the call settles.
           landing.current?.focus();
           setBusy(true);
           try {

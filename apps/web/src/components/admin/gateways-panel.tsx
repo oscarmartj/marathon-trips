@@ -171,7 +171,7 @@ export function GatewaysPanel() {
           <h2 id="coverage-title">{t('admin.gateways.confirm.title')}</h2>
           <p id="coverage-intro">{t('admin.gateways.confirm.intro', { lost: lostText(confirming.lost) })}</p>
           <div className="actions">
-            <button className="btn" type="button" onClick={() => void changeStatus(confirming.account, confirming.to, true)}>
+            <button className="btn btn--danger" type="button" onClick={() => void changeStatus(confirming.account, confirming.to, true)}>
               {t('admin.gateways.confirm.proceed')}
             </button>
             <button className="link-button" type="button" onClick={() => setConfirming(null)}>

@@ -68,9 +68,22 @@ test('admin_creates_api_key_sees_secret_once_and_revokes', async ({ page }) => {
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(revoke).toBeFocused();
     await expect(page.getByTestId(`api-key-${prefix}`)).not.toContainText('Revoked');
+    // While the call runs (held here until checked), the dialog is already closed and focus waits beside the disabled
+    // button, on the spot that will hold any error: never on the page body, never inside a closed dialog.
+    const revokeCall = /\/api\/admin\/integrations\/api-keys\/[^/]+\/revoke$/;
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    await page.route(revokeCall, async (route) => { await held; await route.continue(); });
+    const arrived = page.waitForRequest(revokeCall);
     await revoke.click();
     await dialog.getByRole('button', { name: 'Confirm' }).click();
+    await arrived;
+    await expect(dialog).toHaveCount(0);
+    await expect(revoke).toBeDisabled();
+    expect(await page.evaluate(() => document.activeElement?.className ?? '')).toBe('confirm-landing');
+    release();
     await expect(page.getByTestId(`api-key-${prefix}`)).toContainText('Revoked');
+    await page.unroute(revokeCall);
     // Focus is not lost to the page body once the action has run.
     await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(false);
   } finally {

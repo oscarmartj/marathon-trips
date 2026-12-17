@@ -138,7 +138,7 @@ export function TransfersPanel({ bookingId, onChanged }: { bookingId: string; on
                   <p>{t('admin.crm.transfers.voidWarning')}</p>
                   <Field label={t('admin.crm.transfers.reason')} id={`reason-${p.id}`} {...{ name: 'reason' }} maxLength={200} required />
                   <div className="actions">
-                    <button className="btn" type="submit" disabled={busy}>{t('admin.crm.transfers.voidConfirm')}</button>
+                    <button className="btn btn--danger" type="submit" disabled={busy}>{t('admin.crm.transfers.voidConfirm')}</button>
                     <button className="link-button" type="button" onClick={() => setVoiding(null)}>{t('admin.crm.transfers.cancel')}</button>
                   </div>
                 </form>

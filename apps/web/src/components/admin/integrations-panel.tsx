@@ -226,9 +226,8 @@ export function IntegrationsPanel() {
                   <button className="btn" type="button" onClick={() => hookAction(w, 'test')}>
                     {t('admin.integrations.sendTest')}
                   </button>
-                  <button className="btn" type="button" onClick={() => hookAction(w, 'rotate')}>
-                    {t('admin.integrations.rotate')}
-                  </button>
+                  {/* The old secret stops working at once: whoever checks the signatures must be given the new one. */}
+                  <ConfirmButton text={t('admin.integrations.rotate')} title={t('admin.integrations.rotateTitle')} body={t('admin.integrations.rotateConfirm')} onConfirm={() => hookAction(w, 'rotate')} />
                   <ConfirmButton text={t('admin.integrations.delete')} body={t('admin.integrations.deleteConfirm')} onConfirm={() => hookAction(w, 'delete')} />
                 </td>
               </tr>

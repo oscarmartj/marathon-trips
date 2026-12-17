@@ -96,6 +96,7 @@ test('tasks_table_uses_every_shared_capability', async ({ page }) => {
   await page.getByRole('checkbox', { name: `Select ${run} charlie` }).check();
   await page.getByLabel('Action', { exact: true }).selectOption({ label: 'Mark as done' });
   await page.getByRole('button', { name: 'Apply to selected' }).click();
+  await page.getByRole('dialog', { name: 'Apply “Mark as done” to the selected records (2)?' }).getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText('2 of 2 records updated.')).toBeVisible();
 
   // CSV export downloads a file; import checks the file before writing anything.
