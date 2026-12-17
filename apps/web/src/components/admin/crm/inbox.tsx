@@ -10,6 +10,7 @@ import { INBOX_MIN_SEARCH, inboxParams } from '@/lib/bookings-inbox';
 import { t } from '@/lib/i18n-admin';
 import { Section, formatDay, useLoad } from '../catalogue/kit';
 import { useStepUp } from '../step-up';
+import { ConfirmButton } from '../kit';
 import { RecordNotes, crmError, formatMoment, fullName, statusLabel } from './crm-kit';
 import { PaymentLinksPanel } from './payment-links';
 import { TransfersPanel } from './transfers';
@@ -209,7 +210,7 @@ export function BookingDetail({ id }: { id: string }) {
           </div>
           <div className="actions">
             {open ? <button className="btn" type="button" onClick={() => void act('approve')}>{t('admin.crm.booking.approve')}</button> : null}
-            {open ? <button className="link-button" type="button" onClick={() => void act('decline')}>{t('admin.crm.booking.decline')}</button> : null}
+            {open ? <ConfirmButton text={t('admin.crm.booking.decline')} body={t('admin.crm.booking.declineConfirm')} className="link-button link-button--danger" onConfirm={async () => { await act('decline'); }} /> : null}
           </div>
           {stepUp.prompt}
         </Section>

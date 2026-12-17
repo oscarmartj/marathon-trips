@@ -143,9 +143,13 @@ describe('destructive actions ask first (task 19.1)', () => {
   // The guard works per button, not per file. Every plain <button> (and link-button) in the admin whose label or handler
   // archives, retires, withdraws, deletes, revokes, voids or erases something must be a ConfirmButton or an ActionButton
   // danger instead. The reviewed exceptions below say why each one may act at once.
-  const DESTRUCTIVE_CALL = /method: 'DELETE'|\/(?:revoke|archive|delete|withdraw|cancel-manual|void|erase|disable)\b|['"`](?:archive|archived|retired|withdraw|delete|revoke|void|erase)['"`]|\b(?:changeStatus|archive\w*|withdraw\w*|revoke\w*|erase\w*|void\w*|retire\w*)\(/;
-  const DESTRUCTIVE_LABEL = /\bt\(\s*[`'"][^`'"]*\.(?:archive|withdraw|delete|revoke|retire|erase|void|disable|remove)\w*[`'"]/i;
-  const plainButtons = (src: string): string[] => [...src.matchAll(/<button\b[^>]*?>[\s\S]*?<\/button>/g)].map((m) => m[0]);
+  const DESTRUCTIVE_CALL = /method: 'DELETE'|\/(?:revoke|archive|delete|withdraw|cancel|cancel-manual|decline|void|erase|erasure|disable|release|status)\b|\$\{(?:action|event)\}|['"`](?:archive|archived|retired|withdraw|withdrawn|delete|revoke|void|erase|cancel|cancelled|decline|closed|completed)['"`]|\b(?:changeStatus|archive\w*|withdraw\w*|revoke\w*|erase\w*|void\w*|retire\w*|cancel\w*|decline\w*|move)\(/;
+  const DESTRUCTIVE_LABEL = /\bt\(\s*[`'"][^`'"]*\.(?:archive|withdraw|delete|revoke|retire|erase|void|disable|remove|decline|release|complete)\w*[`'"]|\.(?:booking|edition|race|order)\.cancel\b/i;
+  // Plain <button> elements and every <ActionButton> that is not `danger`: both act at once.
+  const plainButtons = (src: string): string[] => [
+    ...[...src.matchAll(/<button\b[^>]*?>[\s\S]*?<\/button>/g)].map((m) => m[0]),
+    ...[...src.matchAll(/<ActionButton\b[\s\S]*?\/>/g)].map((m) => m[0]).filter((b) => !/\bdanger\b/.test(b)),
+  ];
   const offending = (src: string): string[] => plainButtons(src).filter((b) => DESTRUCTIVE_CALL.test(b) || DESTRUCTIVE_LABEL.test(b));
 
   it('flags each destructive pattern the reviewer found (self-check: the guard fails on all of them)', () => {
@@ -159,6 +163,12 @@ describe('destructive actions ask first (task 19.1)', () => {
       plainDelete: `<button type="button" onClick={() => api('/x', { method: 'DELETE' })}>Go</button>`,
       revoke: `<button type="button" onClick={() => api(\`/k/\${id}/revoke\`, { method: 'POST' })}>Go</button>`,
     };
+    // Round 2: an ActionButton without danger that sets a terminal status, a booking cancel, a plain status move.
+    Object.assign(bad, {
+      editionStatusAction: `<ActionButton key={s} text={t(\`admin.catalogue.editionStatusActions.\${s}\`)} run={() => api(\`/admin/catalogue/editions/\${id}/status\`, { method: 'POST', body: { status: s } })} onDone={reload} />`,
+      bookingCancel: `<button className="btn" type="button" onClick={() => void cancel()}>{t('admin.crm.booking.cancel')}</button>`,
+      complaintMove: `<button key={s} type="button" className="btn" onClick={() => void move(s)}>{label}</button>`,
+    });
     for (const [name, snippet] of Object.entries(bad)) expect(offending(snippet), name).toHaveLength(1);
     // And the confirmed form passes: the same call inside ConfirmButton is not a plain button.
     expect(offending(`<ConfirmButton text={t('admin.pricing.list.archive')} onConfirm={async () => { await act(a, r, 'archive'); }} />`)).toHaveLength(0);
@@ -188,6 +198,9 @@ describe('destructive actions ask first (task 19.1)', () => {
     { file: 'table/views-menu.tsx', has: 'disabled>', why: 'a disabled placeholder; the live delete is a ConfirmButton' },
     { file: 'templates/templates-panel.tsx', has: 'confirmArchive', why: 'the second step of its own inline question' },
     { file: 'templates/templates-panel.tsx', has: 'setConfirming(d.key)', why: 'only opens that inline question' },
+    { file: 'complaints/complaint-detail.tsx', has: 'void move(s)', why: 'only the non-final moves reach this button (acknowledged, investigating, reopen); closed and withdrawn are a ConfirmButton and resolved is a form with a required summary' },
+    { file: 'content/content-manager.tsx', has: 'unpublishItem', why: 'publish and unpublish undo each other' },
+    { file: 'suppliers/supplier-detail.tsx', has: 'costs.markDue', why: 'planned and due undo each other; cancelling a cost is a danger ActionButton' },
     { file: 'gateways-panel.tsx', has: 'changeStatus(a, x.to)', why: 'the pause and resume buttons only: retire and archive are a ConfirmButton (checked below)' },
     { file: 'routing-panel.tsx', has: 'enabled: !r.enabled', why: 'switching a rule on or off is undone by switching it back; a coverage-loss question follows when it matters' },
   ];

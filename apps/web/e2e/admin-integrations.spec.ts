@@ -54,12 +54,25 @@ test('admin_creates_api_key_sees_secret_once_and_revokes', async ({ page }) => {
     await expect(page.getByTestId(`api-key-${prefix}`)).toBeVisible();
 
     // Revoking asks first (task 19.1): cancelling leaves the key as it was, confirming revokes it.
-    await page.getByTestId(`api-key-${prefix}`).getByRole('button', { name: 'Revoke' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    const revoke = page.getByTestId(`api-key-${prefix}`).getByRole('button', { name: 'Revoke' });
+    const dialog = page.getByRole('dialog');
+    await revoke.click();
+    // The dialog names the action, first focus is on Cancel (Enter cannot confirm), Escape closes it with no call made.
+    await expect(dialog.getByRole('heading', { name: 'Revoke' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(revoke).toBeFocused();
     await expect(page.getByTestId(`api-key-${prefix}`)).not.toContainText('Revoked');
-    await page.getByTestId(`api-key-${prefix}`).getByRole('button', { name: 'Revoke' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
+    await revoke.click();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(revoke).toBeFocused();
+    await expect(page.getByTestId(`api-key-${prefix}`)).not.toContainText('Revoked');
+    await revoke.click();
+    await dialog.getByRole('button', { name: 'Confirm' }).click();
     await expect(page.getByTestId(`api-key-${prefix}`)).toContainText('Revoked');
+    // Focus is not lost to the page body once the action has run.
+    await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(false);
   } finally {
     await setIntegrations(page, false);
   }

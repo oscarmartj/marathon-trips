@@ -1486,6 +1486,13 @@
           "dayNumberMissing": "Every day needs a day number of 1 or more.",
           "dayRepeated": "Two days have the same date or day number."
         }
+      },
+      "editionStatusConfirm": {
+        "completed": "Mark this edition as completed? This cannot be undone: a completed edition cannot be changed to any other status.",
+        "cancelled": "Call off this edition? It is shown as called off and stops selling. It can only go back to draft afterwards."
+      },
+      "raceStatusConfirm": {
+        "archived": "Archive this race? It leaves the public website. It can be returned to draft later."
       }
     },
     "reports": {
@@ -3349,7 +3356,9 @@
           "approve": "Request approved. The customer has been emailed.",
           "decline": "Request declined. The customer has been emailed.",
           "cancel": "Cancellation recorded. What was kept and what may go back are shown below."
-        }
+        },
+        "cancelConfirm": "Cancel this booking? The customer is told, and this cannot be undone. You will be asked for an authenticator code next.",
+        "declineConfirm": "Decline this request? The customer is told, and this cannot be undone. You will be asked for an authenticator code next if needed."
       },
       "customers": {
         "searchLabel": "Search customers",
@@ -3986,6 +3995,10 @@
           "resolved": "Resolve",
           "closed": "Close",
           "withdrawn": "Mark as withdrawn"
+        },
+        "confirm": {
+          "closed": "Close this complaint? A closed complaint cannot be changed.",
+          "withdrawn": "Mark this complaint as withdrawn? A withdrawn complaint cannot be changed."
         }
       },
       "resolution": {

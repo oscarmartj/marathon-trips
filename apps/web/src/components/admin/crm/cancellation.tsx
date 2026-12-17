@@ -9,6 +9,7 @@ import { tierLineIn } from '@/lib/cancellation';
 import { t } from '@/lib/i18n-admin';
 import { Section, formatDay, useLoad } from '../catalogue/kit';
 import { useStepUp } from '../step-up';
+import { ConfirmButton } from '../kit';
 import { crmError } from './crm-kit';
 
 const CANCELLABLE = ['requested', 'approved', 'deposit_paid', 'confirmed', 'balance_paid'];
@@ -68,7 +69,7 @@ export function CancellationPanel({ bookingId, status, version, cancellation, on
         <textarea id="cancel-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
       </div>
       <div className="actions">
-        <button className="btn" type="button" disabled={!q || busy} aria-disabled={!q || busy} onClick={() => void cancel()}>{t('admin.crm.booking.cancel')}</button>
+        <ConfirmButton text={t('admin.crm.booking.cancel')} body={t('admin.crm.booking.cancelConfirm')} disabled={!q || busy} onConfirm={async () => { await cancel(); }} />
       </div>
       {stepUp.prompt}
       <Status message={message?.text ?? null} tone={message?.tone ?? 'error'} />

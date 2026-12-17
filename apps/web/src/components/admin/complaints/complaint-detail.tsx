@@ -9,6 +9,7 @@ import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
 import { EntityForm, Section, formatDay, useLoad } from '../catalogue/kit';
 import { RecordNotes, formatMoment, fullName } from '../crm/crm-kit';
+import { ConfirmButton } from '../kit';
 import { DeadlineBadge, type Deadlines, complaintError } from './complaints-kit';
 import { complaintFields } from './complaints-panel';
 
@@ -113,11 +114,13 @@ function StatusActions({ c, done }: { c: Complaint; done: () => void }) {
         </form>
       ) : null}
       <p className="actions">
-        {next.filter((s) => s !== 'resolved').map((s) => (
-          <button key={s} type="button" className={s === 'withdrawn' ? 'link-button' : 'btn'} onClick={() => void move(s)}>
+        {next.filter((s) => s !== 'resolved').map((s) => (s === 'closed' || s === 'withdrawn' ? (
+          <ConfirmButton key={s} text={t(`admin.complaints.status.to.${s}`)} body={t(`admin.complaints.status.confirm.${s}`)} className={s === 'withdrawn' ? 'link-button link-button--danger' : 'btn btn--danger'} onConfirm={async () => { await move(s); }} />
+        ) : (
+          <button key={s} type="button" className="btn" onClick={() => void move(s)}>
             {isReopen(c.status, s) ? t('admin.complaints.status.reopen') : t(`admin.complaints.status.to.${s}`)}
           </button>
-        ))}
+        )))}
       </p>
       <Status message={message?.text ?? null} tone={message?.tone ?? 'error'} />
     </div>
