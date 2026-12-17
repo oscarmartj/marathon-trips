@@ -16,7 +16,12 @@ const read = (rel: string): ts.SourceFile => ts.createSourceFile(rel, readFileSy
 const declaration = (sf: ts.SourceFile, name: string): ts.Expression => {
   for (const s of sf.statements) {
     if (!ts.isVariableStatement(s)) continue;
-    for (const d of s.declarationList.declarations) if (ts.isIdentifier(d.name) && d.name.text === name && d.initializer) return d.initializer;
+    for (const d of s.declarationList.declarations) {
+      if (!ts.isIdentifier(d.name) || d.name.text !== name || !d.initializer) continue;
+      let e: ts.Expression = d.initializer;
+      while (ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isParenthesizedExpression(e)) e = e.expression;
+      return e;
+    }
   }
   throw new Error(`${sf.fileName}: ${name} not found`);
 };
@@ -106,7 +111,7 @@ export const TWO_WAY_STATUS: ReadonlyArray<{ path: RegExp; why: string }> = [
  * Verbs of a one-way action: the last literal segment of the path. Such a request is never `safe` unless the API has the
  * route that undoes it (archive and restore, disable and enable).
  */
-export const ONE_WAY = ['archive', 'revoke', 'revoke-others', 'withdraw', 'void', 'erasure', 'release', 'takedown', 'cancel', 'cancel-manual', 'decline', 'reset-enrolment', 'rotate-secret', 'delete', 'disable', 'evidence-submitted'] as const;
+export const ONE_WAY = ['archive', 'revoke', 'revoke-others', 'withdraw', 'void', 'erasure', 'release', 'takedown', 'cancel', 'cancel-manual', 'decline', 'reset-enrolment', 'rotate-secret', 'webhook-url', 'delete', 'disable', 'evidence-submitted'] as const;
 const UNDO: Record<string, string[]> = { archive: ['restore', 'unarchive'], disable: ['enable'], delete: ['restore'] };
 
 /** Every route of the API: `METHOD /path` with each parameter as `:`. */
@@ -150,16 +155,31 @@ export function apiRoutes(): Set<string> {
   return out;
 }
 
+/**
+ * Requests that send an email or a message to a customer or a third party, with where the API says so. Never `safe`:
+ * confirmed, or an exception with its own review step.
+ */
+export const MESSAGES: ReadonlyArray<{ method: string; path: RegExp; file: string; evidence: string; what: string }> = [
+  { method: 'POST', path: /^\/admin\/quotes\/[^/]+\/send$/, file: 'apps/api/src/modules/crm/quote.service.ts', evidence: 'QUOTE_SENT_TEMPLATE', what: 'emails the quote to the customer' },
+  { method: 'POST', path: /^\/admin\/payments\/bookings\/[^/]+\/payment-links$/, file: 'apps/api/src/modules/payments/core/payment-links.service.ts', evidence: 'any active link of the booking is revoked in the same transaction', what: 'emails a payment link to the customer and revokes the active one' },
+  { method: 'POST', path: /^\/admin\/integrations\/webhooks\/[^/]+\/test$/, file: 'apps/api/src/platform/integrations/webhooks.service.ts', evidence: 'async test(', what: "sends a test event to the webhook's address" },
+];
+
+/** The booking states the API emails the customer about (crm/emails.ts BOOKING_MAIL_STATES). */
+export function bookingMailStates(): string[] {
+  return strings(declaration(read('apps/api/src/modules/crm/emails.ts'), 'BOOKING_MAIL_STATES'));
+}
+
 // ---- Keys ----
 
-export interface Key { method: string; path: string; body: Map<string, string>; web: boolean }
+export interface Key { method: string; path: string; body: Map<string, string>; web: boolean; spread: boolean }
 export function parseKey(key: string): Key {
   const [method, rest] = [key.slice(0, key.indexOf(' ')), key.slice(key.indexOf(' ') + 1)];
   const brace = rest.indexOf(' {');
   const pathPart = brace >= 0 ? rest.slice(0, brace) : rest;
   const body = new Map<string, string>();
   for (const m of (brace >= 0 ? rest.slice(brace + 1) : '').matchAll(/\{(\w+)=([^}]*)\}/g)) body.set(m[1]!, m[2]!);
-  return { method, path: pathPart.replace(/^web:/, ''), body, web: pathPart.startsWith('web:') };
+  return { method, path: pathPart.replace(/^web:/, ''), body, web: pathPart.startsWith('web:'), spread: rest.includes('{...}') };
 }
 
 /** The values a discriminator can take: a literal, `:s!a|b` (anything but a and b) or `:s` (anything). */
@@ -184,22 +204,27 @@ export interface Findings {
   missing: string[];
   /** (b) A registry entry that no code sends any more. */
   stale: string[];
-  /** (c) A `confirmed` request that some click reaches without the kit's confirmation. */
+  /** (c) A `confirmed` request that some click reaches without the kit's confirmation, or an exception reached by a control it does not name. */
   unconfirmed: string[];
   /** (d) A request the API makes final (a DELETE, a move into a dead end, a one-way verb) classified as `safe`. */
   terminalSafe: string[];
   /** An exception without a reason, a status endpoint with no table, a key that matches no API route, a duplicate. */
   malformed: string[];
+  /** What (d) found final or outward about each registry key, exceptions included: shown in the generated table. */
+  finality: Map<string, string[]>;
 }
 
 export function check(sites: readonly MutationSite[], registry: readonly Mutation[], routes: Set<string> = apiRoutes()): Findings {
-  const f: Findings = { missing: [], stale: [], unconfirmed: [], terminalSafe: [], malformed: [] };
+  const f: Findings = { missing: [], stale: [], unconfirmed: [], terminalSafe: [], malformed: [], finality: new Map() };
   const byKey = new Map<string, Mutation>();
   for (const m of registry) {
     if (byKey.has(m.key)) f.malformed.push(`${m.key}: listed twice`);
     byKey.set(m.key, m);
     if (m.kind === 'exception' && m.why.trim().length < 20) f.malformed.push(`${m.key}: an exception needs its reason`);
-    if (m.kind !== 'safe' && m.what.trim().length < 3) f.malformed.push(`${m.key}: say what it does`);
+    // An exception names one exact request: no open value in it (`{status=:to}` would let any future status through).
+    if (m.kind === 'exception' && /\{\w+=:/.test(m.key)) f.malformed.push(`${m.key}: an exception cannot hold an open value; name each value`);
+    if (m.kind === 'exception' && (m.via ?? []).length === 0) f.malformed.push(`${m.key}: an exception must name the controls that send it`);
+    if ((m.kind === 'safe' ? m.note : m.what).trim().length < 3) f.malformed.push(`${m.key}: say what it does`);
   }
   const sent = new Set(sites.map((s) => s.key));
   for (const s of sites) if (!byKey.has(s.key)) f.missing.push(`${s.key} (${s.file}:${s.line}, from ${s.from})`);
@@ -207,11 +232,15 @@ export function check(sites: readonly MutationSite[], registry: readonly Mutatio
   for (const s of sites) {
     const m = byKey.get(s.key);
     if (m?.kind === 'confirmed' && s.reach !== 'confirmed') f.unconfirmed.push(`${s.key}: ${s.file}:${s.line}, reached without confirmation from ${s.from}`);
+    // An exception is reached only through the controls it names (its own second step), or through the kit's dialog.
+    if (m?.kind === 'exception' && s.reach !== 'confirmed' && !m.via.includes(s.via)) f.unconfirmed.push(`${s.key}: ${s.file}:${s.line}, reached from ${s.via} (${s.from}), which the exception does not name`);
   }
 
   const tables = STATUS_TABLES.map((t) => ({ ...t, data: t.table() }));
   const booking = bookingEvents();
   const bookingDead = bookingDeadEnds();
+  const mailStates = bookingMailStates();
+  for (const msg of MESSAGES) if (!readFileSync(join(REPO, msg.file), 'utf8').includes(msg.evidence)) f.malformed.push(`MESSAGES: ${msg.file} no longer says "${msg.evidence}"; check what ${msg.path} does`);
   for (const m of registry) {
     const k = parseKey(m.key);
     if (k.path.startsWith(':')) f.malformed.push(`${m.key}: the path cannot be read from the code`);
@@ -244,8 +273,12 @@ export function check(sites: readonly MutationSite[], registry: readonly Mutatio
     if (ev && booking.staff.includes(ev)) {
       const into = [...(booking.table.get(ev)?.values() ?? [])].filter((s) => bookingDead.has(s));
       if (into.length) why.push(`moves a booking into ${[...new Set(into)].join(', ')}, which no move of the panel leaves`);
+      const mailed = [...new Set([...(booking.table.get(ev)?.values() ?? [])])].filter((s) => mailStates.includes(s));
+      if (mailed.length) why.push(`emails the customer (${mailed.join(', ')})`);
     }
+    for (const msg of MESSAGES) if (msg.method === k.method && msg.path.test(k.path)) why.push(msg.what);
     if (why.length && m.kind === 'safe') f.terminalSafe.push(`${m.key}: ${why.join('; ')}`);
+    f.finality.set(m.key, why);
   }
   return f;
 }

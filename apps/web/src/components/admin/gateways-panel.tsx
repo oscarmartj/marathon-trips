@@ -8,7 +8,7 @@ import { actionsFor, capabilitiesText, creatableText, credentialsFrom, lostText,
 import type { AccountStatus, AccountView, AdapterView, Warning } from '@/lib/gateways-panel';
 import { Field, Status } from '../auth/field';
 import { errorMessage, useStepUp } from './step-up';
-import { ConfirmButton } from './kit';
+import { ConfirmButton, ConfirmDialog } from './kit';
 
 /** Sent after the accounts were (re)loaded, so the routing rules section shows the same state. */
 export const ACCOUNTS_CHANGED = 'mt:payment-accounts-changed';
@@ -166,20 +166,21 @@ export function GatewaysPanel() {
         </section>
       ) : null}
 
-      {confirming ? (
-        <section className="card stack" role="alertdialog" aria-labelledby="coverage-title" aria-describedby="coverage-intro">
-          <h2 id="coverage-title">{t('admin.gateways.confirm.title')}</h2>
-          <p id="coverage-intro">{t('admin.gateways.confirm.intro', { lost: lostText(confirming.lost) })}</p>
-          <div className="actions">
-            <button className="btn btn--danger" type="button" onClick={() => void changeStatus(confirming.account, confirming.to, true)}>
-              {t('admin.gateways.confirm.proceed')}
-            </button>
-            <button className="link-button" type="button" onClick={() => setConfirming(null)}>
-              {t('admin.gateways.confirm.cancel')}
-            </button>
-          </div>
-        </section>
-      ) : null}
+      {/* The API's second question (task 4.1): asked through the kit's dialog, so the move it sends is confirmed too. */}
+      <ConfirmDialog
+        open={confirming !== null}
+        danger
+        title={t('admin.gateways.confirm.title')}
+        confirmLabel={t('admin.gateways.confirm.proceed')}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => {
+          const c = confirming;
+          setConfirming(null);
+          if (c) void changeStatus(c.account, c.to, true);
+        }}
+      >
+        <p>{confirming ? t('admin.gateways.confirm.intro', { lost: lostText(confirming.lost) }) : null}</p>
+      </ConfirmDialog>
 
       <section className="stack" aria-labelledby="gateway-accounts-title">
         <h2 id="gateway-accounts-title">{t('admin.gateways.accounts.title')}</h2>
@@ -241,9 +242,14 @@ export function GatewaysPanel() {
                             {t('admin.gateways.action.webhookSecret')}
                           </button>
                         ) : null}
-                        <button className="link-button" type="button" onClick={() => void newUrl(a)}>
-                          {t('admin.gateways.action.webhookUrl')}
-                        </button>
+                        {/* The API replaces the only token in the address: the old one stops working at once. */}
+                        <ConfirmButton
+                          text={t('admin.gateways.action.webhookUrl')}
+                          className="link-button link-button--danger"
+                          title={t('admin.gateways.webhookUrlConfirm.title', { account: a.displayName })}
+                          body={t('admin.gateways.webhookUrlConfirm.body')}
+                          onConfirm={() => newUrl(a)}
+                        />
                       </div>
                     </td>
                   </tr>

@@ -124,6 +124,7 @@ test('checkout_with_terms_and_the_simulator', async ({ page, browser }) => {
     await page.getByRole('button', { name: /^All$/ }).click();
     await page.getByRole('link', { name: reference }).click();
     await page.getByRole('button', { name: 'Approve request' }).click();
+    await page.getByRole('dialog', { name: /^Approve request / }).getByRole('button', { name: 'Confirm' }).click();
     await expect(page.getByText('Request approved. The customer has been emailed.')).toBeVisible();
     return reference;
   }

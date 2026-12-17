@@ -25,11 +25,13 @@ export interface MutationSite {
   line: number;
   /** Where the chain of calls starts: the file and line of the click (or of the effect) that leads to the request. */
   from: string;
+  /** The control that starts it, without the line: `file <tag attribute>` (`<form onSubmit>`), or `file (no control)`. */
+  via: string;
   reach: Reach;
 }
 
 /** Body fields that change what a request does (a status move, an archive flag, an on/off switch). */
-const DISCRIMINATORS = ['status', 'archived', 'enabled', 'active', 'event', 'action', 'to'] as const;
+const DISCRIMINATORS = ['status', 'archived', 'enabled', 'active', 'event', 'action'] as const;
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 type Domain = { in?: string[]; notIn?: string[] };
@@ -38,6 +40,8 @@ type Part = { lit: string } | { hole: string; text: string; domain: Domain } | {
 interface Binding { expr: ts.Expression | undefined; env: Env; dflt?: ts.Expression }
 type Env = Map<ts.Node, Binding>; // parameter declaration -> what the caller passed
 interface Request { method: Part[]; path: Part[]; body: Map<string, Part[]> }
+interface RawRequest { method: ts.Expression | 'GET'; path: ts.Expression; body?: ts.Expression; client: 'api' | 'fetch' | 'param' | 'unknown'; callee: ts.Expression }
+const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
 
 export interface Source { file: string; abs: string; sf: ts.SourceFile }
 
@@ -145,6 +149,8 @@ export class Scanner {
   sites(): MutationSite[] {
     const out: MutationSite[] = [];
     for (const s of this.sources) {
+      // The client itself (api-client.ts wraps fetch) and this test support are not requests of the panel.
+      if (s.file === 'lib/api-client.ts' || /^components\/admin\/kit\/mutations\./.test(s.file)) continue;
       const visit = (n: ts.Node): void => {
         if (ts.isCallExpression(n)) {
           const req = this.requestOf(n);
@@ -156,40 +162,73 @@ export class Scanner {
     }
     const seen = new Set<string>();
     return out.filter((x) => {
-      const id = `${x.key}|${x.file}:${x.line}|${x.from}|${x.reach}`;
+      const id = `${x.key}|${x.file}:${x.line}|${x.from}|${x.via}|${x.reach}`;
       if (seen.has(id)) return false;
       seen.add(id);
       return true;
     });
   }
 
-  /** The request a call makes, as expressions still to be resolved, or null when it is not a request. */
-  private requestOf(call: ts.CallExpression): { method: ts.Expression | 'GET'; path: ts.Expression; body?: ts.Expression; fetchPrefix: boolean } | null {
+  /**
+   * The request a call makes, as expressions still to be resolved, or null when it is not a request. A request is a call
+   * of `api` or `fetch`, of a parameter or variable that receives them (`saveItemPrices(api, …)`, `fetchFn = fetch`), or of
+   * any function given an options object that names a `method` (a client passed in under another name).
+   */
+  private requestOf(call: ts.CallExpression): RawRequest | null {
     const callee = call.expression;
     if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'open' && call.arguments.length >= 2 && /xhr/i.test(callee.expression.getText())) {
-      return { method: call.arguments[0]!, path: call.arguments[1]!, fetchPrefix: true };
-    }
-    if (!ts.isIdentifier(callee) || (callee.text !== 'api' && callee.text !== 'fetch')) return null;
-    if (callee.text === 'api') {
-      const d = lookup('api', call);
-      if (!d || d.kind !== 'import' || !/api-client$/.test(d.module)) return null;
+      return { method: call.arguments[0]!, path: call.arguments[1]!, client: 'fetch', callee };
     }
     const [path, init] = call.arguments;
     if (!path) return null;
-    if (!init) return { method: 'GET', path, fetchPrefix: callee.text === 'fetch' };
-    const obj = this.objectOf(init);
-    if (!obj) {
-      this.problems.push(`${this.where(call)}: the request options are not written out, so the method cannot be read`);
-      return null;
-    }
+    const client = this.clientOf(callee);
+    const obj = init ? this.objectOf(init) : null;
     const prop = (name: string): ts.Expression | undefined => {
-      for (const p of obj.properties) {
-        if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === name) return p.initializer;
+      for (const p of obj?.properties ?? []) {
+        if (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === name) return p.initializer;
         if (ts.isShorthandPropertyAssignment(p) && p.name.text === name) return p.name;
       }
       return undefined;
     };
-    return { method: prop('method') ?? 'GET', path, body: prop('body'), fetchPrefix: callee.text === 'fetch' };
+    if (client === null) {
+      // Another function given `{ method: ... }`: a request through a client under another name. `t(key, { method })`
+      // is a translation with a placeholder, not a request.
+      if (!obj || prop('method') === undefined || (ts.isIdentifier(callee) && callee.text === 't')) return null;
+      return { method: prop('method')!, path, body: prop('body'), client: 'unknown', callee };
+    }
+    if (!init) return { method: 'GET', path, client, callee };
+    if (!obj) {
+      this.problems.push(`${this.where(call)}: the request options are not written out, so the method cannot be read`);
+      return null;
+    }
+    return { method: prop('method') ?? 'GET', path, body: prop('body'), client, callee };
+  }
+
+  /** `api` (from api-client), `fetch`, a parameter or variable that may hold one of them, or null for anything else. */
+  private clientOf(callee: ts.Expression): RawRequest['client'] | null {
+    if (!ts.isIdentifier(callee)) return null;
+    const d = lookup(callee.text, callee);
+    if (callee.text === 'api' && d?.kind === 'import' && /api-client$/.test(d.module)) return 'api';
+    if (callee.text === 'fetch' && d === null) return 'fetch';
+    if (d?.kind === 'param') {
+      const t = d.decl.type?.getText() ?? '';
+      const init = d.decl.initializer?.getText();
+      if (init === 'api' || init === 'fetch' || /\bfetch\b|Caller|ApiCall/.test(t)) return 'param';
+    }
+    if (d?.kind === 'var' && d.decl.initializer && ts.isIdentifier(d.decl.initializer) && /^(api|fetch)$/.test(d.decl.initializer.text)) return d.decl.initializer.text as 'api' | 'fetch';
+    return null;
+  }
+
+  /** Which client a parameter holds at this caller: what was passed, else its default. */
+  private boundClient(callee: ts.Expression, env: Env): 'api' | 'fetch' | null {
+    if (!ts.isIdentifier(callee)) return null;
+    const d = lookup(callee.text, callee);
+    if (d?.kind !== 'param') return null;
+    const b = env.get(d.decl);
+    const x = b?.expr ?? d.decl.initializer;
+    if (!x || !ts.isIdentifier(x)) return null;
+    if (x.text === 'api' || x.text === 'fetch') return x.text;
+    return this.boundClient(x, b?.env ?? new Map());
   }
 
   private objectOf(e: ts.Expression): ts.ObjectLiteralExpression | null {
@@ -202,7 +241,7 @@ export class Scanner {
    * place passes for its parameters; conditions on the way narrow what a hole can be. Ends at a confirmation, at a
    * plain handler, or at the top of a component.
    */
-  private expand(call: ts.CallExpression, raw: ReturnType<Scanner['requestOf']> & object): MutationSite[] {
+  private expand(call: ts.CallExpression, raw: RawRequest): MutationSite[] {
     const out: MutationSite[] = [];
     const line = this.where(call);
     const file = line.slice(0, line.lastIndexOf(':'));
@@ -210,12 +249,27 @@ export class Scanner {
     const finish = (env: Env, conds: Cond[], from: ts.Node, reach: Reach): void => {
       // A way down that the values passed make impossible (`act(r, 'archive')` never takes the 'toggle' branch).
       if (conds.some((c) => this.decide(c, env) === false)) return;
+      const body = raw.method === 'GET' ? new Map<string, Part[]>() : this.bodyOf(raw.body, call, env);
+      if (body === null) {
+        this.problems.push(`${line}: the request body cannot be read, so a status or switch in it would be missed`);
+        return;
+      }
       const req: Request = {
         method: raw.method === 'GET' ? [{ lit: 'GET' }] : this.sym(raw.method, call, env),
         path: this.sym(raw.path, call, env),
-        body: this.bodyOf(raw.body, call, env),
+        body,
       };
-      for (const key of this.keys(req, conds, raw.fetchPrefix)) out.push({ key, file, line: lineNo, from: this.where(from), reach });
+      // Through a parameter: the client is what the caller passed. Unknown: a path through the proxy says fetch.
+      const client = raw.client === 'param' || raw.client === 'unknown' ? this.boundClient(raw.callee, env) : raw.client;
+      const viaFetch = client === 'fetch' || (client === null && req.path.length > 0 && 'lit' in req.path[0]! && /^\/api\//.test(req.path[0].lit));
+      for (const key of this.keys(req, conds, viaFetch)) {
+        const method = key.slice(0, key.indexOf(' '));
+        if (!METHODS.has(method)) {
+          this.problems.push(`${line}: the method of this request cannot be read (${method}); write it out`);
+          continue;
+        }
+        out.push({ key, file, line: lineNo, from: this.where(from), via: this.viaOf(from), reach });
+      }
     };
     this.climb(call, new Map(), [], finish, new Set());
     return out.filter((s) => MUTATING.has(s.key.split(' ')[0]!));
@@ -366,6 +420,13 @@ export class Scanner {
       }
     }
     return null;
+  }
+
+  private viaOf(n: ts.Node): string {
+    const file = this.src(n).file;
+    if (!ts.isJsxAttribute(n)) return `${file} (no control)`;
+    const el = n.parent.parent as ts.JsxOpeningLikeElement;
+    return `${file} <${el.tagName.getText()} ${n.name.getText()}>`;
   }
 
   /** `onConfirm` of ConfirmButton / ConfirmDialog, or `run` of an ActionButton marked `danger` (literally). */
@@ -576,16 +637,24 @@ export class Scanner {
     return null;
   }
 
-  private bodyOf(e: ts.Expression | undefined, at: ts.Node, env: Env): Map<string, Part[]> {
+  /**
+   * The fields of a body that change what a request does (status, archived, enabled…), or null when the body cannot be
+   * read: then a status hidden in it would be missed, and the scan reports it. Spreads are followed.
+   */
+  private bodyOf(e: ts.Expression | undefined, at: ts.Node, env: Env, depth = 0, strict = false): Map<string, Part[]> | null {
     const out = new Map<string, Part[]>();
     if (!e) return out;
+    if (depth > 10) return null;
     let x: ts.Expression = e;
-    for (let i = 0; i < 5 && ts.isIdentifier(x); i++) {
+    for (let i = 0; i < 5; i++) {
+      while (ts.isParenthesizedExpression(x) || ts.isAsExpression(x) || ts.isSatisfiesExpression(x) || ts.isNonNullExpression(x)) x = x.expression;
+      if (!ts.isIdentifier(x)) break;
       const d = lookup(x.text, x);
       if (d?.kind === 'param' && env.get(d.decl)?.expr) { const b = env.get(d.decl)!; x = b.expr!; env = b.env; continue; }
       if (d?.kind === 'var' && d.decl.initializer) { x = d.decl.initializer; continue; }
       break;
     }
+    if (ts.isCallExpression(x) && x.expression.getText() === 'JSON.stringify' && x.arguments[0]) return this.bodyOf(x.arguments[0], at, env, depth + 1, strict);
     if (ts.isCallExpression(x) && ts.isIdentifier(x.expression)) {
       // A helper that builds the body (`transitionBody(status, version)`): read what it returns, with the arguments bound.
       const fn = this.resolveFn(x.expression);
@@ -594,12 +663,42 @@ export class Scanner {
         const env2: Env = new Map(env);
         const call = x;
         fn.parameters.forEach((p, i) => env2.set(p, { expr: call.arguments[i], env, dflt: p.initializer }));
-        return this.bodyOf(ret, ret, env2);
+        return this.bodyOf(ret, ret, env2, depth + 1, strict);
+      }
+      if (fn) {
+        // Several returns: every object it may return.
+        const rets: ts.Expression[] = [];
+        const visit = (n: ts.Node): void => { if (ts.isReturnStatement(n) && n.expression) rets.push(n.expression); if (!ts.isFunctionLike(n)) n.forEachChild(visit); };
+        if (fn.body) fn.body.forEachChild(visit);
+        if (rets.length) {
+          const env2: Env = new Map(env);
+          const call = x;
+          fn.parameters.forEach((p, i) => env2.set(p, { expr: call.arguments[i], env, dflt: p.initializer }));
+          return this.mergeBodies(rets.map((r) => this.bodyOf(r, r, env2, depth + 1, strict)));
+        }
       }
     }
+    if (ts.isConditionalExpression(x)) return this.mergeBodies([this.bodyOf(x.whenTrue, at, env, depth + 1, strict), this.bodyOf(x.whenFalse, at, env, depth + 1, strict)]);
     const obj = this.objectOf(x);
-    if (!obj) return out;
+    if (!obj) {
+      // A file, form data or text that is not an object of fields has no status in it.
+      if (ts.isIdentifier(x) || ts.isNewExpression(x) || ts.isStringLiteral(x) || ts.isTemplateExpression(x)) {
+        const text = x.getText();
+        if (ts.isNewExpression(x) || /^(file|blob|form|data|csv|text)$/i.test(text)) return out;
+      }
+      // A whole body taken from a form or built elsewhere: its fields are the form's, read where the key is checked (a
+      // status endpoint whose status cannot be read fails there). Inside a spread it could hide a status: reported.
+      return strict ? null : out;
+    }
     for (const p of obj.properties) {
+      if (ts.isSpreadAssignment(p)) {
+        const inner = this.bodyOf(p.expression, at, env, depth + 1, true);
+        // A spread whose fields cannot be read here (form values, another component's fields): marked in the key as
+        // `{...}`, so the registry must say what those fields are, and a status endpoint with one fails the check.
+        if (inner === null) { out.set('...', [{ lit: '' }]); continue; }
+        for (const [k, v] of inner) out.set(k, v);
+        continue;
+      }
       const name = p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? p.name.text : null;
       if (!name || !(DISCRIMINATORS as readonly string[]).includes(name)) continue;
       if (ts.isPropertyAssignment(p)) {
@@ -607,6 +706,18 @@ export class Scanner {
         if (v.kind === ts.SyntaxKind.TrueKeyword || v.kind === ts.SyntaxKind.FalseKeyword) out.set(name, [{ lit: v.getText() }]);
         else out.set(name, this.sym(v, v, env));
       } else if (ts.isShorthandPropertyAssignment(p)) out.set(name, this.sym(p.name, p.name, env));
+    }
+    return out;
+  }
+
+  /** Bodies that one of several branches sends: a field set in any branch may be sent, as one of its values. */
+  private mergeBodies(all: Array<Map<string, Part[]> | null>): Map<string, Part[]> | null {
+    if (all.some((b) => b === null)) return null;
+    const out = new Map<string, Part[]>();
+    const keys = new Set(all.flatMap((b) => [...b!.keys()]));
+    for (const k of keys) {
+      const vals = all.map((b) => b!.get(k)).filter((v): v is Part[] => v !== undefined);
+      out.set(k, vals.length === 1 ? vals[0]! : [{ alt: vals }]);
     }
     return out;
   }
@@ -624,12 +735,12 @@ export class Scanner {
       }
       return acc;
     };
-    const methods = expand(req.method).map((m) => m.toUpperCase());
+    const methods = expand(req.method).map((m) => (METHODS.has(m.toUpperCase()) ? m.toUpperCase() : m));
     let paths = expand(req.path).map((p) => p.split('?')[0]!);
     // fetch and XHR name the proxy (`/api/...`); anything else is a route of the web app itself.
     if (fetchPrefix) paths = paths.map((p) => (/^\/api(?=[/:])/.test(p) ? p.slice(4) : `web:${p}`));
     let bodies = [''];
-    for (const [k, v] of [...req.body.entries()].sort(([a], [b]) => a.localeCompare(b))) bodies = bodies.flatMap((b) => expand(v).map((x) => `${b}{${k}=${x}}`));
+    for (const [k, v] of [...req.body.entries()].sort(([a], [b]) => a.localeCompare(b))) bodies = bodies.flatMap((b) => (k === '...' ? [`${b}{...}`] : expand(v).map((x) => `${b}{${k}=${x}}`)));
     return methods.flatMap((m) => paths.flatMap((p) => bodies.map((b) => `${m} ${p}${b ? ` ${b}` : ''}`)));
   }
 }

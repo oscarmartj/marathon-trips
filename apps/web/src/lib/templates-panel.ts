@@ -51,6 +51,11 @@ export function actionsFor(row: Pick<TemplateRow, 'status' | 'channel'>): Array<
   return out;
 }
 
+/** The revision in use now, if any: putting another into use archives it (task 19.1 names it in the question). */
+export function revisionInUse<T extends Pick<TemplateRow, 'status'>>(rows: readonly T[]): T | undefined {
+  return rows.find((r) => r.status === 'active');
+}
+
 /** Task 12.2: the body that creates a template of your own. The API derives its key from the name. */
 export function customTemplateBody(label: string, audience: CustomTemplateAudienceValue): { label: string; audience: CustomTemplateAudienceValue } {
   return { label: label.trim(), audience };

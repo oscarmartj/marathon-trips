@@ -6,7 +6,7 @@ import { CUSTOM_TEMPLATE_AUDIENCES, TEMPLATE_CHANNELS } from '@mt/shared';
 import { Status } from '../../auth/field';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { type TemplateDefinition, type TemplateRow, actionsFor, canTestSend, createBody, customTemplateBody, customTemplates, mayTestSend, pickDefinition, placeholder } from '@/lib/templates-panel';
+import { type TemplateDefinition, type TemplateRow, actionsFor, revisionInUse, canTestSend, createBody, customTemplateBody, customTemplates, mayTestSend, pickDefinition, placeholder } from '@/lib/templates-panel';
 import { Section, useLoad } from '../catalogue/kit';
 import { ConfirmButton } from '../kit';
 
@@ -228,7 +228,20 @@ export function TemplatesPanel() {
                                 />
                               );
                             }
-                            return <button key={a} className="btn btn--secondary" type="button" onClick={() => (a === 'edit' ? edit(row) : void change(row, 'activate'))}>{t(`admin.templates.${a}`)}</button>;
+                            // Putting a draft into use archives the revision in use for good (the API keeps one in use at a time).
+                            if (a === 'activate') {
+                              const inUse = revisionInUse(rows.data?.items ?? []);
+                              return (
+                                <ConfirmButton
+                                  key={a}
+                                  text={t('admin.templates.activate')}
+                                  title={t('admin.templates.activateTitle', { revision: row.revision })}
+                                  body={inUse ? t('admin.templates.activateReplaces', { current: inUse.revision }) : t('admin.templates.activateFirst')}
+                                  onConfirm={() => change(row, 'activate')}
+                                />
+                              );
+                            }
+                            return <button key={a} className="btn btn--secondary" type="button" onClick={() => edit(row)}>{t(`admin.templates.${a}`)}</button>;
                           })}
                           {canTestSend(row, canTest) ? (
                             <button className="btn btn--secondary" type="button" onClick={() => void testSend(row)} aria-label={t('admin.templates.testSendLabel', { revision: row.revision })}>

@@ -13,6 +13,7 @@ import type { AccountSetupView, CredentialProblem, SetupGuideItem } from '@/lib/
 import { formatInstant } from '@/lib/panel-time';
 import { Field, Status } from '../../auth/field';
 import { errorMessage, useStepUp } from '../step-up';
+import { ConfirmButton } from '../kit';
 import { BankDetails } from './bank-details';
 import { HumanOnly, LiveBlockers, MethodsTable, ProviderSteps, SecretForm, SetupStepper, SignedEvents, WebhookEvents } from './wizard-parts';
 
@@ -28,7 +29,7 @@ export interface WizardActions {
   onChoose?: (id: string) => void;
   onTest?: () => void;
   onActivate?: () => void;
-  onNewUrl?: () => void;
+  onNewUrl?: () => unknown;
   onCopy?: () => void;
   onRetry?: () => void;
 }
@@ -126,7 +127,14 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
                 <>
                   <p>{t('admin.gatewaySetup.webhook.lost')}</p>
                   <div className="actions">
-                    <button className="link-button" type="button" onClick={actions.onNewUrl}>{t('admin.gatewaySetup.webhook.regenerate')}</button>
+                    {/* The API replaces the only token in the address: the old one stops working at once. */}
+                    <ConfirmButton
+                      text={t('admin.gatewaySetup.webhook.regenerate')}
+                      className="link-button link-button--danger"
+                      title={t('admin.gatewaySetup.webhook.regenerateTitle')}
+                      body={t('admin.gateways.webhookUrlConfirm.body')}
+                      onConfirm={async () => { await actions.onNewUrl?.(); }}
+                    />
                   </div>
                 </>
               ) : null}
@@ -394,7 +402,7 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
           onWebhookSecret: (e) => void saveSecrets(e, 'webhookSecret'),
           onTest: () => void test(),
           onActivate: () => void activate(),
-          onNewUrl: () => void newUrl(),
+          onNewUrl: () => newUrl(),
           onCopy: () => void copy(),
           onRetry: () => void loadSetup(setupFailed),
         }}

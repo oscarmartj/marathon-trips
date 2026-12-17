@@ -20,7 +20,8 @@ Small, stable building blocks for the staff panel (task 19.1). Import from `@/co
   its reason). `mutations.registry.test.ts` reads the code (helpers followed to their callers, props followed into child
   components) and fails when a request is not listed, when a listed one is gone, when a `confirmed` one can be reached
   without `ConfirmButton`, `ConfirmDialog` or `ActionButton danger`, and when something the API makes final (a DELETE, a
-  status that is never left, a one-way verb such as archive or revoke) is called `safe`. A new action: add it to the
+  status that is never left, a one-way verb such as archive, revoke or a new webhook address, an email or message to a
+  customer or a third party) is called `safe`. An exception names, in `via`, the exact controls that send it. A new action: add it to the
   registry; the test tells you which key. The table in `docs/done/19.1.md` is generated from the registry
   (`WRITE_REGISTRY_TABLE=1`). Confirmation does not replace an authenticator code where the API asks for one.
 - Write the action as text where the request is sent (`change(row, 'archive')`, `status: 'completed'`, or a condition such as

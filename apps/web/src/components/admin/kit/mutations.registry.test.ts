@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MUTATIONS, type Mutation } from './mutations.registry';
 import { Scanner, adminSources, sourceOf, type MutationSite } from './mutations.scan';
-import { STATUS_TABLES, apiRoutes, bookingDeadEnds, check, deadEnds, pairsOf, tableOf } from './mutations.check';
+import { STATUS_TABLES, apiRoutes, bookingDeadEnds, bookingMailStates, check, deadEnds, pairsOf, tableOf } from './mutations.check';
 
 // Task 19.1, round 4. Three review rounds found destructive actions that ran on one click, each time because the guard
 // looked at the words on buttons. This guard looks at the requests instead: every request that changes something is
@@ -57,6 +57,8 @@ describe('what the API declares, as the guard reads it', () => {
     for (const t of STATUS_TABLES) expect(t.table().size, t.source).toBeGreaterThan(1);
     expect([...bookingDeadEnds()]).toEqual(expect.arrayContaining(['cancelled', 'declined']));
     expect([...bookingDeadEnds()]).not.toContain('approved');
+    // The booking states the API emails the customer about: approving and declining tell the customer.
+    expect(bookingMailStates()).toEqual(expect.arrayContaining(['approved', 'declined', 'cancelled']));
   });
 
   it('reads the routes of the API', () => {
@@ -74,13 +76,14 @@ function registryTable(list: readonly Mutation[] = MUTATIONS): string {
   const lines = [
     `Generated from \`apps/web/src/components/admin/kit/mutations.registry.ts\` by \`mutations.registry.test.ts\` (which fails if this table and the registry differ; \`WRITE_REGISTRY_TABLE=1\` rewrites it). ${list.length} requests: ${count('safe')} safe, ${count('confirmed')} confirmed, ${count('exception')} exceptions.`,
     '',
-    '| # | Request | Class | What it does / why |',
-    '|---|---|---|---|',
+    '| # | Request | Class | What it does / why | Final or outward, per the API (rule d) |',
+    '|---|---|---|---|---|',
   ];
   const order = { confirmed: 0, exception: 1, safe: 2 } as const;
   [...list].sort((a, b) => order[a.kind] - order[b.kind] || a.key.localeCompare(b.key)).forEach((m, i) => {
-    const text = m.kind === 'confirmed' ? m.what : m.kind === 'exception' ? `${m.what}. ${m.why}` : (m.note ?? '');
-    lines.push(`| ${i + 1} | \`${cell(m.key)}\` | ${m.kind} | ${cell(text)} |`);
+    const text = m.kind === 'confirmed' ? m.what : m.kind === 'exception' ? `${m.what}. ${m.why} Only from: ${m.via.join('; ')}.` : m.note;
+    const final = findings.finality.get(m.key) ?? [];
+    lines.push(`| ${i + 1} | \`${cell(m.key)}\` | ${m.kind} | ${cell(text)} | ${cell(final.join('; '))} |`);
   });
   return lines.join('\n');
 }
@@ -106,7 +109,7 @@ const head = `'use client';\nimport { api } from '@/lib/api-client';\nimport { C
 const scan = (files: Record<string, string>): MutationSite[] => new Scanner(Object.entries(files).map(([f, code]) => sourceOf(f, head + code))).sites();
 const run = (files: Record<string, string>, registry: Mutation[]) => check(scan(files), registry, routes);
 const confirmed = (key: string): Mutation => ({ key, kind: 'confirmed', what: 'x it' });
-const safe = (key: string): Mutation => ({ key, kind: 'safe' });
+const safe = (key: string): Mutation => ({ key, kind: 'safe', note: 'x it' });
 
 describe('the guard fails on every past finding (self-test)', () => {
   const unconfirmed = (code: string, key: string, file = 'components/admin/fixture.tsx') => {
@@ -217,6 +220,55 @@ describe('the guard fails on every past finding (self-test)', () => {
       const kept = draft.filter((x) => x > 0);
       return <button type="button" disabled>{kept.length}</button>/* disabled> */ && <button type="button" onClick={() => api(\`/admin/reports/\${id}\`, { method: 'DELETE' })}>Go</button>;
     }`, 'DELETE /admin/reports/:id', 'components/admin/pricing/preview-panel.tsx');
+  });
+
+  it('round 4: a client passed as a parameter, an unreadable method or spread, loose exceptions, new addresses, customer sends', () => {
+    // A helper given the client: `purge(api, id)` calling `call(path, { method: 'DELETE' })`.
+    const purge = `async function purge(call: typeof api, id: string) { await call(\`/admin/suppliers/\${id}\`, { method: 'DELETE' }); }
+      export function A({ id }: { id: string }) { return <button type="button" onClick={() => void purge(api, id)}>{label}</button>; }`;
+    unconfirmed(purge, 'DELETE /admin/suppliers/:id');
+    // A fetch passed by default to a refresh helper: a request of the web app.
+    const refresh = `async function refreshPages(fetchFn: typeof fetch = fetch) { await fetchFn('/admin/pricing/refresh', { method: 'POST' }); }
+      export function A() { return <button type="button" onClick={() => void refreshPages()}>r</button>; }`;
+    expect(scan({ 'components/admin/f.tsx': refresh }).map((x) => x.key)).toEqual(['POST web:/admin/pricing/refresh']);
+    // A method that cannot be read is reported, not dropped.
+    const loose = new Scanner([sourceOf('components/admin/f.tsx', `${head}export function A({ m }: { m: string }) { return <button type="button" onClick={() => api('/admin/reports/1', { method: m.toUpperCase() })}>x</button>; }`)]);
+    loose.sites();
+    expect(loose.problems.join(' ')).toContain('method of this request cannot be read');
+    // A status inside a spread: read when it can be, marked `{...}` when it cannot, and then a status endpoint fails.
+    const spread = `export function A({ id, extra }: { id: string; extra: Record<string, unknown> }) {
+      const flags = { status: 'completed' };
+      return <>
+        <button type="button" onClick={() => api(\`/admin/catalogue/editions/\${id}/status\`, { method: 'POST', body: { ...flags, version: 1 } })}>a</button>
+        <button type="button" onClick={() => api(\`/admin/catalogue/races/\${id}/status\`, { method: 'POST', body: { ...extra, version: 1 } })}>b</button>
+      </>;
+    }`;
+    const keys = scan({ 'components/admin/f.tsx': spread }).map((x) => x.key);
+    expect(keys).toEqual(expect.arrayContaining(['POST /admin/catalogue/editions/:id/status {status=completed}', 'POST /admin/catalogue/races/:id/status {...}']));
+    expect(run({ 'components/admin/f.tsx': spread }, keys.map(safe)).malformed.some((m) => m.includes('status sent cannot be read'))).toBe(true);
+    // An exception cannot hold an open value, and is reached only through the controls it names.
+    const exc = (key: string, via: string[]): Mutation => ({ key, kind: 'exception', what: 'x it', why: 'its own second step, checked here', via });
+    const retire = `export function A({ a, to }: { a: { id: string }; to: string }) {
+      return <button type="button" onClick={() => api(\`/admin/payments/provider-accounts/\${a.id}/status\`, { method: 'POST', body: { status: to } })}>go</button>;
+    }`;
+    expect(run({ 'components/admin/f.tsx': retire }, [exc('POST /admin/payments/provider-accounts/:id/status {status=:to}', ['components/admin/f.tsx <button onClick>'])]).malformed.join(' ')).toContain('cannot hold an open value');
+    const voidForm = `export function A({ id }: { id: string }) {
+      const submit = () => api(\`/admin/payments/payments/\${id}/void\`, { method: 'POST', body: {} });
+      return <><form onSubmit={() => void submit()} /><button type="button" onClick={() => void submit()}>Void</button></>;
+    }`;
+    const loosely = run({ 'components/admin/f.tsx': voidForm }, [exc('POST /admin/payments/payments/:id/void', ['components/admin/f.tsx <form onSubmit>'])]);
+    expect(loosely.unconfirmed).toHaveLength(1);
+    expect(loosely.unconfirmed[0]).toContain('<button onClick>');
+    // A new webhook address, a quote sent, a payment link emailed, an approval that emails the customer, a webhook test.
+    const outward = `export function A({ id }: { id: string }) { return <>
+      <button type="button" onClick={() => api(\`/admin/payments/provider-accounts/\${id}/webhook-url\`, { method: 'POST', body: {} })}>a</button>
+      <button type="button" onClick={() => api(\`/admin/quotes/\${id}/send\`, { method: 'POST', body: {} })}>b</button>
+      <button type="button" onClick={() => api(\`/admin/payments/bookings/\${id}/payment-links\`, { method: 'POST', body: {} })}>c</button>
+      <button type="button" onClick={() => api(\`/admin/bookings/\${id}/approve\`, { method: 'POST', body: {} })}>d</button>
+      <button type="button" onClick={() => api(\`/admin/integrations/webhooks/\${id}/test\`, { method: 'POST' })}>e</button>
+    </>; }`;
+    const out = run({ 'components/admin/f.tsx': outward }, scan({ 'components/admin/f.tsx': outward }).map((x) => safe(x.key)));
+    expect(out.terminalSafe).toHaveLength(5);
   });
 
   it('passes the same requests once they go through ConfirmButton, ConfirmDialog or ActionButton danger', () => {

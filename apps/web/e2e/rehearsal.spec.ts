@@ -193,6 +193,7 @@ test('rehearsal_alert_to_paid_booking', async ({ page, browser }) => {
   await page.getByRole('button', { name: /^All$/ }).click();
   await page.getByRole('link', { name: reference }).click();
   await page.getByRole('button', { name: 'Approve request' }).click();
+  await page.getByRole('dialog', { name: /^Approve request / }).getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText('Request approved. The customer has been emailed.')).toBeVisible();
 
   // ---- 5. Deposit: from her account, through checkout and the simulator ----
@@ -246,6 +247,7 @@ test('rehearsal_alert_to_paid_booking', async ({ page, browser }) => {
   mark('8. Balance');
   await page.reload();
   await page.getByRole('button', { name: 'Email a payment link' }).click();
+  await page.getByRole('dialog', { name: 'Email a payment link to the customer?' }).getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText("Payment link queued for the customer's email.")).toBeVisible();
   const { token } = JSON.parse(script('e2e-payment-link', reference)) as { token: string };
   const holder = await browser.newContext({ baseURL: 'http://localhost:3000' });

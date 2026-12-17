@@ -24,7 +24,7 @@ interface LinkRow {
  * Payment links of a booking (task 5.1): staff send a single-use link for the next item of the plan to the booking's own
  * email address, and can revoke it. The token is never shown here; only the customer's email carries it.
  */
-export function PaymentLinksPanel({ bookingId, status }: { bookingId: string; status: string }) {
+export function PaymentLinksPanel({ bookingId, status, customerEmail }: { bookingId: string; status: string; customerEmail: string }) {
   const { data, reload } = useLoad<{ links: LinkRow[] }>(`/admin/payments/bookings/${bookingId}`);
   const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,7 +65,19 @@ export function PaymentLinksPanel({ bookingId, status }: { bookingId: string; st
           ))}
         </ul>
       )}
-      {payable ? <p><button className="btn" type="button" disabled={busy} onClick={() => void run(`/admin/payments/bookings/${bookingId}/payment-links`, 'admin.crm.paymentLinks.sent')}>{t('admin.crm.paymentLinks.send')}</button></p> : null}
+      {/* Emails the customer and replaces any active link (the API revokes it): asked first. */}
+      {payable ? (
+        <p>
+          <ConfirmButton
+            text={t('admin.crm.paymentLinks.send')}
+            className="btn"
+            disabled={busy}
+            title={t('admin.crm.paymentLinks.sendTitle')}
+            body={`${t('admin.crm.paymentLinks.sendConfirm', { email: customerEmail })}${data.links.some((l) => l.status === 'active' && !l.expired) ? ` ${t('admin.crm.paymentLinks.sendReplaces')}` : ''}`}
+            onConfirm={() => run(`/admin/payments/bookings/${bookingId}/payment-links`, 'admin.crm.paymentLinks.sent')}
+          />
+        </p>
+      ) : null}
       <Status message={message?.text ?? null} tone={message?.tone ?? 'error'} />
     </Section>
   );

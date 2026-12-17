@@ -2014,6 +2014,8 @@
       "events": "Events",
       "autoDisabled": "Off after repeated failures",
       "sendTest": "Send test",
+      "sendTestTitle": "Send a test event?",
+      "sendTestConfirm": "A signed test event is sent now to {url}.",
       "rotate": "New secret",
       "rotateTitle": "Make a new signing secret?",
       "rotateConfirm": "The current secret stops working at once: deliveries are signed with the new one, shown once. Give it to whoever checks the signatures.",
@@ -2102,6 +2104,10 @@
         "webhookSecret": "Set webhook secret",
         "webhookUrl": "New webhook address"
       },
+      "webhookUrlConfirm": {
+        "title": "Make a new webhook address for {account}?",
+        "body": "The current address stops working at once: the provider's events are refused until you register the new one with it. The new address is shown once. Your authenticator code may be asked next."
+      },
       "create": {
         "title": "Add an account",
         "intro": "The account starts paused. It is tested before anything is saved, and you can activate it once a connection test passes. Credentials are encrypted and never shown again.",
@@ -2134,8 +2140,7 @@
       "confirm": {
         "title": "Customers would lose a way to pay",
         "intro": "If you go ahead, customers in these countries can no longer pay with: {lost}.",
-        "proceed": "Go ahead anyway",
-        "cancel": "Keep it as it is"
+        "proceed": "Go ahead anyway"
       },
       "lostPair": "{method} ({country})",
       "test": {
@@ -2421,6 +2426,7 @@
         "copyFailed": "Could not copy. Select the address and copy it by hand.",
         "lost": "Lost the address? Make a new one. The old one stops working at once, and you will need your authenticator code.",
         "regenerate": "Make a new webhook address",
+        "regenerateTitle": "Make a new webhook address?",
         "eventsTitle": "Events to subscribe to",
         "eventsIntro": "Subscribe the webhook to each of these. A name ending in * means every event that starts with it.",
         "anySigned": "Any signed event counts: this provider has no fixed list to subscribe to.",
@@ -3362,6 +3368,8 @@
         "reasonHint": "Required when declining or cancelling. The customer may see it in the email.",
         "reasonRequired": "Add a reason first.",
         "approve": "Approve request",
+        "approveTitle": "Approve request {reference}?",
+        "approveConfirm": "The customer is emailed now at {email} that the request is approved, with what to pay and by when. You will be asked for an authenticator code next if needed.",
         "decline": "Decline request",
         "cancel": "Cancel booking",
         "done": {
@@ -3447,6 +3455,8 @@
         "notSent": "Not sent",
         "booking": "Booking",
         "send": "Send to customer",
+        "sendTitle": "Send quote {reference} to the customer?",
+        "sendConfirm": "It is emailed now to {name} at {email}, with a link to accept it. To take it back afterwards, withdraw it.",
         "withdraw": "Withdraw quote",
         "withdrawConfirm": "Withdraw this quote? The customer can no longer accept it."
       },
@@ -3463,6 +3473,9 @@
           "expired": "Expired"
         },
         "send": "Email a payment link",
+        "sendTitle": "Email a payment link to the customer?",
+        "sendConfirm": "A single-use link to pay the next item is emailed now to {email}.",
+        "sendReplaces": "The link that is active now stops working.",
         "sent": "Payment link queued for the customer's email.",
         "revoke": "Revoke",
         "revoked": "Payment link revoked.",
@@ -3786,6 +3799,9 @@
       "fieldBody": "Body",
       "edit": "Edit",
       "activate": "Put into use",
+      "activateTitle": "Put revision {revision} into use?",
+      "activateReplaces": "Revision {current} is in use now. It is archived for good: it cannot be edited or put into use again.",
+      "activateFirst": "No revision is in use now, so the built-in wording is sent. From now on this revision is sent instead.",
       "archive": "Take out of use",
       "archiveLabel": "Take revision {revision} out of use",
       "archiveTitle": "Take revision {revision} out of use?",

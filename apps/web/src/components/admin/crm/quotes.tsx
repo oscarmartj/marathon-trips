@@ -252,7 +252,8 @@ export function QuoteDetail({ id }: { id: string }) {
         ) : null}
       </dl>
       <div className="actions">
-        {q.status === 'draft' ? <button className="btn" type="button" onClick={() => void act('send')}>{t('admin.crm.quote.send')}</button> : null}
+        {/* Emails the customer: asked first, naming who receives it. */}
+        {q.status === 'draft' ? <ConfirmButton text={t('admin.crm.quote.send')} className="btn" title={t('admin.crm.quote.sendTitle', { reference: q.reference })} body={t('admin.crm.quote.sendConfirm', { name: fullName(q.customer), email: q.customer.email })} onConfirm={() => act('send')} /> : null}
         {q.status === 'draft' || q.status === 'sent' ? <ConfirmButton text={t('admin.crm.quote.withdraw')} body={t('admin.crm.quote.withdrawConfirm')} className="link-button link-button--danger" onConfirm={async () => { await act('withdraw'); }} /> : null}
       </div>
       <Status message={message} />
