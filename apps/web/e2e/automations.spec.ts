@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { goThroughMenu } from './admin-menu';
 import { Secret, TOTP } from 'otpauth';
 
 interface Staff {
@@ -45,7 +46,7 @@ test('automation_create_test_enable_disable', async ({ page }) => {
   await signIn(page, owner());
   await setAutomations(page, true);
 
-  await page.getByRole('link', { name: 'Automations' }).click();
+  await goThroughMenu(page, 'Advanced', 'Automations');
   await expect(page.getByRole('heading', { level: 1, name: 'Automations' })).toBeVisible();
   await page.getByLabel('Name', { exact: true }).fill(`Daily ${run}`);
   await page.getByLabel('Starts when').selectOption({ label: 'On a schedule' });

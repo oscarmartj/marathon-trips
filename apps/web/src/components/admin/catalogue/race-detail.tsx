@@ -77,9 +77,6 @@ export function RaceDetail({ id }: { id: string }) {
 
   return (
     <div className="stack">
-      <p>
-        <Link href="/admin/races">{t('admin.catalogue.races.backToList')}</Link>
-      </p>
       <h2>{enAU(race.name) || race.slug}</h2>
       {race.isDemo ? <p className="notice" role="note">{t('admin.catalogue.races.demoNotice')}</p> : null}
 
@@ -88,7 +85,7 @@ export function RaceDetail({ id }: { id: string }) {
         <p>{t('admin.catalogue.races.statusHelp')}</p>
         <div className="actions">
           {RACE_STATUSES.filter((s) => s !== race.status).map((s) => (
-            <ActionButton key={s} text={t(`admin.catalogue.raceStatusActions.${s}`)} run={() => api(`/admin/catalogue/races/${id}/status`, { method: 'POST', body: { status: s, version: race.version } })} onDone={() => { void requestPricesRefresh(); void reload(); }} />
+            <ActionButton key={s} danger={s === 'archived'} confirmBody={s === 'archived' ? t('admin.catalogue.raceStatusConfirm.archived') : undefined} text={t(`admin.catalogue.raceStatusActions.${s}`)} run={() => api(`/admin/catalogue/races/${id}/status`, { method: 'POST', body: { status: s, version: race.version } })} onDone={() => { void requestPricesRefresh(); void reload(); }} />
           ))}
         </div>
       </Section>

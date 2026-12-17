@@ -5,6 +5,7 @@ import { api } from '@/lib/api-client';
 import { enAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
+import { ConfirmDialog } from '../kit';
 import { EntityForm, Section, catalogueError, outcome, useLoad, type FieldDef } from './kit';
 import { offerBody, offerOf, offerValues, visibleEntries, type CatalogueEntry, type OfferedExtra } from './race-extras';
 
@@ -59,6 +60,8 @@ export function PackageExtrasSection({ packageId, raceId, offered, pools, onChan
   const { data: entries, error, reload } = useLoad<CatalogueEntry[]>(`/admin/catalogue/races/${raceId}/extras`);
   const [busy, setBusy] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, string>>({});
+  // Unticking deletes the offer with its settings (mandatory, most per booking, stock, schedule): asked first.
+  const [unticking, setUnticking] = useState<{ entry: CatalogueEntry; offer: OfferedExtra } | null>(null);
   const base = `/admin/catalogue/packages/${packageId}/extras`;
 
   // The list may have been changed in the race's tab: look again when this tab comes back into view.
@@ -68,14 +71,20 @@ export function PackageExtrasSection({ packageId, raceId, offered, pools, onChan
     return () => window.removeEventListener('focus', again);
   }, [reload]);
 
-  const toggle = async (entry: CatalogueEntry, offer: OfferedExtra | undefined) => {
-    setBusy(entry.id);
-    const r = offer ? await api(`${base}/${offer.id}`, { method: 'DELETE' }) : await api(base, { method: 'POST', body: { raceExtraId: entry.id } });
+  const after = (entry: CatalogueEntry, r: { status: number; body: Record<string, unknown> }) => {
     setBusy(null);
     const ok = r.status >= 200 && r.status < 300;
     setMessages((m) => ({ ...m, [entry.id]: ok ? '' : catalogueError(r) }));
     onChanged();
     void reload();
+  };
+  const offerIt = async (entry: CatalogueEntry) => {
+    setBusy(entry.id);
+    after(entry, await api(base, { method: 'POST', body: { raceExtraId: entry.id } }));
+  };
+  const withdraw = async (entry: CatalogueEntry, offer: OfferedExtra) => {
+    setBusy(entry.id);
+    after(entry, await api(`${base}/${offer.id}`, { method: 'DELETE' }));
   };
 
   const shown = visibleEntries(entries ?? [], offered);
@@ -99,7 +108,7 @@ export function PackageExtrasSection({ packageId, raceId, offered, pools, onChan
                 checkbox={
                   <div className="field field--check">
                     <label htmlFor={cid}>
-                      <input id={cid} type="checkbox" checked={offer !== undefined} disabled={busy === entry.id || (!offer && entry.archived)} onChange={() => void toggle(entry, offer)} /> {t('admin.catalogue.packages.offerIn', { name: enAU(entry.name) })}
+                      <input id={cid} type="checkbox" checked={offer !== undefined} disabled={busy === entry.id || (!offer && entry.archived)} onChange={() => (offer ? setUnticking({ entry, offer }) : void offerIt(entry))} /> {t('admin.catalogue.packages.offerIn', { name: enAU(entry.name) })}
                     </label>
                     <Status message={messages[entry.id] || null} />
                   </div>
@@ -131,6 +140,21 @@ export function PackageExtrasSection({ packageId, raceId, offered, pools, onChan
           })}
         </ul>
       )}
+      <ConfirmDialog
+        open={unticking !== null}
+        danger
+        busy={busy !== null}
+        title={unticking ? t('admin.catalogue.packages.withdrawOffer.title', { name: enAU(unticking.entry.name) }) : ''}
+        confirmLabel={t('admin.catalogue.packages.withdrawOffer.confirm')}
+        onCancel={() => setUnticking(null)}
+        onConfirm={() => {
+          const target = unticking;
+          setUnticking(null);
+          if (target) void withdraw(target.entry, target.offer);
+        }}
+      >
+        <p>{t('admin.catalogue.packages.withdrawOffer.body')}</p>
+      </ConfirmDialog>
       <p>
         <a href={raceLink} target="_blank" rel="noopener noreferrer">{t('admin.catalogue.packages.createInCatalogue')}</a>{' '}
         <button type="button" className="link-button" onClick={() => void reload()}>{t('admin.catalogue.packages.refreshCatalogue')}</button>

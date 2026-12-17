@@ -10,6 +10,7 @@ import { INBOX_MIN_SEARCH, inboxParams } from '@/lib/bookings-inbox';
 import { t } from '@/lib/i18n-admin';
 import { Section, formatDay, useLoad } from '../catalogue/kit';
 import { useStepUp } from '../step-up';
+import { ConfirmButton } from '../kit';
 import { RecordNotes, crmError, formatMoment, fullName, statusLabel } from './crm-kit';
 import { PaymentLinksPanel } from './payment-links';
 import { TransfersPanel } from './transfers';
@@ -208,8 +209,9 @@ export function BookingDetail({ id }: { id: string }) {
             <p id="booking-reason-hint" className="field__hint">{t('admin.crm.booking.reasonHint')}</p>
           </div>
           <div className="actions">
-            {open ? <button className="btn" type="button" onClick={() => void act('approve')}>{t('admin.crm.booking.approve')}</button> : null}
-            {open ? <button className="link-button" type="button" onClick={() => void act('decline')}>{t('admin.crm.booking.decline')}</button> : null}
+            {/* Approving emails the customer (what to pay and by when): asked first, naming who receives it. */}
+            {open ? <ConfirmButton text={t('admin.crm.booking.approve')} className="btn" title={t('admin.crm.booking.approveTitle', { reference: b.reference })} body={t('admin.crm.booking.approveConfirm', { email: b.customer.email })} onConfirm={() => act('approve')} /> : null}
+            {open ? <ConfirmButton text={t('admin.crm.booking.decline')} body={t('admin.crm.booking.declineConfirm')} className="link-button link-button--danger" onConfirm={async () => { await act('decline'); }} /> : null}
           </div>
           {stepUp.prompt}
         </Section>
@@ -217,7 +219,7 @@ export function BookingDetail({ id }: { id: string }) {
       <Status message={message?.text ?? null} tone={message?.tone ?? 'error'} />
       {/* Task 6.4: cancelling, with the penalty and refund the API works out, or the cancellation record. */}
       <CancellationPanel bookingId={id} status={b.status} version={b.version} cancellation={b.cancellation ?? null} onChanged={reload} />
-      <PaymentLinksPanel bookingId={id} status={b.status} />
+      <PaymentLinksPanel bookingId={id} status={b.status} customerEmail={b.customer.email} />
       <TransfersPanel bookingId={id} onChanged={reload} />
       <RefundsPanel bookingId={id} onChanged={reload} />
       <ReceiptsPanel bookingId={id} />

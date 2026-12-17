@@ -253,3 +253,43 @@ test('saving_the_story_then_using_an_image_as_main_gives_no_false_conflict_but_a
   await card.getByRole('button', { name: 'Remove as main image' }).click();
   await expect(section.getByRole('alert')).toContainText('Someone else changed this');
 });
+
+// Task 19.1: the confirmation dialog in a real browser. It names what is asked, it is not shouted in capitals, the first
+// focus is Cancel (so Enter cannot confirm), Escape and Cancel close it without a call and give focus back to the button
+// that opened it, and Confirm deletes the image.
+test('confirmation_dialog_title_focus_escape_cancel_and_confirm_on_deleting_an_image', async ({ page }) => {
+  test.setTimeout(180_000);
+  await signIn(page, owner(1916));
+  const raceId = await newRace(page, `e2e${Date.now().toString(36)} Confirm Dialog Marathon`);
+  await page.goto(`/admin/races/${raceId}`);
+  const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images and video', level: 2 }) });
+  await section.locator('#media-upload-input').setInputFiles({ name: 'c.png', mimeType: 'image/png', buffer: png() });
+  const card = section.locator('article.media-card');
+  await expect(card).toHaveCount(1);
+  const trigger = card.getByRole('button', { name: 'Delete image' });
+  const dialog = page.getByRole('dialog');
+  const images = async () => (await listOf(page, raceId)).images.length as number;
+
+  // (a) It names the question, in sentence case (not forced to capitals), and (b) focus starts on Cancel.
+  await trigger.click();
+  await expect(dialog.getByRole('heading', { name: 'Delete this image?' })).toBeVisible();
+  expect(await dialog.getByRole('heading').evaluate((h) => getComputedStyle(h).textTransform)).toBe('none');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  // Escape closes it, nothing is deleted, focus goes back to the button that opened it.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(await images()).toBe(1);
+  await expect(trigger).toBeFocused();
+  // Cancel does the same.
+  await trigger.click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await images()).toBe(1);
+  await expect(trigger).toBeFocused();
+
+  // (c) Confirm deletes it, and focus is not lost to the page body.
+  await trigger.click();
+  await dialog.getByRole('button', { name: 'Delete image' }).click();
+  await expect.poll(images).toBe(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(false);
+});

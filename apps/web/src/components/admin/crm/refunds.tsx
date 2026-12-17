@@ -8,6 +8,7 @@ import { t } from '@/lib/i18n-admin';
 import { canMarkEvidence, canRequest, canResolve, destinationBody, isLatePending, manualStep, newIdempotencyKey, refundAmount, refundBody, refundPurpose } from '@/lib/refunds-panel';
 import type { DisputeRow, RefundRow, RefundableRow } from '@/lib/refunds-panel';
 import { Section, useLoad } from '../catalogue/kit';
+import { ConfirmButton } from '../kit';
 import { useStepUp } from '../step-up';
 import { crmError, formatMoment } from './crm-kit';
 
@@ -145,7 +146,7 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
                   <p>{t(row.manual ? 'admin.crm.refunds.manualWarning' : 'admin.crm.refunds.gatewayWarning', { amount: amountOf(refundAmount(row), row.currency) })}</p>
                   <Field label={t('admin.crm.refunds.reason')} id={`refund-reason-${row.paymentId}`} {...{ name: 'reason' }} minLength={3} maxLength={500} required />
                   <div className="actions">
-                    <button className="btn" type="submit" disabled={busy}>{t('admin.crm.refunds.requestConfirm')}</button>
+                    <button className="btn btn--danger" type="submit" disabled={busy}>{t('admin.crm.refunds.requestConfirm')}</button>
                     <button className="link-button" type="button" onClick={() => setAsking(null)}>{t('admin.crm.refunds.back')}</button>
                   </div>
                 </form>
@@ -196,13 +197,13 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
                       <Field label={t('admin.crm.refunds.bankReference')} id={`bank-ref-${r.id}`} {...{ name: 'bankReference' }} autoComplete="off" maxLength={100} required />
                       <div className="actions">
                         <button className="btn" type="submit" disabled={busy}>{t('admin.crm.refunds.confirmSent')}</button>
-                        <button className="link-button" type="button" disabled={busy} onClick={() => void run(() => api(`/admin/payments/refunds/${r.id}/cancel-manual`, { method: 'POST', body: { version: r.version } }), 'admin.crm.refunds.withdrawn')}>{t('admin.crm.refunds.withdraw')}</button>
+                        <ConfirmButton text={t('admin.crm.refunds.withdraw')} body={t('admin.crm.refunds.withdrawConfirm')} disabled={busy} onConfirm={async () => { await run(() => api(`/admin/payments/refunds/${r.id}/cancel-manual`, { method: 'POST', body: { version: r.version } }), 'admin.crm.refunds.withdrawn'); }} />
                       </div>
                     </form>
                   </div>
                 ) : null}
                 {step === 'destination' ? (
-                  <p><button className="link-button" type="button" disabled={busy} onClick={() => void run(() => api(`/admin/payments/refunds/${r.id}/cancel-manual`, { method: 'POST', body: { version: r.version } }), 'admin.crm.refunds.withdrawn')}>{t('admin.crm.refunds.withdraw')}</button></p>
+                  <p><ConfirmButton text={t('admin.crm.refunds.withdraw')} body={t('admin.crm.refunds.withdrawConfirm')} disabled={busy} onConfirm={async () => { await run(() => api(`/admin/payments/refunds/${r.id}/cancel-manual`, { method: 'POST', body: { version: r.version } }), 'admin.crm.refunds.withdrawn'); }} /></p>
                 ) : null}
               </li>
             );
@@ -222,7 +223,8 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
               {d.fundsReinstatedAt ? <> {t('admin.crm.refunds.fundsBack')}</> : null}
               {' '}
               <button className="link-button" type="button" disabled={busy} onClick={() => void download(d)}>{t('admin.crm.refunds.downloadEvidence')}</button>
-              {canMarkEvidence(d) ? <> <button className="link-button" type="button" disabled={busy} onClick={() => void run(() => api(`/admin/payments/disputes/${d.id}/evidence-submitted`, { method: 'POST', body: { version: d.version } }), 'admin.crm.refunds.evidenceMarked')}>{t('admin.crm.refunds.markEvidence')}</button></> : null}
+              {/* One way only in the API: a dispute marked as submitted is never open again. */}
+              {canMarkEvidence(d) ? <> <ConfirmButton text={t('admin.crm.refunds.markEvidence')} body={t('admin.crm.refunds.markEvidenceConfirm')} disabled={busy} onConfirm={async () => { await run(() => api(`/admin/payments/disputes/${d.id}/evidence-submitted`, { method: 'POST', body: { version: d.version } }), 'admin.crm.refunds.evidenceMarked'); }} /></> : null}
             </li>
           ))}
         </ul>

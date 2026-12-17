@@ -103,6 +103,15 @@ export default function globalSetup(): void {
   // Fixes from the admin audit (race-media-admin.spec.ts, public-purge.spec.ts, task 19.2): an owner each.
   process.env.E2E_STAFF_192 = create();
   process.env.E2E_STAFF_193 = create();
+  // The admin menu and page header (admin-menu.spec.ts, task 19.1): owners (one per test: a code can be used once), and slot 1912,
+  // a user who may only read complaints.
+  process.env.E2E_STAFF_1911 = create();
+  process.env.E2E_STAFF_1912 = create('--permissions', 'complaints.complaint.read,common.table.use');
+  process.env.E2E_STAFF_1913 = create();
+  process.env.E2E_STAFF_1914 = create();
+  process.env.E2E_STAFF_1915 = create();
+  // The confirmation dialog in a real browser (race-media-admin.spec.ts).
+  process.env.E2E_STAFF_1916 = create();
   // Bank details in the bank transfer setup and a transfer recorded from the booking (bank-transfer-setup.spec.ts, task 19.4): an owner.
   process.env.E2E_STAFF_194 = create();
 }

@@ -130,12 +130,15 @@ test('admin_sets_up_a_simulator_account_with_the_assistant', async ({ page }) =>
   // Lost the address: a new one needs a fresh authenticator code. Cancelled, nothing changes and the page says why.
   staleStepUp(owner().email);
   await page.getByRole('button', { name: 'Make a new webhook address' }).click();
+  // Asked first (task 19.1): the old address stops working at once. The authenticator code is still asked after.
+  await page.getByRole('dialog', { name: 'Make a new webhook address?' }).getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByRole('heading', { name: "Confirm it's you" })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'It was not confirmed, so nothing changed.' })).toBeVisible();
   await expect(page.getByTestId('webhook-url')).toHaveCount(0);
   // Confirmed: the new address is shown once, differs from the old one, and is gone after a reload.
   await page.getByRole('button', { name: 'Make a new webhook address' }).click();
+  await page.getByRole('dialog', { name: 'Make a new webhook address?' }).getByRole('button', { name: 'Confirm' }).click();
   await page.getByLabel('Authenticator code').fill(code(owner().secret));
   await page.getByRole('button', { name: 'Confirm' }).click();
   const fresh = page.getByTestId('webhook-url');

@@ -134,6 +134,7 @@ test('customer_area_and_payment_link', async ({ page, browser }) => {
   await page.getByRole('button', { name: /^All$/ }).click();
   await page.getByRole('link', { name: reference }).click();
   await page.getByRole('button', { name: 'Approve request' }).click();
+  await page.getByRole('dialog', { name: /^Approve request / }).getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText('Request approved. The customer has been emailed.')).toBeVisible();
 
   // ---- A pays the deposit from her account, through checkout and the simulator ----
@@ -191,6 +192,7 @@ test('customer_area_and_payment_link', async ({ page, browser }) => {
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Payment links' })).toBeVisible();
   await page.getByRole('button', { name: 'Email a payment link' }).click();
+  await page.getByRole('dialog', { name: 'Email a payment link to the customer?' }).getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText("Payment link queued for the customer's email.")).toBeVisible();
   await expect(page.getByText(/^Waiting to be emailed: plan item 2/)).toBeVisible();
   // The e2e run reads no mailbox: the token is minted by the same function as the email's send step.

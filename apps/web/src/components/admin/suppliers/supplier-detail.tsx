@@ -173,7 +173,7 @@ export function SupplierDetail({ id }: { id: string }) {
               <span className="badge">{t(`admin.suppliers.allotments.status.${a.status}`)}</span>
               {a.status === 'held' ? (
                 <>
-                  <ActionButton text={t('admin.suppliers.allotments.release')} run={() => api(`/admin/suppliers/allotments/${a.id}/release`, { method: 'POST', body: { version: a.version } })} onDone={reloadAll} />
+                  <ActionButton danger text={t('admin.suppliers.allotments.release')} run={() => api(`/admin/suppliers/allotments/${a.id}/release`, { method: 'POST', body: { version: a.version } })} onDone={reloadAll} />
                   <ActionButton danger text={t('admin.suppliers.allotments.delete')} run={() => api(`/admin/suppliers/allotments/${a.id}`, { method: 'DELETE' })} onDone={reloadAll} />
                 </>
               ) : null}

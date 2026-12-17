@@ -7,6 +7,7 @@ import { tierLine } from '@/lib/cancellation';
 import { bpsToText, parseMoney, parsePercent } from '@/lib/pricing-panel';
 import { t } from '@/lib/i18n-admin';
 import { Section, useLoad } from '../catalogue/kit';
+import { ConfirmButton } from '../kit';
 import { isVersionConflict, useRunner } from './pricing-kit';
 
 // The same list as the shared schema (not imported: the main entry of @mt/shared carries zod, which the browser must not download).
@@ -187,7 +188,7 @@ export function CancellationPolicyEditor({ id }: { id: string }) {
           </ul>
         )}
         <div className="actions">
-          {p.status === 'active' ? <button className="link-button" type="button" disabled={runner.busy} onClick={() => void post('archive', t('admin.pricing.cancellation.archivedDone'))}>{t('admin.pricing.cancellation.archive')}</button> : null}
+          {p.status === 'active' ? <ConfirmButton text={t('admin.pricing.cancellation.archive')} body={t('admin.pricing.cancellation.archiveConfirm')} className="link-button link-button--danger" disabled={runner.busy} onConfirm={async () => { await post('archive', t('admin.pricing.cancellation.archivedDone')); }} /> : null}
           <button className="link-button" type="button" disabled={runner.busy} onClick={() => void post('duplicate', t('admin.pricing.cancellation.created'))}>{t('admin.pricing.cancellation.duplicate')}</button>
         </div>
         {runner.prompt}

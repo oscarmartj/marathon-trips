@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { goThroughMenu } from './admin-menu';
 import { Secret, TOTP } from 'otpauth';
 
 // Task 4.1: an owner adds a simulator account from the panel (test mode, born paused), sees its webhook address once,
@@ -34,7 +35,7 @@ async function settle(page: Page, row: Locator, status: string) {
 
 test('admin_creates_pauses_retires_and_archives_a_gateway_account', async ({ page }) => {
   await signIn(page, owner());
-  await page.getByRole('link', { name: 'Payment gateways' }).click();
+  await goThroughMenu(page, 'Money', 'Payment gateways');
   await expect(page.getByRole('heading', { level: 1, name: 'Payment gateways' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Available gateways' })).toBeVisible();
 
@@ -79,8 +80,10 @@ test('admin_creates_pauses_retires_and_archives_a_gateway_account', async ({ pag
   await row.getByRole('button', { name: 'Pause' }).click();
   await settle(page, row, 'Paused');
   await row.getByRole('button', { name: 'Retire' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await settle(page, row, 'Retired');
   await row.getByRole('button', { name: 'Archive' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await settle(page, row, 'Archived');
   await expect(row.getByRole('button', { name: 'Archive' })).toHaveCount(0);
 });

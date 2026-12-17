@@ -94,9 +94,18 @@ export class AuthController {
     const until = auth.mfaVerifiedAt ? new Date(auth.mfaVerifiedAt.getTime() + STEP_UP_WINDOW_MS) : null;
     return {
       userId: user.id, email: user.email, isOwner: eff.isOwner, permissions: [...eff.keys].sort(),
+      // Task 19.1: the modules whose routes answer (a switched-off module answers 404). The panel menu hides their links;
+      // it only shapes the menu, the API still refuses every call on its own.
+      enabledModules: await this.enabledModules(),
       stepUpValidUntil: until && until > now ? until.toISOString() : null,
       ...this.access.stepUpView(auth, eff, now),
     };
+  }
+
+  /** Names of the modules with a `module.<key>` flag that is on. A missing flag row is off, as in RequiresModuleGuard. */
+  private async enabledModules(): Promise<string[]> {
+    const rows = await this.prisma.featureFlag.findMany({ where: { key: { startsWith: 'module.' }, enabled: true }, select: { key: true } });
+    return rows.map((r) => r.key.slice('module.'.length)).sort();
   }
 
   @Post('staff/sign-out')

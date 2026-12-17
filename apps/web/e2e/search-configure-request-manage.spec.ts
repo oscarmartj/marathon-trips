@@ -111,6 +111,7 @@ test('search_configure_request_manage', async ({ page, browser }) => {
   await page.getByRole('button', { name: 'Add note' }).click();
   await expect(page.getByText('Called to confirm the room type.')).toBeVisible();
   await page.getByRole('button', { name: 'Approve request' }).click();
+  await page.getByRole('dialog', { name: /^Approve request / }).getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText('Request approved. The customer has been emailed.')).toBeVisible();
 
   // The customer sees the change.
@@ -130,6 +131,7 @@ test('search_configure_request_manage', async ({ page, browser }) => {
   const quoteHeading = await page.getByRole('heading', { level: 2, name: /^Quote QT-/ }).textContent();
   const quoteReference = /QT-[0-9A-Z]{6}/.exec(quoteHeading ?? '')![0];
   await page.getByRole('button', { name: 'Send to customer' }).click();
+  await page.getByRole('dialog', { name: `Send quote ${quoteReference} to the customer?` }).getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText('Sent', { exact: true })).toBeVisible();
 
   // The customer opens the quote, sees the API's price and accepts it.

@@ -4,7 +4,7 @@ import { t } from '@/lib/i18n-admin';
 
 export default function Page() {
   return (
-    <AdminPage current="/admin/cancellation-policies" title={t('admin.pricing.cancellation.title')} intro={t('admin.pricing.cancellation.intro')} placeholder={false}>
+    <AdminPage current="/admin/cancellation-policies" title={t('admin.pricing.cancellation.title')} intro={t('admin.pricing.cancellation.intro')}>
       <CancellationPoliciesList />
     </AdminPage>
   );

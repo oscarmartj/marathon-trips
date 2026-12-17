@@ -54,9 +54,6 @@ export function EditionDetail({ id }: { id: string }) {
 
   return (
     <div className="stack">
-      <p>
-        <Link href={`/admin/races/${edition.raceId}`}>{t('admin.catalogue.editions.backToRace', { race: race ? enAU(race.name) || race.slug : '' })}</Link>
-      </p>
       <h2>{t('admin.catalogue.editions.heading', { race: race ? enAU(race.name) || race.slug : '', year: edition.year })}</h2>
       {edition.dateStatus === 'provisional' ? <p className="notice" role="note">{t('admin.catalogue.editions.provisionalNotice')}</p> : null}
       <LowStockNotice editionId={id} />
@@ -66,7 +63,7 @@ export function EditionDetail({ id }: { id: string }) {
         <p>{t(`admin.catalogue.editions.statusHelp.${edition.status}`)}</p>
         <div className="actions">
           {EDITION_STATUSES.filter((s) => s !== edition.status).map((s) => (
-            <ActionButton key={s} text={t(`admin.catalogue.editionStatusActions.${s}`)} run={() => api(`/admin/catalogue/editions/${id}/status`, { method: 'POST', body: { status: s, version: edition.version } })} onDone={() => { void requestPricesRefresh(); void reload(); }} />
+            <ActionButton key={s} danger={s === 'completed' || s === 'cancelled'} confirmBody={s === 'completed' || s === 'cancelled' ? t(`admin.catalogue.editionStatusConfirm.${s}`) : undefined} text={t(`admin.catalogue.editionStatusActions.${s}`)} run={() => api(`/admin/catalogue/editions/${id}/status`, { method: 'POST', body: { status: s, version: edition.version } })} onDone={() => { void requestPricesRefresh(); void reload(); }} />
           ))}
         </div>
       </Section>

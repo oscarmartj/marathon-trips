@@ -296,6 +296,22 @@ describe('permissions (plan 4.3)', () => {
     expect(view.body).toMatchObject({ isOwner: false, stepUpBySession: false, freshCodeRequired: [PERMISSIONS.settingManageFinancial] });
   });
 
+  it('the staff session names the modules that are switched on, so the menu can hide the others (task 19.1)', async () => {
+    const s = await createStaff(t, { permissions: [] });
+    const cookie = await signInStaff(t, s);
+    const read = async () => (await t.http().get('/auth/staff/session').set('Cookie', cookie)).body.enabledModules as string[];
+    await t.prisma.featureFlag.upsert({ where: { key: 'module.keydates' }, create: { key: 'module.keydates', enabled: true, description: 'test' }, update: { enabled: true } });
+    await t.prisma.featureFlag.upsert({ where: { key: 'module.reports' }, create: { key: 'module.reports', enabled: true, description: 'test' }, update: { enabled: true } });
+    expect(await read()).toEqual(expect.arrayContaining(['keydates', 'reports']));
+    await t.prisma.featureFlag.update({ where: { key: 'module.reports' }, data: { enabled: false } });
+    const after = await read();
+    expect(after).toContain('keydates');
+    expect(after).not.toContain('reports');
+    // Only module flags: a platform flag never appears, and nothing else about the flags leaks.
+    expect(after.every((m) => !m.includes('.'))).toBe(true);
+    await t.prisma.featureFlag.update({ where: { key: 'module.reports' }, data: { enabled: true } });
+  });
+
   it('a financial setting changed on the strength of the sign-in check is audited with _context.stepUp: session_mfa; with a fresh code, unmarked', async () => {
     const owner = await createStaff(t, { owner: true });
     let cookie = await signInStaff(t, owner);

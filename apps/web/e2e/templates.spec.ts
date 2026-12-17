@@ -97,6 +97,8 @@ test('template_draft_preview_pdf_publish_and_permission', async ({ page, browser
 
     // Put the document into use: the row says so.
     await draftRow.getByRole('button', { name: 'Put into use' }).click();
+    // Asked first (task 19.1): the revision in use, if any, is archived for good.
+    await page.getByRole('dialog', { name: /^Put revision \d+ into use\?$/ }).getByRole('button', { name: 'Confirm' }).click();
     await expect(page.getByText(/Revision \d+ is now in use\./)).toBeVisible();
     await expect(page.getByRole('table', { name: 'Revisions of this template, newest first' }).getByRole('row').filter({ hasText: 'In use' })).toHaveCount(1);
 
@@ -112,6 +114,7 @@ test('template_draft_preview_pdf_publish_and_permission', async ({ page, browser
       const row = revisionRow(other, await savedRevision(other));
       await expect(row).toContainText('Draft');
       await row.getByRole('button', { name: 'Put into use' }).click();
+      await other.getByRole('dialog', { name: /^Put revision \d+ into use\?$/ }).getByRole('button', { name: 'Confirm' }).click();
       await expect(other.getByText('You do not have permission to do this.')).toBeVisible();
       await expect(row).toContainText('Draft');
       const list = await (await other.request.get('/api/admin/templates/email?key=crm.booking_approved', { headers: STATE })).json();

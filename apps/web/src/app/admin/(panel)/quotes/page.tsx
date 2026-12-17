@@ -4,7 +4,7 @@ import { t } from '@/lib/i18n-admin';
 
 export default function Page() {
   return (
-    <AdminPage current="/admin/quotes" title={t('admin.crm.quotes.title')} intro={t('admin.crm.quotes.intro')} placeholder={false}>
+    <AdminPage current="/admin/quotes" title={t('admin.crm.quotes.title')} intro={t('admin.crm.quotes.intro')}>
       <QuotesPanel />
     </AdminPage>
   );

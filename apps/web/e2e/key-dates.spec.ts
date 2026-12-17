@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { goThroughMenu } from './admin-menu';
 import { Secret, TOTP } from 'otpauth';
 
 interface Staff {
@@ -51,7 +52,7 @@ test('key_date_add_change_delete', async ({ page }) => {
   expect((await page.request.post(`/api/admin/catalogue/races/${raceId}/editions`, { headers: csrf, data: { year: 2031 } })).status()).toBe(201);
 
   await setKeyDates(page, true);
-  await page.getByRole('link', { name: 'Key dates' }).click();
+  await goThroughMenu(page, 'Today', 'Key dates');
   await expect(page.getByRole('heading', { level: 1, name: 'Key dates' })).toBeVisible();
 
   await page.getByLabel('Race edition').selectOption({ label: `Key date race ${run} 2031` });
@@ -71,5 +72,6 @@ test('key_date_add_change_delete', async ({ page }) => {
   await expect(page.getByRole('row', { name: new RegExp(name) })).toContainText('Overdue');
 
   await page.getByRole('row', { name: new RegExp(name) }).getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
 });

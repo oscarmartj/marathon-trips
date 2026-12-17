@@ -118,16 +118,13 @@ export function PackageDetail({ id }: { id: string }) {
   const occupancies = (r: { minOccupancy: number; maxOccupancy: number }) => Array.from({ length: r.maxOccupancy - r.minOccupancy + 1 }, (_v, i) => r.minOccupancy + i);
   // Task 16.4: the package can be copied into its own edition too.
   const editions = race?.editions?.length ? race.editions : [{ id: pkg.editionId, year: pkg.edition.year }];
-  const raceName = race ? enAU(race.name) || race.slug : '';
 
   return (
     <div className="stack">
       <p>
-        <Link href={`/admin/editions/${pkg.editionId}`}>{t('admin.catalogue.packages.backToEdition', { race: raceName, year: pkg.edition.year })}</Link>
+        <Link className="link-block" href={`/admin/packages/${id}/preview`}>{t('admin.catalogue.packages.previewLink')}</Link>
         {' | '}
-        <Link href={`/admin/packages/${id}/preview`}>{t('admin.catalogue.packages.previewLink')}</Link>
-        {' | '}
-        <Link href={`/admin/packages/${id}/prices`}>{t('admin.catalogue.packages.pricesLink')}</Link>
+        <Link className="link-block" href={`/admin/packages/${id}/prices`}>{t('admin.catalogue.packages.pricesLink')}</Link>
       </p>
       <h2>{enAU(pkg.name) || pkg.slug}</h2>
       <PricesNotCopiedFromUrl />

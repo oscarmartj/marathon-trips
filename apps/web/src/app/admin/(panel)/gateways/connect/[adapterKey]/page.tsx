@@ -7,7 +7,9 @@ export default async function Page({ params }: { params: Promise<{ adapterKey: s
   const { adapterKey } = await params;
   const key = /^[a-z][a-z0-9_]{0,40}$/.test(adapterKey ?? '') ? adapterKey : '';
   return (
-    <AdminPage current="/admin/gateways" title={t('admin.gatewaySetup.wizardTitle')} intro={t('admin.gatewaySetup.wizardIntro')} placeholder={false}>
+    <AdminPage current="/admin/gateways" title={t('admin.gatewaySetup.wizardTitle')} intro={t('admin.gatewaySetup.wizardIntro')}
+      crumbs={[{ label: t('admin.crumbs.gateways'), href: '/admin/gateways' }, { label: t('admin.crumbs.setup'), href: '/admin/gateways/connect' }, { label: t('admin.gatewaySetup.wizardTitle') }]}
+    >
       <ConnectWizard adapterKey={key} />
     </AdminPage>
   );

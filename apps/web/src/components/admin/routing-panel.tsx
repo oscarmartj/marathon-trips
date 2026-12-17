@@ -9,6 +9,7 @@ import type { RoutingWarning, RuleView } from '@/lib/routing-panel';
 import { Field, Status } from '../auth/field';
 import { ACCOUNTS_CHANGED } from './gateways-panel';
 import { errorMessage, useStepUp } from './step-up';
+import { ConfirmButton } from './kit';
 
 const METHODS = ['card', 'apple_pay', 'google_pay', 'payto', 'becs', 'payid_transfer', 'bpay', 'manual_other'] as const;
 const items = <T,>(r: ApiResult): T[] => (r.status === 200 ? ((r.body as { items?: T[] }).items ?? []) : []);
@@ -184,9 +185,7 @@ export function RoutingPanel() {
                     <button className="link-button" type="button" onClick={() => void change(t('admin.routing.saved'), (confirm) => api(`/admin/payments/routing-rules/${r.id}`, { method: 'PATCH', body: { version: r.version, enabled: !r.enabled, ...(confirm ? { confirmCoverageLoss: true } : {}) } }))}>
                       {r.enabled ? t('admin.routing.action.disable') : t('admin.routing.action.enable')}
                     </button>
-                    <button className="link-button" type="button" onClick={() => void change(t('admin.routing.removed'), (confirm) => api(`/admin/payments/routing-rules/${r.id}/delete`, { method: 'POST', body: { version: r.version, ...(confirm ? { confirmCoverageLoss: true } : {}) } }))}>
-                      {t('admin.routing.action.delete')}
-                    </button>
+                    <ConfirmButton text={t('admin.routing.action.delete')} body={t('admin.routing.confirmDelete')} onConfirm={async () => { await change(t('admin.routing.removed'), (confirm) => api(`/admin/payments/routing-rules/${r.id}/delete`, { method: 'POST', body: { version: r.version, ...(confirm ? { confirmCoverageLoss: true } : {}) } })); }} />
                   </div>
                 </td>
               </tr>

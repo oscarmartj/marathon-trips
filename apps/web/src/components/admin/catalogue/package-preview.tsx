@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { bpsToPercent, enAU, minorToDollars } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
@@ -47,9 +46,6 @@ export function PackagePreview({ id }: { id: string }) {
 
   return (
     <div className="stack">
-      <p>
-        <Link href={`/admin/packages/${id}`}>{t('admin.catalogue.preview.back')}</Link>
-      </p>
       <p className="notice" role="note">
         {t(live ? 'admin.catalogue.preview.bannerLive' : 'admin.catalogue.preview.bannerHidden', { status: t(`admin.catalogue.saleStatuses.${p.saleStatus}`) })}
       </p>

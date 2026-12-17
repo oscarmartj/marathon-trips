@@ -10,6 +10,7 @@ import { RecordPanel } from './record-panel';
 import { TagChip } from './tag-chip';
 import { type Meta, type QueryState, type TableRow, type TagView, emptyQuery, errText, formatDate, maybe, queryParams } from './shared';
 import { ViewsMenu } from './views-menu';
+import { ConfirmButton } from '../kit';
 
 const PAGE_SIZE = 25;
 
@@ -179,9 +180,15 @@ export function DataTable({ entityType, prefix, editor }: Props) {
               ))}
             </select>
           </div>
-          <button className="btn" type="button" onClick={runBulk} disabled={action === ''}>
-            {t('admin.table.bulk.apply')}
-          </button>
+          {/* One action on many records at once (it may delete or cancel them): asked first. */}
+          <ConfirmButton
+            text={t('admin.table.bulk.apply')}
+            className="btn btn--danger"
+            disabled={action === ''}
+            title={t('admin.table.bulk.confirmTitle', { name: maybe(`${prefix}.actions.${action}`, action), count: selected.length })}
+            body={t('admin.table.bulk.confirmBody')}
+            onConfirm={runBulk}
+          />
           <button className="btn" type="button" onClick={() => setSelected([])}>
             {t('admin.table.bulk.clear')}
           </button>

@@ -1,6 +1,7 @@
 'use client';
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { ConfirmButton } from '../kit';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { formatMoment } from '@/lib/business-time';
@@ -83,9 +84,7 @@ function Notes({ meta, id, canAnnotate }: { meta: Meta; id: string; canAnnotate:
               <time dateTime={n.createdAt}>{formatMoment(n.createdAt)}</time>
             </p>
             {n.author.you ? (
-              <button className="link-button" type="button" onClick={() => remove(n)}>
-                {t('admin.table.record.deleteNote')}
-              </button>
+              <ConfirmButton text={t('admin.table.record.deleteNote')} body={t('admin.table.record.deleteNoteConfirm')} onConfirm={() => remove(n)} />
             ) : null}
           </li>
         ))}
@@ -213,9 +212,11 @@ export function RecordPanel({ meta, prefix, id, tags, editor, onChanged, onClose
       {message ? <Status message={message.text} tone={message.tone} /> : null}
       {editor && meta.can.write && !deleted ? editor(row, changed) : null}
       {meta.softDelete && meta.can.delete ? (
-        <button className="btn" type="button" onClick={() => setDeleted(!deleted)}>
-          {deleted ? t('admin.table.record.restore') : t('admin.table.record.delete')}
-        </button>
+        deleted ? (
+          <button className="btn" type="button" onClick={() => setDeleted(false)}>{t('admin.table.record.restore')}</button>
+        ) : (
+          <ConfirmButton text={t('admin.table.record.delete')} body={t('admin.table.record.deleteConfirm')} onConfirm={() => setDeleted(true)} />
+        )
       ) : null}
       {meta.taggable ? (
         <section aria-labelledby="rec-tags" className="stack">

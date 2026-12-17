@@ -8,6 +8,7 @@ import { formatInstant } from '@/lib/panel-time';
 import { bpsToText, formatMinor } from '@/lib/pricing-panel';
 import { t } from '@/lib/i18n-admin';
 import { Section, useLoad } from '../catalogue/kit';
+import { ConfirmButton } from '../kit';
 import { AdjustmentFormView, type Audience, type ScopeOption } from './adjustment-form';
 import { isVersionConflict, useRunner } from './pricing-kit';
 import { purgeAfterAdjustment } from '@/lib/prices-refresh-client';
@@ -154,9 +155,13 @@ export function AdjustmentsPanel({ packageId, editionId }: { packageId?: string;
                       <button type="button" className="link-button" disabled={runner.busy} onClick={() => void act(audience, r, 'toggle')}>
                         {t(r.enabled ? 'admin.pricing.list.disable' : 'admin.pricing.list.enable', { label: audience === 'promo' ? (r.code ?? r.label) : r.label })}
                       </button>
-                      <button type="button" className="link-button" disabled={runner.busy} onClick={() => void act(audience, r, 'archive')}>
-                        {t('admin.pricing.list.archive', { label: audience === 'promo' ? (r.code ?? r.label) : r.label })}
-                      </button>
+                      <ConfirmButton
+                        text={t('admin.pricing.list.archive', { label: audience === 'promo' ? (r.code ?? r.label) : r.label })}
+                        body={t('admin.pricing.list.archiveConfirm')}
+                        className="link-button link-button--danger"
+                        disabled={runner.busy}
+                        onConfirm={async () => { await act(audience, r, 'archive'); }}
+                      />
                     </div>
                   )}
                 </td>

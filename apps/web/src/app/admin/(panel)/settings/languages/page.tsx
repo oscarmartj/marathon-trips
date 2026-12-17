@@ -10,7 +10,9 @@ export const dynamic = 'force-dynamic';
 export default function Page() {
   const pin = pinnedLocales() ? (process.env.ENABLED_LOCALES ?? '').trim() : null;
   return (
-    <AdminPage current="/admin/settings" title={t('admin.siteLocales.title')} intro={t('admin.siteLocales.intro')} placeholder={false}>
+    <AdminPage current="/admin/settings" title={t('admin.siteLocales.title')} intro={t('admin.siteLocales.intro')}
+      crumbs={[{ label: t('admin.crumbs.settings'), href: '/admin/settings' }, { label: t('admin.siteLocales.title') }]}
+    >
       <SiteLocalesPanel pinned={pin} />
     </AdminPage>
   );

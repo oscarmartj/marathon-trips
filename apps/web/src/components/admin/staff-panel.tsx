@@ -5,6 +5,7 @@ import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { Field, Status } from '../auth/field';
 import { errorMessage, useStepUp } from './step-up';
+import { ConfirmButton } from './kit';
 
 interface Staff {
   id: string;
@@ -31,9 +32,9 @@ export function StaffPanel() {
     void load();
   }, []);
 
-  async function act(path: string, body: object, showLink = false) {
+  async function act(method: 'POST' | 'PATCH', path: string, body: object, showLink = false) {
     setLink(null);
-    const r = await run(() => api(path, { method: path.endsWith('/roles') ? 'PATCH' : 'POST', body }));
+    const r = await run(() => api(path, { method, body }));
     if (r.status >= 200 && r.status < 300) {
       setError(null);
       if (showLink) setLink(String((r.body as { enrolmentUrl?: string }).enrolmentUrl ?? ''));
@@ -44,7 +45,7 @@ export function StaffPanel() {
   async function add(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    await act('/admin/staff', { email: form.get('email'), roleKeys: keysFrom(form.get('roleKeys')) }, true);
+    await act('POST', '/admin/staff', { email: form.get('email'), roleKeys: keysFrom(form.get('roleKeys')) }, true);
   }
 
   return (
@@ -77,7 +78,7 @@ export function StaffPanel() {
               <tr key={s.id}>
                 <td>{s.email}</td>
                 <td>
-                  <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void act(`/admin/staff/${s.id}/roles`, { roleKeys: keysFrom(new FormData(e.currentTarget).get('roleKeys')) }); }}>
+                  <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void act('PATCH', `/admin/staff/${s.id}/roles`, { roleKeys: keysFrom(new FormData(e.currentTarget).get('roleKeys')) }); }}>
                     <Field label={t('admin.staff.rolesHelp')} id={`roles-${s.id}`} name="roleKeys" defaultValue={s.roleKeys.join(', ')} />
                     <button className="btn" type="submit">{t('admin.staff.saveRoles')}</button>
                   </form>
@@ -85,12 +86,20 @@ export function StaffPanel() {
                 <td>{s.status === 'active' ? t('admin.staff.active') : t('admin.staff.disabled')}</td>
                 <td>{s.enrolled ? t('admin.staff.enrolled') : t('admin.staff.notEnrolled')}</td>
                 <td className="actions">
-                  <button className="btn" type="button" onClick={() => act(`/admin/staff/${s.id}/${s.status === 'active' ? 'disable' : 'enable'}`, {})}>
-                    {s.status === 'active' ? t('admin.staff.disable') : t('admin.staff.enable')}
-                  </button>
-                  <button className="btn" type="button" onClick={() => act(`/admin/staff/${s.id}/reset-enrolment`, {}, true)}>
-                    {t('admin.staff.reset')}
-                  </button>
+                  {s.status === 'active' ? (
+                    <ConfirmButton text={t('admin.staff.disable')} body={t('admin.staff.disableConfirm')} onConfirm={async () => { await act('POST', `/admin/staff/${s.id}/disable`, {}); }} />
+                  ) : (
+                    <button className="btn" type="button" onClick={() => act('POST', `/admin/staff/${s.id}/enable`, {})}>{t('admin.staff.enable')}</button>
+                  )}
+                  {/* Signs the person out and removes their authenticator and passkeys: asked first. The authenticator code the API
+                      may ask for is still asked afterwards, by the call itself. */}
+                  <ConfirmButton
+                    text={t('admin.staff.reset')}
+                    ariaLabel={t('admin.staff.resetLabel', { email: s.email })}
+                    title={t('admin.staff.resetTitle', { email: s.email })}
+                    body={t('admin.staff.resetConfirm')}
+                    onConfirm={async () => { await act('POST', `/admin/staff/${s.id}/reset-enrolment`, {}, true); }}
+                  />
                 </td>
               </tr>
             ))}

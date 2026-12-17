@@ -9,6 +9,7 @@ import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
 import { Section, useLoad } from '../catalogue/kit';
+import { ConfirmButton } from '../kit';
 import { type AsyncAction, CheckField, TextField, isVersionConflict, useRunner } from './pricing-kit';
 import type { PricedPackage } from './pricing-types';
 import { requestPricesRefresh } from '@/lib/prices-refresh-client';
@@ -44,9 +45,7 @@ export function VersionsPanel({ packageId }: { packageId: string }) {
   return (
     <div className="stack">
       <p>
-        <Link href={`/admin/packages/${packageId}`}>{t('admin.pricing.versions.backToPackage', { name: enAU(pkg.name) || pkg.slug })}</Link>
-        {' | '}
-        <Link href={`/admin/pricing?packageId=${packageId}`}>{t('admin.pricing.versions.rulesLink')}</Link>
+        <Link className="link-block" href={`/admin/pricing?packageId=${packageId}`}>{t('admin.pricing.versions.rulesLink')}</Link>
       </p>
       <h2>{enAU(pkg.name) || pkg.slug}</h2>
       {runner.prompt}
@@ -120,18 +119,19 @@ function VersionRowView({ v, phase, isLast, base, runner, onChanged }: { v: Vers
         <div className="actions">
           <Link href={`${base}/${v.id}`}>{t(phase === 'draft' ? 'admin.pricing.versions.openDraft' : 'admin.pricing.versions.view', { label: v.label })}</Link>
           {phase === 'scheduled' && isLast ? (
-            <button
-              type="button" className="link-button" disabled={runner.busy}
-              onClick={async () => {
+            <ConfirmButton
+              text={t('admin.pricing.versions.withdraw', { label: v.label })}
+              body={t('admin.pricing.versions.withdrawConfirm')}
+              className="link-button link-button--danger"
+              disabled={runner.busy}
+              onConfirm={async () => {
                 const r = await runner.run(() => api(`/admin/pricing/price-versions/${v.id}/withdraw`, { method: 'POST', body: { version: v.version } }), t('admin.pricing.versions.withdrawn'));
                 if (r) {
                   void requestPricesRefresh();
                   await onChanged();
                 }
               }}
-            >
-              {t('admin.pricing.versions.withdraw', { label: v.label })}
-            </button>
+            />
           ) : null}
         </div>
       </td>

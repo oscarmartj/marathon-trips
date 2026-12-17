@@ -7,6 +7,7 @@ import { t } from '@/lib/i18n-admin';
 import { formatMoment } from '@/lib/business-time';
 import { Status } from '../auth/field';
 import { errorMessage, useStepUp } from './step-up';
+import { ConfirmButton } from './kit';
 
 const when = (iso: string): string => formatMoment(iso);
 const device = (s: SessionListItem) =>
@@ -54,7 +55,7 @@ export function OwnSessionsPanel() {
       </ul>
       {others > 0 ? (
         <div className="actions">
-          <button className="btn" type="button" onClick={() => void revokeOthers()}>{t('admin.account.signOutOthers')}</button>
+          <ConfirmButton text={t('admin.account.signOutOthers')} body={t('admin.account.signOutOthersConfirm')} onConfirm={async () => { await revokeOthers(); }} />
         </div>
       ) : (
         <p>{t('admin.account.none')}</p>

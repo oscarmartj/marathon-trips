@@ -141,7 +141,7 @@ test('owner_sees_a_stale_edit_refused_unpublishes_and_deletes_a_collection', asy
 
   // Delete, in two steps; the race stays.
   await again.getByRole('button', { name: 'Delete collection' }).click();
-  await again.getByRole('button', { name: 'Yes, delete it' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Yes, delete it' }).click();
   await expect(collectionsSection(page).getByRole('button', { name: new RegExp(`Edit Big city classics ${race.run}`) })).toHaveCount(0);
   expect((await call(page, 'get', `/catalogue/races/${race.slug}`)).slug).toBe(race.slug);
   await axe(page);

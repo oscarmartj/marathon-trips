@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { goThroughMenu } from './admin-menu';
 import { Secret, TOTP } from 'otpauth';
 
 interface Staff {
@@ -45,7 +46,7 @@ test('trip_lists_pick_view_download', async ({ page }) => {
   expect(pkg.status()).toBe(201);
   const packageId = ((await pkg.json()) as { id: string }).id;
 
-  await page.getByRole('link', { name: 'Trip lists' }).click();
+  await goThroughMenu(page, 'Trips', 'Trip lists');
   await expect(page.getByRole('heading', { level: 1, name: 'Trip lists' })).toBeVisible();
   await page.getByLabel('Trip', { exact: true }).selectOption({ label: `Trip lists race ${run} 2031 · Race weekend (0 on the lists)` });
 

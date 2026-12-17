@@ -6,7 +6,7 @@ import { t } from '@/lib/i18n-admin';
 import { actionProblemText, isVersionConflict } from '@/lib/gateway-wizard-panel';
 import { countryName } from '@/lib/catalogue-format';
 import { Status } from '../../auth/field';
-import { ConfirmDialog } from '../catalogue/race-media/confirm-dialog';
+import { ConfirmDialog } from '../kit';
 import { useStepUp } from '../step-up';
 
 /** Runs after a save and returns the words that follow "Bank details saved." */

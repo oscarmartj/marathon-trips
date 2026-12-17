@@ -66,6 +66,7 @@ test('custom_template_rule_and_test_send', async ({ page, browser }) => {
   await page.getByRole('button', { name: 'Save as a new draft' }).click();
   await expect(page.getByText('Saved as draft revision 1.')).toBeVisible();
   await page.getByRole('button', { name: 'Put into use' }).click();
+  await page.getByRole('dialog', { name: 'Put revision 1 into use?' }).getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText('Revision 1 is now in use.')).toBeVisible();
   // The test copy: to me only, and the panel says queued, never sent.
   await page.getByRole('button', { name: 'Send a test of revision 1 to my email address' }).click();

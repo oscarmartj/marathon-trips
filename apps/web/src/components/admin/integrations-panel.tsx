@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import { ConfirmButton } from './kit';
 import { api, type ApiResult } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { formatMoment } from '@/lib/business-time';
@@ -163,9 +164,7 @@ export function IntegrationsPanel() {
                 <td>{t(`admin.integrations.status.${k.status}`)}</td>
                 <td>
                   {k.status === 'active' ? (
-                    <button className="btn" type="button" onClick={() => revoke(k)}>
-                      {t('admin.integrations.revoke')}
-                    </button>
+                    <ConfirmButton text={t('admin.integrations.revoke')} body={t('admin.integrations.revokeConfirm')} onConfirm={() => revoke(k)} />
                   ) : null}
                 </td>
               </tr>
@@ -224,15 +223,11 @@ export function IntegrationsPanel() {
                   <button className="btn" type="button" onClick={() => hookAction(w, 'toggle')}>
                     {w.enabled ? t('admin.flags.turnOff') : t('admin.flags.turnOn')}
                   </button>
-                  <button className="btn" type="button" onClick={() => hookAction(w, 'test')}>
-                    {t('admin.integrations.sendTest')}
-                  </button>
-                  <button className="btn" type="button" onClick={() => hookAction(w, 'rotate')}>
-                    {t('admin.integrations.rotate')}
-                  </button>
-                  <button className="btn" type="button" onClick={() => hookAction(w, 'delete')}>
-                    {t('admin.integrations.delete')}
-                  </button>
+                  {/* Sends a real request to the webhook's address (a third party): asked first. */}
+                  <ConfirmButton text={t('admin.integrations.sendTest')} className="btn" title={t('admin.integrations.sendTestTitle')} body={t('admin.integrations.sendTestConfirm', { url: w.urlDisplay })} onConfirm={() => hookAction(w, 'test')} />
+                  {/* The old secret stops working at once: whoever checks the signatures must be given the new one. */}
+                  <ConfirmButton text={t('admin.integrations.rotate')} title={t('admin.integrations.rotateTitle')} body={t('admin.integrations.rotateConfirm')} onConfirm={() => hookAction(w, 'rotate')} />
+                  <ConfirmButton text={t('admin.integrations.delete')} body={t('admin.integrations.deleteConfirm')} onConfirm={() => hookAction(w, 'delete')} />
                 </td>
               </tr>
             ))}

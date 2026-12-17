@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { CUSTOM_FIELD_ENTITIES, CUSTOM_FIELD_TYPES, type CustomFieldEntity, type CustomFieldType } from '@mt/shared';
 import { api, type ApiResult } from '@/lib/api-client';
@@ -90,9 +89,6 @@ export function CustomFieldsManager() {
 
   return (
     <div className="stack">
-      <p>
-        <Link href="/admin/settings">{t('admin.customFields.backToSettings')}</Link>
-      </p>
       <div className="field">
         <label htmlFor="cf-entity">{t('admin.customFields.recordType')}</label>
         <select

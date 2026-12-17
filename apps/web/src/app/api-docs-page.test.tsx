@@ -7,6 +7,11 @@ import { SiteFooter } from '@/components/site-footer';
 import { contentSecurityPolicy } from '@/lib/csp';
 import { setRequestLocale } from '@/lib/locale-server';
 import { proxy } from '@/proxy';
+import { resolveAsync } from '@/test/resolve-async';
+
+vi.mock('@/lib/server-session', () => ({
+  getStaffSession: async () => ({ userId: 'u', email: 'o@example.com', isOwner: true, permissions: [], stepUpValidUntil: null, stepUpBySession: false, freshCodeRequired: [], enabledModules: [] }),
+}));
 
 const html = (el: unknown) => renderToStaticMarkup(el as never);
 
@@ -58,8 +63,8 @@ describe('/docs/api (task 18.1)', () => {
 });
 
 describe('/admin/api-docs', () => {
-  it('points Swagger UI at the full document', () => {
-    const out = html(AdminDocsPage());
+  it('points Swagger UI at the full document', async () => {
+    const out = html(await resolveAsync(AdminDocsPage() as never));
     expect(out).toContain('<h1>API documentation</h1>');
     expect(out).toContain('href="/admin/api-docs/openapi.json"');
   });

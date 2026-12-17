@@ -80,6 +80,7 @@ test('complaint_logged_overdue_acknowledged_resolved_closed_and_reader_refused',
   await page.getByRole('button', { name: 'Add note', exact: true }).click();
   await expect(page.getByText('Note added.')).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText('This complaint is closed, so it can no longer be edited.')).toBeVisible();
   const history = page.getByRole('region', { name: 'History' });
   await expect(history).toContainText('Logged');

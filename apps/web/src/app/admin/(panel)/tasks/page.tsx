@@ -4,7 +4,7 @@ import { t } from '@/lib/i18n-admin';
 
 export default function Page() {
   return (
-    <AdminPage current="/admin/tasks" title={t('admin.tasks.title')} intro={t('admin.tasks.intro')} placeholder={false}>
+    <AdminPage current="/admin/tasks" title={t('admin.tasks.title')} intro={t('admin.tasks.intro')}>
       <TasksTable />
     </AdminPage>
   );

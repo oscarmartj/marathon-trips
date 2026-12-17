@@ -54,9 +54,18 @@
       "tripResults": "Trip results",
       "account": "Your sessions",
       "languages": "Languages",
-      "apiDocs": "API documentation"
+      "apiDocs": "API documentation",
+      "menu": "Menu",
+      "groups": {
+        "today": "Today",
+        "trips": "Trips",
+        "bookings": "Bookings & customers",
+        "money": "Money",
+        "website": "Website",
+        "settings": "Settings",
+        "advanced": "Advanced"
+      }
     },
-    "placeholder": "This admin page is a placeholder. Its content arrives in a later task.",
     "dashboard": {
       "title": "Dashboard",
       "intro": "What needs attention today. Each section shows only what your role can see.",
@@ -141,11 +150,18 @@
     },
     "settings": {
       "title": "Settings",
-      "intro": "Brand, payment methods and site settings.",
+      "intro": "Your team, payments, languages and account.",
       "customFieldsLink": "Custom fields",
       "customFieldsHelp": "Add your own fields to races, packages and suppliers.",
       "languagesLink": "Languages",
-      "languagesHelp": "Switch Spanish (Spain) on or off for the public website."
+      "languagesHelp": "Switch Spanish (Spain) on or off for the public website.",
+      "teamLink": "Team",
+      "teamHelp": "Staff accounts, sign-in set-up links and the roles that decide what each person can do.",
+      "accountLink": "My account",
+      "accountHelp": "Where you are signed in, and signing out your other sessions.",
+      "gatewaysLink": "Payment gateways",
+      "gatewaysHelp": "Connect the services that take card payments, and choose which one is used.",
+      "crumb": "Settings"
     },
     "flags": {
       "title": "Feature flags",
@@ -177,8 +193,12 @@
       "disable": "Disable",
       "enable": "Enable",
       "reset": "Reset sign-in",
+      "resetLabel": "Reset sign-in for {email}",
+      "resetTitle": "Reset sign-in for {email}?",
+      "resetConfirm": "They are signed out everywhere at once and their sign-in set-up is removed. You get a new set-up link to send them; they cannot sign in until they use it.",
       "saveRoles": "Save roles",
-      "none": "No staff yet."
+      "none": "No staff yet.",
+      "disableConfirm": "Disable this team member? They are signed out and cannot sign in until you enable them again."
     },
     "roles": {
       "title": "Roles",
@@ -316,7 +336,8 @@
         "deleted": "View deleted.",
         "applied": "View applied: {name}",
         "shared": "{name} (shared)",
-        "stale": "This view uses fields that no longer exist."
+        "stale": "This view uses fields that no longer exist.",
+        "deleteConfirm": "Delete this saved view? This cannot be undone."
       },
       "bulk": {
         "heading": "Selected records",
@@ -324,6 +345,8 @@
         "action": "Action",
         "choose": "Choose an action",
         "apply": "Apply to selected",
+        "confirmTitle": "Apply “{name}” to the selected records ({count})?",
+        "confirmBody": "Each selected record is changed now. Records that cannot take this action are left as they are and listed afterwards.",
         "clear": "Clear selection",
         "result": "{ok} of {total} records updated.",
         "failedLine": "{count} not changed: {reason}"
@@ -375,7 +398,9 @@
         "deleted": "This record is deleted. Restore it to change it.",
         "actorStaff": "Staff",
         "actorSystem": "System",
-        "actorOther": "Other"
+        "actorOther": "Other",
+        "deleteNoteConfirm": "Delete this note? This cannot be undone.",
+        "deleteConfirm": "Delete this record? It is hidden from lists until it is restored."
       },
       "errors": {
         "forbidden": "You do not have permission to do this.",
@@ -1042,6 +1067,11 @@
         "noCatalogueExtras": "This race has no extras to offer yet. Create one in the race, then refresh this list.",
         "offerIn": "Offer {name} in this package",
         "offerSettings": "Settings for {name} in this package",
+        "withdrawOffer": {
+          "title": "Stop offering {name} in this package?",
+          "body": "Its settings in this package (mandatory, most per booking, stock and transfer schedule) are removed. Ticking it again starts from the defaults.",
+          "confirm": "Stop offering"
+        },
         "archivedTag": "(archived in the race: it can be withdrawn but not offered again)",
         "scheduleDeparture": "Departure time",
         "scheduleOrigin": "From",
@@ -1346,7 +1376,8 @@
           "removeLabel": "Remove {name} from the gallery",
           "remove": "Remove",
           "moved": "{name} is now number {position} of {count}.",
-          "removed": "{name} was removed from the gallery."
+          "removed": "{name} was removed from the gallery.",
+          "removeConfirm": "Remove this item from the gallery? The image stays in the library."
         },
         "providers": {
           "youtube": "YouTube",
@@ -1465,6 +1496,13 @@
           "dayNumberMissing": "Every day needs a day number of 1 or more.",
           "dayRepeated": "Two days have the same date or day number."
         }
+      },
+      "editionStatusConfirm": {
+        "completed": "Mark this edition as completed? This cannot be undone: a completed edition cannot be changed to any other status.",
+        "cancelled": "Call off this edition? It is shown as called off and stops selling. It can only go back to draft afterwards."
+      },
+      "raceStatusConfirm": {
+        "archived": "Archive this race? It leaves the public website. It can be returned to draft later."
       }
     },
     "reports": {
@@ -1976,11 +2014,17 @@
       "events": "Events",
       "autoDisabled": "Off after repeated failures",
       "sendTest": "Send test",
+      "sendTestTitle": "Send a test event?",
+      "sendTestConfirm": "A signed test event is sent now to {url}.",
       "rotate": "New secret",
+      "rotateTitle": "Make a new signing secret?",
+      "rotateConfirm": "The current secret stops working at once: deliveries are signed with the new one, shown once. Give it to whoever checks the signatures.",
       "delete": "Delete",
       "newHook": "New webhook",
       "createHook": "Create webhook",
-      "invalid": "Check the details: the address must be public and use https, and you can only choose permissions and events you have."
+      "invalid": "Check the details: the address must be public and use https, and you can only choose permissions and events you have.",
+      "revokeConfirm": "Revoke this API key? Anything using it stops working straight away. This cannot be undone.",
+      "deleteConfirm": "Delete this webhook? Events stop being sent to it. This cannot be undone."
     },
     "gateways": {
       "title": "Payment gateways",
@@ -2060,6 +2104,10 @@
         "webhookSecret": "Set webhook secret",
         "webhookUrl": "New webhook address"
       },
+      "webhookUrlConfirm": {
+        "title": "Make a new webhook address for {account}?",
+        "body": "The current address stops working at once: the provider's events are refused until you register the new one with it. The new address is shown once. Your authenticator code may be asked next."
+      },
       "create": {
         "title": "Add an account",
         "intro": "The account starts paused. It is tested before anything is saved, and you can activate it once a connection test passes. Credentials are encrypted and never shown again.",
@@ -2092,8 +2140,7 @@
       "confirm": {
         "title": "Customers would lose a way to pay",
         "intro": "If you go ahead, customers in these countries can no longer pay with: {lost}.",
-        "proceed": "Go ahead anyway",
-        "cancel": "Keep it as it is"
+        "proceed": "Go ahead anyway"
       },
       "lostPair": "{method} ({country})",
       "test": {
@@ -2146,7 +2193,8 @@
         "version_conflict": "Someone else changed this account. Reload and try again.",
         "live_mode_not_available": "Real-money accounts are not available yet.",
         "unknownField": "an unknown field"
-      }
+      },
+      "confirmEnd": "Retire or archive this payment account? Customers can no longer pay through it, and archiving cannot be undone. You will be asked for an authenticator code next."
     },
     "gatewaySetup": {
       "indexTitle": "Set up a payment gateway",
@@ -2378,6 +2426,7 @@
         "copyFailed": "Could not copy. Select the address and copy it by hand.",
         "lost": "Lost the address? Make a new one. The old one stops working at once, and you will need your authenticator code.",
         "regenerate": "Make a new webhook address",
+        "regenerateTitle": "Make a new webhook address?",
         "eventsTitle": "Events to subscribe to",
         "eventsIntro": "Subscribe the webhook to each of these. A name ending in * means every event that starts with it.",
         "anySigned": "Any signed event counts: this provider has no fixed list to subscribe to.",
@@ -2724,7 +2773,8 @@
           "labelHint": "For example: Early season 2027.",
           "copy": "Start from the prices now in force ({label})"
         },
-        "create": "Add draft"
+        "create": "Add draft",
+        "withdrawConfirm": "Withdraw this scheduled price version? It will not take effect."
       },
       "detail": {
         "title": "Price version",
@@ -2745,7 +2795,9 @@
         "withdrawButton": "Withdraw this version",
         "discardTitle": "Discard this draft",
         "discardHelp": "Discarding removes the draft from the list. Its prices stay in the audit log. This cannot be undone.",
-        "discardButton": "Discard this draft"
+        "discardButton": "Discard this draft",
+        "discardConfirm": "Discard this draft? Its prices are lost. Prices already published are not affected.",
+        "withdrawConfirm": "Withdraw this scheduled price version? It will not take effect."
       },
       "editor": {
         "formLabel": "Prices of this version",
@@ -2998,7 +3050,8 @@
         "from": "From {from}",
         "until": "Until {to}",
         "usedOf": "{count} of {max}",
-        "used": "{count} times"
+        "used": "{count} times",
+        "archiveConfirm": "Archive this rule or promo code? It stops applying to new quotes and bookings. Existing bookings keep it."
       },
       "form": {
         "rule": {
@@ -3213,7 +3266,8 @@
         "packageNoneOption": "None",
         "packageHint": "Bookings already made keep the policy they were sold under. The public page shows the change within a minute.",
         "assign": "Save policy",
-        "assigned": "Policy saved for new bookings."
+        "assigned": "Policy saved for new bookings.",
+        "archiveConfirm": "Archive this cancellation policy? It cannot be chosen for new packages. Bookings sold under it keep it."
       }
     },
     "crm": {
@@ -3314,13 +3368,17 @@
         "reasonHint": "Required when declining or cancelling. The customer may see it in the email.",
         "reasonRequired": "Add a reason first.",
         "approve": "Approve request",
+        "approveTitle": "Approve request {reference}?",
+        "approveConfirm": "The customer is emailed now at {email} that the request is approved, with what to pay and by when. You will be asked for an authenticator code next if needed.",
         "decline": "Decline request",
         "cancel": "Cancel booking",
         "done": {
           "approve": "Request approved. The customer has been emailed.",
           "decline": "Request declined. The customer has been emailed.",
           "cancel": "Cancellation recorded. What was kept and what may go back are shown below."
-        }
+        },
+        "cancelConfirm": "Cancel this booking? The customer is told, and this cannot be undone. You will be asked for an authenticator code next.",
+        "declineConfirm": "Decline this request? The customer is told, and this cannot be undone. You will be asked for an authenticator code next if needed."
       },
       "customers": {
         "searchLabel": "Search customers",
@@ -3397,7 +3455,10 @@
         "notSent": "Not sent",
         "booking": "Booking",
         "send": "Send to customer",
-        "withdraw": "Withdraw quote"
+        "sendTitle": "Send quote {reference} to the customer?",
+        "sendConfirm": "It is emailed now to {name} at {email}, with a link to accept it. To take it back afterwards, withdraw it.",
+        "withdraw": "Withdraw quote",
+        "withdrawConfirm": "Withdraw this quote? The customer can no longer accept it."
       },
       "paymentLinks": {
         "title": "Payment links",
@@ -3412,10 +3473,14 @@
           "expired": "Expired"
         },
         "send": "Email a payment link",
+        "sendTitle": "Email a payment link to the customer?",
+        "sendConfirm": "A single-use link to pay the next item is emailed now to {email}.",
+        "sendReplaces": "The link that is active now stops working.",
         "sent": "Payment link queued for the customer's email.",
         "revoke": "Revoke",
         "revoked": "Payment link revoked.",
-        "forbidden": "You do not have permission to send or revoke payment links."
+        "forbidden": "You do not have permission to send or revoke payment links.",
+        "revokeConfirm": "Revoke this payment link? The customer will no longer be able to pay with it."
       },
       "transfers": {
         "title": "Bank transfers",
@@ -3600,6 +3665,7 @@
         "fundsBack": "The gateway gave the amount back.",
         "downloadEvidence": "Download the evidence package",
         "markEvidence": "Mark the evidence as submitted",
+        "markEvidenceConfirm": "Do this only once the evidence has been sent through the gateway. The dispute cannot be marked as open again.",
         "requested": "Refund asked for.",
         "waiting": "The gateway did not answer yet. The refund is kept and will be tried again with the same request.",
         "destinationSaved": "Saved. Send the money from the bank, then confirm it here.",
@@ -3635,7 +3701,8 @@
           "cancellation_refund_cap_reached": "Everything this cancellation left refundable has been refunded or is on its way."
         },
         "latePending": "This is our refund: it was marked as not made, but the payment gateway is still processing it. No other refund can be made on this booking until it settles. Check with the gateway to settle it.",
-        "forCancellation": "(cancellation refund)"
+        "forCancellation": "(cancellation refund)",
+        "withdrawConfirm": "Withdraw this refund? It will no longer be waiting to be sent."
       },
       "cancellation": {
         "title": "Cancel",
@@ -3732,7 +3799,14 @@
       "fieldBody": "Body",
       "edit": "Edit",
       "activate": "Put into use",
+      "activateTitle": "Put revision {revision} into use?",
+      "activateReplaces": "Revision {current} is in use now. It is archived for good: it cannot be edited or put into use again.",
+      "activateFirst": "No revision is in use now, so the built-in wording is sent. From now on this revision is sent instead.",
       "archive": "Take out of use",
+      "archiveLabel": "Take revision {revision} out of use",
+      "archiveTitle": "Take revision {revision} out of use?",
+      "archiveBody": "The revision is archived for good: it cannot be edited or put into use again.",
+      "archiveActiveBody": "The revision is archived for good: it cannot be edited or put into use again. Until another revision is put into use, the built-in wording is sent.",
       "pdf": "Open PDF preview",
       "saved": "Saved as draft revision {revision}.",
       "updated": "Draft saved.",
@@ -3793,7 +3867,7 @@
         "archive": "Archive",
         "archiveLabel": "Archive “{label}”",
         "confirmArchive": "Archive “{label}” for good",
-        "cancel": "Cancel",
+        "archiveBody": "Automations can no longer choose or send it. This cannot be undone.",
         "archivedOne": "“{label}” is archived. It cannot be chosen or sent any more.",
         "option": "{label} (your own)",
         "optionArchived": "{label} (your own, archived)"
@@ -3954,6 +4028,10 @@
           "resolved": "Resolve",
           "closed": "Close",
           "withdrawn": "Mark as withdrawn"
+        },
+        "confirm": {
+          "closed": "Close this complaint? A closed complaint cannot be changed.",
+          "withdrawn": "Mark this complaint as withdrawn? A withdrawn complaint cannot be changed."
         }
       },
       "resolution": {
@@ -4414,7 +4492,8 @@
         "rule_has_fallbacks": "Other rules back this one up. Remove or change them first.",
         "account_not_accepting_charges": "That account takes no new payments.",
         "version_conflict": "Someone else changed this rule. Reload and try again."
-      }
+      },
+      "confirmDelete": "Delete this routing rule? Payments will follow the remaining rules. You will be asked for an authenticator code next if needed."
     },
     "reconciliation": {
       "title": "Reconciliation",
@@ -4642,7 +4721,8 @@
       "lastSeen": "Last used {date}",
       "signOutOthers": "Sign out of all other sessions",
       "none": "You're not signed in anywhere else.",
-      "done": "Other sessions signed out: {count}."
+      "done": "Other sessions signed out: {count}.",
+      "signOutOthersConfirm": "Sign out of all your other sessions? You will have to sign in again on those devices."
     },
     "siteLocales": {
       "title": "Languages",
@@ -4683,6 +4763,82 @@
         "forbidden": "You need the permission to see the system monitor to read the full API documentation.",
         "unavailable": "The API description could not be loaded. Try again soon."
       }
+    },
+    "kit": {
+      "breadcrumb": "Breadcrumb",
+      "optional": "(optional)",
+      "cancel": "Cancel",
+      "confirm": "Confirm",
+      "confirmBody": "This changes live data. Are you sure?",
+      "confirmTitle": "{name}?",
+      "status": {
+        "race": {
+          "draft": "Draft",
+          "published": "Published",
+          "archived": "Archived"
+        },
+        "edition": {
+          "draft": "Draft",
+          "announced": "Announced",
+          "active": "Active",
+          "completed": "Completed",
+          "cancelled": "Cancelled"
+        },
+        "sale": {
+          "draft": "Draft",
+          "coming_soon": "Coming soon",
+          "open": "Open for booking",
+          "waitlist": "Waiting list",
+          "sold_out": "Sold out",
+          "closed": "Closed"
+        },
+        "booking": {
+          "requested": "Waiting for approval",
+          "approved": "Approved",
+          "deposit_paid": "Deposit paid",
+          "confirmed": "Confirmed",
+          "balance_paid": "Fully paid",
+          "completed": "Completed",
+          "declined": "Declined",
+          "expired": "Expired",
+          "cancelled": "Cancelled",
+          "refunded": "Refunded"
+        },
+        "quote": {
+          "draft": "Draft",
+          "sent": "Sent",
+          "accepted": "Accepted",
+          "expired": "Expired",
+          "withdrawn": "Withdrawn"
+        },
+        "complaint": {
+          "received": "Received",
+          "acknowledged": "Acknowledged",
+          "investigating": "Investigating",
+          "resolved": "Resolved",
+          "closed": "Closed",
+          "withdrawn": "Withdrawn"
+        }
+      }
+    },
+    "crumbs": {
+      "races": "Races",
+      "race": "Race",
+      "packages": "Packages",
+      "prices": "Prices",
+      "preview": "Preview",
+      "bookings": "Bookings",
+      "quotes": "Quotes",
+      "customers": "Customers",
+      "complaints": "Complaints",
+      "suppliers": "Suppliers",
+      "automations": "Automations",
+      "cancellationPolicies": "Cancellation policies",
+      "content": "Content",
+      "settings": "Settings",
+      "gateways": "Payment gateways",
+      "setup": "Set up",
+      "priceVersion": "Price version"
     }
   }
 }
