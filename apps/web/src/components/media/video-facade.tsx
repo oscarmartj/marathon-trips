@@ -14,32 +14,32 @@ export function VideoFacade({
 }: { embedUrl: string; watchUrl: string; title: string; playLabel: string; watchLabel: string; poster: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [src, setSrc] = useState<string>();
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => setReady(true), []);
+  // Task 19.fix-1: focus first, address second. The player comes from another site, so Chrome loads it in a separate
+  // process and swaps the frame when the player's document arrives. If the frame takes focus after the browser has started
+  // that swap (a busy main thread between inserting the frame and focusing it is enough), the focus goes to the frame that is
+  // being replaced and is lost: the iframe is still document.activeElement, but no document has focus, and Tab lands on the
+  // element after the player. So the frame is rendered empty, takes focus while it still belongs to this page, and only then
+  // gets the player's address; the browser already knows the frame is focused when the player arrives, and keeps it focused.
   useEffect(() => {
-    if (playing) frame.current?.focus();
-  }, [playing]);
-  // The player is a new document in another site: when it commits, the browser may drop the focus given above (it can
-  // be left on the page body). Once the frame has loaded, give it back, but only if nothing else has taken focus since
-  // (a keyboard user who has already tabbed on is not pulled back).
-  const keepFocusInPlayer = () => {
-    const el = frame.current;
-    const active = document.activeElement;
-    if (el && (!active || active === document.body || active === el)) el.focus();
-  };
+    if (!playing) return;
+    frame.current?.focus();
+    setSrc(embedUrl);
+  }, [playing, embedUrl]);
 
   if (playing) {
     return (
       <div className="video-facade video-facade--playing">
         <iframe
           ref={frame}
-          src={embedUrl}
+          src={src}
           title={title}
           allow="autoplay; fullscreen; picture-in-picture"
           referrerPolicy="strict-origin-when-cross-origin"
           sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
           allowFullScreen
-          onLoad={keepFocusInPlayer}
         />
       </div>
     );
