@@ -153,8 +153,8 @@ const priceSave = (extras: Array<{ id: string; raceExtraId: string }>, put: Repl
   [`GET ${PKG}#fresh`]: [ok(pkgWith(extras))],
 });
 /** The fake keys one GET path per reply list: the package is read twice (offer step, then the price save). */
-function withPackageReads(replies: Record<string, Reply[]>, reads: Reply[]) {
-  const out = { ...replies, [`GET ${PKG}`]: reads };
+function withPackageReads(replies: Record<string, Reply[]>, reads: Reply[]): Record<string, Reply[]> {
+  const out: Record<string, Reply[]> = { ...replies, [`GET ${PKG}`]: reads };
   delete out[`GET ${PKG}#fresh`];
   return out;
 }
