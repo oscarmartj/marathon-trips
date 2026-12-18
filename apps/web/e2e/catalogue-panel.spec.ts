@@ -142,6 +142,8 @@ test('create_publish_and_view_race', async ({ page }) => {
   await formWith(page, 'Save changes').filter({ has: page.getByLabel('Supporter (not racing)') }).getByRole('button', { name: 'Save changes' }).click();
 
   f = formWith(page, 'Add entry option');
+  // Task 19.6: shared stock is chosen under "Use other stock (advanced)"; by default each distance gets its own.
+  await f.getByText('Use other stock (advanced)').click();
   await f.getByLabel('Entry stock').selectOption({ label: 'Entry stock' });
   await f.getByRole('button', { name: 'Add entry option' }).click();
   await expect(page.getByText('Marathon, from Entry stock')).toBeVisible();
@@ -153,6 +155,7 @@ test('create_publish_and_view_race', async ({ page }) => {
   await page.getByText(/Add a room to/).click();
   f = formWith(page, 'Add room');
   await f.getByLabel('Room name').fill('Double room');
+  await f.getByText('Use other stock (advanced)').click();
   await f.getByLabel('Room stock').selectOption({ label: 'Room stock' });
   await f.getByRole('button', { name: 'Add room', exact: true }).click();
   await expect(page.getByText(/Double room \(Double\), 1 to 2 people, from Room stock/)).toBeVisible();
@@ -227,6 +230,10 @@ test('create_publish_and_view_race', async ({ page }) => {
   await f.getByRole('button', { name: 'Add edition', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/editions\/[0-9a-f-]{36}$/);
   await page.goto(packageUrl);
+  // Task 19.6: "Duplicate package" is under "More" in the bar.
+  const bar = page.getByRole('region', { name: 'Package actions' });
+  await bar.getByText('More', { exact: true }).click();
+  await bar.getByRole('button', { name: 'Duplicate package' }).click();
   f = formWith(page, 'Duplicate package');
   await f.getByLabel('Copy into edition').selectOption({ label: '2028' });
   await f.getByLabel('Web address (slug)').fill('race-weekend-2028');

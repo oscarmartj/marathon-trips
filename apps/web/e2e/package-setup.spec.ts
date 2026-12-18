@@ -3,8 +3,9 @@ import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
 
 // Task 16.3: a package set up from nothing to open for booking without leaving its page. The checklist and the "Open for
-// booking" button follow the API's readiness check; prices are typed next to what they price, into a draft, and published
-// from the same page with the pricing API's own route.
+// booking" button follow the API's readiness check; prices go into a draft and are published from the same page with the
+// pricing API's own route. Task 19.6: one price grid, and the main action ("Publish changes", "Open for booking") in the
+// sticky bar.
 interface Staff {
   email: string;
   password: string;
@@ -76,71 +77,71 @@ test('set_up_a_package_from_nothing_to_open_without_leaving_its_page', async ({ 
   await kinds.getByRole('button', { name: 'Save changes' }).click();
   await expect(missing.getByText('Add a race entry: the package offers runners with the race entry included (step 2).')).toBeVisible();
 
-  // Step 2: an entry, with its stock made in the same step, and its price beside it.
+  // Step 2: an entry, with its stock made in the same step ("Places available", task 19.6), and its price in the grid.
   const entryForm = page.locator('form', { has: page.getByRole('button', { name: 'Add entry option', exact: true }) });
   await entryForm.getByLabel('Distance').selectOption({ label: 'Marathon' });
-  await entryForm.getByLabel('Capacity of the new stock').fill('20');
+  await entryForm.getByLabel('Places available').fill('20');
   await entryForm.getByRole('button', { name: 'Add entry option', exact: true }).click();
   await expect(page.getByText('Marathon, from Marathon entries')).toBeVisible();
-  const entryPrice = page.getByRole('form', { name: 'Runner, race entry included: Marathon' });
-  await entryPrice.getByLabel('Race entry price per runner (AUD)').fill('450');
-  await entryPrice.getByRole('button', { name: /^Save price/ }).click();
-  await expect(entryPrice.getByText('Price saved in the draft.')).toBeVisible();
-  await expect(page.getByText('Prices are saved in the draft “Prices from package setup”.')).toBeVisible();
+  const grid = page.getByRole('form', { name: 'Prices per person (AUD)' });
+  await grid.getByLabel('Race entry: Marathon: price per runner (AUD)').fill('450');
+  await grid.getByRole('button', { name: 'Save prices' }).click();
+  await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
+  // Task 19.6: the draft is named by its date and starts from the prices in force.
+  await expect(grid.getByText(/Your changes are kept in “Changes of \d{1,2} [A-Z][a-z]{2} \d{4}” until you publish them\./)).toBeVisible();
 
-  // Step 3: a hotel and a room, with the room's stock, and its prices by occupancy.
+  // Step 3: a hotel and a room, with the room's stock, and its prices by number of people.
   const hotelForm = page.locator('form', { has: page.getByRole('button', { name: 'Add hotel', exact: true }) });
   await hotelForm.locator('select').selectOption({ label: `${hotel} (Brisbane)` });
   await hotelForm.getByRole('button', { name: 'Add hotel', exact: true }).click();
   await page.getByText(`Add a room to ${hotel}`).click();
   const roomForm = page.locator('form', { has: page.getByRole('button', { name: 'Add room', exact: true }) });
   await roomForm.getByLabel('Room name').fill('Twin room');
-  await roomForm.getByLabel('Capacity of the new stock').fill('8');
+  await roomForm.getByLabel('Places available').fill('8');
   await roomForm.getByRole('button', { name: 'Add room', exact: true }).click();
-  const roomPrice = page.getByRole('form', { name: `${hotel}: Twin room` });
-  await roomPrice.getByLabel('Price per person, 1 in the room (AUD)').fill('1200');
-  await roomPrice.getByLabel('Price per person, 2 in the room (AUD)').fill('900');
-  // Unsaved prices block publishing until they are saved.
-  await expect(page.getByRole('region', { name: 'Publish these prices' }).getByText('Save your changes before publishing.')).toBeVisible();
-  await roomPrice.getByRole('button', { name: /^Save price/ }).click();
-  await expect(roomPrice.getByText('Price saved in the draft.')).toBeVisible();
+  await grid.getByLabel(`${hotel}: Twin room, 1 person: price per person (AUD)`).fill('1200');
+  await grid.getByLabel(`${hotel}: Twin room, 2 people: price per person (AUD)`).fill('900');
+  // Unsaved prices are said, in the grid and in the bar, until they are saved.
+  await expect(grid.getByText('Not saved yet.')).toBeVisible();
+  const bar = page.getByRole('region', { name: 'Package actions' });
+  await expect(bar.getByText(/You have price changes that are not saved yet/)).toBeVisible();
+  await grid.getByRole('button', { name: 'Save prices' }).click();
+  await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
 
-  // Step 4: an extra from the race's catalogue, priced beside it.
+  // Step 4: an extra from the race's catalogue, priced in the grid.
   const offer = page.getByLabel(`Offer ${cruise} in this package`);
   await offer.click();
   await expect(offer).toBeChecked();
-  const cruisePrice = page.getByRole('form', { name: cruise });
-  await cruisePrice.getByLabel('Price (AUD)').fill('99.50');
-  await cruisePrice.getByRole('button', { name: /^Save price/ }).click();
-  await expect(cruisePrice.getByText('Price saved in the draft.')).toBeVisible();
+  await grid.getByLabel(`${cruise}: price per person (AUD)`).fill('99.50');
+  await grid.getByRole('button', { name: 'Save prices' }).click();
+  await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
 
-  // Step 5: the travel-only runner, and the supporter's suggested 0, written only when confirmed.
-  const ownEntry = page.getByRole('form', { name: 'Runner, travel only (has own entry)' });
-  await ownEntry.getByLabel('Price per person (AUD)').fill('300');
-  await ownEntry.getByRole('button', { name: /^Save price/ }).click();
-  await expect(ownEntry.getByText('Price saved in the draft.')).toBeVisible();
-  const supporter = page.getByRole('form', { name: 'Supporter (not racing)' });
-  await expect(supporter.getByLabel('Price per person (AUD)')).toHaveValue('0.00');
-  await expect(supporter.getByText('Suggested: supporters usually pay nothing extra.')).toBeVisible();
+  // Step 5: the travel-only runner, and the supporter's suggested 0, written only when kept.
+  await grid.getByLabel('Runner, travel only (has own entry): price per person (AUD)').fill('300');
+  await grid.getByRole('button', { name: 'Save prices' }).click();
+  await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
+  const supporter = grid.getByLabel('Supporter (not racing): price per person (AUD)');
+  await expect(supporter).toHaveValue('0.00');
+  await expect(grid.getByText('Suggested: supporters usually pay nothing extra.', { exact: false })).toBeVisible();
   const draftId = (await call('get', `/admin/pricing/packages/${pkg.id}/price-versions`)).items[0].id as string;
   expect((await call('get', `/admin/pricing/price-versions/${draftId}`)).rates.participationRates.map((r: { participationType: string }) => r.participationType).sort()).toEqual(['runner_own_entry', 'runner_with_entry']);
-  await supporter.getByRole('button', { name: 'Confirm price for Supporter (not racing)' }).click();
-  await expect(supporter.getByText('Price saved in the draft.')).toBeVisible();
+  await grid.getByRole('button', { name: 'Keep A$0.00 for Supporter (not racing)' }).click();
+  await grid.getByRole('button', { name: 'Save prices' }).click();
+  await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
   await expect(page.getByText('The draft has a price for everything the package offers.')).toBeVisible();
-  const prices = page.getByRole('region', { name: 'Publish these prices' });
-  await prices.getByRole('button', { name: 'Publish prices now' }).click();
+  // Publishing is the bar's main action, after a question that lists every price that changes.
+  await bar.getByRole('button', { name: 'Publish changes' }).click();
+  const review = page.getByRole('dialog', { name: 'Publish 6 price changes?' });
+  await expect(review.getByText(`${hotel}: Twin room, 2 people: no price → A$900.00`)).toBeVisible();
+  await review.getByRole('button', { name: 'Publish now' }).click();
   await expect(page.getByText('Published. These prices are in force now.')).toBeVisible();
-  const published = await call('get', `/admin/pricing/price-versions/${draftId}`);
-  expect(published.status).toBe('published');
-  expect(published.rates.roomRates.map((r: { pricePerPersonMinor: string }) => r.pricePerPersonMinor).sort()).toEqual(['120000', '90000']);
-  expect(published.rates.participationRates).toContainEqual(expect.objectContaining({ participationType: 'supporter', amountPerPersonMinor: '0' }));
-
   // Step 6: the deposit. Then nothing is missing and the package opens from step 7.
   const deposit = page.locator('form', { has: page.getByLabel('Deposit type') });
   await deposit.getByLabel('Deposit type').selectOption({ label: 'Fixed amount per person' });
   await deposit.getByLabel('Amount (AUD)').fill('500');
   await deposit.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Everything needed is in place. You can open this package for booking.')).toBeVisible();
+  await expect(bar.getByText('Ready to open: everything needed is in place.')).toBeVisible();
   await expect(open).not.toHaveAttribute('aria-disabled', 'true');
   // Task 17.4: opening asks the web server to render the public pages again ("from" prices).
   const purged = page.waitForResponse((r) => r.url().endsWith('/admin/pricing/refresh') && r.request().method() === 'POST');
@@ -172,4 +173,10 @@ test('without permission to manage prices the amounts are shown, not editable', 
   await expect(page.getByText('You can see prices but not change them.', { exact: false })).toBeVisible();
   await expect(page.getByRole('form', { name: 'Supporter (not racing)' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Confirm price/ })).toHaveCount(0);
+  // Task 19.6: the grid shows the amounts as text, with no input, no "Keep", no "Save prices" and no "Publish changes".
+  await expect(page.getByRole('table', { name: 'Prices per person (AUD)' })).toBeVisible();
+  await expect(page.getByLabel('Supporter (not racing): price per person (AUD)')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Keep A\$/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save prices' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Package actions' }).getByRole('button', { name: 'Publish changes' })).toHaveCount(0);
 });

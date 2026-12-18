@@ -119,4 +119,8 @@ export default function globalSetup(): void {
   // The search at the top of the panel (global-search.spec.ts, task 19.3): an owner, and slot 1932, a user who may only read races.
   process.env.E2E_STAFF_1931 = create();
   process.env.E2E_STAFF_1932 = create('--permissions', 'catalogue.race.read');
+  // The package editor with one main action (package-editor.spec.ts, task 19.6): owners, one per test (a code works once).
+  process.env.E2E_STAFF_1961 = create();
+  process.env.E2E_STAFF_1962 = create();
+  process.env.E2E_STAFF_1963 = create();
 }

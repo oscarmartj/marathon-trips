@@ -109,21 +109,28 @@ test('room_and_entry_stock_default_to_their_own_or_offer_to_create_it', async ({
   const w = await world(page);
   await page.goto(`/admin/packages/${w.pkg.id}`);
 
-  // Rooms: the hotel has no stock, so the page offers to create it (and does not pick the other hotel's stock).
+  // Rooms: the hotel has no stock, so the page offers to create it (and does not pick the other hotel's stock). Task 19.6:
+  // one stock per room type and hotel by default, made from "Places available"; the choice is under "Use other stock".
   await page.locator('summary', { hasText: `Add a room to ${w.hotelName}` }).click();
   const roomForm = page.locator('form', { has: page.getByRole('button', { name: 'Add room', exact: true }) });
   const roomStock = roomForm.getByLabel('Room stock');
-  await expect(roomStock.locator('option:checked')).toHaveText(`Create new stock: Rooms - ${w.hotelName}`);
+  await expect(roomStock.locator('option:checked')).toHaveText(`Create new stock: Double rooms - ${w.hotelName}`);
   await roomForm.getByLabel('Room name').fill('Double room');
-  await roomForm.getByLabel('Capacity of the new stock').fill('6');
+  await roomForm.getByLabel('Places available').fill('6');
   await roomForm.getByRole('button', { name: 'Add room', exact: true }).click();
-  await expect(page.getByText(new RegExp(`Double room \\(Double\\), 1 to 2 people, from Rooms - ${w.hotelName}`))).toBeVisible();
+  await expect(page.getByText(new RegExp(`Double room \\(Double\\), 1 to 2 people, from Double rooms - ${w.hotelName}`))).toBeVisible();
   const pools = (await call(page, 'get', `/admin/catalogue/editions/${w.edition.id}/pools`)) as Array<{ label: string; kind: string; capacity: number }>;
-  expect(pools.find((p) => p.label === `Rooms - ${w.hotelName}`)).toMatchObject({ kind: 'room', capacity: 6 });
+  expect(pools.find((p) => p.label === `Double rooms - ${w.hotelName}`)).toMatchObject({ kind: 'room', capacity: 6 });
 
-  // The next room of this hotel defaults to that stock; no second one is created.
-  await expect(roomStock.locator('option:checked')).toHaveText(`Rooms - ${w.hotelName}`);
-  await expect(roomForm.getByLabel('Capacity of the new stock')).toHaveCount(0);
+  // The next double room of this hotel defaults to that stock; no second one is created.
+  await expect(roomStock.locator('option:checked')).toHaveText(`Double rooms - ${w.hotelName}`);
+  await expect(roomForm.getByLabel('Places available')).toHaveCount(0);
+  await expect(roomForm.getByText(`Uses the places of “Double rooms - ${w.hotelName}” (6 in all).`)).toBeVisible();
+  // Another room type gets its own stock, and sleeps the people of its type unless changed.
+  await roomForm.getByLabel('Room type').selectOption({ label: 'Triple' });
+  await expect(roomStock.locator('option:checked')).toHaveText(`Create new stock: Triple rooms - ${w.hotelName}`);
+  await expect(roomForm.getByText('People per room: 1 to 3 (change)')).toBeVisible();
+  await roomForm.getByLabel('Room type').selectOption({ label: 'Double' });
 
   // Entries: a distance without stock offers to create "<distance> entries"; a distance with its own stock picks it.
   const entryForm = page.locator('form', { has: page.getByRole('button', { name: 'Add entry option', exact: true }) });
@@ -132,7 +139,7 @@ test('room_and_entry_stock_default_to_their_own_or_offer_to_create_it', async ({
   await entryForm.getByLabel('Distance').selectOption({ label: 'Marathon' });
   await expect(entryForm.getByLabel('Entry stock').locator('option:checked')).toHaveText('Marathon entries');
   await entryForm.getByLabel('Distance').selectOption({ label: 'Half marathon' });
-  await entryForm.getByLabel('Capacity of the new stock').fill('25');
+  await entryForm.getByLabel('Places available').fill('25');
   await entryForm.getByRole('button', { name: 'Add entry option', exact: true }).click();
   await expect(page.getByText('Half marathon, from Half marathon entries')).toBeVisible();
   const after = (await call(page, 'get', `/admin/catalogue/editions/${w.edition.id}/pools`)) as Array<{ label: string; kind: string; capacity: number }>;

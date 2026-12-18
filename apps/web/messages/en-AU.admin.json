@@ -1204,7 +1204,7 @@
               "typedAndUnpublishedOne": "You have price changes that are not saved yet, and 1 unpublished price change.",
               "unpublished": "You have {count} unpublished price changes.",
               "unpublishedOne": "You have 1 unpublished price change.",
-              "ready": "Everything is in place. You can open this package for booking.",
+              "ready": "Ready to open: everything needed is in place.",
               "notReady": "Not ready to open yet: {count} things to do (see Publish).",
               "notReadyOne": "Not ready to open yet: 1 thing to do (see Publish).",
               "upToDate": "On sale. Prices are up to date.",
