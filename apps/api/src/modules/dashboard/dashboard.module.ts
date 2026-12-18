@@ -6,13 +6,18 @@ import { CatalogueModule } from '../catalogue';
 import { PaymentsModule } from '../payments';
 import { DashboardController } from './controller';
 import { DashboardService } from './dashboard.service';
+import { GoLiveController } from './go-live.controller';
+import { GoLiveService } from './go-live.service';
 import { dashboardManifest } from './manifest';
 
-/** The staff start page (task 5.6): no tables and no flag; it reads other modules through their public APIs. */
+/**
+ * The staff start page (task 5.6) and the go-live checklist of an edition (task 19.5): no tables and no flag; they read
+ * other modules through their public APIs.
+ */
 @Module({
   imports: [AlertsModule, BookingsModule, CatalogueModule, PaymentsModule],
-  controllers: [DashboardController],
-  providers: [DashboardService],
+  controllers: [DashboardController, GoLiveController],
+  providers: [DashboardService, GoLiveService],
 })
 export class DashboardModule implements OnModuleInit {
   constructor(@Inject(PermissionRegistry) private readonly permissions: PermissionRegistry) {}

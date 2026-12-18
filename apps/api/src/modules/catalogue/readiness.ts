@@ -66,8 +66,12 @@ export function evaluateReadiness(facts: ReadinessFacts, gateFailures: ReadonlyA
   };
 }
 
-/** Reads the facts in the caller's transaction. Pools are read FOR SHARE, so a capacity change waits for an opening. */
-export async function loadReadinessFacts(tx: Tx, packageId: string): Promise<(ReadinessFacts & GatedPackage) | null> {
+/**
+ * Reads the facts in the caller's transaction. Pools are read FOR SHARE, so a capacity change waits for an opening. Task 19.5:
+ * the go-live checklist only shows the result, so it reads with `lock: false` (no row lock, nothing waits for it); the open
+ * gate keeps the default.
+ */
+export async function loadReadinessFacts(tx: Tx, packageId: string, opts: { lock?: boolean } = {}): Promise<(ReadinessFacts & GatedPackage) | null> {
   const p = await tx.package.findFirst({
     where: { id: packageId, deletedAt: null, edition: { race: { deletedAt: null } } },
     select: {
@@ -82,7 +86,10 @@ export async function loadReadinessFacts(tx: Tx, packageId: string): Promise<(Re
   const entryPools = p.entryOptions.map((o) => o.entryPoolId);
   const roomPools = p.hotels.flatMap((h) => h.rooms.map((r) => r.roomPoolId));
   const ids = [...new Set([...entryPools, ...roomPools])];
-  const rows = ids.length === 0 ? [] : await tx.$queryRaw<Array<{ id: string; capacity: number }>>`SELECT id::text AS id, capacity FROM inventory_pools WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR SHARE`;
+  const rows = ids.length === 0 ? []
+    : opts.lock === false
+      ? await tx.$queryRaw<Array<{ id: string; capacity: number }>>`SELECT id::text AS id, capacity FROM inventory_pools WHERE id = ANY(${ids}::uuid[]) ORDER BY id`
+      : await tx.$queryRaw<Array<{ id: string; capacity: number }>>`SELECT id::text AS id, capacity FROM inventory_pools WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR SHARE`;
   const capacity = new Map(rows.map((r) => [r.id, Number(r.capacity)]));
   return {
     id: p.id, editionId: p.editionId, currency: p.currency,
@@ -104,6 +111,17 @@ export class PackageReadiness {
     const facts = await loadReadinessFacts(tx, packageId);
     if (!facts) return null;
     const failures = await this.gates.allFailures(tx, { id: facts.id, editionId: facts.editionId, currency: facts.currency });
+    return { ...evaluateReadiness(facts, failures), saleStatus: facts.saleStatus };
+  }
+
+  /**
+   * Task 19.5: the same rule, for display only. No row lock is taken (the pools are read without FOR SHARE) and no
+   * transaction is needed, so stock holds and openings never wait for the checklist. Opening still goes through `check`.
+   */
+  async peek(db: Tx, packageId: string): Promise<(Readiness & { saleStatus: SaleStatus }) | null> {
+    const facts = await loadReadinessFacts(db, packageId, { lock: false });
+    if (!facts) return null;
+    const failures = await this.gates.allFailures(db, { id: facts.id, editionId: facts.editionId, currency: facts.currency });
     return { ...evaluateReadiness(facts, failures), saleStatus: facts.saleStatus };
   }
 }

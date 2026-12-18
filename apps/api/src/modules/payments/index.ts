@@ -4,6 +4,8 @@ export { paymentsManifest, PAYMENTS_PERMISSIONS } from './manifest';
 export { ProviderAccountsService } from './core/accounts.service';
 export { PaymentAttemptsService, PAYABLE_STATES } from './core/attempts.service';
 export { TermsService } from './core/terms.service';
+// Task 19.5: the go-live checklist reads whether customers have a way to pay, from the same rule as the gateway warnings.
+export { CollectionCoverageGuard } from './core/coverage-guard';
 export { PAYMENT_EVENTS, PAYMENT_STATUS_PAIRS } from './core/attempt-state';
 export type { PaymentProvider, AdapterManifest, AdapterStatus } from './core/provider';
 export { PaymentPendingService, PENDING_HORIZON_DAYS } from './core/pending.service';

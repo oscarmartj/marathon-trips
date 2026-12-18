@@ -13,6 +13,7 @@ import { CataloguePanelService } from './panel.service';
 import { CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates, PublicPackagePrices } from './open-gates';
 import { PackageService } from './package.service';
 import { PackageReadiness } from './readiness';
+import { EditionGoLiveReader } from './go-live-read';
 import { PackagePricingReader } from './pricing-view';
 import { CataloguePublicController } from './public.controller';
 import { PublicCatalogueService } from './public.service';
@@ -27,8 +28,8 @@ import { RaceMediaService } from './race-media.service';
 @Module({
   imports: [CommonModule],
   controllers: [CatalogueAdminController, CataloguePublicController, RaceMediaController],
-  providers: [RacePageRateLimitGuard, RaceService, RaceStoryService, RaceCollectionsService, RaceExtrasService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, PackageCopyHooks, PublicPackagePrices, PackageReadiness, CatalogueChangeGuards, PackagePricingReader, CataloguePanelService, CatalogueCsvService],
-  exports: [InventoryService, PublicCatalogueService, PackageOpenGates, PublicPackagePrices, PackageCopyHooks, CatalogueChangeGuards, PackagePricingReader],
+  providers: [RacePageRateLimitGuard, RaceService, RaceStoryService, RaceCollectionsService, RaceExtrasService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, PackageCopyHooks, PublicPackagePrices, PackageReadiness, CatalogueChangeGuards, PackagePricingReader, CataloguePanelService, CatalogueCsvService, EditionGoLiveReader],
+  exports: [EditionGoLiveReader, InventoryService, PublicCatalogueService, PackageOpenGates, PublicPackagePrices, PackageCopyHooks, CatalogueChangeGuards, PackagePricingReader],
 })
 export class CatalogueModule implements OnModuleInit, NestModule {
   constructor(
