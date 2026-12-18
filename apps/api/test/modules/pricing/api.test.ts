@@ -224,6 +224,39 @@ describe('rates', () => {
   });
 });
 
+// Task 19.6: the package page discards only the draft it counted (an optional compare-and-set on the DELETE).
+describe('discard with an expected version', () => {
+  it('discard_version_mismatch_409_keeps_the_draft', async () => {
+    const w = await pricedWorld(admin);
+    const d = await draftWith(admin, w.pkg.id, w.rates);
+    const seen = (await admin.get(`/admin/pricing/price-versions/${d.id}`)).body;
+    // Someone saves another price after the page counted the changes: the page's DELETE names the version it saw.
+    await must(admin.put(`/admin/pricing/price-versions/${d.id}/rates`, { version: seen.version, ...w.rates, extraRates: [{ extraId: w.extraId, amountMinor: '15000' }] }), 'other tab');
+    const before = await t.prisma.auditLog.count({ where: { action: 'pricing.price_version.discarded', entityId: d.id } });
+    const stale = await admin.delete(`/admin/pricing/price-versions/${d.id}?version=${seen.version}`);
+    expect([stale.status, stale.body.code]).toEqual([409, 'version_conflict']);
+    const kept = (await admin.get(`/admin/pricing/price-versions/${d.id}`)).body;
+    expect(kept.status).toBe('draft');
+    expect(kept.rates.extraRates).toEqual([expect.objectContaining({ extraId: w.extraId, amountMinor: '15000' })]);
+    expect(await t.prisma.auditLog.count({ where: { action: 'pricing.price_version.discarded', entityId: d.id } })).toBe(before);
+    // The version now in the draft discards it; a malformed one is refused; unknown query fields are ignored.
+    expect((await admin.delete(`/admin/pricing/price-versions/${d.id}?version=abc`)).status).toBe(422);
+    expect((await admin.delete(`/admin/pricing/price-versions/${d.id}?version=${kept.version}&other=1`)).status).toBe(204);
+    expect((await admin.get(`/admin/pricing/price-versions/${d.id}`)).body.status).toBe('archived');
+    // Already discarded: the state check comes first, whatever version is named.
+    expect((await admin.delete(`/admin/pricing/price-versions/${d.id}?version=${kept.version}`)).body.code).toBe('price_version_not_draft');
+  });
+
+  it('discard_version_is_documented_as_an_optional_query_parameter', async () => {
+    const { ApiDocsService } = await import('../../../src/platform/api-docs/api-docs.service');
+    const { full } = t.app.get(ApiDocsService).documents();
+    const op = (full.paths as Record<string, Record<string, { parameters?: Array<{ name: string; in: string; required?: boolean }> }>>)['/admin/pricing/price-versions/{id}']?.delete;
+    const p = (op?.parameters ?? []).find((x) => x.name === 'version');
+    expect(p).toMatchObject({ in: 'query' });
+    expect(p?.required ?? false).toBe(false);
+  });
+});
+
 describe('publishing', () => {
   it('publish_requires_step_up_and_is_audited, with its event in the outbox', async () => {
     const w = await pricedWorld(admin);

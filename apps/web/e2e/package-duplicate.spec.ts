@@ -58,7 +58,13 @@ test('duplicate_package_in_the_same_edition_shows_a_draft_with_every_part', asyn
   });
 
   await page.goto(`/admin/packages/${pkg.id}`);
+  // Task 19.6: "Duplicate package" is under "More" in the sticky bar; choosing it shows the form and moves focus there.
+  await expect(page.locator('section[aria-labelledby="package-duplicate-title"]')).toHaveCount(0);
+  const bar = page.getByRole('region', { name: 'Package actions' });
+  await bar.getByText('More', { exact: true }).click();
+  await bar.getByRole('button', { name: 'Duplicate package' }).click();
   const section = page.locator('section[aria-labelledby="package-duplicate-title"]');
+  await expect(section.getByLabel('Copy into edition')).toBeFocused();
   await expect(section.getByRole('heading', { name: 'Duplicate package' })).toBeVisible();
   expect((await auditPage(page)).filter((f) => !(f.rule === '1.3.1 landmarks' && /no (banner|contentinfo)/.test(f.detail)))).toEqual([]);
   await expect(section.getByLabel('Copy into edition')).toHaveValue(edition.id);

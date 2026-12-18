@@ -67,17 +67,21 @@ export class EditionGoLiveReader {
   /**
    * The edition's packages (not deleted), at most GO_LIVE_PACKAGE_LIMIT in slug order, each with its readiness read
    * without row locks (`PackageReadiness.peek`), and how many there are in all. Not for deciding anything: opening goes
-   * through the locked check.
+   * through the locked check. Task 19.6: `wanted` (the package page asking) is added after them when it belongs to this
+   * edition, is not deleted and is not among them; a package of another edition is ignored, never read.
    */
-  async packages(db: Tx, editionId: string, facts: EditionGoLiveFacts): Promise<{ items: PackageGoLiveFacts[]; total: number }> {
+  async packages(db: Tx, editionId: string, facts: EditionGoLiveFacts, wanted?: string): Promise<{ items: PackageGoLiveFacts[]; total: number }> {
     const where = { editionId, deletedAt: null };
-    const [total, rows] = await Promise.all([
+    const select = { id: true, slug: true, name: true, currency: true, saleStatus: true, version: true, _count: { select: { extras: { where: { deletedAt: null } } } } } as const;
+    const [total, first] = await Promise.all([
       db.package.count({ where }),
-      db.package.findMany({
-        where, orderBy: [{ slug: 'asc' }, { id: 'asc' }], take: GO_LIVE_PACKAGE_LIMIT,
-        select: { id: true, slug: true, name: true, currency: true, saleStatus: true, version: true, _count: { select: { extras: { where: { deletedAt: null } } } } },
-      }),
+      db.package.findMany({ where, orderBy: [{ slug: 'asc' }, { id: 'asc' }], take: GO_LIVE_PACKAGE_LIMIT, select }),
     ]);
+    const rows = [...first];
+    if (wanted && !rows.some((p) => p.id === wanted)) {
+      const extra = await db.package.findFirst({ where: { ...where, id: wanted }, select });
+      if (extra) rows.push(extra);
+    }
     const items: PackageGoLiveFacts[] = [];
     for (const p of rows) {
       const r = await this.readiness.peek(db, p.id);

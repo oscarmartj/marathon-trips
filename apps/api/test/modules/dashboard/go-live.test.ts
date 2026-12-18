@@ -230,6 +230,10 @@ describe('nothing changes about opening', () => {
     const { full } = t.app.get(ApiDocsService).documents();
     const op = (full.paths as Record<string, Record<string, unknown>>)['/admin/catalogue/editions/{id}/go-live'];
     expect(op?.get).toBeTruthy();
+    // Task 19.6: the optional package id is documented as a query parameter.
+    const params = ((op!.get as { parameters?: Array<{ name: string; in: string; required?: boolean }> }).parameters ?? []);
+    expect(params.find((p) => p.name === 'packageId')).toMatchObject({ in: 'query' });
+    expect(params.find((p) => p.name === 'packageId')?.required ?? false).toBe(false);
   });
 });
 
@@ -298,6 +302,46 @@ describe('review round 1', () => {
     expect(big.packages).toHaveLength(GO_LIVE_PACKAGE_LIMIT);
     expect(big.packagesTotal).toBe(GO_LIVE_PACKAGE_LIMIT + 1);
     expect((await viewAs([P.raceRead], other.edition.id)).packagesTotal).toBeNull();
+  });
+
+  // Task 19.6 (19.5 review notes): the package page asks for its own package, which may be beyond the first ones read.
+  it('go_live_requested_package: ?packageId= adds the package beyond the limit, with its currency in the coverage', async () => {
+    const other = await buildWorld(admin, { priced: false });
+    // Slugs sort after every package of buildWorld and of this loop, so the last one created is outside the first 20.
+    for (let i = 0; i < GO_LIVE_PACKAGE_LIMIT; i += 1) await ok(admin.post(`/admin/catalogue/editions/${other.edition.id}/packages`, packageBody({ slug: `zz-${i}-${Date.now().toString(36)}` })), 'package');
+    const last = (await ok(admin.post(`/admin/catalogue/editions/${other.edition.id}/packages`, packageBody({ slug: `zzz-last-${Date.now().toString(36)}` })), 'package')).body as { id: string };
+    const plain = await viewAs(ALL, other.edition.id);
+    expect(plain.packages!.some((p) => p.id === last.id)).toBe(false);
+    // A currency no first package uses: the coverage must include it once the package is read (the column is free text
+    // in the database; the API only creates AUD packages today).
+    await t.prisma.package.update({ where: { id: last.id }, data: { currency: 'NZD' } });
+    const client = await staffClient(t, ALL);
+    const res = await client.get(`${path(other.edition.id)}?packageId=${last.id}`);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const v = res.body as GoLiveView;
+    expect(v.packages!.map((p) => p.id)).toContain(last.id);
+    expect(v.packages).toHaveLength(GO_LIVE_PACKAGE_LIMIT + 1);
+    expect(v.packagesTotal).toBe(GO_LIVE_PACKAGE_LIMIT + 2);
+    expect(v.paymentCoverage!.map((c) => c.currency)).toEqual(['AUD', 'NZD']);
+    // One already among the first is not added twice.
+    const first = plain.packages![0]!.id;
+    const again = (await client.get(`${path(other.edition.id)}?packageId=${first}`)).body as GoLiveView;
+    expect(again.packages!.filter((p) => p.id === first)).toHaveLength(1);
+    expect(again.packages).toHaveLength(GO_LIVE_PACKAGE_LIMIT);
+    // A package of another edition is ignored, never read; a deleted one too.
+    const foreign = (await client.get(`${path(other.edition.id)}?packageId=${w.pkg.id}`)).body as GoLiveView;
+    expect(foreign.packages!.some((p) => p.id === w.pkg.id)).toBe(false);
+    await t.prisma.package.update({ where: { id: last.id }, data: { currency: 'AUD' } });
+    await ok(admin.delete(`/admin/catalogue/packages/${last.id}`), 'delete');
+    const gone = (await client.get(`${path(other.edition.id)}?packageId=${last.id}`)).body as GoLiveView;
+    expect(gone.packages!.some((p) => p.id === last.id)).toBe(false);
+    // Without package read the parameter changes nothing; a malformed id or an unknown field is refused.
+    expect((await viewAs([P.raceRead], other.edition.id)).packages).toBeNull();
+    const bare = await staffClient(t, [P.raceRead]);
+    expect(((await bare.get(`${path(other.edition.id)}?packageId=${first}`)).body as GoLiveView).packages).toBeNull();
+    expect((await client.get(`${path(other.edition.id)}?packageId=nope`)).status).toBe(422);
+    // Unknown query fields stay ignored, as before the parameter existed.
+    expect((await client.get(`${path(other.edition.id)}?other=1`)).status).toBe(200);
   });
 
   it('coverage_guard_other_currency: the currency is passed through (the simulator takes AUD only)', async () => {

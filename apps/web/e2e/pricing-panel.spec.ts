@@ -47,11 +47,14 @@ test('create_version_set_rates_preview_publish_and_manage_a_promo_code', async (
 
   // From the package to its prices.
   await page.goto(`/admin/packages/${packageId}`);
-  // The first "Prices" link is the page's own; the checklist's step 5 link (task 16.3) only jumps down the page.
-  await page.getByRole('link', { name: 'Prices', exact: true }).first().click();
+  // Task 19.6: price history and scheduled prices are under "More" in the package page's bar (and under Advanced).
+  const bar = page.getByRole('region', { name: 'Package actions' });
+  await bar.getByText('More', { exact: true }).click();
+  await bar.getByRole('link', { name: 'Price history and scheduled prices' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Prices' })).toBeVisible();
 
-  // A draft. Nothing is in force yet.
+  // A draft. Nothing is in force yet. Task 19.6: the name is proposed from today's date; this run types its own.
+  await expect(page.getByLabel(label('Name'))).toHaveValue(/^Changes of \d{1,2} [A-Z][a-z]{2} \d{4}$/);
   await page.getByLabel(label('Name')).fill(versionName);
   await page.getByRole('button', { name: 'Add draft' }).click();
   await expect(page).toHaveURL(/\/admin\/packages\/[0-9a-f-]{36}\/prices\/[0-9a-f-]{36}$/);
@@ -186,6 +189,8 @@ test('create_version_set_rates_preview_publish_and_manage_a_promo_code', async (
   const scheduledName = `Scheduled prices ${run}`;
   await page.goto(`/admin/packages/${packageId}/prices`);
   await page.getByLabel(label('Name')).fill(scheduledName);
+  // Task 19.6: a new draft starts from the prices in force unless unticked.
+  await expect(page.getByRole('checkbox', { name: /^Start from the prices now in force/ })).toBeChecked();
   await page.getByRole('checkbox', { name: /^Start from the prices now in force/ }).check();
   await page.getByRole('button', { name: 'Add draft' }).click();
   await expect(page).toHaveURL(/\/prices\/[0-9a-f-]{36}$/);

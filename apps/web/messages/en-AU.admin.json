@@ -702,7 +702,9 @@
         "restore": "Restore",
         "addTitle": "Add an extra or experience",
         "addButton": "Add to catalogue",
-        "added": "Added to the catalogue. Packages of this race can now offer it."
+        "added": "Added to the catalogue. Packages of this race can now offer it.",
+        "noPrice": "no price yet",
+        "priceWithDraft": "{price} ({draft} not published yet)"
       },
       "extraKinds": {
         "excursion": "Excursion",
@@ -947,7 +949,8 @@
         "createOption": "Create new stock: {label}",
         "newCapacity": "Capacity of the new stock",
         "newCapacityInvalid": "Enter the capacity of the new stock as a whole number from 0 to 100,000.",
-        "newCapacityHint": "Used only when you choose to create new stock. You can change it later in the stock list."
+        "newCapacityHint": "Used only when you choose to create new stock. You can change it later in the stock list.",
+        "roomTypeStockName": "{type} - {hotel}"
       },
       "packages": {
         "title": "Packages",
@@ -1184,6 +1187,162 @@
             "more": "More about this package's prices:"
           },
           "stepNumber": "Step {number}:"
+        },
+        "editor": {
+          "draftLabel": "Changes of {date}",
+          "cells": {
+            "room": "{hotel}: {room}, {count} people",
+            "roomOne": "{hotel}: {room}, 1 person",
+            "night": "{room}, extra night",
+            "entry": "Race entry: {distance}"
+          },
+          "bar": {
+            "region": "Package actions",
+            "states": {
+              "typed": "You have price changes that are not saved yet.",
+              "typedAndUnpublished": "You have price changes that are not saved yet, and {count} unpublished price changes.",
+              "typedAndUnpublishedOne": "You have price changes that are not saved yet, and 1 unpublished price change.",
+              "unpublished": "You have {count} unpublished price changes.",
+              "unpublishedOne": "You have 1 unpublished price change.",
+              "ready": "Ready to open: everything needed is in place.",
+              "notReady": "Not ready to open yet: {count} things to do (see Publish).",
+              "notReadyOne": "Not ready to open yet: 1 thing to do (see Publish).",
+              "upToDate": "On sale. Prices are up to date.",
+              "onSale": "On sale."
+            },
+            "publish": "Publish changes",
+            "open": "Open for booking",
+            "discard": "Discard",
+            "discardTitle": "Discard the unpublished price changes?",
+            "discardBody": "The prices you typed or saved since the last publish are removed. The prices customers see do not change.",
+            "discarded": "Changes discarded. The prices customers see are unchanged.",
+            "more": "More",
+            "duplicate": "Duplicate package",
+            "history": "Price history and scheduled prices",
+            "noPrice": "no price",
+            "change": "{what}: {was} → {now}",
+            "gone": "Something this package no longer has",
+            "saveFailed": "Your prices were not saved, so nothing was published. Check the prices above.",
+            "nothingToPublish": "There are no price changes to publish.",
+            "reviewTitle": "Publish {count} price changes?",
+            "reviewTitleOne": "Publish 1 price change?",
+            "publishNow": "Publish now",
+            "missing": "{count} prices are still missing. Fill them in under Prices before publishing.",
+            "reviewHelp": "Customers see these prices for new bookings straight away. Bookings already made keep the prices they were made with.",
+            "discardChanged": "The unpublished changes changed since this page counted them. Nothing was discarded: check the new count and discard again if you still want to.",
+            "changesLabel": "Prices that change",
+            "preview": "Preview as a visitor"
+          },
+          "grid": {
+            "help": "Type the price per person for each room size, and the prices of entries, travellers and extras. Changes are kept until you press “Publish changes” at the bottom of the page.",
+            "roomRow": "{hotel}: {room}",
+            "nightRow": "{hotel}: {room}, extra night",
+            "input": {
+              "person": "{what}: price per person ({currency})",
+              "booking": "{what}: price per booking ({currency})",
+              "night": "{what}: price per person per night ({currency})",
+              "runner": "{what}: price per runner ({currency})"
+            },
+            "empty": "No price",
+            "live": "Customers see {amount} now",
+            "liveNone": "Customers see no price now",
+            "keep": "Keep A$0.00 for {what}",
+            "caption": "Prices per person ({currency})",
+            "what": "What",
+            "onePerson": "1 person",
+            "people": "{count} people",
+            "groups": {
+              "rooms": "Rooms",
+              "nights": "Extra nights",
+              "travellers": "Race entries and travellers",
+              "extras": "Extras"
+            },
+            "notOffered": "Not offered",
+            "changedSummary": "Prices changed elsewhere while you were typing: {count}. Check the new amounts before saving.",
+            "save": "Save prices",
+            "saved": "Prices saved. Publish them when you are ready.",
+            "draftNamed": "Your changes are kept in “{label}” until you publish them.",
+            "noDraft": "Saving a price keeps it aside, starting from the prices customers see now, until you publish it.",
+            "preview": "Preview a customer's price with these prices",
+            "noRows": "Add a room, an entry or an extra first: their prices go here.",
+            "staleDraft": "An older draft, “{label}”, was made before the prices customers see now, so it is not used here. Saving a price starts a new draft from those prices; the older one stays under price history.",
+            "liveList": "Customers see the prices of “{label}”.",
+            "liveListNone": "Customers see no prices for this package yet."
+          },
+          "places": "Places available",
+          "placesHint": "How many you can sell. They are kept as “{label}”. You can change the number later.",
+          "usesPlaces": "Uses the places of “{label}” ({count} in all).",
+          "usesStock": "Uses the places of “{label}”.",
+          "otherStock": "Use other stock (advanced)",
+          "placesInvalid": "Enter how many places are available, from 0 to 100,000.",
+          "occupancy": "People per room",
+          "occupancySummary": "People per room: {min} to {max} (change)",
+          "retry": "Try again",
+          "newExtra": {
+            "title": "New extra",
+            "name": "Name",
+            "kind": "Kind",
+            "price": "Price per person ({currency})",
+            "add": "Add extra",
+            "hint": "It is added to this race's extras, offered in this package to everyone, charged per person. Change that in the race's extras.",
+            "nameNeeded": "Enter a name for the extra.",
+            "priceNeeded": "Enter a price, such as 99 or 99.50.",
+            "priceInvalid": "Enter an amount in dollars, such as 99 or 99.50.",
+            "added": "“{name}” was created in this race's extras and is now offered in this package with its price. Publish the changes to show the price to customers.",
+            "addedNoPrice": "“{name}” was created in this race's extras and is now offered in this package. Its price is set under Prices.",
+            "already": "This package already offers “{name}”. Change its price under Prices.",
+            "failCreate": "The extra was not added: {error}",
+            "failOffer": "“{name}” was added to this race's extras, but not to this package: {error} Try again, or tick it in the list above.",
+            "failPrice": "“{name}” is in this package, but its price was not saved: {error} Try again, or type it under Prices.",
+            "addedExisting": "The existing “{name}” is now offered in this package, on its own terms, with its price. Publish the changes to show the price to customers.",
+            "addedExistingNoPrice": "The existing “{name}” is now offered in this package, on its own terms. Its price is set under Prices.",
+            "exists": "This race already has an extra called “{name}”: {terms}.",
+            "terms": "{kind}, charged {unit}, for {audience}",
+            "priceBooking": "Price per booking ({currency})",
+            "addExisting": "Add the existing “{name}”",
+            "orRename": "Or give the new extra another name.",
+            "gone": "“{name}” is no longer in this race's extras (it was archived or changed). Nothing was added; try again.",
+            "failOfferExisting": "The existing “{name}” was not added to this package: {error} Try again, or tick it in the list above.",
+            "audience": {
+              "all": "everyone",
+              "runners": "runners only",
+              "supporters": "supporters only"
+            }
+          },
+          "newHotel": {
+            "title": "New hotel in {city}",
+            "name": "Hotel name",
+            "address": "Address",
+            "add": "Create and add hotel",
+            "hint": "The hotel is created in {city} ({country}), the race's city, and added to this package.",
+            "nameNeeded": "Enter the hotel's name.",
+            "addressNeeded": "Enter the hotel's address.",
+            "added": "“{name}” was created and added to this package. Add its rooms below.",
+            "failCreate": "The hotel was not created: {error}",
+            "failLink": "“{name}” was created, but not added to this package: {error} Try again, or choose it in the list above.",
+            "exists": "A hotel called “{name}” already exists in {city}.",
+            "existsAt": "A hotel called “{name}” already exists in {city}, at {address}.",
+            "addExisting": "Add the existing “{name}”",
+            "orRename": "Or give the new hotel another name. Adding the existing one keeps its own address and stars.",
+            "addedExisting": "The existing hotel “{name}” was added to this package; its details were not changed. Add its rooms below.",
+            "failLinkExisting": "The existing hotel “{name}” was not added to this package: {error} Try again, or choose it in the list above."
+          },
+          "rules": {
+            "title": "Booking rules",
+            "travellers": "{min} to {max} travellers",
+            "nights": "up to {before} extra nights before and {after} after",
+            "noNights": "no extra nights",
+            "autoConfirm": "confirmed automatically when the deposit is paid",
+            "manualConfirm": "confirmed by you after the deposit"
+          },
+          "entriesHelp": "Each distance offered, with how many entries you can sell.",
+          "linkHotelHelp": "Choose a hotel already set up, or create one below.",
+          "openInBar": "“Open for booking” is in the bar at the bottom of the page.",
+          "advanced": {
+            "title": "Advanced",
+            "help": "Price history and scheduled prices, pricing rules and promo codes, and every stock of this edition (shared stock and supplier confirmation).",
+            "stock": "Stock of this edition"
+          }
         }
       },
       "hotels": {
@@ -1205,6 +1364,10 @@
           "countryHint": "Two-letter country code, for example AU.",
           "starRating": "Star rating",
           "description": "Description"
+        },
+        "caption": "Hotels",
+        "columns": {
+          "country": "Country"
         }
       },
       "preview": {
@@ -1625,7 +1788,16 @@
         "leftSomeHidden": "{count} left to do, and {hidden} lines are not visible to you, so this list cannot tell whether the trip is on sale.",
         "noneLeftSomeHidden": "Nothing left that you can see, but {hidden} lines are not visible to you, so this list cannot tell whether the trip is on sale.",
         "noneLeftInShown": "Nothing left in the packages shown here. Check the other packages on their own pages.",
-        "packagesCut": "Showing the first {count} of {number} packages. Open a package to see its own list."
+        "packagesCut": "Showing the first {count} of {number} packages. Open a package to see its own list.",
+        "packageNotListed": "This package is not in the list you can see (it may have just been deleted). The lines about the trip are below."
+      },
+      "roomTypePlural": {
+        "single": "Single rooms",
+        "twin": "Twin rooms",
+        "double": "Double rooms",
+        "triple": "Triple rooms",
+        "quad": "Quad rooms",
+        "other": "Other rooms"
       }
     },
     "reports": {
