@@ -73,7 +73,7 @@ test('set_up_a_package_from_nothing_to_open_without_leaving_its_page', async ({ 
   const kinds = page.locator('form', { has: page.getByLabel('Runner, travel only (has own entry)', { exact: true }) });
   await kinds.getByLabel('Runner, race entry included', { exact: true }).check();
   await kinds.getByLabel('Runner, travel only (has own entry)', { exact: true }).check();
-  await kinds.getByLabel('Spectator (not racing)', { exact: true }).check();
+  await kinds.getByLabel('Supporter (not racing)', { exact: true }).check();
   await kinds.getByRole('button', { name: 'Save changes' }).click();
   await expect(missing.getByText('Add a race entry: the package offers runners with the race entry included (step 2).')).toBeVisible();
 
@@ -120,12 +120,12 @@ test('set_up_a_package_from_nothing_to_open_without_leaving_its_page', async ({ 
   await grid.getByLabel('Runner, travel only (has own entry): price per person (AUD)').fill('300');
   await grid.getByRole('button', { name: 'Save prices' }).click();
   await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
-  const supporter = grid.getByLabel('Spectator (not racing): price per person (AUD)');
+  const supporter = grid.getByLabel('Supporter (not racing): price per person (AUD)');
   await expect(supporter).toHaveValue('0.00');
-  await expect(grid.getByText('Suggested: spectators usually pay nothing extra.', { exact: false })).toBeVisible();
+  await expect(grid.getByText('Suggested: supporters usually pay nothing extra.', { exact: false })).toBeVisible();
   const draftId = (await call('get', `/admin/pricing/packages/${pkg.id}/price-versions`)).items[0].id as string;
   expect((await call('get', `/admin/pricing/price-versions/${draftId}`)).rates.participationRates.map((r: { participationType: string }) => r.participationType).sort()).toEqual(['runner_own_entry', 'runner_with_entry']);
-  await grid.getByRole('button', { name: 'Keep A$0.00 for Spectator (not racing)' }).click();
+  await grid.getByRole('button', { name: 'Keep A$0.00 for Supporter (not racing)' }).click();
   await grid.getByRole('button', { name: 'Save prices' }).click();
   await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
   await expect(page.getByText('The draft has a price for everything the package offers.')).toBeVisible();
@@ -134,7 +134,7 @@ test('set_up_a_package_from_nothing_to_open_without_leaving_its_page', async ({ 
   const review = page.getByRole('dialog', { name: 'Publish 6 price changes?' });
   await expect(review.getByText(`${hotel}: Twin room, 2 people: no price → A$900.00`)).toBeVisible();
   await review.getByRole('button', { name: 'Publish now' }).click();
-  await expect(page.getByText('Published. These prices are live now.')).toBeVisible();
+  await expect(page.getByText('Published. These prices are now current.')).toBeVisible();
   // Dollars typed in the grid are published as integer cents; the supporter's 0 was written only once kept.
   const published = await call('get', `/admin/pricing/price-versions/${draftId}`);
   expect(published.status).toBe('published');
@@ -176,11 +176,11 @@ test('without permission to manage prices the amounts are shown, not editable', 
   await signIn(page, staff('E2E_STAFF_81'));
   await page.goto(`/admin/packages/${pkg.id}`);
   await expect(page.getByText('You can see prices but not change them.', { exact: false })).toBeVisible();
-  await expect(page.getByRole('form', { name: 'Spectator (not racing)' })).toHaveCount(0);
+  await expect(page.getByRole('form', { name: 'Supporter (not racing)' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Confirm price/ })).toHaveCount(0);
   // Task 19.6: the grid shows the amounts as text, with no input, no "Keep", no "Save prices" and no "Publish changes".
   await expect(page.getByRole('table', { name: 'Prices per person (AUD)' })).toBeVisible();
-  await expect(page.getByLabel('Spectator (not racing): price per person (AUD)')).toHaveCount(0);
+  await expect(page.getByLabel('Supporter (not racing): price per person (AUD)')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Keep A\$/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Save prices' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Package actions' }).getByRole('button', { name: 'Publish changes' })).toHaveCount(0);

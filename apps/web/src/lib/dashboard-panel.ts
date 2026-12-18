@@ -1,3 +1,4 @@
+import { DASHBOARD_NEEDS_PERMISSIONS } from '@mt/shared';
 import type { DashboardNeedsYou, DashboardSectionKey, DashboardView } from '@mt/shared';
 
 // Helpers for the staff start page (task 5.6). Display only: every count, amount and date comes from the API, and nothing
@@ -69,10 +70,13 @@ export function needsYouLines(view: DashboardView | null, extra: DashboardNeedsY
   add(when(p.keyDates?.dueSoon, (n) => line('keyDates', n, '/admin/key-dates', 'attention', { days: p.keyDates!.horizonDays })));
   add(when(s.tasks?.overdue, (n) => line('tasksOverdue', n, '/admin/tasks', 'bad')));
   add(when(s.tasks?.dueSoon, (n) => line('tasksSoon', n, '/admin/tasks')));
-  add(when(p.priceChanges?.packages, (n) => line('priceChanges', n, p.priceChanges!.firstPackageId && n === 1 ? `/admin/packages/${p.priceChanges!.firstPackageId}` : '/admin/packages')));
+  // `truncated`: only the newest drafts were compared, so say there may be more rather than imply this is all.
+  add(when(p.priceChanges?.packages, (n) => line('priceChanges', n, p.priceChanges!.firstPackageId && n === 1 && !p.priceChanges!.truncated ? `/admin/packages/${p.priceChanges!.firstPackageId}` : '/admin/packages', 'attention', undefined, p.priceChanges!.truncated ? 'priceChangesMore' : 'priceChanges')));
   add(when(s.stock?.lowCount, (n) => line('stock', n, n === 1 && s.stock!.items[0] ? editionPath(s.stock!.items[0].editionId) : '/admin/races')));
-  add(when(p.emails?.failed, (n) => line('emailsFailed', n, '/admin/customers', 'bad')));
-  add(when(p.emails?.stuckQueued, (n) => line('emailsStuck', n, '/admin/customers')));
+  // Both lines open the customer of the latest email affected: their page lists the emails sent to them and how each went.
+  const customerHref = p.emails?.latestCustomerId ? `/admin/customers/${p.emails.latestCustomerId}` : '/admin/customers';
+  add(when(p.emails?.failed, (n) => line('emailsFailed', n, customerHref, 'bad')));
+  add(when(p.emails?.stuckQueued, (n) => line('emailsStuck', n, customerHref)));
   return out;
 }
 
@@ -93,3 +97,7 @@ export function detailSections(view: DashboardView): DashboardSectionKey[] {
 /** Whether the session may read anything the start page shows (a role with none gets a short note instead of an empty page). */
 export const hasAnySource = (view: DashboardView | null, extra: DashboardNeedsYou | null): boolean =>
   (view ? presentSections(view).length > 0 : false) || (extra ? Object.keys(extra.parts).length > 0 : false);
+
+/** Whether the session reads every source of the list (nothing is hidden from it by permission). */
+export const seesEverySource = (view: DashboardView | null, extra: DashboardNeedsYou | null): boolean =>
+  (view ? presentSections(view).length >= SECTION_ORDER.length : false) && (extra ? Object.keys(extra.parts).length >= Object.keys(DASHBOARD_NEEDS_PERMISSIONS).length : false);

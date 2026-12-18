@@ -8,7 +8,7 @@ export type { PublicFromPrice, PublicPackagePrice, PublicPackagePricesProvider, 
 export { PackagePricingReader, stockDemand } from './pricing-view';
 export type { PackagePricingView, PackageStockView } from './pricing-view';
 export { lockPackage } from './support';
-export { LIVE_SALE_STATUSES } from './transitions';
+export { LIVE_SALE_STATUSES, packageVisibility } from './transitions';
 export { PublicCatalogueService, guaranteedEntryOf } from './public.service';
 export { SALE_TRANSITIONS } from './transitions';
 export { readPackageForAutomations, existingCatalogueIds, readEditionLabels, listEditionLabels } from './automation-read';

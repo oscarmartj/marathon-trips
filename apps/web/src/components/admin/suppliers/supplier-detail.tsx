@@ -42,6 +42,7 @@ export function SupplierDetail({ id }: { id: string }) {
   const cf = useCustomFieldForm('Supplier', s?.customFields, false, 'supplier-cf');
   const chosen = pickContract(s, contractId);
   const coverage = useLoad<{ items: CoveragePool[] }>(chosen?.editionId ? `/admin/suppliers/coverage?editionId=${chosen.editionId}` : null);
+  const editions = useLoad<{ items: Array<{ id: string; year: number; raceName: string }> }>('/admin/suppliers/editions');
   const reloadAll = () => { void supplier.reload(); void allotments.reload(); void costs.reload(); };
 
   if (!s) return supplier.error ? <Status message={supplier.error} /> : <p role="status">{t('admin.common.loading')}</p>;
@@ -55,7 +56,7 @@ export function SupplierDetail({ id }: { id: string }) {
   ];
   const contractFields: FieldDef[] = [
     { key: 'reference', label: t('admin.suppliers.contracts.reference'), type: 'text', required: true, maxLength: 80 },
-    { key: 'editionId', label: t('admin.suppliers.contracts.editionId'), type: 'text', maxLength: 40, hint: t('admin.suppliers.contracts.editionHint') },
+    { key: 'editionId', label: t('admin.suppliers.contracts.editionId'), type: 'select', hint: t('admin.suppliers.contracts.editionHint'), options: [{ value: '', label: t('admin.suppliers.contracts.editionNone') }, ...(editions.data?.items ?? []).map((e) => ({ value: e.id, label: `${e.raceName} ${e.year}` }))] },
     { key: 'signedAt', label: t('admin.suppliers.contracts.signedAt'), type: 'date' },
     { key: 'validFrom', label: t('admin.suppliers.contracts.validFrom'), type: 'date' },
     { key: 'validTo', label: t('admin.suppliers.contracts.validTo'), type: 'date' },

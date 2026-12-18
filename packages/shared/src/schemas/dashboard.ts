@@ -90,7 +90,7 @@ export const DASHBOARD_NEEDS_PERMISSIONS = {
   supplierPayments: ['suppliers.cost.read'],
   waitlist: ['waitlist.entry.read'],
   emails: ['bookings.customer.read'],
-  goLive: ['catalogue.package.read'],
+  goLive: ['catalogue.package.read', 'catalogue.race.read'],
   priceChanges: ['catalogue.package.read', 'pricing.priceVersion.read'],
   payment: ['payments.providerAccount.read'],
 } as const;
@@ -113,11 +113,11 @@ export interface DashboardNeedsYou {
     supplierPayments?: { overdue: number; dueSoon: number; horizonDays: number };
     /** Waiting-list offers waiting for an answer, and the ones that lapse within two days. */
     waitlist?: { openOffers: number; expiringSoon: number };
-    /** Emails stuck in the queue (older than 15 minutes) and failed ones from the last 14 days. */
-    emails?: { stuckQueued: number; failed: number };
+    /** Emails about a customer stuck in the queue (older than 15 minutes) or failed, both from the last 3 days, and the customer of the latest one. */
+    emails?: { stuckQueued: number; failed: number; latestCustomerId: string | null };
     /** Packages open for booking, how many of them visitors cannot see, and whether booking terms are published. */
     goLive?: { openPackages: number; openButHidden: number; firstHiddenEditionId: string | null; termsPublished: boolean };
-    /** Packages with price changes saved but not published (the first 25 are checked). */
+    /** Packages with price changes saved but not published (at most the 20 most recent drafts are checked; `truncated` says there were more). */
     priceChanges?: { packages: number; firstPackageId: string | null; truncated: boolean };
     /** Sales countries where no way to pay is offered, for the main currency. */
     payment?: { uncoveredCountries: number };

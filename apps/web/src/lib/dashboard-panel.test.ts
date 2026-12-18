@@ -1,7 +1,7 @@
-import { DASHBOARD_PERMISSIONS } from '@mt/shared';
+import { DASHBOARD_NEEDS_PERMISSIONS, DASHBOARD_PERMISSIONS } from '@mt/shared';
 import { describe, expect, it } from 'vitest';
 import type { DashboardNeedsYou, DashboardView } from '@mt/shared';
-import { SECTION_ORDER, type NeedsLine, bookingPath, detailSections, editionPath, formatInstant, hasAnySource, needsYouLines, racePath, tripLine } from './dashboard-panel';
+import { SECTION_ORDER, type NeedsLine, bookingPath, detailSections, editionPath, formatInstant, hasAnySource, needsYouLines, racePath, seesEverySource, tripLine } from './dashboard-panel';
 
 describe('start page helpers', () => {
   it('orders every section the API can send, once', () => {
@@ -23,7 +23,7 @@ describe('the "Needs you" list', () => {
   it('has no lines when every source is empty or missing', () => {
     expect(needsYouLines(null, null)).toEqual([]);
     expect(needsYouLines(view({}), extra({}))).toEqual([]);
-    expect(needsYouLines(view({ newRequests: { total: 0, items: [] }, tasks: { overdue: 0, dueSoon: 0, items: [] } }), extra({ complaints: { toAcknowledge: 0, overdueToResolve: 0 }, waitlist: { openOffers: 0, expiringSoon: 0 }, emails: { stuckQueued: 0, failed: 0 } }))).toEqual([]);
+    expect(needsYouLines(view({ newRequests: { total: 0, items: [] }, tasks: { overdue: 0, dueSoon: 0, items: [] } }), extra({ complaints: { toAcknowledge: 0, overdueToResolve: 0 }, waitlist: { openOffers: 0, expiringSoon: 0 }, emails: { stuckQueued: 0, failed: 0, latestCustomerId: null } }))).toEqual([]);
   });
 
   it('merges every source, what stops customers booking first, then overdue, then coming up', () => {
@@ -42,7 +42,7 @@ describe('the "Needs you" list', () => {
         waitlist: { openOffers: 3, expiringSoon: 1 },
         keyDates: { dueSoon: 2, horizonDays: 7 },
         priceChanges: { packages: 2, firstPackageId: 'p1', truncated: false },
-        emails: { stuckQueued: 1, failed: 1 },
+        emails: { stuckQueued: 1, failed: 1, latestCustomerId: 'c9' },
       }),
     );
     expect(keys(lines)).toEqual([
@@ -73,5 +73,20 @@ describe('the "Needs you" list', () => {
     expect(detailSections(v)).toEqual(['tasks']);
     expect(hasAnySource(view({}), extra({}))).toBe(false);
     expect(hasAnySource(view({}), extra({ complaints: { toAcknowledge: 0, overdueToResolve: 0 } }))).toBe(true);
+  });
+
+  it('say there may be more when only some drafts were compared, and open the customer of the latest email trouble', () => {
+    const more = needsYouLines(view({}), extra({ priceChanges: { packages: 1, firstPackageId: 'p7', truncated: true } }));
+    expect(more.find((l) => l.key === 'priceChanges')).toMatchObject({ textKey: 'priceChangesMore', href: '/admin/packages' });
+    const mail = needsYouLines(view({}), extra({ emails: { stuckQueued: 1, failed: 2, latestCustomerId: 'c9' } }));
+    expect(mail.filter((l) => l.key.startsWith('emails')).map((l) => l.href)).toEqual(['/admin/customers/c9', '/admin/customers/c9']);
+  });
+
+  it('knows when the session reads every source and when some are hidden by permission', () => {
+    const everyPart = Object.fromEntries(Object.keys(DASHBOARD_NEEDS_PERMISSIONS).map((k) => [k, {}])) as unknown as DashboardNeedsYou['parts'];
+    const sections = { newRequests: { total: 0, items: [] }, pendingPayments: { overdue: 0, dueSoon: 0, horizonDays: 14, truncated: false, items: [] }, tasks: { overdue: 0, dueSoon: 0, items: [] }, stock: { lowCount: 0, items: [] }, subscribers: { confirmed: 0, pending: 0, races: [] } } as unknown as DashboardView['sections'];
+    expect(seesEverySource(view(sections), extra(everyPart))).toBe(true);
+    expect(seesEverySource(view({ tasks: sections.tasks }), extra(everyPart))).toBe(false);
+    expect(seesEverySource(view(sections), extra({}))).toBe(false);
   });
 });

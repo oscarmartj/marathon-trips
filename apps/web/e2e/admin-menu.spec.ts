@@ -40,7 +40,7 @@ test('menu_groups_page_header_and_breadcrumb', async ({ page }) => {
   await expect(page.locator('details.admin-menu__group > summary')).toHaveText(['Today', 'Trips', 'Bookings & customers', 'Money', 'Website', 'Settings', 'Advanced']);
   await expect(group(page, 'Today')).toHaveJSProperty('open', true);
   await expect(group(page, 'Advanced')).toHaveJSProperty('open', false);
-  await expect(menu(page).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+  await expect(menu(page).getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page');
   await expect(menu(page).getByRole('link', { name: 'Feature switches' })).toBeHidden();
 
   // The menu stays in view while the page scrolls.
@@ -133,13 +133,13 @@ test.describe('on a phone', () => {
     await signIn(page, owner(1915));
     const button = page.locator('summary', { hasText: /^Menu$/ });
     await expect(button).toBeVisible();
-    await expect(menu(page).getByRole('link', { name: 'Overview' })).toBeHidden();
+    await expect(menu(page).getByRole('link', { name: 'Today' })).toBeHidden();
     const h1 = await page.locator('h1').boundingBox();
     const toggle = await button.boundingBox();
     expect(h1!.y).toBeLessThan(toggle!.y);
     await button.click();
-    await expect(menu(page).getByRole('link', { name: 'Overview' })).toBeVisible();
-    await expect(menu(page).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+    await expect(menu(page).getByRole('link', { name: 'Today' })).toBeVisible();
+    await expect(menu(page).getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page');
     await axe(page);
   });
 });

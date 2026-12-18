@@ -4,8 +4,9 @@ import { useState } from 'react';
 import { Status } from '../auth/field';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { accountsOf, differenceLabel, entityLabel, runStatusLabel, sideText } from '@/lib/reconciliation-panel';
-import type { DifferenceRow, RunRow } from '@/lib/reconciliation-panel';
+import Link from 'next/link';
+import { accountsOf, differenceLabel, differenceRecord, entityLabel, runStatusLabel, sideText } from '@/lib/reconciliation-panel';
+import type { DifferenceRow, RunRecords, RunRow } from '@/lib/reconciliation-panel';
 import { Section, useLoad } from './catalogue/kit';
 import { useStepUp } from './step-up';
 
@@ -14,7 +15,7 @@ type Message = { text: string; tone: 'error' | 'info' } | null;
 /** The daily reconciliations (task 4.6): the latest runs, their differences on demand, and "run now" with step-up. */
 export function ReconciliationPanel() {
   const { data, reload } = useLoad<{ runs: RunRow[] }>('/admin/payments/reconciliation/runs');
-  const [open, setOpen] = useState<Record<string, DifferenceRow[] | undefined>>({});
+  const [open, setOpen] = useState<Record<string, { differences: DifferenceRow[]; records: RunRecords } | undefined>>({});
   const [message, setMessage] = useState<Message>(null);
   const [busy, setBusy] = useState(false);
   const stepUp = useStepUp();
@@ -22,8 +23,11 @@ export function ReconciliationPanel() {
 
   async function toggle(id: string) {
     if (open[id]) return setOpen((o) => ({ ...o, [id]: undefined }));
-    const r = await api<{ differences: DifferenceRow[] }>(`/admin/payments/reconciliation/runs/${id}`);
-    if (r.status === 200) setOpen((o) => ({ ...o, [id]: (r.body as unknown as { differences: DifferenceRow[] }).differences }));
+    const r = await api<{ differences: DifferenceRow[]; records?: RunRecords }>(`/admin/payments/reconciliation/runs/${id}`);
+    if (r.status === 200) {
+      const body = r.body as unknown as { differences: DifferenceRow[]; records?: RunRecords };
+      setOpen((o) => ({ ...o, [id]: { differences: body.differences, records: body.records ?? {} } }));
+    }
   }
 
   async function runNow(accountId: string) {
@@ -55,14 +59,16 @@ export function ReconciliationPanel() {
               {t('admin.reconciliation.row', { account: r.accountName, date: r.forDate, attempt: String(r.attempt), status: runStatusLabel(r.status), count: String(r.differenceCount), checked: String(r.checkedObjects) })}
               {r.differenceCount > 0 ? <> <button className="link-button" type="button" aria-expanded={!!open[r.id]} onClick={() => void toggle(r.id)}>{t(open[r.id] ? 'admin.reconciliation.hide' : 'admin.reconciliation.details')}</button></> : null}
               {open[r.id] ? (
-                open[r.id]!.length === 0 ? <p>{t('admin.reconciliation.noDifferences')}</p> : (
+                open[r.id]!.differences.length === 0 ? <p>{t('admin.reconciliation.noDifferences')}</p> : (
                   <ul>
-                    {open[r.id]!.map((d, i) => {
+                    {open[r.id]!.differences.map((d, i) => {
+                      const record = differenceRecord(d, open[r.id]!.records);
                       const ours = sideText(d.ours);
                       const gateway = sideText(d.gateway);
                       return (
                         <li key={`${d.code}-${d.entityId}-${i}`}>
-                          {t('admin.reconciliation.difference', { code: differenceLabel(d.code), entity: entityLabel(d.entityType), id: d.entityId })}
+                          {t('admin.reconciliation.difference', { code: differenceLabel(d.code), entity: entityLabel(d.entityType) })}
+                          {record ? <> · {record.kind === 'booking' ? <Link href={record.href}>{t('admin.reconciliation.booking', { reference: record.reference })}</Link> : t('admin.reconciliation.gatewayRef', { reference: record.reference })}</> : null}
                           {ours ? <> · {t('admin.reconciliation.ours', { value: ours })}</> : null}
                           {gateway ? <> · {t('admin.reconciliation.gateway', { value: gateway })}</> : null}
                         </li>

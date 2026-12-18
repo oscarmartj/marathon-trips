@@ -217,6 +217,19 @@ describe('release calendar and stock cover', () => {
     expect((await admin.get('/admin/suppliers/releases?withinDays=-1')).status).toBe(422);
   });
 
+  it('editions: the picker lists editions by race and year, for anyone who may read suppliers and no one else (task 19.8)', async () => {
+    const w = await buildWorld(admin, { year: 2031 });
+    const list = await admin.get('/admin/suppliers/editions');
+    expect(list.status).toBe(200);
+    const mine = list.body.items.find((e: { id: string }) => e.id === w.edition.id);
+    expect(mine).toMatchObject({ year: 2031 });
+    expect(typeof mine.raceName).toBe('string');
+    expect(mine.raceName.length).toBeGreaterThan(0);
+    expect((await (await adminWith(t, [SP.supplierRead])).get('/admin/suppliers/editions')).status).toBe(200);
+    expect((await (await adminWith(t, [SP.costRead])).get('/admin/suppliers/editions')).status).toBe(403);
+    expect((await anonymous(t).get('/admin/suppliers/editions')).status).toBe(401);
+  });
+
   it('coverage: none, partial, exact and more than needed; only held; editions kept apart; costs per currency', async () => {
     const w = await buildWorld(admin);
     const other = await buildWorld(admin, { year: 2028 });

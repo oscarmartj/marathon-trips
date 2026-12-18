@@ -148,7 +148,7 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   await expect(summary).toContainText(`${raceName} 2027, Race weekend ${run}`);
   await expect(summary).toContainText(`Double room at Beach Hotel ${run}, 2 people`);
   const travellers = page.getByTestId('booking-travellers');
-  await expect(travellers.getByRole('listitem')).toHaveText([`Ada ${family}: runner with a race entry (Marathon), lead traveller`, 'Traveller 2 (name not given yet): spectator']);
+  await expect(travellers.getByRole('listitem')).toHaveText([`Ada ${family}: runner with a race entry (Marathon), lead traveller`, 'Traveller 2 (name not given yet): supporter']);
   const price = page.getByTestId('booking-price');
   await expect(price).toContainText('$1,000.00');
   await expect(price).toContainText('$325.00');
@@ -191,7 +191,7 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   const rp = await reader.newPage();
   await signInStaff(rp, bookingReader());
   await rp.goto(`/admin/bookings/${bookingId}`);
-  await expect(rp.getByTestId('booking-travellers').getByRole('listitem')).toHaveText(['Traveller 1: runner with a race entry (Marathon), lead traveller', 'Traveller 2: spectator']);
+  await expect(rp.getByTestId('booking-travellers').getByRole('listitem')).toHaveText(['Traveller 1: runner with a race entry (Marathon), lead traveller', 'Traveller 2: supporter']);
   await expect(rp.getByText('Names are hidden: you need permission to see customers.')).toBeVisible();
   await expect(rp.getByText('Payments are hidden: you need permission to see payments.')).toBeVisible();
   await expect(rp.getByRole('heading', { level: 2, name: 'Emails about this booking' })).toHaveCount(0);

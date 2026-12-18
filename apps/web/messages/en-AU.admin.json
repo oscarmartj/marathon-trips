@@ -3,7 +3,7 @@
     "title": "{brand} admin",
     "nav": {
       "label": "Admin navigation",
-      "dashboard": "Overview",
+      "dashboard": "Today",
       "races": "Races",
       "packages": "Packages",
       "bookings": "Bookings",
@@ -30,7 +30,7 @@
       "customFields": "Custom fields",
       "packagePrices": "Package prices",
       "priceVersion": "Price list",
-      "pricing": "Discounts and promo codes",
+      "pricing": "Discounts, extra charges and promo codes",
       "booking": "Booking",
       "customer": "Customer",
       "quotes": "Quotes",
@@ -65,7 +65,7 @@
         "settings": "Settings",
         "advanced": "Advanced"
       },
-      "money": "Overview"
+      "money": "Money overview"
     },
     "dashboard": {
       "title": "Today",
@@ -172,9 +172,12 @@
           "tasksSoon": "Tasks due in the next week",
           "priceChanges": "Packages with price changes that are not published",
           "stock": "Places running low or sold out",
-          "emailsFailed": "Emails that failed to send",
-          "emailsStuck": "Emails stuck waiting to be sent"
-        }
+          "emailsFailed": "Customer emails that failed to send (opens the latest customer)",
+          "emailsStuck": "Customer emails stuck waiting to be sent (opens the latest customer)",
+          "priceChangesMore": "Packages with price changes that are not published (there may be more)"
+        },
+        "allClearPartial": "Nothing needs you in the areas you can see.",
+        "unavailable": "Part of this list could not be loaded, so it may be incomplete. Reload the page to try again."
       }
     },
     "races": {
@@ -709,7 +712,7 @@
       "participation": {
         "runner_with_entry": "Runner, race entry included",
         "runner_own_entry": "Runner, travel only (has own entry)",
-        "supporter": "Spectator (not racing)"
+        "supporter": "Supporter (not racing)"
       },
       "participationHelp": {
         "runner_with_entry": "The race entry is included in the package price.",
@@ -768,7 +771,7 @@
       "audiences": {
         "all": "Everyone",
         "runners": "Runners only",
-        "supporters": "Spectators only"
+        "supporters": "Supporters only"
       },
       "lowStock": {
         "title": "Low stock: {count} to check",
@@ -1183,7 +1186,7 @@
             "demo_cannot_be_published": "Demo data cannot be published.",
             "deposit_not_configured": "Set the deposit (step 6).",
             "no_current_price_version": "Publish prices for this package (step 5).",
-            "price_version_incomplete": "The live prices do not cover everything the package offers. Fill in the missing prices and publish them (step 5).",
+            "price_version_incomplete": "The current prices do not cover everything the package offers. Fill in the missing prices and publish them (step 5).",
             "price_terms_changed": "Extras changed since the prices were published. Publish the prices again (step 5).",
             "no_participation": "Choose who can book this package (step 1).",
             "entries_missing": "Add a race entry: the package offers runners with the race entry included (step 2).",
@@ -1192,12 +1195,12 @@
             "room_stock_empty": "Give the rooms some stock (step 3)."
           },
           "prices": {
-            "help": "Type prices next to what they price. They are saved in a draft of the price list; the website keeps the live prices until you publish the draft below.",
+            "help": "Type prices next to what they price. They are saved in a draft of the price list; the website keeps the current prices until you publish the draft below.",
             "draftEditing": "Prices are saved in the draft “{label}”.",
-            "noDraft": "There is no draft yet. Saving a price starts one from the live prices.",
-            "staleDraft": "The draft “{label}” is older than the live prices, so it is not used here. Saving a price starts a new draft from the live prices.",
-            "inForce": "Live prices: “{label}”.",
-            "noneInForce": "No prices are live yet.",
+            "noDraft": "There is no draft yet. Saving a price starts one from the current prices.",
+            "staleDraft": "The draft “{label}” is older than the current prices, so it is not used here. Saving a price starts a new draft from the current prices.",
+            "inForce": "Current prices: “{label}”.",
+            "noneInForce": "There are no current prices yet.",
             "fullPage": "Price lists and scheduling",
             "previewLink": "Preview a quote with the draft",
             "draftComplete": "The draft has a price for everything the package offers.",
@@ -1209,8 +1212,8 @@
             "saved": "Price saved in the draft.",
             "save": "Save price",
             "saveFor": "Save price for {what}",
-            "now": "Live: {amount}",
-            "nowNone": "Live: not set",
+            "now": "Current: {amount}",
+            "nowNone": "Current: not set",
             "unsaved": "Not saved yet.",
             "conflict": "These prices changed elsewhere. They have been reloaded: any price you typed that changed now shows the new amount, so check it and enter yours again.",
             "draftNow": "In the draft: {amount}",
@@ -1226,7 +1229,7 @@
             "roomPrice": "Price per person, {count} in the room ({currency})",
             "nightPrice": "Extra night per person, {count} in the room ({currency})",
             "extraPrice": "Price ({currency})",
-            "suggested": "Suggested: spectators usually pay nothing extra. Nothing is saved until you confirm.",
+            "suggested": "Suggested: supporters usually pay nothing extra. Nothing is saved until you confirm.",
             "confirm": "Confirm price",
             "confirmFor": "Confirm price for {what}",
             "publishTitle": "Publish these prices",
@@ -1353,7 +1356,7 @@
             "audience": {
               "all": "everyone",
               "runners": "runners only",
-              "supporters": "spectators only"
+              "supporters": "supporters only"
             }
           },
           "newHotel": {
@@ -2101,8 +2104,8 @@
         "title": "Contracts",
         "empty": "No contracts yet.",
         "reference": "Reference",
-        "editionId": "Edition code (optional)",
-        "editionHint": "Copy it from the edition page address. Needed to contract places.",
+        "editionId": "Race and year (optional)",
+        "editionHint": "Choose the race and year this contract is for. It is needed before you can contract places.",
         "signedAt": "Signed on",
         "validFrom": "Valid from",
         "validTo": "Valid to",
@@ -2111,7 +2114,8 @@
         "added": "Contract added.",
         "edit": "Edit {reference}",
         "delete": "Delete this contract",
-        "dates": "{from} to {to}"
+        "dates": "{from} to {to}",
+        "editionNone": "Not tied to a race yet"
       },
       "allotments": {
         "title": "Contracted places",
@@ -3080,7 +3084,7 @@
       }
     },
     "pricing": {
-      "title": "Discounts and promo codes",
+      "title": "Discounts, extra charges and promo codes",
       "intro": "Rules change a total for everyone who matches them, such as early bird discounts and supplements. Promo codes give a discount to people who type the code. Every change needs a fresh authenticator code and is recorded in the change history.",
       "common": {
         "reload": "Reload the latest version"
@@ -3092,7 +3096,7 @@
       },
       "phases": {
         "draft": "Draft",
-        "in_force": "Live now",
+        "in_force": "Current",
         "scheduled": "Scheduled",
         "past": "Ended",
         "archived": "Discarded or withdrawn"
@@ -3104,13 +3108,13 @@
       },
       "versions": {
         "title": "Prices",
-        "intro": "Price lists for this package. Only one price list is live at a time. A new version starts as a draft: fill in its prices, check them with the preview, then publish it now or schedule it.",
+        "intro": "Price lists for this package. Only one price list is current at a time. A new version starts as a draft: fill in its prices, check them with the preview, then publish it now or schedule it.",
         "backToPackage": "Back to {name}",
         "rulesLink": "Rules and promo codes for this package",
-        "nowTitle": "Live now",
-        "inForce": "{label} has been live since {since}.",
-        "noneInForce": "No prices are live. A package cannot open for booking until a complete version is published.",
-        "help": "Publishing a version ends the one live at the moment the new one starts. Customers always see the live prices; existing bookings keep the prices they were made with.",
+        "nowTitle": "Current",
+        "inForce": "{label} has been current since {since}.",
+        "noneInForce": "There are no current prices. A package cannot open for booking until a complete version is published.",
+        "help": "Publishing a version ends the current one at the moment the new one starts. Customers always see the current prices; existing bookings keep the prices they were made with.",
         "listTitle": "All versions",
         "empty": "There are no price lists yet. Add the first one below.",
         "caption": "Price lists",
@@ -3131,7 +3135,7 @@
         "fields": {
           "label": "Name",
           "labelHint": "For example: Early season 2027.",
-          "copy": "Start from the prices now live ({label})"
+          "copy": "Start from the prices now current ({label})"
         },
         "create": "Add draft",
         "withdrawConfirm": "Withdraw this scheduled price list? It will not take effect."
@@ -3142,7 +3146,7 @@
         "back": "Back to the prices of {name}",
         "phase": {
           "draft": "A draft: it can be edited and has no effect on customers.",
-          "in_force": "Live now. Its prices are frozen.",
+          "in_force": "Current. Its prices are frozen.",
           "scheduled": "Scheduled. Its prices are frozen.",
           "past": "Ended. Its prices are frozen.",
           "archived": "Discarded or withdrawn. It is never used."
@@ -3287,8 +3291,8 @@
       "publish": {
         "title": "Publish",
         "help": "Publishing sets the prices customers pay for new bookings. You will be asked for a fresh authenticator code.",
-        "endsCurrent": "{label} is live now. It ends when this version starts.",
-        "noCurrent": "No prices are live now.",
+        "endsCurrent": "{label} is current. It ends when this version starts.",
+        "noCurrent": "There are no current prices.",
         "afterScheduled": "{label} is already scheduled to start {when}. This version must start after it, or withdraw that one first.",
         "blocked": {
           "unsaved": "Save your changes before publishing.",
@@ -3303,7 +3307,7 @@
         "startPast": "The start time must be in the future.",
         "button": "Publish prices now",
         "scheduleButton": "Schedule prices",
-        "published": "Published. These prices are live now.",
+        "published": "Published. These prices are now current.",
         "scheduled": "Scheduled. These prices start {when}."
       },
       "kinds": {
@@ -3523,7 +3527,7 @@
         "rate_duplicated": "The same price is listed twice.",
         "rate_target_not_in_package": "A price is for a room, distance or extra that the package does not have. Reload and try again.",
         "distance_required_iff_runner_with_entry": "Only a runner with an entry has a distance, and always has one.",
-        "no_current_price_version": "This package has no live prices yet.",
+        "no_current_price_version": "This package has no current prices yet.",
         "rule_not_found": "That rule does not exist.",
         "rule_archived": "An archived rule cannot be changed.",
         "rule_limit_reached": "This scope already has the most rules allowed. Archive one first.",
@@ -3756,7 +3760,7 @@
         "kind": {
           "runner_with_entry": "runner with a race entry",
           "runner_own_entry": "runner with their own entry",
-          "supporter": "spectator"
+          "supporter": "supporter"
         },
         "kindWithDistance": "{kind} ({distance})",
         "lead": "lead traveller",
@@ -3768,7 +3772,7 @@
         "priceNote": "From the booking's own price record (version {version}). Later price changes do not alter it.",
         "subtotal": {
           "accommodation": "Accommodation",
-          "participation": "Race entries and spectators",
+          "participation": "Race entries and supporters",
           "extras": "Extras",
           "surcharges": "Surcharges",
           "discounts": "Discounts"
@@ -3885,7 +3889,7 @@
         "types": {
           "runner_with_entry": "Runners, race entry included",
           "runner_own_entry": "Runners, travel only (have own entry)",
-          "supporter": "Spectators (not racing)"
+          "supporter": "Supporters (not racing)"
         },
         "nightsBefore": "Extra nights before",
         "nightsAfter": "Extra nights after",
@@ -4018,7 +4022,7 @@
         "participationTypes": {
           "runner_with_entry": "Runner, race entry included",
           "runner_own_entry": "Runner, travel only (has own entry)",
-          "supporter": "Spectator (not racing)"
+          "supporter": "Supporter (not racing)"
         }
       },
       "refunds": {
@@ -4955,7 +4959,7 @@
       "intro": "Every day at 4:10 am (Brisbane time) each payment gateway account is compared with what the gateway reports: payments, refunds, disputes and payouts. Each difference also opens a task. Nothing is changed by a reconciliation except the gateway fees of a payout, which are recorded once.",
       "runsHeading": "Recent reconciliations",
       "none": "No reconciliation has run yet.",
-      "row": "{account}, {date}: {status}, {count} differences found, {checked} items compared",
+      "row": "{account}, {date}, check {attempt}: {status}, {count} differences found, {checked} items compared",
       "details": "Show the differences",
       "hide": "Hide the differences",
       "noDifferences": "No differences.",
@@ -5006,7 +5010,9 @@
         "Settlement": "Payout",
         "SettlementLine": "Payout line",
         "GatewayObject": "Gateway item"
-      }
+      },
+      "booking": "Booking {reference}",
+      "gatewayRef": "Gateway reference {reference}"
     },
     "customerMoney": {
       "title": "Money held for customers",

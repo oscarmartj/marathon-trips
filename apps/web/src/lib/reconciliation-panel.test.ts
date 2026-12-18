@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { accountsOf, adminReceiptHref, differenceLabel, entityLabel, moneyOrDash, receiptKindLabel, runStatusLabel, sideText } from './reconciliation-panel';
+import { accountsOf, adminReceiptHref, differenceLabel, differenceRecord, entityLabel, moneyOrDash, receiptKindLabel, runStatusLabel, sideText } from './reconciliation-panel';
 import { receiptHref } from './account';
 
 describe('reconciliation, customer money and receipts panels (task 4.6)', () => {
@@ -32,5 +32,13 @@ describe('reconciliation, customer money and receipts panels (task 4.6)', () => 
     const messages = ['en-AU.json', 'en-AU.admin.json'].map((f) => readFileSync(new URL(`../../messages/${f}`, import.meta.url), 'utf8')).join('\n');
     expect(/tax invoice/i.test(messages)).toBe(false);
     expect(/\bGST\b/.test(messages)).toBe(false);
+  });
+
+  it('names the record a difference is about: the booking reference with a link, the gateway reference, never a bare id (task 19.8)', () => {
+    const id = '0198d0a0-0000-7000-8000-000000000001';
+    const ours = { code: 'payment_amount_differs', entityType: 'Payment', entityId: id };
+    expect(differenceRecord(ours, { [id]: { bookingId: 'b-1', bookingReference: 'MT-ABC123' } })).toEqual({ kind: 'booking', reference: 'MT-ABC123', href: '/admin/bookings/b-1' });
+    expect(differenceRecord({ code: 'unknown_gateway_payment', entityType: 'GatewayObject', entityId: 'pi_3Abc' }, {})).toEqual({ kind: 'gateway', reference: 'pi_3Abc' });
+    expect(differenceRecord(ours, {})).toBeNull();
   });
 });

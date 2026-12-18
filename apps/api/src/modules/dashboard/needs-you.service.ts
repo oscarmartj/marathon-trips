@@ -6,15 +6,18 @@ import { AccessService } from '../../platform/access/access.service';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { FeatureFlagService } from '../../platform/flags/flags.service';
 import { todayInBrisbane } from '../bookings';
+import { packageVisibility } from '../catalogue';
+import { KeyDatesService } from '../keydates';
 import { CollectionCoverageGuard, TermsService } from '../payments';
 import { pricesDraftDiffers } from '../pricing';
 
 /** The currency the "nobody can pay" warning watches, as the payment warnings and the go-live checklist do. */
 const COVERAGE_CURRENCY = 'AUD';
-/** Packages whose unpublished price changes are checked at most (each check reads a few rows). */
-const PRICE_CHECK_LIMIT = 25;
+/** Drafts whose unpublished price changes are compared at most, the most recent first (each comparison reads a few rows). */
+const PRICE_CHECK_LIMIT = 20;
+const PRICE_CHECK_PARALLEL = 5;
 const STUCK_EMAIL_MINUTES = 15;
-const FAILED_EMAIL_DAYS = 14;
+const RECENT_EMAIL_DAYS = 3;
 const OFFER_SOON_HOURS = 48;
 /** Modules that can be switched off: their parts are left out while off, as the menu hides their links. */
 const MODULE_OF: Partial<Record<DashboardNeedsPart, string>> = { keyDates: 'keydates', supplierPayments: 'suppliers' };
@@ -36,9 +39,11 @@ export class NeedsYouService {
     @Inject(FeatureFlagService) private readonly flags: FeatureFlagService,
     @Inject(TermsService) private readonly terms: TermsService,
     @Inject(CollectionCoverageGuard) private readonly coverage: CollectionCoverageGuard,
+    @Inject(KeyDatesService) private readonly keyDates: KeyDatesService,
   ) {}
 
-  async view(auth: AuthContext, now: Date = new Date()): Promise<DashboardNeedsYou> {
+  async view(auth: AuthContext, now: Date = new Date(), options: { priceCheckLimit?: number } = {}): Promise<DashboardNeedsYou> {
+    const priceLimit = options.priceCheckLimit ?? PRICE_CHECK_LIMIT;
     const eff = await this.access.effectiveFor(this.prisma, auth);
     const allowed = async (part: DashboardNeedsPart): Promise<boolean> => {
       if (!DASHBOARD_NEEDS_PERMISSIONS[part].every((key) => eff.keys.has(key))) return false;
@@ -57,12 +62,8 @@ export class NeedsYouService {
       parts.complaints = { toAcknowledge, overdueToResolve };
     }
     if (await allowed('keyDates')) {
-      const range = { gte: day(today), lte: plusDays(today, DASHBOARD_NEEDS_DAYS) };
-      const [own, releases] = await Promise.all([
-        db.keyDate.count({ where: { dueDate: range } }),
-        db.allotment.count({ where: { status: 'held', releaseDate: range, contract: { deletedAt: null, supplier: { deletedAt: null } } } }),
-      ]);
-      parts.keyDates = { dueSoon: own + releases, horizonDays: DASHBOARD_NEEDS_DAYS };
+      // The calendar's own collection (own dates, held allotment releases, balances falling due): the number is what the calendar lists.
+      parts.keyDates = { dueSoon: await this.keyDates.dueWithin(DASHBOARD_NEEDS_DAYS, now), horizonDays: DASHBOARD_NEEDS_DAYS };
     }
     if (await allowed('supplierPayments')) {
       const open = { status: { in: ['planned', 'due'] as Array<'planned' | 'due'> }, amountMinor: { gt: 0n }, supplier: { deletedAt: null } };
@@ -81,32 +82,46 @@ export class NeedsYouService {
       parts.waitlist = { openOffers, expiringSoon };
     }
     if (await allowed('emails')) {
-      const [stuckQueued, failed] = await Promise.all([
-        db.outboundEmail.count({ where: { status: 'queued', createdAt: { lt: new Date(now.getTime() - STUCK_EMAIL_MINUTES * 60_000), gt: new Date(now.getTime() - FAILED_EMAIL_DAYS * 86_400_000) } } }),
-        db.outboundEmail.count({ where: { status: 'failed', createdAt: { gt: new Date(now.getTime() - FAILED_EMAIL_DAYS * 86_400_000) } } }),
+      // Only emails about a customer: the customer's page lists them, so the line leads somewhere. Recent ones only, since nothing clears an old one.
+      const since = new Date(now.getTime() - RECENT_EMAIL_DAYS * 86_400_000);
+      const stuckBefore = new Date(now.getTime() - STUCK_EMAIL_MINUTES * 60_000);
+      const forCustomer = { customerId: { not: null }, createdAt: { gt: since } };
+      const [stuckQueued, failed, latest] = await Promise.all([
+        db.outboundEmail.count({ where: { ...forCustomer, status: 'queued', createdAt: { gt: since, lt: stuckBefore } } }),
+        db.outboundEmail.count({ where: { ...forCustomer, status: 'failed' } }),
+        db.outboundEmail.findFirst({
+          where: { customerId: { not: null }, OR: [{ status: 'failed', createdAt: { gt: since } }, { status: 'queued', createdAt: { gt: since, lt: stuckBefore } }] },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { customerId: true },
+        }),
       ]);
-      parts.emails = { stuckQueued, failed };
+      parts.emails = { stuckQueued, failed, latestCustomerId: latest?.customerId ?? null };
     }
     if (await allowed('goLive')) {
-      const onSale = { deletedAt: null, saleStatus: { in: ['open', 'waitlist'] as Array<'open' | 'waitlist'> } };
-      const hidden = { ...onSale, edition: { is: { OR: [{ status: 'draft' as const }, { race: { is: { status: { not: 'published' as const } } } }], race: { is: { isDemo: false, deletedAt: null } } } } };
-      const [openPackages, openButHidden, first, terms] = await Promise.all([
-        db.package.count({ where: onSale }),
-        db.package.count({ where: hidden }),
-        db.package.findFirst({ where: hidden, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { editionId: true } }),
-        this.terms.current(db),
-      ]);
-      parts.goLive = { openPackages, openButHidden, firstHiddenEditionId: first?.editionId ?? null, termsPublished: terms !== null };
+      // Demo data is not a real offer: left out (the database already keeps a demo package in draft; this is the second guard). Whether visitors see a package is the catalogue's own rule (`packageVisibility`).
+      const open = await db.package.findMany({
+        where: { deletedAt: null, saleStatus: { in: ['open', 'waitlist'] }, edition: { is: { race: { is: { isDemo: false, deletedAt: null } } } } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { saleStatus: true, editionId: true, edition: { select: { status: true, race: { select: { status: true, isDemo: true } } } } },
+      });
+      const hidden = open.filter((p) => !packageVisibility({ raceStatus: p.edition.race.status, isDemo: p.edition.race.isDemo, editionStatus: p.edition.status, saleStatus: p.saleStatus }).visible);
+      const terms = await this.terms.current(db);
+      parts.goLive = { openPackages: open.length, openButHidden: hidden.length, firstHiddenEditionId: hidden[0]?.editionId ?? null, termsPublished: terms !== null };
     }
     if (await allowed('priceChanges')) {
-      const candidates = await db.priceVersion.findMany({
-        where: { status: 'draft', package: { is: { deletedAt: null } } },
-        distinct: ['packageId'], orderBy: [{ packageId: 'asc' }], take: PRICE_CHECK_LIMIT + 1, select: { packageId: true },
-      });
-      const checked = candidates.slice(0, PRICE_CHECK_LIMIT);
+      // Only drafts made after the package's last publication can differ (an older draft is never used), and the newest are looked at first.
+      const rows = await db.$queryRaw<Array<{ packageId: string }>>`
+        SELECT d."packageId" FROM price_versions d JOIN packages p ON p.id = d."packageId"
+        WHERE d.status = 'draft' AND p."deletedAt" IS NULL
+          AND NOT EXISTS (SELECT 1 FROM price_versions v WHERE v."packageId" = d."packageId" AND v."publishedAt" IS NOT NULL AND v."publishedAt" >= d."createdAt")
+        GROUP BY d."packageId" ORDER BY max(d."createdAt") DESC, d."packageId" LIMIT ${priceLimit + 1}`;
+      const checked = rows.slice(0, priceLimit).map((r) => r.packageId);
       const differing: string[] = [];
-      for (const c of checked) if (await pricesDraftDiffers(db, c.packageId, now)) differing.push(c.packageId);
-      parts.priceChanges = { packages: differing.length, firstPackageId: differing[0] ?? null, truncated: candidates.length > PRICE_CHECK_LIMIT };
+      for (let i = 0; i < checked.length; i += PRICE_CHECK_PARALLEL) {
+        const chunk = checked.slice(i, i + PRICE_CHECK_PARALLEL);
+        const flags = await Promise.all(chunk.map((id) => pricesDraftDiffers(db, id, now)));
+        chunk.forEach((id, k) => { if (flags[k]) differing.push(id); });
+      }
+      parts.priceChanges = { packages: differing.length, firstPackageId: differing[0] ?? null, truncated: rows.length > priceLimit };
     }
     if (await allowed('payment')) {
       parts.payment = { uncoveredCountries: (await this.coverage.countriesWithoutMethod(db, COVERAGE_CURRENCY)).length };

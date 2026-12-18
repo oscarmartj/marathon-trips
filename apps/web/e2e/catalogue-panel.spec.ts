@@ -146,7 +146,7 @@ test('create_publish_and_view_race', async ({ page }) => {
   await f.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Deposit: AUD 500.00 per person.')).toBeVisible();
   await page.getByLabel('Runner, race entry included').check();
-  await formWith(page, 'Save changes').filter({ has: page.getByLabel('Spectator (not racing)') }).getByRole('button', { name: 'Save changes' }).click();
+  await formWith(page, 'Save changes').filter({ has: page.getByLabel('Supporter (not racing)') }).getByRole('button', { name: 'Save changes' }).click();
 
   f = formWith(page, 'Add entry option');
   // Task 19.6: shared stock is chosen under "Use other places (advanced)"; by default each distance gets its own.

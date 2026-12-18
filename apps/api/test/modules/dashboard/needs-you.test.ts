@@ -4,12 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DASHBOARD_NEEDS_PERMISSIONS } from '@mt/shared';
 import type { DashboardNeedsPart, DashboardNeedsYou } from '@mt/shared';
-import { PAYMENTS_PERMISSIONS } from '../../../src/modules/payments';
+import { NeedsYouService } from '../../../src/modules/dashboard/needs-you.service';
+import { KeyDatesService } from '../../../src/modules/keydates';
+import { CollectionCoverageGuard, PAYMENTS_PERMISSIONS, TermsService } from '../../../src/modules/payments';
 import { PRICING_PERMISSIONS } from '../../../src/modules/pricing';
 import { ApiDocsService } from '../../../src/platform/api-docs/api-docs.service';
 import { FeatureFlagService } from '../../../src/platform/flags/flags.service';
 import { TestApp, makeApp } from '../../support/auth';
-import { cardFor, draftWith } from '../../support/pricing';
+import { cardFor, draftWith, pricedWorld } from '../../support/pricing';
 import { CATALOGUE_AND_PRICING, Client, World, buildWorld, closeCatalogue, driveTo, makeOpenable, packageBody, staffClient } from '../../support/catalogue';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
@@ -119,6 +121,20 @@ describe('what it counts', () => {
     expect(after.dueSoon - before.dueSoon).toBe(1);
   });
 
+  it('key_dates_match_the_calendar: the number is what the calendar lists for the week, and a deleted race adds none', async () => {
+    const gone = await buildWorld(admin);
+    const before = (await all()).parts.keyDates!;
+    await t.prisma.keyDate.create({ data: { editionId: gone.edition.id, kind: 'custom', label: `${MARK} gone`, dueDate: dayOffset(2) } });
+    await t.prisma.race.update({ where: { id: gone.race.id }, data: { deletedAt: new Date() } });
+    const after = (await all()).parts.keyDates!;
+    expect(after.dueSoon).toBe(before.dueSoon);
+    const today = (await all()).today;
+    const end = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+    const calendar = await admin.get(`/admin/key-dates?from=${today}&to=${end}`);
+    expect(calendar.status).toBe(200);
+    expect(after.dueSoon).toBe(calendar.body.items.length);
+  });
+
   it('supplier_payments: overdue and falling due this week, paid and zero-amount costs left out', async () => {
     const before = (await all()).parts.supplierPayments!;
     const supplier = await t.prisma.supplier.create({ data: { kind: 'hotel', name: `${MARK} Hotel`, countryCode: 'AU', defaultCurrency: 'AUD' } });
@@ -144,18 +160,22 @@ describe('what it counts', () => {
     expect([after.openOffers - before.openOffers, after.expiringSoon - before.expiringSoon]).toEqual([2, 1]);
   });
 
-  it('emails: queued ones older than 15 minutes and recent failures; a fresh queue is normal', async () => {
+  it('emails: only emails about a customer, queued ones older than 15 minutes and failures of the last three days, with the latest customer to open', async () => {
     const before = (await all()).parts.emails!;
-    const mk = (n: string, status: 'queued' | 'failed' | 'sent', minutesAgo: number) => t.prisma.outboundEmail.create({
-      data: { to: `x@${MARK}.example.test`, templateKey: 'k', templateVersion: 1, locale: 'en-AU', dedupeKey: `${MARK}:${n}`, status, createdAt: new Date(Date.now() - minutesAgo * 60_000) },
+    const customer = await t.prisma.customer.create({ data: { email: `em@${MARK}.example.test`, givenName: 'Em', familyName: 'Ail', countryOfResidence: 'AU', source: 'panel' } });
+    const mk = (n: string, status: 'queued' | 'failed' | 'sent', minutesAgo: number, customerId: string | null = customer.id) => t.prisma.outboundEmail.create({
+      data: { to: `x@${MARK}.example.test`, templateKey: 'k', templateVersion: 1, locale: 'en-AU', dedupeKey: `${MARK}:${n}`, status, customerId, createdAt: new Date(Date.now() - minutesAgo * 60_000) },
     });
     await mk('stuck', 'queued', 60);
     await mk('fresh', 'queued', 1);
-    await mk('failed', 'failed', 60);
-    await mk('old-failed', 'failed', 60 * 24 * 30);
+    await mk('failed', 'failed', 30);
+    await mk('old-failed', 'failed', 60 * 24 * 10);
+    await mk('no-customer-failed', 'failed', 30, null);
+    await mk('no-customer-stuck', 'queued', 60, null);
     await mk('sent', 'sent', 60);
     const after = (await all()).parts.emails!;
     expect([after.stuckQueued - before.stuckQueued, after.failed - before.failed]).toEqual([1, 1]);
+    expect(after.latestCustomerId).toBe(customer.id);
   });
 
   it('go_live: a package open on a draft race is counted as hidden and points at its edition; no personal data anywhere', async () => {
@@ -168,6 +188,26 @@ describe('what it counts', () => {
     expect(after.firstHiddenEditionId).not.toBeNull();
     expect(typeof after.termsPublished).toBe('boolean');
     await t.prisma.package.update({ where: { id: pkg.id }, data: { saleStatus: 'draft' } });
+  });
+
+  it('price_changes_ignore_old_drafts_and_say_when_there_are_more: a draft older than the last publication is not looked at; a low limit says truncated', async () => {
+    const before = (await all()).parts.priceChanges!;
+    const a = await pricedWorld(admin, { open: false });
+    const card = a.rates;
+    // A draft made before that publication (old) with different prices: never used, so it is no change.
+    const old = await draftWith(admin, a.pkg.id, { ...card, participationRates: [] }, `${MARK} old`);
+    await t.prisma.priceVersion.update({ where: { id: old.id }, data: { createdAt: new Date(Date.now() - 3 * 86_400_000) } });
+    expect(((await all()).parts.priceChanges!).packages).toBe(before.packages);
+    // Two packages with a real change; a limit of one looks at the newest draft only and says there are more.
+    const b = await buildWorld(admin, { priced: false, travellers: true });
+    const pb = (await admin.get(`/admin/catalogue/packages/${b.pkg.id}`)).body;
+    await draftWith(admin, b.pkg.id, { ...cardFor({ roomId: pb.hotels[0].rooms[0].id, extraId: pb.extras[0].id, distanceId: b.distanceId }), participationRates: [] }, `${MARK} change`);
+    const service = new NeedsYouService(t.prisma, { effectiveFor: async () => ({ keys: new Set(ALL_KEYS) }) } as never, t.app.get(FeatureFlagService), t.app.get(TermsService), t.app.get(CollectionCoverageGuard), t.app.get(KeyDatesService));
+    const limited = (await service.view({} as never, new Date(), { priceCheckLimit: 1 })).parts.priceChanges!;
+    expect(limited.truncated).toBe(true);
+    const wide = (await service.view({} as never, new Date(), { priceCheckLimit: 500 })).parts.priceChanges!;
+    expect(wide.truncated).toBe(false);
+    expect(wide.packages - before.packages).toBe(1);
   });
 
   it('price_changes: a draft that differs from the prices in force is counted, with its package; an empty draft is not', async () => {
@@ -194,7 +234,8 @@ describe('what it counts', () => {
   it('pricing_needs_both_keys: price changes need package read and price version read', async () => {
     const onlyPackages = await viewFor([ROUTE, 'catalogue.package.read']);
     expect(onlyPackages.parts.priceChanges).toBeUndefined();
-    expect(onlyPackages.parts.goLive).toBeDefined();
+    expect(onlyPackages.parts.goLive).toBeUndefined();
+    expect((await viewFor([ROUTE, 'catalogue.package.read', 'catalogue.race.read'])).parts.goLive).toBeDefined();
     const both = await viewFor([ROUTE, 'catalogue.package.read', PRICING_PERMISSIONS.versionRead]);
     expect(both.parts.priceChanges).toBeDefined();
   });

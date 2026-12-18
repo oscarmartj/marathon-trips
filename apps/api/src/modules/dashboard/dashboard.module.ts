@@ -3,6 +3,7 @@ import { PermissionRegistry } from '../../platform/access/permissions';
 import { AlertsModule } from '../alerts';
 import { BookingsModule } from '../bookings';
 import { CatalogueModule } from '../catalogue';
+import { KeyDatesModule } from '../keydates';
 import { PaymentsModule } from '../payments';
 import { DashboardController } from './controller';
 import { DashboardService } from './dashboard.service';
@@ -16,7 +17,7 @@ import { NeedsYouService } from './needs-you.service';
  * other modules through their public APIs.
  */
 @Module({
-  imports: [AlertsModule, BookingsModule, CatalogueModule, PaymentsModule],
+  imports: [AlertsModule, BookingsModule, CatalogueModule, KeyDatesModule, PaymentsModule],
   controllers: [DashboardController, GoLiveController],
   providers: [DashboardService, GoLiveService, NeedsYouService],
 })

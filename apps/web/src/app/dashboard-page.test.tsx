@@ -1,3 +1,4 @@
+import { DASHBOARD_NEEDS_PERMISSIONS } from '@mt/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { DashboardNeedsYou, DashboardView } from '@mt/shared';
@@ -79,7 +80,7 @@ describe('the staff start page', () => {
     const html = renderToStaticMarkup(<DashboardSections view={{ ...full, sections: { newRequests: { total: 0, items: [] }, subscribers: { confirmed: 0, pending: 0, races: [] }, tasks: { overdue: 0, dueSoon: 0, items: [] } } }} />);
     const t = text(html);
     expect(t).toContain('Needs you');
-    expect(t).toContain('All clear: nothing needs you right now.');
+    expect(t).toContain('Nothing needs you in the areas you can see.');
     expect(t).not.toContain('Requests waiting for an answer');
     expect(t).not.toContain('Alert subscribers by race');
     expect(html).not.toContain('<table');
@@ -109,6 +110,22 @@ describe('the staff start page', () => {
     expect(list).toContain('href="/admin/editions/e9"');
     expect(list).toContain('href="/admin/complaints"');
     expect(list).not.toContain('Countries where customers have no way to pay');
+  });
+
+  it('never says "all clear" when part of the list did not arrive, and qualifies it when some sources are hidden by permission', () => {
+    const none = { ...full, sections: { tasks: { overdue: 0, dueSoon: 0, items: [] } } } as DashboardView;
+    const failed = renderToStaticMarkup(<DashboardSections view={none} needsFailed />);
+    expect(failed).toContain('role="alert"');
+    expect(failed).toContain('could not be loaded');
+    expect(failed).not.toContain('All clear');
+    expect(failed).not.toContain('Nothing needs you');
+    const partial = text(renderToStaticMarkup(<DashboardSections view={none} extra={{ today: '2026-11-13', generatedAt: '2026-11-13T04:00:00.000Z', parts: { complaints: { toAcknowledge: 0, overdueToResolve: 0 } } }} />));
+    expect(partial).toContain('Nothing needs you in the areas you can see.');
+    expect(partial).not.toContain('All clear');
+    const everyPart = Object.fromEntries(Object.keys(DASHBOARD_NEEDS_PERMISSIONS).map((k) => [k, {}])) as unknown as DashboardNeedsYou['parts'];
+    const everySection = { newRequests: { total: 0, items: [] }, pendingPayments: { overdue: 0, dueSoon: 0, horizonDays: 14, truncated: false, items: [] }, tasks: { overdue: 0, dueSoon: 0, items: [] }, stock: { lowCount: 0, items: [] }, subscribers: { confirmed: 0, pending: 0, races: [] } } as unknown as DashboardView['sections'];
+    const everything = text(renderToStaticMarkup(<DashboardSections view={{ ...full, sections: everySection }} extra={{ today: '2026-11-13', generatedAt: '2026-11-13T04:00:00.000Z', parts: everyPart }} />));
+    expect(everything).toContain('All clear: nothing needs you right now.');
   });
 
   it('every message the page uses exists', () => {
