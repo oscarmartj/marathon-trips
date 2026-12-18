@@ -130,7 +130,7 @@ test('tasks_table_uses_every_shared_capability', async ({ page }) => {
   await expect(page.getByRole('status').filter({ hasText: 'of 4' })).toBeVisible();
 
   // Global search in the top bar reaches the same record.
-  await page.getByLabel('Search all records').fill(`${run} impo`);
-  await page.getByRole('banner').getByRole('button', { name: 'Search', exact: true }).click();
-  await expect(page.getByRole('link', { name: `${run} imported` })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Search customers, bookings, races and packages' }).fill(`${run} impo`);
+  await expect(page.getByRole('option', { name: `${run} imported` })).toBeVisible();
+  await expect(page.getByRole('option', { name: `${run} imported` })).toHaveAttribute('href', /\/admin\/tasks\?open=/);
 });

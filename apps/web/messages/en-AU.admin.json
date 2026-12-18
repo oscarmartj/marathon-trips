@@ -266,12 +266,6 @@
       }
     },
     "table": {
-      "search": {
-        "label": "Search all records",
-        "button": "Search",
-        "none": "No records found.",
-        "results": "Search results"
-      },
       "searchButton": "Search",
       "loading": "Loading records",
       "empty": "No records match.",
@@ -4839,6 +4833,29 @@
       "gateways": "Payment gateways",
       "setup": "Set up",
       "priceVersion": "Price version"
+    },
+    "search": {
+      "label": "Search customers, bookings, races and packages",
+      "placeholder": "Search…",
+      "shortcut": "Press / or Ctrl+K to search",
+      "results": "Search results",
+      "tooShort": "Type at least {min} letters.",
+      "searching": "Searching…",
+      "none": "Nothing found for “{q}”.",
+      "count": "{count} results. Use the arrow keys to choose one.",
+      "countOne": "1 result. Use the arrow keys to choose it.",
+      "more": "Showing the first {count}. Type more to narrow the list.",
+      "failed": "Search is not available right now. Try again.",
+      "tooMany": "Too many searches in a short time. Wait a minute and try again.",
+      "groups": {
+        "customers": "Customers",
+        "bookings": "Bookings",
+        "races": "Races",
+        "packages": "Packages",
+        "tasks": "Tasks"
+      },
+      "booking": "{race} {year}",
+      "package": "{race} {year}"
     }
   }
 }
