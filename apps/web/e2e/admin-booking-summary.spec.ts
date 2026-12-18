@@ -52,6 +52,8 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   test.setTimeout(480_000);
   const run = Date.now().toString(36);
   const raceName = `Noosa Run ${run}`;
+  // A family name unique to this run, in letters only (names take no digits).
+  const family = `Quill${run.replace(/[0-9]/g, (d) => 'abcdefghij'[Number(d)]!)}`;
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   await signInStaff(page, owner());
@@ -138,7 +140,7 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   await a.page.getByRole('link', { name: 'View your booking' }).click();
   await expect(a.page).toHaveURL(new RegExp(`/account/bookings/${reference}$`));
   await expect(a.page.getByText('Booking confirmed.', { exact: true })).toBeVisible({ timeout: 30_000 });
-  const named = await a.page.request.put(`/api/account/bookings/${reference}/travellers/1`, { headers: STATE, data: { givenName: 'Ada', familyName: `Quill${run}`, dateOfBirth: '1985-07-02' } });
+  const named = await a.page.request.put(`/api/account/bookings/${reference}/travellers/1`, { headers: STATE, data: { givenName: 'Ada', familyName: family, dateOfBirth: '1985-07-02' } });
   expect([named.status(), named.status() === 200 ? '' : await named.text()]).toEqual([200, '']);
 
   // ---- The panel: who, what and how much is owed, from the API ----
@@ -146,7 +148,7 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   await expect(summary).toContainText(`${raceName} 2027, Race weekend ${run}`);
   await expect(summary).toContainText(`Double room at Beach Hotel ${run}, 2 people`);
   const travellers = page.getByTestId('booking-travellers');
-  await expect(travellers.getByRole('listitem')).toHaveText([`Ada Quill${run}: runner with a race entry (Marathon), lead traveller`, 'Traveller 2 (name not given yet): supporter']);
+  await expect(travellers.getByRole('listitem')).toHaveText([`Ada ${family}: runner with a race entry (Marathon), lead traveller`, 'Traveller 2 (name not given yet): supporter']);
   const price = page.getByTestId('booking-price');
   await expect(price).toContainText('$1,000.00');
   await expect(price).toContainText('$325.00');
@@ -193,7 +195,7 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   await expect(rp.getByText('Names are hidden: you need permission to see customers.')).toBeVisible();
   await expect(rp.getByText('Payments are hidden: you need permission to see payments.')).toBeVisible();
   await expect(rp.getByRole('heading', { level: 2, name: 'Emails about this booking' })).toHaveCount(0);
-  expect(await rp.content()).not.toContain(`Quill${run}`);
+  expect(await rp.content()).not.toContain(family);
 
   expect(pageErrors).toEqual([]);
   await Promise.all([a.context.close(), reader.close()]);
