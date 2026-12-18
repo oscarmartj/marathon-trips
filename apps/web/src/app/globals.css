@@ -142,6 +142,9 @@ img, svg { max-width: 100%; height: auto; }
 .field select, .field input, .field textarea { max-width: 100%; }
 .field input { font: inherit; padding: var(--space-2) var(--space-3); border: 2px solid var(--color-border); border-radius: var(--radius); min-height: 2.75rem; }
 .field input:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
+/* Task 19.7: a checkbox in a field is a 24px square (WCAG 2.5.8), not a 13px-wide box stretched to the text inputs' height. */
+.field input[type='checkbox'], .checkbox input[type='checkbox'] { width: 1.5rem; height: 1.5rem; min-height: 0; padding: 0; margin: 0.1rem 0 0; flex: none; }
+.checkbox { display: flex; gap: var(--space-3); align-items: flex-start; min-height: 2.75rem; }
 .form-error { background: var(--color-surface); border: 2px solid var(--color-primary); color: var(--color-ink); padding: var(--space-3) var(--space-4); border-radius: var(--radius); font-weight: 600; }
 /* A link that stands alone (not inside a sentence) keeps a target of at least 24px (WCAG 2.5.8). */
 .link-block { display: inline-block; padding-block: var(--space-1); min-height: 1.5rem; }
