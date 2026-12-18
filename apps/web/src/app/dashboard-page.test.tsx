@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { DashboardView } from '@mt/shared';
+import type { DashboardNeedsYou, DashboardView } from '@mt/shared';
 import { DashboardSections } from '@/components/admin/dashboard/dashboard-panel';
 import { presentSections } from '@/lib/dashboard-panel';
 import { messageCatalogue } from '@/lib/i18n';
@@ -52,9 +52,9 @@ describe('the staff start page', () => {
     expect(t).toContain('3 of 20');
   });
 
-  it('has one h2 per section, a caption on every table and column headers with a scope', () => {
+  it('has one h2 per section (the "Needs you" list and the five details), a caption on every table and column headers with a scope', () => {
     const html = renderToStaticMarkup(<DashboardSections view={full} />);
-    expect(html.match(/<h2/g)).toHaveLength(5);
+    expect(html.match(/<h2/g)).toHaveLength(6);
     expect(html.match(/<table/g)).toHaveLength(5);
     expect(html.match(/<caption>/g)).toHaveLength(5);
     expect(html).not.toMatch(/<th>/);
@@ -75,14 +75,44 @@ describe('the staff start page', () => {
     expect(renderToStaticMarkup(<DashboardSections view={full} />)).not.toContain('role="status"');
   });
 
-  it('empty lists show the summary only, with no empty table', () => {
-    const html = renderToStaticMarkup(<DashboardSections view={{ ...full, sections: { newRequests: { total: 0, items: [] }, subscribers: { confirmed: 0, pending: 0, races: [] } } }} />);
-    expect(text(html)).toContain('Requests waiting for an answer: 0.');
+  it('a section with nothing in it is not shown at all, and the list says all clear', () => {
+    const html = renderToStaticMarkup(<DashboardSections view={{ ...full, sections: { newRequests: { total: 0, items: [] }, subscribers: { confirmed: 0, pending: 0, races: [] }, tasks: { overdue: 0, dueSoon: 0, items: [] } } }} />);
+    const t = text(html);
+    expect(t).toContain('Needs you');
+    expect(t).toContain('All clear: nothing needs you right now.');
+    expect(t).not.toContain('Requests waiting for an answer');
+    expect(t).not.toContain('Alert subscribers by race');
     expect(html).not.toContain('<table');
+    expect(html.match(/<h2/g)).toHaveLength(1);
+  });
+
+  it('with nothing waiting it offers the first steps it was given, each a link', () => {
+    const steps = [{ href: '/admin/races', label: 'Add a race', hint: 'Start with the race.' }];
+    const html = renderToStaticMarkup(<DashboardSections view={{ ...full, sections: { tasks: { overdue: 0, dueSoon: 0, items: [] } } }} steps={steps} />);
+    expect(html).toContain('<a href="/admin/races">Add a race</a>');
+    // With something waiting, the steps stay out of the way.
+    const busy = renderToStaticMarkup(<DashboardSections view={full} steps={steps} />);
+    expect(busy).not.toContain('Where to go next');
+  });
+
+  it('"Needs you" merges the sections and the extra sources into one-line actions with a count and a link', () => {
+    const extra: DashboardNeedsYou = {
+      today: '2026-11-13', generatedAt: '2026-11-13T04:00:00.000Z',
+      parts: { complaints: { toAcknowledge: 2, overdueToResolve: 0 }, goLive: { openPackages: 1, openButHidden: 1, firstHiddenEditionId: 'e9', termsPublished: true }, payment: { uncoveredCountries: 0 } },
+    };
+    const html = renderToStaticMarkup(<DashboardSections view={full} extra={extra} />);
+    const list = html.slice(html.indexOf('<ul class="needs-you"'), html.indexOf('</ul>'));
+    const t = text(list);
+    expect(t).toContain('3 Booking requests to approve');
+    expect(t).toContain('2 Complaints to acknowledge');
+    expect(t).toContain('Packages open for booking that visitors cannot see yet');
+    expect(list).toContain('href="/admin/editions/e9"');
+    expect(list).toContain('href="/admin/complaints"');
+    expect(list).not.toContain('Countries where customers have no way to pay');
   });
 
   it('every message the page uses exists', () => {
     const cat = messageCatalogue() as { admin: { dashboard: Record<string, unknown> } };
-    expect(Object.keys(cat.admin.dashboard).sort()).toEqual(['intro', 'nothingToShow', 'payments', 'requests', 'stock', 'subscribers', 'tasks', 'title']);
+    expect(Object.keys(cat.admin.dashboard).sort()).toEqual(['intro', 'needs', 'nothingToShow', 'payments', 'requests', 'stock', 'subscribers', 'tasks', 'title']);
   });
 });

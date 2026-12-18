@@ -67,8 +67,8 @@
       }
     },
     "dashboard": {
-      "title": "Dashboard",
-      "intro": "What needs attention today. Each section shows only what your role can see.",
+      "title": "Today",
+      "intro": "What needs you, most urgent first. Anything that is not here is up to date.",
       "nothingToShow": "Your role does not include any start page sections. Ask an owner if you need access to booking requests, payments, tasks, places left or alert subscribers.",
       "requests": {
         "title": "New booking requests",
@@ -130,6 +130,50 @@
         "race": "Race",
         "confirmed": "Confirmed",
         "pending": "Waiting to confirm"
+      },
+      "needs": {
+        "title": "Needs you",
+        "allClear": "All clear: nothing needs you right now.",
+        "stepsTitle": "Where to go next",
+        "steps": {
+          "race": {
+            "label": "Add a race",
+            "hint": "Start with the race, then its year and packages."
+          },
+          "payments": {
+            "label": "Set up a way to pay",
+            "hint": "Customers need at least one way to pay before they can book."
+          },
+          "terms": {
+            "label": "Publish your booking terms",
+            "hint": "Customers accept them when they book."
+          },
+          "packages": {
+            "label": "Open a package for booking",
+            "hint": "The checklist on each package says what is left."
+          }
+        },
+        "lines": {
+          "terms": "Your booking terms are not published, so customers cannot book",
+          "payment": "Countries where customers have no way to pay",
+          "hidden": "Packages open for booking that visitors cannot see yet",
+          "requests": "Booking requests to approve",
+          "paymentsOverdue": "Payments overdue",
+          "paymentsSoon": "Payments falling due in the next {days} days",
+          "complaintsAcknowledge": "Complaints to acknowledge",
+          "complaintsLate": "Complaints past their resolve date",
+          "suppliersOverdue": "Supplier payments overdue",
+          "suppliersSoon": "Supplier payments due in the next {days} days",
+          "waitlistExpiring": "Waiting-list offers that lapse within 2 days",
+          "waitlistOpen": "Waiting-list offers waiting for an answer",
+          "keyDates": "Deadlines in the next {days} days",
+          "tasksOverdue": "Tasks overdue",
+          "tasksSoon": "Tasks due in the next week",
+          "priceChanges": "Packages with price changes that are not published",
+          "stock": "Places running low or sold out",
+          "emailsFailed": "Emails that failed to send",
+          "emailsStuck": "Emails stuck waiting to be sent"
+        }
       }
     },
     "races": {

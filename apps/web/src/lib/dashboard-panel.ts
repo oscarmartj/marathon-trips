@@ -1,4 +1,4 @@
-import type { DashboardSectionKey, DashboardView } from '@mt/shared';
+import type { DashboardNeedsYou, DashboardSectionKey, DashboardView } from '@mt/shared';
 
 // Helpers for the staff start page (task 5.6). Display only: every count, amount and date comes from the API, and nothing
 // here adds anything up.
@@ -23,3 +23,73 @@ export const tripLine = (raceName: string, year: number): string => `${raceName}
 export const bookingPath = (id: string): string => `/admin/bookings/${id}`;
 export const editionPath = (id: string): string => `/admin/editions/${id}`;
 export const racePath = (id: string): string => `/admin/races/${id}`;
+
+// ---- Task 19.8: the "Needs you" list ----
+
+export type { DashboardNeedsYou };
+
+export interface NeedsLine {
+  key: string;
+  /** How many there are; null for a plain warning with no number ("Booking terms are not published"). */
+  count: number | null;
+  /** Copy key under `admin.dashboard.needs.`; it never depends on the number, so there is no plural to get wrong. */
+  textKey: string;
+  params?: Record<string, string | number>;
+  href: string;
+  /** `bad` for what is overdue or stops customers booking, `attention` for the rest. */
+  tone: 'attention' | 'bad';
+}
+
+const line = (key: string, count: number | null, href: string, tone: NeedsLine['tone'] = 'attention', params?: NeedsLine['params'], textKey = key): NeedsLine => ({ key, count, textKey, href, tone, ...(params ? { params } : {}) });
+
+/**
+ * The one-line actions, in the order a person should work through them: what stops customers booking or paying, then what
+ * is overdue, then what is coming up. Nothing is worked out here beyond choosing a link: every number is the API's, a source
+ * that has nothing to say gives no line, and a source the session may not read is not in the answer, so it gives no line.
+ */
+export function needsYouLines(view: DashboardView | null, extra: DashboardNeedsYou | null): NeedsLine[] {
+  const s = view?.sections ?? {};
+  const p = extra?.parts ?? {};
+  const out: NeedsLine[] = [];
+  const add = (l: NeedsLine | null) => { if (l) out.push(l); };
+  const when = (count: number | undefined, make: (n: number) => NeedsLine) => (count && count > 0 ? make(count) : null);
+
+  if (p.goLive && p.goLive.openPackages > 0 && !p.goLive.termsPublished) add(line('terms', null, '/admin/content', 'bad'));
+  if (p.payment && p.goLive && p.goLive.openPackages > 0) add(when(p.payment.uncoveredCountries, (n) => line('payment', n, '/admin/gateways', 'bad')));
+  if (p.goLive) add(when(p.goLive.openButHidden, (n) => line('hidden', n, p.goLive!.firstHiddenEditionId && n === 1 ? editionPath(p.goLive!.firstHiddenEditionId) : '/admin/races', 'attention')));
+  add(when(s.newRequests?.total, (n) => line('requests', n, '/admin/bookings')));
+  add(when(s.pendingPayments?.overdue, (n) => line('paymentsOverdue', n, '/admin/bookings', 'bad')));
+  add(when(s.pendingPayments?.dueSoon, (n) => line('paymentsSoon', n, '/admin/bookings', 'attention', { days: s.pendingPayments!.horizonDays })));
+  add(when(p.complaints?.toAcknowledge, (n) => line('complaintsAcknowledge', n, '/admin/complaints')));
+  add(when(p.complaints?.overdueToResolve, (n) => line('complaintsLate', n, '/admin/complaints', 'bad')));
+  add(when(p.supplierPayments?.overdue, (n) => line('suppliersOverdue', n, '/admin/suppliers/payments', 'bad')));
+  add(when(p.supplierPayments?.dueSoon, (n) => line('suppliersSoon', n, '/admin/suppliers/payments', 'attention', { days: p.supplierPayments!.horizonDays })));
+  add(when(p.waitlist?.expiringSoon, (n) => line('waitlistExpiring', n, '/admin/waitlist', 'bad')));
+  add(when(p.waitlist ? p.waitlist.openOffers - p.waitlist.expiringSoon : undefined, (n) => line('waitlistOpen', n, '/admin/waitlist')));
+  add(when(p.keyDates?.dueSoon, (n) => line('keyDates', n, '/admin/key-dates', 'attention', { days: p.keyDates!.horizonDays })));
+  add(when(s.tasks?.overdue, (n) => line('tasksOverdue', n, '/admin/tasks', 'bad')));
+  add(when(s.tasks?.dueSoon, (n) => line('tasksSoon', n, '/admin/tasks')));
+  add(when(p.priceChanges?.packages, (n) => line('priceChanges', n, p.priceChanges!.firstPackageId && n === 1 ? `/admin/packages/${p.priceChanges!.firstPackageId}` : '/admin/packages')));
+  add(when(s.stock?.lowCount, (n) => line('stock', n, n === 1 && s.stock!.items[0] ? editionPath(s.stock!.items[0].editionId) : '/admin/races')));
+  add(when(p.emails?.failed, (n) => line('emailsFailed', n, '/admin/customers', 'bad')));
+  add(when(p.emails?.stuckQueued, (n) => line('emailsStuck', n, '/admin/customers')));
+  return out;
+}
+
+/** The detail tables under the list: a section with nothing to show is not shown. */
+export function detailSections(view: DashboardView): DashboardSectionKey[] {
+  const s = view.sections;
+  return presentSections(view).filter((k) => {
+    switch (k) {
+      case 'newRequests': return (s.newRequests?.items.length ?? 0) > 0;
+      case 'pendingPayments': return (s.pendingPayments?.items.length ?? 0) > 0;
+      case 'tasks': return (s.tasks?.items.length ?? 0) > 0;
+      case 'stock': return (s.stock?.items.length ?? 0) > 0;
+      case 'subscribers': return (s.subscribers?.confirmed ?? 0) + (s.subscribers?.pending ?? 0) > 0;
+    }
+  });
+}
+
+/** Whether the session may read anything the start page shows (a role with none gets a short note instead of an empty page). */
+export const hasAnySource = (view: DashboardView | null, extra: DashboardNeedsYou | null): boolean =>
+  (view ? presentSections(view).length > 0 : false) || (extra ? Object.keys(extra.parts).length > 0 : false);
