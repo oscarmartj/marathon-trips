@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api-client';
 import { enAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
@@ -46,7 +46,7 @@ export function OfferRow({ entry, offer, checkbox, settings }: { entry: Catalogu
 }
 
 /** A package's extras: the race's catalogue with a checkbox per entry (task 16.1b). */
-export function PackageExtrasSection({ packageId, raceId, offered, pools, onChanged, title, priceFor }: {
+export function PackageExtrasSection({ packageId, raceId, offered, pools, onChanged, title, priceFor, children }: {
   packageId: string;
   raceId: string;
   offered: OfferedExtra[];
@@ -56,6 +56,8 @@ export function PackageExtrasSection({ packageId, raceId, offered, pools, onChan
   title?: string;
   /** Task 16.3: the price of an offered extra, typed next to it (into the draft price version). */
   priceFor?: (offer: OfferedExtra) => React.ReactNode;
+  /** Task 19.6: the in-place "New extra" row, shown under the list. */
+  children?: React.ReactNode;
 }) {
   const { data: entries, error, reload } = useLoad<CatalogueEntry[]>(`/admin/catalogue/races/${raceId}/extras`);
   const [busy, setBusy] = useState<string | null>(null);
@@ -70,6 +72,14 @@ export function PackageExtrasSection({ packageId, raceId, offered, pools, onChan
     window.addEventListener('focus', again);
     return () => window.removeEventListener('focus', again);
   }, [reload]);
+  // Task 19.6: an extra made in place (or offered elsewhere) changes what the package offers: read the catalogue again.
+  const offeredKey = offered.map((o) => o.raceExtraId).sort().join(',');
+  const seenKey = useRef(offeredKey);
+  useEffect(() => {
+    if (seenKey.current === offeredKey) return;
+    seenKey.current = offeredKey;
+    void reload();
+  }, [offeredKey, reload]);
 
   const after = (entry: CatalogueEntry, r: { status: number; body: Record<string, unknown> }) => {
     setBusy(null);
@@ -155,6 +165,7 @@ export function PackageExtrasSection({ packageId, raceId, offered, pools, onChan
       >
         <p>{t('admin.catalogue.packages.withdrawOffer.body')}</p>
       </ConfirmDialog>
+      {children}
       <p>
         <a href={raceLink} target="_blank" rel="noopener noreferrer">{t('admin.catalogue.packages.createInCatalogue')}</a>{' '}
         <button type="button" className="link-button" onClick={() => void reload()}>{t('admin.catalogue.packages.refreshCatalogue')}</button>

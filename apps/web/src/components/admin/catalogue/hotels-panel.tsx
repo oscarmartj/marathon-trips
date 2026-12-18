@@ -6,7 +6,7 @@ import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
 import { ActionButton, EntityForm, type FieldDef, Section, outcome, useLoad } from './kit';
 
-interface Hotel {
+export interface Hotel {
   id: string;
   name: string;
   address: string;
@@ -35,6 +35,40 @@ const body = (v: Record<string, string | boolean>, previous?: unknown) => ({
   starRating: wholeNumber(String(v.starRating)) ?? null, description: withOptionalEnAU(previous, String(v.description)),
 });
 
+/**
+ * Task 19.6 (B-flows friction 5): the hotels as a read-only table; each row's "Edit" opens its form (and "Delete") in
+ * place, instead of every hotel being an open form.
+ */
+export function HotelsTable({ hotels, edit }: { hotels: readonly Hotel[]; edit: (h: Hotel) => React.ReactNode }) {
+  return (
+    <div className="table-wrap">
+      <table className="table">
+        <caption>{t('admin.catalogue.hotels.caption')}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{t('admin.catalogue.hotels.fields.name')}</th>
+            <th scope="col">{t('admin.catalogue.hotels.fields.city')}</th>
+            <th scope="col">{t('admin.catalogue.hotels.columns.country')}</th>
+            <th scope="col">{t('admin.catalogue.hotels.fields.starRating')}</th>
+            <th scope="col">{t('admin.catalogue.common.actions')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {hotels.map((h) => (
+            <tr key={`${h.id}-${h.version}`}>
+              <th scope="row">{h.name} {h.isDemo ? <span className="badge">{t('admin.catalogue.common.demo')}</span> : null}</th>
+              <td>{h.city}</td>
+              <td>{h.countryCode}</td>
+              <td>{h.starRating === null ? t('admin.catalogue.common.notSet') : t('admin.catalogue.hotels.stars', { count: h.starRating })}</td>
+              <td>{edit(h)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** Hotels: list, create, edit and delete (a hotel that is part of a package cannot be deleted). */
 export function HotelsPanel() {
   const { data, error, reload } = useLoad<Hotel[]>('/admin/catalogue/hotels');
@@ -46,29 +80,23 @@ export function HotelsPanel() {
           data.length === 0 ? (
             <p role="status">{t('admin.catalogue.hotels.empty')}</p>
           ) : (
-            <ul className="stack">
-              {data.map((h) => (
-                <li key={`${h.id}-${h.version}`} className="stack">
-                  <strong>{h.name}</strong> {h.isDemo ? <span className="badge">{t('admin.catalogue.common.demo')}</span> : null}
-                  <span>{t('admin.catalogue.hotels.where', { city: h.city, country: h.countryCode })}</span>
-                  <details>
-                    <summary>{t('admin.catalogue.hotels.edit', { name: h.name })}</summary>
-                    <EntityForm
-                      id={`hotel-${h.id}`}
-                      fields={fields()}
-                      initial={{ name: h.name, address: h.address, city: h.city, countryCode: h.countryCode, starRating: h.starRating === null ? '' : String(h.starRating), description: enAU(h.description) }}
-                      submit={t('admin.catalogue.common.save')}
-                      onSubmit={async (v) => {
-                        const out = await outcome(() => api(`/admin/catalogue/hotels/${h.id}`, { method: 'PATCH', body: { ...body(v, h.description), version: h.version } }), t('admin.catalogue.common.saved'));
-                        if (out.ok) void reload();
-                        return out;
-                      }}
-                    />
-                    <ActionButton danger text={t('admin.catalogue.hotels.delete')} run={() => api(`/admin/catalogue/hotels/${h.id}`, { method: 'DELETE' })} onDone={() => void reload()} />
-                  </details>
-                </li>
-              ))}
-            </ul>
+            <HotelsTable hotels={data} edit={(h) => (
+              <details>
+                <summary>{t('admin.catalogue.hotels.edit', { name: h.name })}</summary>
+                <EntityForm
+                  id={`hotel-${h.id}`}
+                  fields={fields()}
+                  initial={{ name: h.name, address: h.address, city: h.city, countryCode: h.countryCode, starRating: h.starRating === null ? '' : String(h.starRating), description: enAU(h.description) }}
+                  submit={t('admin.catalogue.common.save')}
+                  onSubmit={async (v) => {
+                    const out = await outcome(() => api(`/admin/catalogue/hotels/${h.id}`, { method: 'PATCH', body: { ...body(v, h.description), version: h.version } }), t('admin.catalogue.common.saved'));
+                    if (out.ok) void reload();
+                    return out;
+                  }}
+                />
+                <ActionButton danger text={t('admin.catalogue.hotels.delete')} run={() => api(`/admin/catalogue/hotels/${h.id}`, { method: 'DELETE' })} onDone={() => void reload()} />
+              </details>
+            )} />
           )
         ) : (
           <p role="status">{t('admin.common.loading')}</p>

@@ -11,9 +11,12 @@ import { Status } from '../../auth/field';
 import { SectionCard, StatusBadge, type Tone } from '../kit';
 import { catalogueError, useLoad } from './kit';
 
-/** Task 19.5: the go-live read of an edition, for the checklist and the package page's sale-status sentence. */
-export function useGoLive(editionId: string | null | undefined) {
-  return useLoad<GoLiveView>(editionId ? `/admin/catalogue/editions/${editionId}/go-live` : null);
+/**
+ * Task 19.5: the go-live read of an edition, for the checklist and the package page's sale-status sentence. Task 19.6: a
+ * package page passes its own id, so the read includes it even when it is not among the first packages of the edition.
+ */
+export function useGoLive(editionId: string | null | undefined, packageId?: string) {
+  return useLoad<GoLiveView>(editionId ? `/admin/catalogue/editions/${editionId}/go-live${packageId ? `?packageId=${encodeURIComponent(packageId)}` : ''}` : null);
 }
 export type GoLiveData = ReturnType<typeof useGoLive>;
 
@@ -101,6 +104,17 @@ export function GoLiveChecklist({ goLive, packageId, onChanged }: { goLive: GoLi
   }
   if (packageId) {
     const pkg = findPackage(view, packageId);
+    // Task 19.6 (19.5 review): the read can see packages but not this one (deleted meanwhile, or not readable): say so,
+    // never "This edition has no package yet", and show only the lines about the trip.
+    if (!pkg && view.packages !== null) {
+      const trip = tripLines(view);
+      return (
+        <SectionCard id="go-live" title={title} help={summary(trip, view)}>
+          <p role="note">{t('admin.catalogue.goLive.packageNotListed')}</p>
+          <ol className="go-live stack">{trip.map((l) => <LineItem key={l.key} line={l} view={view} pkg={null} onDone={done} />)}</ol>
+        </SectionCard>
+      );
+    }
     // On the package page, step 7 below already has the "Open for booking" button (with its list of what is missing):
     // the line takes you there instead of showing a second button with the same name.
     const lines = goLiveLines(view, pkg).map((l) => {
