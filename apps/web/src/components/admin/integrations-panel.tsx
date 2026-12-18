@@ -223,8 +223,8 @@ export function IntegrationsPanel() {
                   <button className="btn" type="button" onClick={() => hookAction(w, 'toggle')}>
                     {w.enabled ? t('admin.flags.turnOff') : t('admin.flags.turnOn')}
                   </button>
-                  {/* Sends a real request to the webhook's address (a third party): asked first. */}
-                  <ConfirmButton text={t('admin.integrations.sendTest')} className="btn" title={t('admin.integrations.sendTestTitle')} body={t('admin.integrations.sendTestConfirm', { url: w.urlDisplay })} onConfirm={() => hookAction(w, 'test')} />
+                  {/* A signed test event to the address the team set up itself: no question first (an exception of the registry). */}
+                  <button className="btn" type="button" data-mutation="webhook-test" onClick={() => hookAction(w, 'test')}>{t('admin.integrations.sendTest')}</button>
                   {/* The old secret stops working at once: whoever checks the signatures must be given the new one. */}
                   <ConfirmButton text={t('admin.integrations.rotate')} title={t('admin.integrations.rotateTitle')} body={t('admin.integrations.rotateConfirm')} onConfirm={() => hookAction(w, 'rotate')} />
                   <ConfirmButton text={t('admin.integrations.delete')} body={t('admin.integrations.deleteConfirm')} onConfirm={() => hookAction(w, 'delete')} />

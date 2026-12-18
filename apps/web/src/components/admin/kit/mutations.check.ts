@@ -156,14 +156,96 @@ export function apiRoutes(): Set<string> {
 }
 
 /**
- * Requests that send an email or a message to a customer or a third party, with where the API says so. Never `safe`:
- * confirmed, or an exception with its own review step.
+ * Requests that send an email or a message to a customer or a third party. Never `safe`: confirmed, or an exception with
+ * its own review step. The proof is the send itself: `method` of the class in `file` must contain the call `send` (read
+ * from the code, not from a word in the file).
  */
-export const MESSAGES: ReadonlyArray<{ method: string; path: RegExp; file: string; evidence: string; what: string }> = [
-  { method: 'POST', path: /^\/admin\/quotes\/[^/]+\/send$/, file: 'apps/api/src/modules/crm/quote.service.ts', evidence: 'QUOTE_SENT_TEMPLATE', what: 'emails the quote to the customer' },
-  { method: 'POST', path: /^\/admin\/payments\/bookings\/[^/]+\/payment-links$/, file: 'apps/api/src/modules/payments/core/payment-links.service.ts', evidence: 'any active link of the booking is revoked in the same transaction', what: 'emails a payment link to the customer and revokes the active one' },
-  { method: 'POST', path: /^\/admin\/integrations\/webhooks\/[^/]+\/test$/, file: 'apps/api/src/platform/integrations/webhooks.service.ts', evidence: 'async test(', what: "sends a test event to the webhook's address" },
+export const MESSAGES: ReadonlyArray<{ method: string; path: RegExp; file: string; handler: string; send: string; what: string }> = [
+  { method: 'POST', path: /^\/admin\/quotes\/[^/]+\/send$/, file: 'apps/api/src/modules/crm/quote.service.ts', handler: 'send', send: 'mail.enqueue', what: 'emails the quote to the customer' },
+  { method: 'POST', path: /^\/admin\/payments\/bookings\/[^/]+\/payment-links$/, file: 'apps/api/src/modules/payments/core/payment-links.service.ts', handler: 'send', send: 'mail.enqueue', what: 'emails a payment link to the customer and revokes the active one' },
+  { method: 'POST', path: /^\/admin\/integrations\/webhooks\/[^/]+\/test$/, file: 'apps/api/src/platform/integrations/webhooks.service.ts', handler: 'test', send: 'deliveries.insertDelivery', what: "sends a test event to the webhook's address" },
 ];
+
+/**
+ * Every place in the API that queues an email (`mail.enqueue`) or a webhook delivery (`insertDelivery`), and why it is not
+ * a panel request that needs a confirmation: either it is a MESSAGES entry (`'MESSAGES'`), or the reason says who receives
+ * it and what starts it. A new sending method fails the check until it is listed here, so a new endpoint that emails
+ * someone cannot be added unnoticed. (It does not follow a route down to the method: the controllers reach these methods
+ * through other services, so the guard stops at the send itself.)
+ */
+export const SEND_SITES: ReadonlyArray<{ file: string; handler: string; reason: 'MESSAGES' | string }> = [
+  { file: 'apps/api/src/modules/alerts/alerts.service.ts', handler: 'notifyOpen', reason: 'Alert subscribers are told when a race opens, from an event consumer; each subscribed to it themselves (public form).' },
+  { file: 'apps/api/src/modules/alerts/alerts.service.ts', handler: 'subscribe', reason: 'The public alert form: sends a confirmation to the address its visitor typed; no panel request.' },
+  { file: 'apps/api/src/modules/automations/actions.ts', handler: 'definitions', reason: 'Sent only when an automation rule runs; switching a rule on is the guarded step (POST /admin/automations/:id/enable) and a test run only simulates.' },
+  { file: 'apps/api/src/modules/crm/emails.ts', handler: 'onBookingEvent', reason: 'Booking emails to the customer, sent on the states of BOOKING_MAIL_STATES; the requests that move a booking there are found by rule (d).' },
+  { file: 'apps/api/src/modules/crm/quote.service.ts', handler: 'send', reason: 'MESSAGES' },
+  { file: 'apps/api/src/modules/payments/core/payment-links.service.ts', handler: 'openForReminder', reason: 'A payment reminder queued by the reminder job for the booking’s own customer; no panel request.' },
+  { file: 'apps/api/src/modules/payments/core/payment-links.service.ts', handler: 'send', reason: 'MESSAGES' },
+  { file: 'apps/api/src/modules/reports/scheduler.ts', handler: 'runOne', reason: 'A scheduled report to the staff recipients saved on the report (active staff only); no customer or third party.' },
+  { file: 'apps/api/src/modules/templates/test-send.ts', handler: 'send', reason: "A template test to the signed-in staff member's own address only; no customer or third party." },
+  { file: 'apps/api/src/modules/waitlist/waitlist.service.ts', handler: 'offerIn', reason: 'Offers a freed place to the next customer on the waiting list (promoteIn, after a booking is cancelled, declined or amended): a consequence of requests that are confirmed or previewed in the registry.' },
+  { file: 'apps/api/src/platform/auth/customer-auth.service.ts', handler: 'requestLink', reason: "A sign-in link to the address its owner typed on the public page; no panel request." },
+  { file: 'apps/api/src/platform/auth/customer-notices.ts', handler: 'queueNotice', reason: "Security notices to the customer about their own sign-in settings, made by that customer; no panel request." },
+  { file: 'apps/api/src/platform/auth/customer-step-up.service.ts', handler: 'sendEmailCode', reason: "A code to the signed-in customer's own address; no panel request." },
+  { file: 'apps/api/src/platform/integrations/webhook-delivery.service.ts', handler: 'fanOut', reason: 'Domain events go to the webhooks the team created (creating one is a registry entry); no request of its own.' },
+  { file: 'apps/api/src/platform/integrations/webhooks.service.ts', handler: 'test', reason: 'MESSAGES' },
+];
+
+/** The sends in an API file: the method (or function) that holds each call of `mail.enqueue` or `insertDelivery`. */
+export function sendsIn(sf: ts.SourceFile): Array<{ handler: string; call: string }> {
+  const out: Array<{ handler: string; call: string }> = [];
+  const nameOf = (n: ts.Node): string | null => {
+    for (let p: ts.Node | undefined = n.parent; p; p = p.parent) {
+      if ((ts.isMethodDeclaration(p) || ts.isFunctionDeclaration(p)) && p.name) return p.name.getText();
+      if (ts.isVariableDeclaration(p) && ts.isIdentifier(p.name) && p.initializer && (ts.isArrowFunction(p.initializer) || ts.isFunctionExpression(p.initializer))) return p.name.text;
+    }
+    return null;
+  };
+  const visit = (n: ts.Node): void => {
+    if (ts.isCallExpression(n)) {
+      const callee = n.expression.getText();
+      if (/(^|\.)mail\.enqueue$/.test(callee) || /(^|\.)insertDelivery$/.test(callee)) {
+        const call = /(^|\.)mail\.enqueue$/.test(callee) ? 'mail.enqueue' : callee.replace(/^this\./, '');
+        // The definition of insertDelivery itself is a method, not a call.
+        out.push({ handler: nameOf(n) ?? '(top level)', call });
+      }
+    }
+    n.forEachChild(visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/** What is wrong with MESSAGES and SEND_SITES: a proof that no longer holds, or a send nobody has classified. */
+export function messageFindings(sendSites: typeof SEND_SITES = SEND_SITES, messages: typeof MESSAGES = MESSAGES): string[] {
+  const out: string[] = [];
+  const files = new Map<string, Array<{ handler: string; call: string }>>();
+  const dir = (d: string): string[] => readdirSync(d).flatMap((n) => {
+    const p = join(d, n);
+    return statSync(p).isDirectory() ? dir(p) : /\.ts$/.test(n) && !/\.(spec|test)\.ts$/.test(n) ? [p] : [];
+  });
+  for (const f of dir(join(REPO, 'apps/api/src'))) {
+    const text = readFileSync(f, 'utf8');
+    if (!/mail\.enqueue|insertDelivery/.test(text)) continue;
+    const rel = f.slice(REPO.length + 1);
+    const sends = sendsIn(ts.createSourceFile(f, text, ts.ScriptTarget.Latest, true));
+    if (sends.length) files.set(rel, sends);
+  }
+  const found = new Set([...files].flatMap(([file, s]) => s.map((x) => `${file}#${x.handler}`)));
+  const listed = new Set(sendSites.map((x) => `${x.file}#${x.handler}`));
+  for (const k of found) if (!listed.has(k)) out.push(`${k}: queues an email or a webhook delivery and is not in SEND_SITES; say whom it reaches (MESSAGES if a panel request sends it)`);
+  for (const k of listed) if (!found.has(k)) out.push(`${k}: listed in SEND_SITES but no longer sends`);
+  for (const x of sendSites) {
+    if (x.reason !== 'MESSAGES' && x.reason.trim().length < 30) out.push(`${x.file}#${x.handler}: say who receives it and what starts it`);
+    if (x.reason === 'MESSAGES' && !messages.some((m) => m.file === x.file && m.handler === x.handler)) out.push(`${x.file}#${x.handler}: marked MESSAGES but has no MESSAGES entry`);
+  }
+  for (const m of messages) {
+    const has = (files.get(m.file) ?? []).some((x) => x.handler === m.handler && x.call === m.send);
+    if (!has) out.push(`MESSAGES: ${m.file} method ${m.handler} no longer calls ${m.send}; check what ${m.path} does`);
+    if (!sendSites.some((x) => x.file === m.file && x.handler === m.handler && x.reason === 'MESSAGES')) out.push(`MESSAGES: ${m.file}#${m.handler} is not marked MESSAGES in SEND_SITES`);
+  }
+  return out;
+}
 
 /** The booking states the API emails the customer about (crm/emails.ts BOOKING_MAIL_STATES). */
 export function bookingMailStates(): string[] {
@@ -224,11 +306,15 @@ export function check(sites: readonly MutationSite[], registry: readonly Mutatio
     // An exception names one exact request: no open value in it (`{status=:to}` would let any future status through).
     if (m.kind === 'exception' && /\{\w+=:/.test(m.key)) f.malformed.push(`${m.key}: an exception cannot hold an open value; name each value`);
     if (m.kind === 'exception' && (m.via ?? []).length === 0) f.malformed.push(`${m.key}: an exception must name the controls that send it`);
+    // Each control is named by its own `data-mutation` id, not by its kind: another button or form in the file cannot take its place.
+    if (m.kind === 'exception') for (const v of m.via) if (!/ #[\w-]+$/.test(v)) f.malformed.push(`${m.key}: "${v}" names no control; add its data-mutation id (\`file <tag attribute> #id\`)`);
     if ((m.kind === 'safe' ? m.note : m.what).trim().length < 3) f.malformed.push(`${m.key}: say what it does`);
   }
   const sent = new Set(sites.map((s) => s.key));
   for (const s of sites) if (!byKey.has(s.key)) f.missing.push(`${s.key} (${s.file}:${s.line}, from ${s.from})`);
   for (const m of registry) if (!sent.has(m.key)) f.stale.push(m.key);
+  // A control named by an exception that no longer sends its request (the id moved or went).
+  for (const m of registry) if (m.kind === 'exception') for (const v of m.via) if (sent.has(m.key) && !sites.some((s) => s.key === m.key && s.via === v)) f.stale.push(`${m.key}: no control ${v} sends it any more`);
   for (const s of sites) {
     const m = byKey.get(s.key);
     if (m?.kind === 'confirmed' && s.reach !== 'confirmed') f.unconfirmed.push(`${s.key}: ${s.file}:${s.line}, reached without confirmation from ${s.from}`);
@@ -240,7 +326,7 @@ export function check(sites: readonly MutationSite[], registry: readonly Mutatio
   const booking = bookingEvents();
   const bookingDead = bookingDeadEnds();
   const mailStates = bookingMailStates();
-  for (const msg of MESSAGES) if (!readFileSync(join(REPO, msg.file), 'utf8').includes(msg.evidence)) f.malformed.push(`MESSAGES: ${msg.file} no longer says "${msg.evidence}"; check what ${msg.path} does`);
+  f.malformed.push(...messageFindings());
   for (const m of registry) {
     const k = parseKey(m.key);
     if (k.path.startsWith(':')) f.malformed.push(`${m.key}: the path cannot be read from the code`);

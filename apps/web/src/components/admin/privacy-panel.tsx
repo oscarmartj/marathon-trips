@@ -102,7 +102,7 @@ export function PrivacyPanel({ id, initial }: { id: string; initial?: StaffPriva
                 {t('admin.privacy.eraseConfirm')}
               </label>
               <div className="actions">
-                <button className="btn btn--danger" type="button" disabled={!confirmed} onClick={() => void erase()}>{t('admin.privacy.erase')}</button>
+                <button className="btn btn--danger" type="button" data-mutation="privacy-erase" disabled={!confirmed} onClick={() => void erase()}>{t('admin.privacy.erase')}</button>
               </div>
             </>
           )}

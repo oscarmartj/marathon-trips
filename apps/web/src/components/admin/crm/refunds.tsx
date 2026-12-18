@@ -142,7 +142,7 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
                 <> <button className="link-button" type="button" disabled={busy} onClick={() => setAsking(row.paymentId)}>{t('admin.crm.refunds.request')}</button></>
               ) : null}
               {asking === row.paymentId ? (
-                <form className="stack" onSubmit={(e) => void request(e, row)}>
+                <form className="stack" data-mutation="refund-request" onSubmit={(e) => void request(e, row)}>
                   <p>{t(row.manual ? 'admin.crm.refunds.manualWarning' : 'admin.crm.refunds.gatewayWarning', { amount: amountOf(refundAmount(row), row.currency) })}</p>
                   <Field label={t('admin.crm.refunds.reason')} id={`refund-reason-${row.paymentId}`} {...{ name: 'reason' }} minLength={3} maxLength={500} required />
                   <div className="actions">
@@ -193,7 +193,7 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
                     {shown[r.id] ? <p>{t('admin.crm.refunds.sendTo', { amount: amountOf(r.amountMinor, r.currency), to: shown[r.id]! })}</p> : (
                       <p><button className="link-button" type="button" disabled={busy} onClick={() => void reveal(r)}>{t('admin.crm.refunds.showDestination')}</button></p>
                     )}
-                    <form className="stack" onSubmit={(e) => void confirm(e, r)}>
+                    <form className="stack" data-mutation="refund-confirm-manual" onSubmit={(e) => void confirm(e, r)}>
                       <Field label={t('admin.crm.refunds.bankReference')} id={`bank-ref-${r.id}`} {...{ name: 'bankReference' }} autoComplete="off" maxLength={100} required />
                       <div className="actions">
                         <button className="btn" type="submit" disabled={busy}>{t('admin.crm.refunds.confirmSent')}</button>
