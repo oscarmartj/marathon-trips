@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DASHBOARD_NEEDS_DAYS, DASHBOARD_NEEDS_PERMISSIONS } from '@mt/shared';
-import type { DashboardNeedsPart, DashboardNeedsYou } from '@mt/shared';
+import type { DashboardEmailTrouble, DashboardNeedsPart, DashboardNeedsYou } from '@mt/shared';
 import type { AuthContext } from '../../platform/access/auth-context';
 import { AccessService } from '../../platform/access/access.service';
+import { forbidden } from '../../platform/http/api-error';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { FeatureFlagService } from '../../platform/flags/flags.service';
 import { todayInBrisbane } from '../bookings';
@@ -17,7 +18,10 @@ const COVERAGE_CURRENCY = 'AUD';
 const PRICE_CHECK_LIMIT = 20;
 const PRICE_CHECK_PARALLEL = 5;
 const STUCK_EMAIL_MINUTES = 15;
-const RECENT_EMAIL_DAYS = 3;
+const RECENT_EMAIL_DAYS = 14;
+const EMAIL_TROUBLE_LIST = 10;
+/** Packages read to find the first hidden one and confirm the rule; beyond it the count is exact from a count query. */
+const HIDDEN_PACKAGE_READ = 200;
 const OFFER_SOON_HOURS = 48;
 /** Modules that can be switched off: their parts are left out while off, as the menu hides their links. */
 const MODULE_OF: Partial<Record<DashboardNeedsPart, string>> = { keyDates: 'keydates', supplierPayments: 'suppliers' };
@@ -42,8 +46,36 @@ export class NeedsYouService {
     @Inject(KeyDatesService) private readonly keyDates: KeyDatesService,
   ) {}
 
-  async view(auth: AuthContext, now: Date = new Date(), options: { priceCheckLimit?: number } = {}): Promise<DashboardNeedsYou> {
+  /** The window of "in trouble": failed within the last 14 days, or queued for over 15 minutes (and under 14 days). Statuses, not age, decide. */
+  private emailWindow(now: Date): { since: Date; stuckBefore: Date } {
+    return { since: new Date(now.getTime() - RECENT_EMAIL_DAYS * 86_400_000), stuckBefore: new Date(now.getTime() - STUCK_EMAIL_MINUTES * 60_000) };
+  }
+
+  /**
+   * The customers whose emails are failed or stuck (the same rule as the count), newest trouble first, at most
+   * EMAIL_TROUBLE_LIST, by name. Needs the permission that reads customers; it is the list behind the "emails" line.
+   */
+  async emailTrouble(auth: AuthContext, now: Date = new Date()): Promise<DashboardEmailTrouble> {
+    const eff = await this.access.effectiveFor(this.prisma, auth);
+    if (!DASHBOARD_NEEDS_PERMISSIONS.emails.every((key) => eff.keys.has(key))) throw forbidden('permission_denied', 'You do not have permission to see customers');
+    const { since, stuckBefore } = this.emailWindow(now);
+    const rows = await this.prisma.$queryRaw<Array<{ id: string; givenName: string; familyName: string; failed: number; stuck: number }>>`
+      SELECT c.id, c."givenName", c."familyName",
+             (count(*) FILTER (WHERE e.status = 'failed'))::int AS failed, (count(*) FILTER (WHERE e.status = 'queued'))::int AS stuck
+      FROM outbound_emails e JOIN customers c ON c.id = e."customerId" AND c."deletedAt" IS NULL
+      WHERE e."createdAt" > ${since} AND (e.status = 'failed' OR (e.status = 'queued' AND e."createdAt" < ${stuckBefore}))
+      GROUP BY c.id, c."givenName", c."familyName"
+      ORDER BY max(e."createdAt") DESC, c.id LIMIT ${EMAIL_TROUBLE_LIST + 1}`;
+    return {
+      generatedAt: now.toISOString(),
+      items: rows.slice(0, EMAIL_TROUBLE_LIST).map((r) => ({ customerId: r.id, name: `${r.givenName} ${r.familyName}`.trim(), failed: r.failed, stuckQueued: r.stuck })),
+      more: rows.length > EMAIL_TROUBLE_LIST,
+    };
+  }
+
+  async view(auth: AuthContext, now: Date = new Date(), options: { priceCheckLimit?: number; hiddenReadLimit?: number } = {}): Promise<DashboardNeedsYou> {
     const priceLimit = options.priceCheckLimit ?? PRICE_CHECK_LIMIT;
+    const hiddenRead = options.hiddenReadLimit ?? HIDDEN_PACKAGE_READ;
     const eff = await this.access.effectiveFor(this.prisma, auth);
     const allowed = async (part: DashboardNeedsPart): Promise<boolean> => {
       if (!DASHBOARD_NEEDS_PERMISSIONS[part].every((key) => eff.keys.has(key))) return false;
@@ -82,30 +114,33 @@ export class NeedsYouService {
       parts.waitlist = { openOffers, expiringSoon };
     }
     if (await allowed('emails')) {
-      // Only emails about a customer: the customer's page lists them, so the line leads somewhere. Recent ones only, since nothing clears an old one.
-      const since = new Date(now.getTime() - RECENT_EMAIL_DAYS * 86_400_000);
-      const stuckBefore = new Date(now.getTime() - STUCK_EMAIL_MINUTES * 60_000);
-      const forCustomer = { customerId: { not: null }, createdAt: { gt: since } };
-      const [stuckQueued, failed, latest] = await Promise.all([
-        db.outboundEmail.count({ where: { ...forCustomer, status: 'queued', createdAt: { gt: since, lt: stuckBefore } } }),
-        db.outboundEmail.count({ where: { ...forCustomer, status: 'failed' } }),
-        db.outboundEmail.findFirst({
-          where: { customerId: { not: null }, OR: [{ status: 'failed', createdAt: { gt: since } }, { status: 'queued', createdAt: { gt: since, lt: stuckBefore } }] },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { customerId: true },
-        }),
-      ]);
-      parts.emails = { stuckQueued, failed, latestCustomerId: latest?.customerId ?? null };
+      // Only emails about a customer (their page lists them), by status: a line clears when its emails are no longer failed or stuck.
+      const { since, stuckBefore } = this.emailWindow(now);
+      const [row] = await db.$queryRaw<Array<{ failed: number; stuck: number }>>`
+        SELECT (count(*) FILTER (WHERE e.status = 'failed'))::int AS failed, (count(*) FILTER (WHERE e.status = 'queued'))::int AS stuck
+        FROM outbound_emails e JOIN customers c ON c.id = e."customerId" AND c."deletedAt" IS NULL
+        WHERE e."createdAt" > ${since} AND (e.status = 'failed' OR (e.status = 'queued' AND e."createdAt" < ${stuckBefore}))`;
+      const failed = row?.failed ?? 0;
+      const stuckQueued = row?.stuck ?? 0;
+      parts.emails = { stuckQueued, failed };
     }
     if (await allowed('goLive')) {
       // Demo data is not a real offer: left out (the database already keeps a demo package in draft; this is the second guard). Whether visitors see a package is the catalogue's own rule (`packageVisibility`).
-      const open = await db.package.findMany({
-        where: { deletedAt: null, saleStatus: { in: ['open', 'waitlist'] }, edition: { is: { race: { is: { isDemo: false, deletedAt: null } } } } },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        select: { saleStatus: true, editionId: true, edition: { select: { status: true, race: { select: { status: true, isDemo: true } } } } },
-      });
-      const hidden = open.filter((p) => !packageVisibility({ raceStatus: p.edition.race.status, isDemo: p.edition.race.isDemo, editionStatus: p.edition.status, saleStatus: p.saleStatus }).visible);
+      const onSale = { deletedAt: null, saleStatus: { in: ['open', 'waitlist'] as Array<'open' | 'waitlist'> }, edition: { is: { race: { is: { isDemo: false, deletedAt: null } } } } };
+      // Packages that visitors cannot see are those on a race that is not published or an edition still in draft: read a bounded
+      // number of them and confirm each with the catalogue's own rule; past the bound the exact count is a count query.
+      const notShown = { OR: [{ edition: { is: { status: 'draft' as const } } }, { edition: { is: { race: { is: { status: { not: 'published' as const } } } } } }] };
+      const [openPackages, candidates] = await Promise.all([
+        db.package.count({ where: onSale }),
+        db.package.findMany({
+          where: { AND: [onSale, notShown] }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: hiddenRead,
+          select: { saleStatus: true, editionId: true, edition: { select: { status: true, race: { select: { status: true, isDemo: true } } } } },
+        }),
+      ]);
+      const hidden = candidates.filter((p) => !packageVisibility({ raceStatus: p.edition.race.status, isDemo: p.edition.race.isDemo, editionStatus: p.edition.status, saleStatus: p.saleStatus }).visible);
+      const openButHidden = candidates.length < hiddenRead ? hidden.length : await db.package.count({ where: { AND: [onSale, notShown] } });
       const terms = await this.terms.current(db);
-      parts.goLive = { openPackages: open.length, openButHidden: hidden.length, firstHiddenEditionId: hidden[0]?.editionId ?? null, termsPublished: terms !== null };
+      parts.goLive = { openPackages, openButHidden, firstHiddenEditionId: hidden[0]?.editionId ?? null, termsPublished: terms !== null };
     }
     if (await allowed('priceChanges')) {
       // Only drafts made after the package's last publication can differ (an older draft is never used), and the newest are looked at first.

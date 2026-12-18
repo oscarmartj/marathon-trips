@@ -48,6 +48,9 @@ const line = (key: string, count: number | null, href: string, tone: NeedsLine['
  * is overdue, then what is coming up. Nothing is worked out here beyond choosing a link: every number is the API's, a source
  * that has nothing to say gives no line, and a source the session may not read is not in the answer, so it gives no line.
  */
+/** Where the email lines point: the section that lists the customers behind them. */
+export const EMAIL_TROUBLE_ANCHOR = '#dash-emails';
+
 export function needsYouLines(view: DashboardView | null, extra: DashboardNeedsYou | null): NeedsLine[] {
   const s = view?.sections ?? {};
   const p = extra?.parts ?? {};
@@ -73,10 +76,9 @@ export function needsYouLines(view: DashboardView | null, extra: DashboardNeedsY
   // `truncated`: only the newest drafts were compared, so say there may be more rather than imply this is all.
   add(when(p.priceChanges?.packages, (n) => line('priceChanges', n, p.priceChanges!.firstPackageId && n === 1 && !p.priceChanges!.truncated ? `/admin/packages/${p.priceChanges!.firstPackageId}` : '/admin/packages', 'attention', undefined, p.priceChanges!.truncated ? 'priceChangesMore' : 'priceChanges')));
   add(when(s.stock?.lowCount, (n) => line('stock', n, n === 1 && s.stock!.items[0] ? editionPath(s.stock!.items[0].editionId) : '/admin/races')));
-  // Both lines open the customer of the latest email affected: their page lists the emails sent to them and how each went.
-  const customerHref = p.emails?.latestCustomerId ? `/admin/customers/${p.emails.latestCustomerId}` : '/admin/customers';
-  add(when(p.emails?.failed, (n) => line('emailsFailed', n, customerHref, 'bad')));
-  add(when(p.emails?.stuckQueued, (n) => line('emailsStuck', n, customerHref)));
+  // Both lines jump to the list of affected customers further down the page (an anchor on this page).
+  add(when(p.emails?.failed, (n) => line('emailsFailed', n, EMAIL_TROUBLE_ANCHOR, 'bad')));
+  add(when(p.emails?.stuckQueued, (n) => line('emailsStuck', n, EMAIL_TROUBLE_ANCHOR)));
   return out;
 }
 

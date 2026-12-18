@@ -23,7 +23,7 @@ describe('the "Needs you" list', () => {
   it('has no lines when every source is empty or missing', () => {
     expect(needsYouLines(null, null)).toEqual([]);
     expect(needsYouLines(view({}), extra({}))).toEqual([]);
-    expect(needsYouLines(view({ newRequests: { total: 0, items: [] }, tasks: { overdue: 0, dueSoon: 0, items: [] } }), extra({ complaints: { toAcknowledge: 0, overdueToResolve: 0 }, waitlist: { openOffers: 0, expiringSoon: 0 }, emails: { stuckQueued: 0, failed: 0, latestCustomerId: null } }))).toEqual([]);
+    expect(needsYouLines(view({ newRequests: { total: 0, items: [] }, tasks: { overdue: 0, dueSoon: 0, items: [] } }), extra({ complaints: { toAcknowledge: 0, overdueToResolve: 0 }, waitlist: { openOffers: 0, expiringSoon: 0 }, emails: { stuckQueued: 0, failed: 0 } }))).toEqual([]);
   });
 
   it('merges every source, what stops customers booking first, then overdue, then coming up', () => {
@@ -42,7 +42,7 @@ describe('the "Needs you" list', () => {
         waitlist: { openOffers: 3, expiringSoon: 1 },
         keyDates: { dueSoon: 2, horizonDays: 7 },
         priceChanges: { packages: 2, firstPackageId: 'p1', truncated: false },
-        emails: { stuckQueued: 1, failed: 1, latestCustomerId: 'c9' },
+        emails: { stuckQueued: 1, failed: 1 },
       }),
     );
     expect(keys(lines)).toEqual([
@@ -78,8 +78,8 @@ describe('the "Needs you" list', () => {
   it('say there may be more when only some drafts were compared, and open the customer of the latest email trouble', () => {
     const more = needsYouLines(view({}), extra({ priceChanges: { packages: 1, firstPackageId: 'p7', truncated: true } }));
     expect(more.find((l) => l.key === 'priceChanges')).toMatchObject({ textKey: 'priceChangesMore', href: '/admin/packages' });
-    const mail = needsYouLines(view({}), extra({ emails: { stuckQueued: 1, failed: 2, latestCustomerId: 'c9' } }));
-    expect(mail.filter((l) => l.key.startsWith('emails')).map((l) => l.href)).toEqual(['/admin/customers/c9', '/admin/customers/c9']);
+    const mail = needsYouLines(view({}), extra({ emails: { stuckQueued: 1, failed: 2 } }));
+    expect(mail.filter((l) => l.key.startsWith('emails')).map((l) => l.href)).toEqual(['#dash-emails', '#dash-emails']);
   });
 
   it('knows when the session reads every source and when some are hidden by permission', () => {

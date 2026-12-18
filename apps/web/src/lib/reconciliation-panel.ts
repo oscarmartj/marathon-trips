@@ -19,15 +19,18 @@ export interface RunRow {
 export interface DifferenceSide { status?: string; amountMinor?: string; currency?: string }
 export interface DifferenceRow { code: string; entityType: string; entityId: string; ours?: DifferenceSide; gateway?: DifferenceSide }
 /** Task 19.8: the booking behind each of our own objects named by a difference, by object id. */
-export type RunRecords = Record<string, { bookingId: string; bookingReference: string }>;
+export type RunRecords = Record<string, { bookingId: string; bookingReference: string } | { gatewayReference: string }>;
 
 /**
  * What tells the user which record a difference is about, in words they know: the booking reference with a link to the booking
  * for one of our payments, refunds or disputes; the gateway's own reference for an object only the gateway has. Never a bare internal id.
  */
-export function differenceRecord(d: DifferenceRow, records: RunRecords): { kind: 'booking'; reference: string; href: string } | { kind: 'gateway'; reference: string } | null {
+export function differenceRecord(d: DifferenceRow, records: RunRecords, canOpenBookings = true): { kind: 'booking'; reference: string; href: string | null } | { kind: 'gateway'; reference: string } | null {
   const ours = records[d.entityId];
-  if (ours) return { kind: 'booking', reference: ours.bookingReference, href: `/admin/bookings/${ours.bookingId}` };
+  // The reference is only text unless the session may open bookings (the link would answer 403).
+  if (ours && 'bookingReference' in ours) return { kind: 'booking', reference: ours.bookingReference, href: canOpenBookings ? `/admin/bookings/${ours.bookingId}` : null };
+  // A payout or one of its lines: the gateway's own reference for it, which the API looked up.
+  if (ours) return { kind: 'gateway', reference: ours.gatewayReference };
   if (/^[0-9a-f-]{36}$/.test(d.entityId)) return null;
   return { kind: 'gateway', reference: d.entityId };
 }
@@ -73,3 +76,6 @@ export const entityLabel = (type: string): string => ((ENTITIES as readonly stri
 const RECEIPT_KINDS = ['receipt', 'refund', 'refund_reversal', 'chargeback', 'chargeback_reinstatement', 'void'] as const;
 /** The document's title in the panel's own words (not the API's), by its kind. */
 export const receiptKindLabel = (kind: string): string => ((RECEIPT_KINDS as readonly string[]).includes(kind) ? t(`admin.crm.receipts.kinds.${kind}`) : kind);
+
+/** Whether the session may open a booking page (the reference of a difference is a link only then). */
+export const canOpenBookings = (session: { isOwner: boolean; permissions: readonly string[] } | null): boolean => !!session && (session.isOwner || session.permissions.includes('bookings.booking.read'));

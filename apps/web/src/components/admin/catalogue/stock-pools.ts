@@ -55,3 +55,12 @@ export function lockReason(usage: PoolUsageView | undefined, action: 'delete' | 
 }
 
 /** How many package, supplier or booking records use the pool. */
+
+/**
+ * What to say when the list of places could not be read: a list that was read earlier is still used, so say it may be out of
+ * date; with no list at all, say it could not be read (new places can still be added).
+ */
+export function poolsErrorKey(loaded: boolean, error: string | null): string | null {
+  if (error === null) return null;
+  return loaded ? 'admin.catalogue.packages.editor.stockStale' : 'admin.catalogue.packages.editor.stockUnavailable';
+}

@@ -131,6 +131,12 @@ describe('reconciliation against the simulator (plan 4.6, 2.3)', () => {
     expect(codes(r)).toEqual(['settlement_changed', 'settlement_currency_differs', 'settlement_line_unmatched', 'settlement_totals_inconsistent']);
     const nzdLine = await t.prisma.settlementLine.findFirstOrThrow({ where: { providerLineRef: 'l_nzd', settlement: { providerAccountId: a.id } }, include: { matches: true } });
     expect(nzdLine.matches).toEqual([]);
+    // Task 19.fix-7: a difference about a payout or one of its lines has no booking; the run view gives the gateway's own reference for it.
+    const view = await recon().view(r.id);
+    const lineDiff = view!.differences.find((d) => d.code === 'settlement_line_unmatched')!;
+    const settlementDiff = view!.differences.find((d) => d.code === 'settlement_changed')!;
+    expect(view!.records[lineDiff.entityId]).toEqual({ gatewayReference: 'l_adj' });
+    expect(view!.records[settlementDiff.entityId]).toEqual({ gatewayReference: po.ref });
     // The stored settlement keeps what was first imported.
     expect((await t.prisma.settlement.findUniqueOrThrow({ where: { providerAccountId_providerSettlementRef: { providerAccountId: a.id, providerSettlementRef: po.ref } } })).feesMinor).toBe(po.feesMinor);
   });
