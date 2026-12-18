@@ -3,7 +3,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TestApp, makeApp } from '../../support/auth';
 import { CATALOGUE_AND_PRICING, closeCatalogue, staffClient } from '../../support/catalogue';
-import { ALL_BOOKING_PERMISSIONS, cleanBookingEvents } from '../../support/bookings';
+import { ALL_BOOKING_PERMISSIONS, cleanBookingEvents, makeBookingFor } from '../../support/bookings';
+import { BALANCE_CONCURRENCY, mapBounded } from '../../../src/modules/payments/admin.service';
 import { ALL_CUSTOMER_PERMISSIONS } from '../../support/crm';
 import { pricedWorld } from '../../support/pricing';
 import {
@@ -83,6 +84,30 @@ describe('customer_balances', () => {
     expect(Object.keys(row).sort()).toEqual(['bookingId', 'currency', 'lastDueDate', 'nextDue', 'outstandingMinor', 'overpaidMinor', 'paidMinor', 'planned']);
   });
 
+  it('review 4: many bookings (more than read at once) give the same summaries as each booking\'s own view', async () => {
+    const w = await pricedWorld(admin);
+    const made: string[] = [];
+    for (let i = 0; i < BALANCE_CONCURRENCY * 2 + 1; i++) {
+      const { bookingId } = await makeBookingFor(t, w, customerId, undefined, { totalMinor: BigInt(10000 + i * 100), depositMinor: BigInt(i % 2 === 0 ? 2000 : 0) });
+      if (i % 3 !== 0) {
+        const b = await t.prisma.booking.findUniqueOrThrow({ where: { id: bookingId } });
+        const ok = await admin.post(`/admin/bookings/${bookingId}/approve`, { version: b.version });
+        expect(ok.status).toBe(200);
+      }
+      made.push(bookingId);
+    }
+    const r = await admin.get(`/admin/payments/customers/${customerId}/balances`);
+    expect(r.status).toBe(200);
+    const mine = await t.prisma.booking.findMany({ where: { customerId }, orderBy: { id: 'desc' }, select: { id: true } });
+    expect(r.body.items.map((i: { bookingId: string }) => i.bookingId)).toEqual(mine.map((b) => b.id));
+    for (const id of [...made, booking.bookingId]) {
+      const own = (await admin.get(`/admin/payments/bookings/${id}`)).body.summary;
+      expect(r.body.items.find((i: { bookingId: string }) => i.bookingId === id)).toEqual({ bookingId: id, currency: expect.any(String), ...own });
+    }
+    // Some are planned and some are not, so both paths were compared.
+    expect(new Set(r.body.items.map((i: { planned: boolean }) => i.planned))).toEqual(new Set([true, false]));
+  });
+
   it('needs both payments.payment.read and bookings.customer.read', async () => {
     const paymentsOnly = await staffClient(t, ['payments.payment.read']);
     expect((await paymentsOnly.get(`/admin/payments/customers/${customerId}/balances`)).status).toBe(403);
@@ -99,5 +124,23 @@ describe('customer_balances', () => {
     const r = await admin.get(`/admin/payments/customers/${other.id}/balances`);
     expect(r.status).toBe(200);
     expect(r.body.items).toEqual([]);
+  });
+});
+
+describe('mapBounded', () => {
+  it('keeps the order of the input and never has more than the limit in flight', async () => {
+    let live = 0;
+    let peak = 0;
+    const out = await mapBounded([5, 1, 4, 2, 3, 0, 6, 2, 1], 3, async (n) => {
+      live++;
+      peak = Math.max(peak, live);
+      await new Promise((r) => setTimeout(r, n * 3));
+      live--;
+      return n * 10;
+    });
+    expect(out).toEqual([50, 10, 40, 20, 30, 0, 60, 20, 10]);
+    expect(peak).toBe(3);
+    expect(await mapBounded([], 3, async () => 1)).toEqual([]);
+    expect(await mapBounded([7], 4, async (n) => n)).toEqual([7]);
   });
 });
