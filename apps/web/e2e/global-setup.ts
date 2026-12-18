@@ -123,6 +123,11 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_1961 = create();
   process.env.E2E_STAFF_1962 = create();
   process.env.E2E_STAFF_1963 = create();
+  // Publishing from the bar (task 19.6, review round 1): an owner who sets the trip up (1965), a non-owner who may publish
+  // prices and is asked for the authenticator code (1964), and one who may only read prices (1966).
+  process.env.E2E_STAFF_1964 = create('--permissions', 'catalogue.race.read,catalogue.package.read,pricing.priceVersion.read,pricing.priceVersion.manage,pricing.priceVersion.publish');
+  process.env.E2E_STAFF_1965 = create();
+  process.env.E2E_STAFF_1966 = create('--permissions', 'catalogue.race.read,catalogue.package.read,pricing.priceVersion.read');
   // The booking summary and the customer page (admin-booking-summary.spec.ts, task 19.7): an owner, and slot 1972, a user who
   // may read bookings but not customers or payments.
   process.env.E2E_STAFF_1971 = create();

@@ -93,7 +93,8 @@ export interface BarInput {
   /** Saved in the fresh draft and not published (`unpublishedChanges`). */
   unpublished: number;
 }
-export type BarPrimary = 'publish' | 'open' | 'publishIdle';
+/** `none`: on sale and the session may not change prices, so there is nothing for it to publish (no button). */
+export type BarPrimary = 'publish' | 'open' | 'publishIdle' | 'none';
 export interface BarState {
   /** Message key under admin.catalogue.packages.editor.bar, with its values. */
   message: string;
@@ -106,7 +107,8 @@ export interface BarState {
 /**
  * One main action, always visible: "Publish changes" while there are price changes (typed or saved in the draft),
  * otherwise "Open for booking" until the package is open, otherwise "Publish changes" held back with its reason. Opening
- * stays reachable beside a pending publish, so it is never hidden.
+ * stays reachable beside a pending publish, so it is never hidden. Without the right to change prices there is no
+ * "Publish changes" at all (review 19.6, round 1): an open package then shows only its state.
  */
 export function barState(i: BarInput): BarState {
   const changes = i.canEditPrices && (i.typed > 0 || i.unpublished > 0);
@@ -116,7 +118,7 @@ export function barState(i: BarInput): BarState {
     return { message, values: { count: i.unpublished, typed: i.typed }, primary: 'publish', secondary: i.saleStatus === 'open' ? ['discard'] : ['discard', 'open'] };
   }
   if (i.saleStatus !== 'open') return i.canOpenNow ? { message: 'ready', primary: 'open', secondary: [] } : { message: i.missingCount === 1 ? 'notReadyOne' : 'notReady', values: { count: i.missingCount }, primary: 'open', secondary: [] };
-  return { message: i.canEditPrices ? 'upToDate' : 'onSale', primary: 'publishIdle', secondary: [] };
+  return i.canEditPrices ? { message: 'upToDate', primary: 'publishIdle', secondary: [] } : { message: 'onSale', primary: 'none', secondary: [] };
 }
 
 // ---- New extra with its price, in place ----
@@ -140,20 +142,38 @@ export function newExtraProblem(v: ExtraDraft, canPrice: boolean): 'nameNeeded' 
   return parseMoney(v.price).ok ? null : 'priceInvalid';
 }
 
-/** How far a previous attempt got, kept by the page so "Try again" carries on from the step that failed. */
+/**
+ * How far this attempt got, kept by the page so "Try again" carries on from the step that failed. Only what this attempt
+ * made or what the person chose to add is in it: after a reload it is empty, and an extra of that name then shows as
+ * "already exists" (review 19.6, round 1), never adopted silently.
+ */
 export interface ExtraProgress {
   raceExtraId?: string;
   offerId?: string;
+  /** Whether the entry was made by this attempt or is an existing one the person chose to add. */
+  source?: 'created' | 'existing';
 }
 export type ExtraStep = 'create' | 'offer' | 'price';
+/** An active extra of the race with the name typed: what it is and on what terms it is sold. */
+export interface ExistingExtra {
+  id: string;
+  name: string;
+  kind: string;
+  pricingUnit: string;
+  availableTo: string;
+  /** This package already offers it: its price is changed in the grid, never from the row. */
+  offeredHere: boolean;
+}
 export type AddExtraOutcome =
-  | { ok: true; progress: ExtraProgress; priced: boolean }
-  | { ok: false; step: ExtraStep; progress: ExtraProgress; result?: Answer; save?: SaveOutcome; already?: boolean };
+  | { ok: true; progress: ExtraProgress; priced: boolean; source: 'created' | 'existing' }
+  | { ok: false; step: ExtraStep; progress: ExtraProgress; result?: Answer; save?: SaveOutcome; existing?: ExistingExtra; gone?: boolean };
 
 interface CatalogueRow {
   id: string;
   kind: string;
   name: unknown;
+  pricingUnit: string;
+  availableTo: string;
   archived: boolean;
 }
 interface PackageRow {
@@ -163,12 +183,13 @@ interface PackageRow {
 const ok = (status: number) => status >= 200 && status < 300;
 
 /**
- * Creates an extra in the race's catalogue, offers it in the package and saves its price into the package's draft (the
- * draft the price grid uses, made from the prices in force when there is none): `POST races/:id/extras`, then
- * `POST packages/:id/extras`, then the 16.3 save. Each step first looks for what an earlier attempt already made (the
- * entry, by `progress` or by the same name and kind; the offer, by reading the package), so a retry never makes a second
- * extra. On a first attempt an entry of that name that the package already offers is refused (`already`): its price is
- * changed in the grid, never overwritten from here.
+ * Creates an extra in the race's catalogue (charged per person, for everyone), offers it in the package and saves its
+ * price into the package's draft: `POST races/:id/extras`, then `POST packages/:id/extras`, then the 16.3 save.
+ *
+ * An active extra of the race with the same name is never adopted on its own (review 19.6, round 1): the attempt stops
+ * and says what exists (`existing`: its kind, how it is charged and for whom, and whether this package offers it). Only
+ * when the person chooses it (`useExisting`, its id) is it offered here, and its price is then for its own terms. A retry
+ * carries on with `progress`, which holds only what this attempt made or chose, so it never makes a second extra.
  */
 export async function addExtraWithPrice(call: Caller, args: {
   raceId: string;
@@ -178,24 +199,33 @@ export async function addExtraWithPrice(call: Caller, args: {
   progress: ExtraProgress;
   droppedShown: number;
   draftLabel: string;
+  /** The id of an existing extra the person chose to add, after being shown it. */
+  useExisting?: string;
 }): Promise<AddExtraOutcome> {
   const progress: ExtraProgress = { ...args.progress };
   const name = args.extra.name.trim();
   if (!progress.raceExtraId) {
     const listed = await call<CatalogueRow[]>(`/admin/catalogue/races/${args.raceId}/extras`);
     if (listed.status !== 200) return { ok: false, step: 'create', progress, result: listed };
-    const same = (listed.body as unknown as CatalogueRow[]).find((e) => !e.archived && e.kind === args.extra.kind && sameName(enAU(e.name), name));
+    const rows = listed.body as unknown as CatalogueRow[];
+    const same = args.useExisting ? rows.find((e) => e.id === args.useExisting && !e.archived) : rows.find((e) => !e.archived && sameName(enAU(e.name), name));
+    if (args.useExisting && !same) return { ok: false, step: 'create', progress, gone: true };
     if (same) {
       const pkg = await call<PackageRow>(`/admin/catalogue/packages/${args.packageId}`);
       if (pkg.status !== 200) return { ok: false, step: 'create', progress, result: pkg };
-      if ((pkg.body as unknown as PackageRow).extras.some((x) => x.raceExtraId === same.id)) return { ok: false, step: 'create', progress, already: true };
+      const offeredHere = (pkg.body as unknown as PackageRow).extras.some((x) => x.raceExtraId === same.id);
+      const existing: ExistingExtra = { id: same.id, name: enAU(same.name), kind: same.kind, pricingUnit: same.pricingUnit, availableTo: same.availableTo, offeredHere };
+      if (offeredHere || args.useExisting !== same.id) return { ok: false, step: 'create', progress, existing };
       progress.raceExtraId = same.id;
+      progress.source = 'existing';
     } else {
       const created = await call<{ id: string }>(`/admin/catalogue/races/${args.raceId}/extras`, { method: 'POST', body: { kind: args.extra.kind, name: { 'en-AU': name }, pricingUnit: 'per_person', availableTo: 'all' } });
       if (!ok(created.status)) return { ok: false, step: 'create', progress, result: created };
       progress.raceExtraId = (created.body as { id: string }).id;
+      progress.source = 'created';
     }
   }
+  const source = progress.source ?? 'created';
   if (!progress.offerId) {
     const read = await call<PackageRow>(`/admin/catalogue/packages/${args.packageId}`);
     if (read.status !== 200) return { ok: false, step: 'offer', progress, result: read };
@@ -211,11 +241,11 @@ export async function addExtraWithPrice(call: Caller, args: {
     if (!offer) return { ok: false, step: 'offer', progress };
     progress.offerId = offer.id;
   }
-  if (!args.canPrice || args.extra.price.trim() === '') return { ok: true, progress, priced: false };
+  if (!args.canPrice || args.extra.price.trim() === '') return { ok: true, progress, priced: false, source };
   const cell = extraCell(progress.offerId);
   const save = await saveItemPrices(call, { packageId: args.packageId, changes: { [cell]: args.extra.price }, base: { [cell]: '' }, droppedShown: args.droppedShown, draftLabel: args.draftLabel });
   if (!save.ok) return { ok: false, step: 'price', progress, save };
-  return { ok: true, progress, priced: true };
+  return { ok: true, progress, priced: true, source };
 }
 
 // ---- New hotel in the race's city, in place ----
@@ -227,8 +257,18 @@ export interface HotelDraft {
 }
 export interface HotelProgress {
   hotelId?: string;
+  source?: 'created' | 'existing';
 }
-export type AddHotelOutcome = { ok: true; progress: HotelProgress } | { ok: false; step: 'create' | 'link'; progress: HotelProgress; result?: Answer };
+/** A hotel already set up in the race's city with the name typed. */
+export interface ExistingHotel {
+  id: string;
+  name: string;
+  city: string;
+  address?: string;
+}
+export type AddHotelOutcome =
+  | { ok: true; progress: HotelProgress; source: 'created' | 'existing' }
+  | { ok: false; step: 'create' | 'link'; progress: HotelProgress; result?: Answer; existing?: ExistingHotel };
 
 export function newHotelProblem(v: HotelDraft): 'nameNeeded' | 'addressNeeded' | null {
   if (v.name.trim() === '') return 'nameNeeded';
@@ -237,31 +277,41 @@ export function newHotelProblem(v: HotelDraft): 'nameNeeded' | 'addressNeeded' |
 
 /**
  * Creates a hotel in the race's city and country (`POST /admin/catalogue/hotels`) and adds it to the package
- * (`POST packages/:id/hotels`). A hotel of the same name in that city and country, or the one an earlier attempt made, is
- * used instead of a new one; a package that already has it counts as done. So "Try again" never makes a second hotel.
+ * (`POST packages/:id/hotels`). A hotel of the same name already in that city and country is never adopted on its own
+ * (review 19.6, round 1): the attempt stops with `existing`, and only `useExisting` (its id, chosen by the person) adds it,
+ * without changing its details. A retry uses `progress` (what this attempt made or chose); a package that already has the
+ * hotel counts as done. So "Try again" never makes a second hotel.
  */
 export async function addHotelInCity(call: Caller, args: {
   packageId: string;
   hotel: HotelDraft;
   race: { city: string; countryCode: string };
-  hotels: ReadonlyArray<{ id: string; name: string; city: string; countryCode?: string }>;
+  hotels: ReadonlyArray<{ id: string; name: string; city: string; countryCode?: string; address?: string }>;
   progress: HotelProgress;
+  useExisting?: string;
 }): Promise<AddHotelOutcome> {
   const progress: HotelProgress = { ...args.progress };
   const name = args.hotel.name.trim();
   if (!progress.hotelId) {
-    const same = args.hotels.find((h) => sameName(h.name, name) && sameName(h.city, args.race.city) && (h.countryCode ?? '').toUpperCase() === args.race.countryCode.toUpperCase());
-    if (same) progress.hotelId = same.id;
-    else {
+    const inCity = (h: (typeof args.hotels)[number]) => sameName(h.city, args.race.city) && (h.countryCode ?? '').toUpperCase() === args.race.countryCode.toUpperCase();
+    const same = args.hotels.find((h) => inCity(h) && (args.useExisting ? h.id === args.useExisting : sameName(h.name, name)));
+    if (same && args.useExisting === same.id) {
+      progress.hotelId = same.id;
+      progress.source = 'existing';
+    } else if (same) {
+      return { ok: false, step: 'create', progress, existing: { id: same.id, name: same.name, city: same.city, address: same.address } };
+    } else {
       const created = await call<{ id: string }>('/admin/catalogue/hotels', { method: 'POST', body: { name, address: args.hotel.address.trim(), city: args.race.city, countryCode: args.race.countryCode, starRating: args.hotel.starRating } });
       if (!ok(created.status)) return { ok: false, step: 'create', progress, result: created };
       progress.hotelId = (created.body as { id: string }).id;
+      progress.source = 'created';
     }
   }
+  const source = progress.source ?? 'created';
   const read = await call<PackageRow>(`/admin/catalogue/packages/${args.packageId}`);
   if (read.status !== 200) return { ok: false, step: 'link', progress, result: read };
-  if ((read.body as unknown as PackageRow).hotels.some((h) => h.hotel.id === progress.hotelId)) return { ok: true, progress };
+  if ((read.body as unknown as PackageRow).hotels.some((h) => h.hotel.id === progress.hotelId)) return { ok: true, progress, source };
   const linked = await call(`/admin/catalogue/packages/${args.packageId}/hotels`, { method: 'POST', body: { hotelId: progress.hotelId } });
-  if (ok(linked.status) || (linked.status === 409 && linked.body?.code === 'hotel_already_linked')) return { ok: true, progress };
+  if (ok(linked.status) || (linked.status === 409 && linked.body?.code === 'hotel_already_linked')) return { ok: true, progress, source };
   return { ok: false, step: 'link', progress, result: linked };
 }

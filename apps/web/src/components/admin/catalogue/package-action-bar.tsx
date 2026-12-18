@@ -16,35 +16,36 @@ import type { PackagePrices } from './package-setup';
 import type { PriceGridState } from './price-grid';
 
 const B = 'admin.catalogue.packages.editor.bar';
+/** The DELETE of a draft, only at the version the page counted (compare-and-set in the API, task 19.6). */
+export const discardPath = (draftId: string, version: number): string => `/admin/pricing/price-versions/${draftId}?version=${version}`;
 const money = (text: string): string => {
   const r = parseMoney(text);
   return r.ok ? formatMinor(r.minor) : t(`${B}.noPrice`);
 };
-/** At most this many changes are listed by name in the publish question; the rest are counted. */
-export const LISTED_CHANGES = 12;
 
 /** The price changes the bar counts: the fresh draft against the prices in force (nothing for a stale draft). */
 export function pendingChanges(prices: PackagePrices, offersExtraNights: boolean): PriceChange[] {
   return unpublishedChanges(prices.draft ? ratesToCells(prices.draft.rates) : null, prices.inForce, { fresh: prices.choice.kind === 'draft', offersExtraNights });
 }
 
-/** The list in the publish question: what changes, from what, to what (the API's saved texts, formatted). */
+/**
+ * The list in the publish question: every price that changes, from what, to what (the API's saved texts, formatted), in
+ * a scrollable box that the keyboard can reach. What is confirmed is exactly what is listed (review 19.6, round 1).
+ */
 export function ChangeList({ changes, labels, order = [] }: { changes: readonly PriceChange[]; labels: Readonly<Record<string, string>>; order?: readonly string[] }) {
   // In the grid's order (rooms, extra nights, travellers, extras); anything the grid no longer shows comes last.
   function at(cell: string): number {
     return order.includes(cell) ? order.indexOf(cell) : order.length;
   }
-  const shown = [...changes].sort(function byGrid(a, b) { return at(a.cell) - at(b.cell); }).slice(0, LISTED_CHANGES);
-  const more = changes.length - shown.length;
+  const shown = [...changes].sort(function byGrid(a, b) { return at(a.cell) - at(b.cell); });
   return (
-    <>
+    <div className="change-list" tabIndex={0} role="region" aria-label={t(`${B}.changesLabel`)}>
       <ul className="stack">
         {shown.map((c) => (
           <li key={c.cell}>{t(`${B}.change`, { what: labels[c.cell] ?? t(`${B}.gone`), was: c.was ? money(c.was) : t(`${B}.noPrice`), now: c.now ? money(c.now) : t(`${B}.noPrice`) })}</li>
         ))}
       </ul>
-      {more ? <p>{t(`${B}.andMore`, { count: more })}</p> : null}
-    </>
+    </div>
   );
 }
 
@@ -147,7 +148,7 @@ export function PackageActionBar({ base, saleStatus, version, readiness, prices,
       <div className="actions">
         {state.primary === 'publish' ? (
           <button type="button" className="btn" disabled={busy || runner.busy || prices.busy} onClick={() => void startPublish()}>{t(`${B}.publish`)}</button>
-        ) : state.primary === 'open' ? openButton(true) : (
+        ) : state.primary === 'open' ? openButton(true) : state.primary === 'none' ? null : (
           <button type="button" className="btn" aria-disabled="true" aria-describedby="package-bar-state" onClick={() => setMessage({ text: t(`${B}.nothingToPublish`), tone: 'info' })}>{t(`${B}.publish`)}</button>
         )}
         {state.secondary.includes('discard') ? (
@@ -156,8 +157,28 @@ export function PackageActionBar({ base, saleStatus, version, readiness, prices,
             onConfirm={async () => {
               setMessage(null);
               if (changes.length > 0 && draft) {
-                const r = await runner.run(() => api(`/admin/pricing/price-versions/${draft.id}`, { method: 'DELETE' }), t(`${B}.discarded`));
-                if (!r) return;
+                // Only the draft this page counted: read it again, and the API checks the version once more (409).
+                const fresh = await api<{ version: number; status: string }>(`/admin/pricing/price-versions/${draft.id}`);
+                const seen = draft.version;
+                if (fresh.status !== 200 || (fresh.body as { version: number }).version !== seen || (fresh.body as { status: string }).status !== 'draft') {
+                  await prices.reload();
+                  setMessage({ text: t(`${B}.discardChanged`), tone: 'error' });
+                  return;
+                }
+                let answered = 0;
+                const r = await runner.run(async () => {
+                  const res = await api(discardPath(draft.id, seen), { method: 'DELETE' });
+                  answered = res.status;
+                  return res;
+                }, t(`${B}.discarded`));
+                if (!r) {
+                  if (answered === 409) {
+                    runner.clear();
+                    setMessage({ text: t(`${B}.discardChanged`), tone: 'error' });
+                  }
+                  await prices.reload();
+                  return;
+                }
               } else setMessage({ text: t(`${B}.discarded`), tone: 'info' });
               grid.reset();
               await prices.reload();
@@ -172,6 +193,7 @@ export function PackageActionBar({ base, saleStatus, version, readiness, prices,
             <li>
               <button type="button" className="link-button" onClick={() => { if (menu.current) menu.current.open = false; onDuplicate(); }}>{t(`${B}.duplicate`)}</button>
             </li>
+            <li><Link href={`/admin/packages/${packageId}/preview`}>{t(`${B}.preview`)}</Link></li>
             {prices.access === 'ok' ? <li><Link href={`/admin/packages/${packageId}/prices`}>{t(`${B}.history`)}</Link></li> : null}
           </ul>
         </details>
@@ -180,6 +202,7 @@ export function PackageActionBar({ base, saleStatus, version, readiness, prices,
       {runner.status}
       {message ? <Status message={message.text} tone={message.tone} /> : null}
       <ConfirmDialog
+        data-mutation="price-publish-review"
         open={reviewing}
         title={changes.length === 1 ? t(`${B}.reviewTitleOne`) : t(`${B}.reviewTitle`, { count: changes.length })}
         confirmLabel={t(`${B}.publishNow`)}

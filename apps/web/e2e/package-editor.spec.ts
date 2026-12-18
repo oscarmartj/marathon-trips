@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
@@ -10,7 +12,7 @@ interface Staff {
   password: string;
   secret: string;
 }
-const staff = (name: 'E2E_STAFF_1961' | 'E2E_STAFF_1962' | 'E2E_STAFF_1963'): Staff => JSON.parse(process.env[name] ?? '{}') as Staff;
+const staff = (name: 'E2E_STAFF_1961' | 'E2E_STAFF_1962' | 'E2E_STAFF_1963' | 'E2E_STAFF_1964' | 'E2E_STAFF_1965' | 'E2E_STAFF_1966'): Staff => JSON.parse(process.env[name] ?? '{}') as Staff;
 const code = (secret: string) => new TOTP({ secret: Secret.fromBase32(secret), digits: 6, period: 30, algorithm: 'SHA1' }).generate();
 const WRITE = { 'X-MT-CSRF': '1', Origin: 'http://localhost:3000' };
 const text = (s: string) => ({ 'en-AU': s });
@@ -85,6 +87,10 @@ test('an_extra_with_its_price_and_a_hotel_are_made_without_leaving_the_package_p
   const { race, pkg } = await trip(page, run);
   const hotelName = `0 ${run} Noosa Lodge`;
   const cruise = `Sunset cruise ${run}`;
+  // Already in the race and the city: an extra sold per booking to runners only, and a hotel.
+  await call(page, 'post', `/admin/catalogue/races/${race.id}/extras`, { kind: 'transfer', name: text('Airport transfer'), pricingUnit: 'per_booking', availableTo: 'runners' });
+  const innName = `0 ${run} Old Inn`;
+  await call(page, 'post', '/admin/catalogue/hotels', { name: innName, address: '5 Old Road', city: 'Noosa', countryCode: 'AU', starRating: 3 });
   await openPackage(page, pkg.id);
   const url = page.url();
 
@@ -107,6 +113,18 @@ test('an_extra_with_its_price_and_a_hotel_are_made_without_leaving_the_package_p
   await expect(page.getByRole('heading', { level: 3, name: new RegExp(hotelName) })).toBeVisible();
   const hotels = (await call(page, 'get', '/admin/catalogue/hotels')) as Array<{ name: string; city: string; countryCode: string }>;
   expect(hotels.filter((h) => h.name === hotelName)).toEqual([expect.objectContaining({ city: 'Noosa', countryCode: 'AU' })]);
+
+  // Review 19.6, round 1: a hotel of that name already in Noosa is shown, never called new; adding it keeps its details.
+  await hotelForm.getByLabel('Hotel name').fill(innName.toUpperCase());
+  await hotelForm.getByLabel('Address').fill('99 Typed Street');
+  await hotelForm.getByLabel(/Star rating/).selectOption({ label: '2 stars' });
+  await hotelForm.getByRole('button', { name: 'Create and add hotel' }).click();
+  await expect(hotelForm.getByText(`A hotel called “${innName}” already exists in Noosa, at 5 Old Road.`)).toBeVisible();
+  await hotelForm.getByRole('button', { name: `Add the existing “${innName}”` }).click();
+  await expect(hotelForm.getByText(`The existing hotel “${innName.toUpperCase()}” was added to this package; its details were not changed.`, { exact: false })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 3, name: new RegExp(innName) })).toBeVisible();
+  const inns = ((await call(page, 'get', '/admin/catalogue/hotels')) as Array<{ name: string; address: string; starRating: number | null }>).filter((h) => h.name.toLowerCase() === innName.toLowerCase());
+  expect(inns).toEqual([expect.objectContaining({ name: innName, address: '5 Old Road', starRating: 3 })]);
 
   // A room with its places, then "New extra" with its price in one row. The first try fails when offering it in the
   // package; "Try again" carries on and never makes a second extra.
@@ -131,12 +149,35 @@ test('an_extra_with_its_price_and_a_hotel_are_made_without_leaving_the_package_p
   await extraForm.getByRole('button', { name: 'Add extra' }).click();
   await expect(extraForm.getByText(`“${cruise}” was added to this race's extras, but not to this package:`, { exact: false })).toBeVisible();
   await extraForm.getByRole('button', { name: 'Try again' }).click();
-  await expect(extraForm.getByText(`“${cruise}” is now offered in this package with its price.`, { exact: false })).toBeVisible();
+  await expect(extraForm.getByText(`“${cruise}” was created in this race's extras and is now offered in this package with its price.`, { exact: false })).toBeVisible();
   await expect(page.getByLabel(`Offer ${cruise} in this package`)).toBeChecked();
   const grid = page.getByRole('form', { name: 'Prices per person (AUD)' });
   await expect(grid.getByLabel(`${cruise}: price per person (AUD)`)).toHaveValue('89.50');
   // Never left the page.
   expect(page.url()).toBe(url);
+
+  // Review 19.6, round 1: an extra of a name the race already has is never taken silently. The row says how that one is
+  // sold (per booking, runners only) and labels the price for its terms; only "Add the existing" offers it here.
+  await extraForm.getByLabel('Name').fill('AIRPORT transfer');
+  await extraForm.getByLabel('Price per person (AUD)').fill('45');
+  await extraForm.getByRole('button', { name: 'Add extra' }).click();
+  await expect(extraForm.getByText('This race already has an extra called “Airport transfer”: Transfer, charged per booking, for runners only.')).toBeVisible();
+  expect((await call(page, 'get', `/admin/catalogue/races/${race.id}/extras`)).length).toBe(2);
+  const perBooking = extraForm.getByLabel('Price per booking (AUD)');
+  await expect(perBooking).toHaveValue('45');
+  await extraForm.getByRole('button', { name: 'Add the existing “Airport transfer”' }).click();
+  await expect(extraForm.getByText('The existing “AIRPORT transfer” is now offered in this package, on its own terms, with its price.', { exact: false })).toBeVisible();
+  await expect(page.getByLabel('Offer Airport transfer in this package')).toBeChecked();
+  await expect(grid.getByLabel('Airport transfer: price per booking (AUD)')).toHaveValue('45.00');
+  const transfers = ((await call(page, 'get', `/admin/catalogue/races/${race.id}/extras`)) as Array<{ name: { 'en-AU': string }; pricingUnit: string; availableTo: string }>).filter((e) => e.name['en-AU'] === 'Airport transfer');
+  expect(transfers).toEqual([expect.objectContaining({ pricingUnit: 'per_booking', availableTo: 'runners' })]);
+  // Typing it again now says this package already offers it, with no button to add it twice.
+  await extraForm.getByLabel('Name').fill('Airport transfer');
+  await extraForm.getByLabel('Price per person (AUD)').fill('50');
+  await extraForm.getByRole('button', { name: 'Add extra' }).click();
+  await expect(extraForm.getByText('This package already offers “Airport transfer”. Change its price under Prices.')).toBeVisible();
+  await expect(extraForm.getByRole('button', { name: /^Add the existing/ })).toHaveCount(0);
+  await extraForm.getByLabel('Name').fill('');
 
   // The data: one extra in the race, offered once, its price in the draft in cents, the draft named by its date.
   const catalogue = (await call(page, 'get', `/admin/catalogue/races/${race.id}/extras`)) as Array<{ id: string; name: { 'en-AU': string }; pricingUnit: string }>;
@@ -148,8 +189,10 @@ test('an_extra_with_its_price_and_a_hotel_are_made_without_leaving_the_package_p
   expect(versions.items).toHaveLength(1);
   expect(versions.items[0].label).toMatch(/^Changes of \d{1,2} [A-Z][a-z]{2} \d{4}$/);
   const draft = await call(page, 'get', `/admin/pricing/price-versions/${versions.items[0].id}`);
-  expect(draft.rates.extraRates).toEqual([expect.objectContaining({ extraId: offer[0]!.id, amountMinor: '8950' })]);
-  await expect(page.getByRole('region', { name: 'Package actions' }).getByText('You have 1 unpublished price change.')).toBeVisible();
+  const transferOffer = (fresh.extras as Array<{ id: string; name: { 'en-AU': string } }>).find((x) => x.name['en-AU'] === 'Airport transfer')!;
+  expect(draft.rates.extraRates).toEqual(expect.arrayContaining([expect.objectContaining({ extraId: offer[0]!.id, amountMinor: '8950' }), expect.objectContaining({ extraId: transferOffer.id, amountMinor: '4500' })]));
+  expect(draft.rates.extraRates).toHaveLength(2);
+  await expect(page.getByRole('region', { name: 'Package actions' }).getByText('You have 2 unpublished price changes.')).toBeVisible();
   expect((await auditPage(page)).filter((f) => !frame(f))).toEqual([]);
 
   // The race page shows the extra's price in this package: not published yet.
@@ -266,4 +309,54 @@ test('a_draft_of_price_changes_is_discarded_after_a_question', async ({ page }) 
   expect(after.items).toHaveLength(list.items.length);
   expect(after.currentId).toBe(t.launchId);
   expect((await auditPage(page)).filter((f) => !frame(f))).toEqual([]);
+});
+
+test('publishing_from_the_bar_asks_for_the_authenticator_code_and_needs_the_price_permission', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const apiDir = join(__dirname, '..', '..', 'api');
+  // An owner sets up a priced trip and opens the package.
+  const ownerContext = await browser.newContext();
+  const ownerPage = await ownerContext.newPage();
+  await signIn(ownerPage, staff('E2E_STAFF_1965'));
+  const run = `${Date.now().toString(36)}s`;
+  const t = await pricedTrip(ownerPage, run);
+  const fresh = await call(ownerPage, 'get', `/admin/catalogue/packages/${t.pkg.id}`);
+  await call(ownerPage, 'post', `/admin/catalogue/packages/${t.pkg.id}/sale-status`, { status: 'open', version: fresh.version });
+  await ownerContext.close();
+
+  // Someone who may only read prices: the open package shows its state, no "Publish changes", no inputs.
+  const readerContext = await browser.newContext();
+  const reader = await readerContext.newPage();
+  await signIn(reader, staff('E2E_STAFF_1966'));
+  await openPackage(reader, t.pkg.id);
+  const readerBar = reader.getByRole('region', { name: 'Package actions' });
+  await expect(readerBar.getByText('On sale.', { exact: true })).toBeVisible();
+  await expect(readerBar.getByRole('button', { name: 'Publish changes' })).toHaveCount(0);
+  await expect(readerBar.getByRole('button', { name: 'Discard' })).toHaveCount(0);
+  await expect(reader.getByRole('table', { name: 'Prices per person (AUD)' }).getByRole('textbox')).toHaveCount(0);
+  expect((await auditPage(reader)).filter((f) => !frame(f))).toEqual([]);
+  await readerContext.close();
+
+  // A colleague (not an owner) who may publish prices, signed in more than five minutes ago: the code is asked.
+  const publisher = staff('E2E_STAFF_1964');
+  await signIn(page, publisher);
+  execFileSync('pnpm', ['exec', 'tsx', 'scripts/e2e-stale-step-up.ts', publisher.email], { cwd: apiDir, env: { ...process.env, APP_ENV: process.env.APP_ENV ?? 'test' }, encoding: 'utf8' });
+  await openPackage(page, t.pkg.id);
+  const bar = page.getByRole('region', { name: 'Package actions' });
+  await expect(bar.getByText('On sale. Prices are up to date.')).toBeVisible();
+  await page.getByLabel(`${t.hotelName}: Twin room, 1 person: price per person (AUD)`).fill('1150');
+  await bar.getByRole('button', { name: 'Publish changes' }).click();
+  const review = page.getByRole('dialog', { name: 'Publish 1 price change?' });
+  await expect(review.getByRole('listitem')).toHaveText(`${t.hotelName}: Twin room, 1 person: A$1,200.00 → A$1,150.00`);
+  await review.getByRole('button', { name: 'Publish now' }).click();
+  await expect(page.getByRole('heading', { name: "Confirm it's you" })).toBeVisible();
+  // Nothing is published before the code.
+  expect((await call(page, 'get', `/admin/pricing/packages/${t.pkg.id}/price-versions`)).currentId).toBe(t.launchId);
+  await page.getByLabel('Authenticator code').fill(code(publisher.secret));
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(bar.getByText('Published. These prices are in force now.')).toBeVisible();
+  const list = await call(page, 'get', `/admin/pricing/packages/${t.pkg.id}/price-versions`);
+  expect(list.currentId).not.toBe(t.launchId);
+  const current = await call(page, 'get', `/admin/pricing/price-versions/${list.currentId}`);
+  expect(current.rates.roomRates.find((r: { occupancy: number }) => r.occupancy === 1).pricePerPersonMinor).toBe('115000');
 });

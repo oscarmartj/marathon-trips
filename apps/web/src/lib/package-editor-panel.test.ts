@@ -104,7 +104,7 @@ describe('barState: one main action, always there', () => {
     ['draft, one thing left', { missingCount: 1 }, { message: 'notReadyOne', primary: 'open', secondary: [] }],
     ['draft, ready', { canOpenNow: true, missingCount: 0 }, { message: 'ready', primary: 'open', secondary: [] }],
     ['open, nothing to publish', { saleStatus: 'open', canOpenNow: false, missingCount: 0 }, { message: 'upToDate', primary: 'publishIdle', secondary: [] }],
-    ['open, without price rights', { saleStatus: 'open', canEditPrices: false }, { message: 'onSale', primary: 'publishIdle', secondary: [] }],
+    ['open, without price rights: no publish at all', { saleStatus: 'open', canEditPrices: false }, { message: 'onSale', primary: 'none', secondary: [] }],
     ['open, one change saved in the draft', { saleStatus: 'open', unpublished: 1 }, { message: 'unpublishedOne', primary: 'publish', secondary: ['discard'] }],
     ['open, three changes', { saleStatus: 'open', unpublished: 3 }, { message: 'unpublished', primary: 'publish', secondary: ['discard'] }],
     ['open, typed and not saved', { saleStatus: 'open', typed: 2 }, { message: 'typed', primary: 'publish', secondary: ['discard'] }],
@@ -169,7 +169,7 @@ describe('addExtraWithPrice', () => {
       ...priceSave(offered),
     }, [ok(pkgWith([])), ok(pkgWith(offered))]));
     const out = await addExtraWithPrice(api.call, extraArgs);
-    expect(out).toEqual({ ok: true, progress: { raceExtraId: 'rx1', offerId: 'off1' }, priced: true });
+    expect(out).toEqual({ ok: true, progress: { raceExtraId: 'rx1', offerId: 'off1', source: 'created' }, priced: true, source: 'created' });
     expect(api.calls.find((c) => c.method === 'POST' && c.path === RACE_EXTRAS)?.body).toEqual({ kind: 'excursion', name: { 'en-AU': 'Sunset cruise' }, pricingUnit: 'per_person', availableTo: 'all' });
     expect(api.calls.find((c) => c.method === 'POST' && c.path === `${PKG}/extras`)?.body).toEqual({ raceExtraId: 'rx1' });
     // The price goes into the draft as cents, from the dollars typed (no float).
@@ -185,11 +185,11 @@ describe('addExtraWithPrice', () => {
       [`POST ${PKG}/extras`]: [ok({ code: 'version_conflict' }, 409)],
     });
     const first = await addExtraWithPrice(api.call, extraArgs);
-    expect(first).toMatchObject({ ok: false, step: 'offer', progress: { raceExtraId: 'rx1' } });
+    expect(first).toMatchObject({ ok: false, step: 'offer', progress: { raceExtraId: 'rx1', source: 'created' } });
     const offered = [{ id: 'off1', raceExtraId: 'rx1' }];
     const again = fakeApi(withPackageReads({ [`POST ${PKG}/extras`]: [ok(pkgWith(offered), 201)], ...priceSave(offered) }, [ok(pkgWith([])), ok(pkgWith(offered))]));
     const second = await addExtraWithPrice(again.call, { ...extraArgs, progress: first.progress });
-    expect(second).toMatchObject({ ok: true, priced: true });
+    expect(second).toMatchObject({ ok: true, priced: true, source: 'created' });
     expect(again.count('POST', RACE_EXTRAS)).toBe(0);
     expect(again.count('GET', RACE_EXTRAS)).toBe(0);
   });
@@ -228,23 +228,53 @@ describe('addExtraWithPrice', () => {
     expect(api.count('PUT', '/admin/pricing/price-versions/d1/rates')).toBe(0);
   });
 
-  it('an entry of the same name and kind is reused; one the package already offers is refused', async () => {
-    const entry = { id: 'rx9', kind: 'excursion', name: { 'en-AU': 'sunset  CRUISE' }, archived: false };
-    const reuse = fakeApi({ [`GET ${RACE_EXTRAS}`]: [ok([entry])], [`GET ${PKG}`]: [ok(pkgWith([])), ok({ code: 'x' }, 500)] });
-    expect(await addExtraWithPrice(reuse.call, extraArgs)).toMatchObject({ ok: false, step: 'offer', progress: { raceExtraId: 'rx9' } });
-    expect(reuse.count('POST', RACE_EXTRAS)).toBe(0);
-    const taken = fakeApi({ [`GET ${RACE_EXTRAS}`]: [ok([entry])], [`GET ${PKG}`]: [ok(pkgWith([{ id: 'o', raceExtraId: 'rx9' }]))] });
-    expect(await addExtraWithPrice(taken.call, extraArgs)).toMatchObject({ ok: false, step: 'create', already: true });
-    expect(taken.calls.some((c) => c.method !== 'GET')).toBe(false);
-    // An archived entry or another kind is not the same extra.
-    const other = fakeApi({ [`GET ${RACE_EXTRAS}`]: [ok([{ ...entry, archived: true }, { ...entry, id: 'rx8', kind: 'meal' }])], [`POST ${RACE_EXTRAS}`]: [ok({ code: 'x' }, 422)] });
-    expect(await addExtraWithPrice(other.call, extraArgs)).toMatchObject({ ok: false, step: 'create', progress: {} });
+  // Review 19.6, round 1: an extra of the same name is never taken silently, whatever its kind or terms.
+  const transfer = { id: 'rx9', kind: 'transfer', name: { 'en-AU': 'sunset  CRUISE' }, pricingUnit: 'per_booking', availableTo: 'runners', archived: false };
+  it('a first attempt with the name of an existing extra stops and says how that one is sold; nothing is written', async () => {
+    const api = fakeApi({ [`GET ${RACE_EXTRAS}`]: [ok([transfer])], [`GET ${PKG}`]: [ok(pkgWith([]))] });
+    const out = await addExtraWithPrice(api.call, extraArgs);
+    expect(out).toEqual({ ok: false, step: 'create', progress: {}, existing: { id: 'rx9', name: 'sunset  CRUISE', kind: 'transfer', pricingUnit: 'per_booking', availableTo: 'runners', offeredHere: false } });
+    expect(api.calls.some((c) => c.method !== 'GET')).toBe(false);
+  });
+
+  it('one the package already offers is shown as such, with no way to add it again', async () => {
+    const api = fakeApi({ [`GET ${RACE_EXTRAS}`]: [ok([transfer])], [`GET ${PKG}`]: [ok(pkgWith([{ id: 'o', raceExtraId: 'rx9' }]))] });
+    expect(await addExtraWithPrice(api.call, { ...extraArgs, useExisting: 'rx9' })).toMatchObject({ ok: false, step: 'create', existing: { offeredHere: true }, progress: {} });
+    expect(api.calls.some((c) => c.method !== 'GET')).toBe(false);
+  });
+
+  it('the existing extra is added only when the person chooses it, and its price is saved for it', async () => {
+    const offered = [{ id: 'off9', raceExtraId: 'rx9' }];
+    const api = fakeApi(withPackageReads({ [`GET ${RACE_EXTRAS}`]: [ok([transfer])], [`POST ${PKG}/extras`]: [ok(pkgWith(offered), 201)], ...priceSave(offered) }, [ok(pkgWith([])), ok(pkgWith([])), ok(pkgWith(offered))]));
+    const out = await addExtraWithPrice(api.call, { ...extraArgs, extra: { ...extraArgs.extra, price: '45' }, useExisting: 'rx9' });
+    expect(out).toEqual({ ok: true, progress: { raceExtraId: 'rx9', offerId: 'off9', source: 'existing' }, priced: true, source: 'existing' });
+    expect(api.count('POST', RACE_EXTRAS)).toBe(0);
+    expect((api.calls.find((c) => c.method === 'PUT')?.body as { extraRates: unknown[] }).extraRates).toEqual([{ extraId: 'off9', amountMinor: '4500' }]);
+  });
+
+  it('a chosen extra that was archived meanwhile is not added', async () => {
+    const api = fakeApi({ [`GET ${RACE_EXTRAS}`]: [ok([{ ...transfer, archived: true }])] });
+    expect(await addExtraWithPrice(api.call, { ...extraArgs, useExisting: 'rx9' })).toMatchObject({ ok: false, step: 'create', gone: true, progress: {} });
+    expect(api.calls.some((c) => c.method !== 'GET')).toBe(false);
+  });
+
+  it('after a reload (no progress) the extra an earlier attempt created shows as existing, not adopted', async () => {
+    const mine = { id: 'rx1', kind: 'excursion', name: { 'en-AU': 'Sunset cruise' }, pricingUnit: 'per_person', availableTo: 'all', archived: false };
+    const api = fakeApi({ [`GET ${RACE_EXTRAS}`]: [ok([mine])], [`GET ${PKG}`]: [ok(pkgWith([]))] });
+    expect(await addExtraWithPrice(api.call, extraArgs)).toMatchObject({ ok: false, step: 'create', existing: { id: 'rx1' } });
+    expect(api.calls.some((c) => c.method !== 'GET')).toBe(false);
+  });
+
+  it('an archived extra of that name does not count: a new one is created', async () => {
+    const api = fakeApi({ [`GET ${RACE_EXTRAS}`]: [ok([{ ...transfer, archived: true }])], [`POST ${RACE_EXTRAS}`]: [ok({ code: 'x' }, 422)] });
+    expect(await addExtraWithPrice(api.call, extraArgs)).toMatchObject({ ok: false, step: 'create', progress: {} });
+    expect(api.count('POST', RACE_EXTRAS)).toBe(1);
   });
 
   it('without the right to change prices the extra is made and offered, and no price call is made', async () => {
     const offered = [{ id: 'off1', raceExtraId: 'rx1' }];
     const api = fakeApi({ [`GET ${PKG}`]: [ok(pkgWith([]))], [`POST ${PKG}/extras`]: [ok(pkgWith(offered), 201)] });
-    expect(await addExtraWithPrice(api.call, { ...extraArgs, canPrice: false, progress: { raceExtraId: 'rx1' } })).toEqual({ ok: true, progress: { raceExtraId: 'rx1', offerId: 'off1' }, priced: false });
+    expect(await addExtraWithPrice(api.call, { ...extraArgs, canPrice: false, progress: { raceExtraId: 'rx1', source: 'created' } })).toEqual({ ok: true, progress: { raceExtraId: 'rx1', offerId: 'off1', source: 'created' }, priced: false, source: 'created' });
     expect(api.calls.some((c) => c.path.startsWith('/admin/pricing'))).toBe(false);
   });
 
@@ -262,7 +292,7 @@ describe('addHotelInCity', () => {
 
   it('creates the hotel in the race city and country, then adds it', async () => {
     const api = fakeApi({ 'POST /admin/catalogue/hotels': [ok({ id: 'h1' }, 201)], [`GET ${PKG}`]: [ok(pkgHotels([]))], [`POST ${PKG}/hotels`]: [ok(pkgHotels(['h1']), 201)] });
-    expect(await addHotelInCity(api.call, args)).toEqual({ ok: true, progress: { hotelId: 'h1' } });
+    expect(await addHotelInCity(api.call, args)).toEqual({ ok: true, progress: { hotelId: 'h1', source: 'created' }, source: 'created' });
     expect(api.calls[0]!.body).toEqual({ name: 'Noosa Lodge', address: '1 Beach Rd', city: 'Noosa', countryCode: 'AU', starRating: 4 });
     expect(api.calls.at(-1)!.body).toEqual({ hotelId: 'h1' });
   });
@@ -272,7 +302,7 @@ describe('addHotelInCity', () => {
     const first = await addHotelInCity(api.call, args);
     expect(first).toMatchObject({ ok: false, step: 'link', progress: { hotelId: 'h1' } });
     const again = fakeApi({ [`GET ${PKG}`]: [ok(pkgHotels([]))], [`POST ${PKG}/hotels`]: [ok(pkgHotels(['h1']), 201)] });
-    expect(await addHotelInCity(again.call, { ...args, progress: first.progress })).toMatchObject({ ok: true });
+    expect(await addHotelInCity(again.call, { ...args, progress: first.progress })).toMatchObject({ ok: true, source: 'created' });
     expect(again.count('POST', '/admin/catalogue/hotels')).toBe(0);
   });
 
@@ -284,11 +314,24 @@ describe('addHotelInCity', () => {
     expect(await addHotelInCity(conflict.call, { ...args, progress: { hotelId: 'h1' } })).toMatchObject({ ok: true });
   });
 
-  it('a hotel of the same name in that city and country is used instead of a new one', async () => {
+  // Review 19.6, round 1: a hotel of that name in the city is shown, never adopted or called new.
+  const hotels = [{ id: 'old', name: 'noosa lodge', city: 'NOOSA', countryCode: 'AU', address: '9 Old Rd' }, { id: 'nz', name: 'Noosa Lodge', city: 'Noosa', countryCode: 'NZ' }];
+  it('a hotel of the same name in that city and country stops the attempt and is shown; nothing is written', async () => {
+    const api = fakeApi({});
+    expect(await addHotelInCity(api.call, { ...args, hotels })).toEqual({ ok: false, step: 'create', progress: {}, existing: { id: 'old', name: 'noosa lodge', city: 'NOOSA', address: '9 Old Rd' } });
+    expect(api.calls).toHaveLength(0);
+  });
+
+  it('the existing hotel is added only when chosen, as it is (no new hotel, nothing typed is sent)', async () => {
     const api = fakeApi({ [`GET ${PKG}`]: [ok(pkgHotels([]))], [`POST ${PKG}/hotels`]: [ok(pkgHotels(['old']), 201)] });
-    const hotels = [{ id: 'old', name: 'noosa lodge', city: 'NOOSA', countryCode: 'AU' }, { id: 'nz', name: 'Noosa Lodge', city: 'Noosa', countryCode: 'NZ' }];
-    expect(await addHotelInCity(api.call, { ...args, hotels })).toEqual({ ok: true, progress: { hotelId: 'old' } });
+    expect(await addHotelInCity(api.call, { ...args, hotels, useExisting: 'old' })).toEqual({ ok: true, progress: { hotelId: 'old', source: 'existing' }, source: 'existing' });
     expect(api.count('POST', '/admin/catalogue/hotels')).toBe(0);
+    expect(api.calls.some((c) => c.method === 'PATCH')).toBe(false);
+  });
+
+  it('a hotel of that name in another country is not the same: a new one is created', async () => {
+    const api = fakeApi({ 'POST /admin/catalogue/hotels': [ok({ id: 'h2' }, 201)], [`GET ${PKG}`]: [ok(pkgHotels([]))], [`POST ${PKG}/hotels`]: [ok(pkgHotels(['h2']), 201)] });
+    expect(await addHotelInCity(api.call, { ...args, hotels: [hotels[1]!] })).toMatchObject({ ok: true, source: 'created' });
   });
 
   it('a refused creation makes nothing', async () => {

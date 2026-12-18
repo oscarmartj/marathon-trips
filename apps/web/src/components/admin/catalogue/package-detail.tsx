@@ -150,9 +150,6 @@ export function PackageDetail({ id }: { id: string }) {
 
   return (
     <div className="stack package-editor">
-      <p>
-        <Link className="link-block" href={`/admin/packages/${id}/preview`}>{t('admin.catalogue.packages.previewLink')}</Link>
-      </p>
       <h2>{enAU(pkg.name) || pkg.slug}</h2>
       <PricesNotCopiedFromUrl />
       {pkg.edition.race.isDemo ? <p className="notice" role="note">{t('admin.catalogue.races.demoNotice')}</p> : null}

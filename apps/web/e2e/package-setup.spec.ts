@@ -135,6 +135,11 @@ test('set_up_a_package_from_nothing_to_open_without_leaving_its_page', async ({ 
   await expect(review.getByText(`${hotel}: Twin room, 2 people: no price → A$900.00`)).toBeVisible();
   await review.getByRole('button', { name: 'Publish now' }).click();
   await expect(page.getByText('Published. These prices are in force now.')).toBeVisible();
+  // Dollars typed in the grid are published as integer cents; the supporter's 0 was written only once kept.
+  const published = await call('get', `/admin/pricing/price-versions/${draftId}`);
+  expect(published.status).toBe('published');
+  expect(published.rates.roomRates.map((r: { pricePerPersonMinor: string }) => r.pricePerPersonMinor).sort()).toEqual(['120000', '90000']);
+  expect(published.rates.participationRates).toContainEqual(expect.objectContaining({ participationType: 'supporter', amountPerPersonMinor: '0' }));
   // Step 6: the deposit. Then nothing is missing and the package opens from step 7.
   const deposit = page.locator('form', { has: page.getByLabel('Deposit type') });
   await deposit.getByLabel('Deposit type').selectOption({ label: 'Fixed amount per person' });

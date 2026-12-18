@@ -178,7 +178,10 @@ test('create_publish_and_view_race', async ({ page }) => {
   await expect(page.getByText(/City tour \(Excursion, per person, Everyone\)/)).toBeVisible();
 
   // Preview: staff can see the draft; the public site cannot.
-  await page.getByRole('link', { name: 'Preview as a visitor' }).click();
+  // Task 19.6: "Preview as a visitor" is under "More" in the bar.
+  const more = page.getByRole('region', { name: 'Package actions' });
+  await more.getByText('More', { exact: true }).click();
+  await more.getByRole('link', { name: 'Preview as a visitor' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Package preview' })).toBeVisible();
   await expect(page.getByRole('note').filter({ hasText: 'not visible on the website yet' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Race weekend' })).toBeVisible();
@@ -231,7 +234,7 @@ test('create_publish_and_view_race', async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/editions\/[0-9a-f-]{36}$/);
   await page.goto(packageUrl);
   // Task 19.6: "Duplicate package" is under "More" in the bar.
-  const bar = page.getByRole('region', { name: 'Package actions' });
+  const bar = more;
   await bar.getByText('More', { exact: true }).click();
   await bar.getByRole('button', { name: 'Duplicate package' }).click();
   f = formWith(page, 'Duplicate package');

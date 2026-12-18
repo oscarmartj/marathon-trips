@@ -211,8 +211,9 @@ export function PriceGrid({ grid, prices, currency, packageId }: { grid: PriceGr
         </div>
       ) : null}
       {grid.message ? <Status message={grid.message.text} tone={grid.message.tone} /> : null}
+      <p className="field__hint">{prices.current ? t(`${G}.liveList`, { label: prices.current.label }) : t(`${G}.liveListNone`)}</p>
       <p className="field__hint">
-        {draft ? t(`${G}.draftNamed`, { label: draft.label }) : t(`${G}.noDraft`)}
+        {draft ? t(`${G}.draftNamed`, { label: draft.label }) : prices.choice.kind === 'stale' ? t(`${G}.staleDraft`, { label: prices.choice.draft.label }) : t(`${G}.noDraft`)}
         {prices.draft ? <> {prices.draft.missing.length === 0 ? t('admin.catalogue.packages.setup.prices.draftComplete') : t('admin.catalogue.packages.setup.prices.draftLacks', { count: prices.draft.missing.length })}</> : null}
       </p>
       {prices.draft ? <p><Link className="link-block" href={`/admin/packages/${packageId}/prices/${prices.draft.id}`}>{t(`${G}.preview`)}</Link></p> : null}

@@ -1222,14 +1222,16 @@
             "noPrice": "no price",
             "change": "{what}: {was} → {now}",
             "gone": "Something this package no longer has",
-            "andMore": "And {count} more.",
             "saveFailed": "Your prices were not saved, so nothing was published. Check the prices above.",
             "nothingToPublish": "There are no price changes to publish.",
             "reviewTitle": "Publish {count} price changes?",
             "reviewTitleOne": "Publish 1 price change?",
             "publishNow": "Publish now",
             "missing": "{count} prices are still missing. Fill them in under Prices before publishing.",
-            "reviewHelp": "Customers see these prices for new bookings straight away. Bookings already made keep the prices they were made with."
+            "reviewHelp": "Customers see these prices for new bookings straight away. Bookings already made keep the prices they were made with.",
+            "discardChanged": "The unpublished changes changed since this page counted them. Nothing was discarded: check the new count and discard again if you still want to.",
+            "changesLabel": "Prices that change",
+            "preview": "Preview as a visitor"
           },
           "grid": {
             "help": "Type the price per person for each room size, and the prices of entries, travellers and extras. Changes are kept until you press “Publish changes” at the bottom of the page.",
@@ -1262,7 +1264,10 @@
             "draftNamed": "Your changes are kept in “{label}” until you publish them.",
             "noDraft": "Saving a price keeps it aside, starting from the prices customers see now, until you publish it.",
             "preview": "Preview a customer's price with these prices",
-            "noRows": "Add a room, an entry or an extra first: their prices go here."
+            "noRows": "Add a room, an entry or an extra first: their prices go here.",
+            "staleDraft": "An older draft, “{label}”, was made before the prices customers see now, so it is not used here. Saving a price starts a new draft from those prices; the older one stays under price history.",
+            "liveList": "Customers see the prices of “{label}”.",
+            "liveListNone": "Customers see no prices for this package yet."
           },
           "places": "Places available",
           "placesHint": "How many you can sell. They are kept as “{label}”. You can change the number later.",
@@ -1283,12 +1288,26 @@
             "nameNeeded": "Enter a name for the extra.",
             "priceNeeded": "Enter a price, such as 99 or 99.50.",
             "priceInvalid": "Enter an amount in dollars, such as 99 or 99.50.",
-            "added": "“{name}” is now offered in this package with its price. Publish the changes to show the price to customers.",
-            "addedNoPrice": "“{name}” is now offered in this package. Its price is set under Prices.",
+            "added": "“{name}” was created in this race's extras and is now offered in this package with its price. Publish the changes to show the price to customers.",
+            "addedNoPrice": "“{name}” was created in this race's extras and is now offered in this package. Its price is set under Prices.",
             "already": "This package already offers “{name}”. Change its price under Prices.",
             "failCreate": "The extra was not added: {error}",
             "failOffer": "“{name}” was added to this race's extras, but not to this package: {error} Try again, or tick it in the list above.",
-            "failPrice": "“{name}” is in this package, but its price was not saved: {error} Try again, or type it under Prices."
+            "failPrice": "“{name}” is in this package, but its price was not saved: {error} Try again, or type it under Prices.",
+            "addedExisting": "The existing “{name}” is now offered in this package, on its own terms, with its price. Publish the changes to show the price to customers.",
+            "addedExistingNoPrice": "The existing “{name}” is now offered in this package, on its own terms. Its price is set under Prices.",
+            "exists": "This race already has an extra called “{name}”: {terms}.",
+            "terms": "{kind}, charged {unit}, for {audience}",
+            "priceBooking": "Price per booking ({currency})",
+            "addExisting": "Add the existing “{name}”",
+            "orRename": "Or give the new extra another name.",
+            "gone": "“{name}” is no longer in this race's extras (it was archived or changed). Nothing was added; try again.",
+            "failOfferExisting": "The existing “{name}” was not added to this package: {error} Try again, or tick it in the list above.",
+            "audience": {
+              "all": "everyone",
+              "runners": "runners only",
+              "supporters": "supporters only"
+            }
           },
           "newHotel": {
             "title": "New hotel in {city}",
@@ -1300,7 +1319,13 @@
             "addressNeeded": "Enter the hotel's address.",
             "added": "“{name}” was created and added to this package. Add its rooms below.",
             "failCreate": "The hotel was not created: {error}",
-            "failLink": "“{name}” was created, but not added to this package: {error} Try again, or choose it in the list above."
+            "failLink": "“{name}” was created, but not added to this package: {error} Try again, or choose it in the list above.",
+            "exists": "A hotel called “{name}” already exists in {city}.",
+            "existsAt": "A hotel called “{name}” already exists in {city}, at {address}.",
+            "addExisting": "Add the existing “{name}”",
+            "orRename": "Or give the new hotel another name. Adding the existing one keeps its own address and stars.",
+            "addedExisting": "The existing hotel “{name}” was added to this package; its details were not changed. Add its rooms below.",
+            "failLinkExisting": "The existing hotel “{name}” was not added to this package: {error} Try again, or choose it in the list above."
           },
           "rules": {
             "title": "Booking rules",

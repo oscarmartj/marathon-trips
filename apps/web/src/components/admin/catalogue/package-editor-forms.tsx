@@ -6,7 +6,7 @@ import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import {
   addExtraWithPrice, addHotelInCity, draftLabelFor, newExtraProblem, newHotelProblem,
-  type AddExtraOutcome, type AddHotelOutcome, type ExtraDraft, type ExtraProgress, type HotelDraft, type HotelProgress,
+  type AddExtraOutcome, type AddHotelOutcome, type ExistingExtra, type ExistingHotel, type ExtraDraft, type ExtraProgress, type HotelDraft, type HotelProgress,
 } from '@/lib/package-editor-panel';
 import type { SaveOutcome } from '@/lib/package-setup';
 import { Status } from '../../auth/field';
@@ -91,36 +91,85 @@ export function OccupancyField({ ctx }: { ctx: CustomFieldContext }) {
 
 type Failure = { text: string; retry: boolean };
 
-/** The sentence for a failed "New extra", by the step that failed. */
+/** The sentence for a failed "New extra", by the step that failed (an existing extra of that name is shown apart). */
 export function extraFailure(out: Extract<AddExtraOutcome, { ok: false }>, name: string): Failure {
-  if (out.already) return { text: t(`${E}.newExtra.already`, { name }), retry: false };
+  if (out.gone) return { text: t(`${E}.newExtra.gone`, { name }), retry: false };
   if (out.step === 'price') return { text: t(`${E}.newExtra.failPrice`, { name, error: saveFailure(out.save) }), retry: true };
   const error = out.result ? catalogueError(out.result) : t('admin.pricing.errors.network');
-  if (out.step === 'offer') return { text: t(`${E}.newExtra.failOffer`, { name, error }), retry: true };
+  if (out.step === 'offer') return { text: t(out.progress.source === 'existing' ? `${E}.newExtra.failOfferExisting` : `${E}.newExtra.failOffer`, { name, error }), retry: true };
   return { text: t(`${E}.newExtra.failCreate`, { error }), retry: false };
+}
+
+/** "Transfer, charged per booking, for runners only": how an existing extra is sold, in the catalogue's words. */
+export function extraTerms(x: Pick<ExistingExtra, 'kind' | 'pricingUnit' | 'availableTo'>): string {
+  return t(`${E}.newExtra.terms`, { kind: t(`admin.catalogue.extraKinds.${x.kind}`), unit: t(`admin.catalogue.pricingUnits.${x.pricingUnit}`), audience: t(`${E}.newExtra.audience.${x.availableTo}`) });
+}
+
+/**
+ * What the row shows when the race already has an extra with the name typed (review 19.6, round 1): what it is and on
+ * what terms it is sold, and either that this package already offers it, or a price box labelled for its own terms and a
+ * button to add that existing extra. Nothing is adopted until the person presses it.
+ */
+export function ExistingExtraChoice({ existing, currency, price, onPrice, canPrice, busy, onAdd }: {
+  existing: ExistingExtra;
+  currency: string;
+  price: string;
+  onPrice: (v: string) => void;
+  canPrice: boolean;
+  busy: boolean;
+  onAdd: () => void;
+}) {
+  const id = 'new-extra-existing';
+  return (
+    <div className="notice stack" role="status">
+      <p>{t(`${E}.newExtra.exists`, { name: existing.name, terms: extraTerms(existing) })}</p>
+      {existing.offeredHere ? (
+        <p>{t(`${E}.newExtra.already`, { name: existing.name })}</p>
+      ) : (
+        <>
+          {canPrice ? (
+            <div className="field">
+              <label htmlFor={`${id}-price`}>{t(existing.pricingUnit === 'per_booking' ? `${E}.newExtra.priceBooking` : `${E}.newExtra.price`, { currency })}</label>
+              <input id={`${id}-price`} type="text" inputMode="decimal" autoComplete="off" size={8} value={price} onChange={(e) => onPrice(e.target.value)} />
+            </div>
+          ) : null}
+          <div className="actions">
+            <button type="button" className="btn" disabled={busy} onClick={onAdd}>{t(`${E}.newExtra.addExisting`, { name: existing.name })}</button>
+          </div>
+          <p>{t(`${E}.newExtra.orRename`)}</p>
+        </>
+      )}
+    </div>
+  );
 }
 
 /**
  * "New extra" inside the extras step (B-flows friction 4): name, kind and price in one row. It creates the extra in the
- * race, offers it here and saves its price into the draft (`addExtraWithPrice`). When a later step fails the message says
- * what was made and "Try again" carries on from that step, so no second extra is made.
+ * race (per person, for everyone), offers it here and saves its price into the draft (`addExtraWithPrice`). An extra of
+ * that name that already exists is shown, never taken silently. When a later step fails the message says what was made
+ * and "Try again" carries on from that step, so no second extra is made.
  */
 export function NewExtraRow({ raceId, packageId, currency, prices, onChanged }: { raceId: string; packageId: string; currency: string; prices: PackagePrices; onChanged: () => void }) {
   const [v, setV] = useState<ExtraDraft>({ name: '', kind: 'excursion', price: '' });
   const [progress, setProgress] = useState<ExtraProgress>({});
+  const [existing, setExisting] = useState<ExistingExtra | null>(null);
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const canPrice = prices.access === 'ok' && prices.canEdit;
   const set = (patch: Partial<ExtraDraft>) => {
     setV((prev) => ({ ...prev, ...patch }));
-    // Another name or kind is another extra: what an earlier attempt made is not reused for it.
-    if (patch.name !== undefined || patch.kind !== undefined) setProgress({});
+    // Another name or kind is another extra: nothing an earlier attempt made or chose is reused for it.
+    if (patch.name !== undefined || patch.kind !== undefined) {
+      setProgress({});
+      setExisting(null);
+      setChosen(undefined);
+    }
     setDone(null);
   };
 
-  async function run(e?: React.FormEvent) {
-    e?.preventDefault();
+  async function run(useExisting?: string) {
     setDone(null);
     const problem = newExtraProblem(v, canPrice);
     if (problem) {
@@ -129,9 +178,10 @@ export function NewExtraRow({ raceId, packageId, currency, prices, onChanged }: 
     }
     setFailure(null);
     setBusy(true);
+    const pick = useExisting ?? chosen;
     let out: AddExtraOutcome;
     try {
-      out = await addExtraWithPrice(api, { raceId, packageId, extra: v, canPrice, progress, droppedShown: prices.dropped, draftLabel: draftLabelFor(new Date()) });
+      out = await addExtraWithPrice(api, { raceId, packageId, extra: v, canPrice, progress, droppedShown: prices.dropped, draftLabel: draftLabelFor(new Date()), useExisting: pick });
     } catch {
       setBusy(false);
       setFailure({ text: t('admin.pricing.errors.network'), retry: Object.keys(progress).length > 0 });
@@ -139,17 +189,26 @@ export function NewExtraRow({ raceId, packageId, currency, prices, onChanged }: 
     }
     setBusy(false);
     setProgress(out.progress);
+    if (pick) setChosen(pick);
+    const name = v.name.trim();
+    if (!out.ok && out.existing && !out.progress.raceExtraId) {
+      setExisting(out.existing);
+      return;
+    }
+    setExisting(null);
     onChanged();
     if (out.ok) {
-      setDone(t(out.priced ? `${E}.newExtra.added` : `${E}.newExtra.addedNoPrice`, { name: v.name.trim() }));
+      const key = out.source === 'existing' ? (out.priced ? 'addedExisting' : 'addedExistingNoPrice') : out.priced ? 'added' : 'addedNoPrice';
+      setDone(t(`${E}.newExtra.${key}`, { name }));
       setV({ name: '', kind: v.kind, price: '' });
       setProgress({});
-    } else setFailure(extraFailure(out, v.name.trim()));
+      setChosen(undefined);
+    } else setFailure(extraFailure(out, name));
   }
 
   const id = 'new-extra';
   return (
-    <form className="form stack form--wide" aria-labelledby={`${id}-title`} onSubmit={(e) => void run(e)}>
+    <form className="form stack form--wide" aria-labelledby={`${id}-title`} onSubmit={(e) => { e.preventDefault(); void run(); }}>
       <h3 id={`${id}-title`}>{t(`${E}.newExtra.title`)}</h3>
       <div className="inline-row">
         <div className="field">
@@ -173,6 +232,12 @@ export function NewExtraRow({ raceId, packageId, currency, prices, onChanged }: 
         </div>
       </div>
       <p className="field__hint">{t(`${E}.newExtra.hint`)}</p>
+      {existing ? (
+        <ExistingExtraChoice
+          existing={existing} currency={currency} price={v.price} canPrice={canPrice} busy={busy}
+          onPrice={(price) => setV((prev) => ({ ...prev, price }))} onAdd={() => void run(existing.id)}
+        />
+      ) : null}
       {failure ? (
         <div className="stack">
           <Status message={failure.text} />
@@ -186,30 +251,39 @@ export function NewExtraRow({ raceId, packageId, currency, prices, onChanged }: 
 
 /**
  * "New hotel in {city}" inside the hotels step (B-flows friction 5): city and country come from the race. It creates the
- * hotel and adds it to this package (`addHotelInCity`); a failed second step is said, and "Try again" adds the same hotel.
+ * hotel and adds it to this package (`addHotelInCity`). A hotel of that name already in the city is shown with a button to
+ * add it as it is (its address and stars are not changed), never taken silently or called new; a failed second step is
+ * said, and "Try again" adds the same hotel.
  */
 export function NewHotelForm({ packageId, race, hotels, onChanged }: {
   packageId: string;
   race: { city: string; countryCode: string };
-  hotels: ReadonlyArray<{ id: string; name: string; city: string; countryCode?: string }>;
+  hotels: ReadonlyArray<{ id: string; name: string; city: string; countryCode?: string; address?: string }>;
   onChanged: () => void;
 }) {
   const [v, setV] = useState<{ name: string; address: string; stars: string }>({ name: '', address: '', stars: '' });
   const [progress, setProgress] = useState<HotelProgress>({});
+  const [existing, setExisting] = useState<ExistingHotel | null>(null);
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<typeof v>) => {
     setV((prev) => ({ ...prev, ...patch }));
-    if (patch.name !== undefined) setProgress({});
+    if (patch.name !== undefined) {
+      setProgress({});
+      setExisting(null);
+      setChosen(undefined);
+    }
     setDone(null);
   };
-  async function run(e?: React.FormEvent) {
-    e?.preventDefault();
+  async function run(useExisting?: string) {
     setDone(null);
     const draft: HotelDraft = { name: v.name, address: v.address, starRating: v.stars === '' ? null : Number(v.stars) };
+    const pick = useExisting ?? chosen;
     const problem = newHotelProblem(draft);
-    if (problem) {
+    // Adding an existing hotel needs no address: its own is kept.
+    if (problem && !(pick && problem === 'addressNeeded')) {
       setFailure({ text: t(`${E}.newHotel.${problem}`), retry: false });
       return;
     }
@@ -217,7 +291,7 @@ export function NewHotelForm({ packageId, race, hotels, onChanged }: {
     setBusy(true);
     let out: AddHotelOutcome;
     try {
-      out = await addHotelInCity(api, { packageId, hotel: draft, race, hotels, progress });
+      out = await addHotelInCity(api, { packageId, hotel: draft, race, hotels, progress, useExisting: pick });
     } catch {
       setBusy(false);
       setFailure({ text: t('admin.pricing.errors.network'), retry: Object.keys(progress).length > 0 });
@@ -225,20 +299,28 @@ export function NewHotelForm({ packageId, race, hotels, onChanged }: {
     }
     setBusy(false);
     setProgress(out.progress);
-    onChanged();
+    if (pick) setChosen(pick);
     const name = v.name.trim();
+    if (!out.ok && out.existing) {
+      setExisting(out.existing);
+      return;
+    }
+    setExisting(null);
+    onChanged();
     if (out.ok) {
-      setDone(t(`${E}.newHotel.added`, { name }));
+      setDone(t(out.source === 'existing' ? `${E}.newHotel.addedExisting` : `${E}.newHotel.added`, { name }));
       setV({ name: '', address: '', stars: '' });
       setProgress({});
+      setChosen(undefined);
       return;
     }
     const error = out.result ? catalogueError(out.result) : t('admin.pricing.errors.network');
-    setFailure(out.step === 'link' ? { text: t(`${E}.newHotel.failLink`, { name, error }), retry: true } : { text: t(`${E}.newHotel.failCreate`, { error }), retry: false });
+    if (out.step === 'link') setFailure({ text: t(out.progress.source === 'existing' ? `${E}.newHotel.failLinkExisting` : `${E}.newHotel.failLink`, { name, error }), retry: true });
+    else setFailure({ text: t(`${E}.newHotel.failCreate`, { error }), retry: false });
   }
   const id = 'new-hotel-here';
   return (
-    <form className="form stack form--wide" aria-labelledby={`${id}-title`} onSubmit={(e) => void run(e)}>
+    <form className="form stack form--wide" aria-labelledby={`${id}-title`} onSubmit={(e) => { e.preventDefault(); void run(); }}>
       <h3 id={`${id}-title`}>{t(`${E}.newHotel.title`, { city: race.city })}</h3>
       <div className="inline-row">
         <div className="field">
@@ -261,6 +343,15 @@ export function NewHotelForm({ packageId, race, hotels, onChanged }: {
         </div>
       </div>
       <p className="field__hint">{t(`${E}.newHotel.hint`, { city: race.city, country: race.countryCode })}</p>
+      {existing ? (
+        <div className="notice stack" role="status">
+          <p>{existing.address ? t(`${E}.newHotel.existsAt`, { name: existing.name, city: existing.city, address: existing.address }) : t(`${E}.newHotel.exists`, { name: existing.name, city: existing.city })}</p>
+          <div className="actions">
+            <button type="button" className="btn" disabled={busy} onClick={() => void run(existing.id)}>{t(`${E}.newHotel.addExisting`, { name: existing.name })}</button>
+          </div>
+          <p>{t(`${E}.newHotel.orRename`)}</p>
+        </div>
+      ) : null}
       {failure ? (
         <div className="stack">
           <Status message={failure.text} />

@@ -4,8 +4,8 @@ import type { PackageReadinessView } from '@mt/shared';
 import { cellLabels } from '@/lib/package-editor-panel';
 import { initPriceForm, reconcilePriceForm, typeInto } from '@/lib/package-setup';
 import { extraCell, participationCell, roomCell, type VersionDetail, type VersionRow } from '@/lib/pricing-panel';
-import { ChangeList, LISTED_CHANGES, PackageActionBar } from './package-action-bar';
-import { NewExtraRow, PlacesField, extraFailure } from './package-editor-forms';
+import { ChangeList, PackageActionBar, discardPath } from './package-action-bar';
+import { ExistingExtraChoice, NewExtraRow, PlacesField, extraFailure, extraTerms } from './package-editor-forms';
 import type { PackagePrices } from './package-setup';
 import { PriceGrid, gridGroups, type GridPackage, type PriceGridState } from './price-grid';
 import { CREATE_POOL } from './stock-pools';
@@ -78,6 +78,7 @@ describe('PriceGrid', () => {
     // Only one way to save, and the draft is named by its date.
     expect((html.match(/>Save prices</g) ?? []).length).toBe(1);
     expect(words).toContain('Your changes are kept in “Changes of 19 Dec 2026” until you publish them.');
+    expect(words).toContain('Customers see no prices for this package yet.');
     expect(html).not.toMatch(/Publish/);
   });
 
@@ -102,6 +103,15 @@ describe('PriceGrid', () => {
     const html = renderToStaticMarkup(<PriceGrid grid={gridState(p, initPriceForm(draftCells, draftCells))} prices={prices({ saved: draftCells, inForce: live })} currency="AUD" packageId="p" />);
     expect((text(html).match(/Customers see A\$900\.00 now/g) ?? []).length).toBe(1);
     expect(text(html)).not.toContain('Customers see A$1,200.00 now');
+  });
+
+  it('an older draft is named and said to be unused, with the prices customers see (16.3 notices)', () => {
+    const p = pkg();
+    const current = { ...row({ id: 'c', status: 'published', label: 'Launch prices' }), rates: { roomRates: [], participationRates: [], extraRates: [] }, missing: [] };
+    const html = renderToStaticMarkup(<PriceGrid grid={gridState(p, initPriceForm(saved, saved))} prices={prices({ saved, draft: null, current, choice: { kind: 'stale', draft: row({ label: 'Old spring prices' }) } })} currency="AUD" packageId="p" />);
+    const words = text(html);
+    expect(words).toContain('Customers see the prices of “Launch prices”.');
+    expect(words).toContain('An older draft, “Old spring prices”, was made before the prices customers see now, so it is not used here.');
   });
 
   it('without the right to change prices the amounts are text, not inputs', () => {
@@ -144,6 +154,17 @@ describe('PackageActionBar', () => {
     expect(html).toContain('>Open for booking<');
   });
 
+  it('open and without the right to change prices: no "Publish changes" at all, only the state', () => {
+    const html = bar({ saleStatus: 'open', readiness: readiness({ saleStatus: 'open', missing: [], ready: true }), prices: prices({ canEdit: false }) });
+    expect(html).not.toContain('Publish changes');
+    expect(html).not.toContain('>Discard<');
+    expect(text(html)).toContain('On sale.');
+  });
+
+  it('discards only at the version the page counted', () => {
+    expect(discardPath('d1', 7)).toBe('/admin/pricing/price-versions/d1?version=7');
+  });
+
   it('a stale draft is not counted as unpublished changes', () => {
     const p = prices({ draft: null, choice: { kind: 'stale', draft: row() }, inForce: { [roomCell('r1', 2, 'price')]: '900.00' } });
     expect(text(bar({ prices: p }))).not.toContain('unpublished');
@@ -180,9 +201,12 @@ describe('ChangeList: what publishing changes', () => {
     expect(words).toContain('Something this package no longer has: A$10.00 → no price');
     expect(words.indexOf('Twin room')).toBeLessThan(words.indexOf('Cruise'));
   });
-  it('names at most a dozen and counts the rest', () => {
-    const many = Array.from({ length: LISTED_CHANGES + 3 }, (_v, i) => ({ cell: `extra|e${i}`, was: '', now: '1.00' }));
-    expect(text(renderToStaticMarkup(<ChangeList labels={{}} changes={many} />))).toContain('And 3 more.');
+  it('lists every change (none summarised), in a scrollable region the keyboard reaches', () => {
+    const many = Array.from({ length: 40 }, (_v, i) => ({ cell: `extra|e${i}`, was: '', now: '1.00' }));
+    const html = renderToStaticMarkup(<ChangeList labels={{}} changes={many} />);
+    expect((html.match(/<li>/g) ?? []).length).toBe(40);
+    expect(html).toMatch(/class="change-list" tabindex="0" role="region" aria-label="Prices that change"/);
+    expect(text(html)).not.toMatch(/more\./i);
   });
 });
 
@@ -195,7 +219,20 @@ describe('New extra and stock', () => {
   it('says what was made when a later step fails', () => {
     expect(extraFailure({ ok: false, step: 'offer', progress: { raceExtraId: 'x' }, result: { status: 409, body: { code: 'version_conflict' } } }, 'Cruise')).toMatchObject({ retry: true, text: expect.stringContaining('“Cruise” was added to this race\'s extras, but not to this package') });
     expect(extraFailure({ ok: false, step: 'price', progress: { raceExtraId: 'x', offerId: 'o' }, save: { ok: false, reason: 'stale', draftId: 'd' } }, 'Cruise')).toMatchObject({ retry: true, text: expect.stringContaining('“Cruise” is in this package, but its price was not saved') });
-    expect(extraFailure({ ok: false, step: 'create', progress: {}, already: true }, 'Cruise')).toMatchObject({ retry: false });
+    expect(extraFailure({ ok: false, step: 'offer', progress: { raceExtraId: 'x', source: 'existing' } }, 'Transfer')).toMatchObject({ retry: true, text: expect.stringContaining('The existing “Transfer” was not added to this package') });
+    expect(extraFailure({ ok: false, step: 'create', progress: {}, gone: true }, 'Cruise')).toMatchObject({ retry: false });
+  });
+  it('an existing extra of that name is shown with how it is sold, and its price box says per booking when it is', () => {
+    const existing = { id: 'rx9', name: 'Airport transfer', kind: 'transfer', pricingUnit: 'per_booking', availableTo: 'runners', offeredHere: false };
+    expect(extraTerms(existing)).toBe('Transfer, charged per booking, for runners only');
+    const html = renderToStaticMarkup(<ExistingExtraChoice existing={existing} currency="AUD" price="45" onPrice={() => undefined} canPrice busy={false} onAdd={() => undefined} />);
+    const words = text(html);
+    expect(words).toContain('This race already has an extra called “Airport transfer”: Transfer, charged per booking, for runners only.');
+    expect(words).toContain('Price per booking (AUD)');
+    expect(words).toContain('Add the existing “Airport transfer”');
+    const offered = text(renderToStaticMarkup(<ExistingExtraChoice existing={{ ...existing, offeredHere: true }} currency="AUD" price="45" onPrice={() => undefined} canPrice busy={false} onAdd={() => undefined} />));
+    expect(offered).toContain('This package already offers “Airport transfer”.');
+    expect(offered).not.toContain('Add the existing');
   });
   it('"Places available" creates the default stock; an existing one is used and said; other stock is under advanced', () => {
     const ctx = (v: string) => ({ id: 'f', values: { poolId: v }, update: () => undefined });
