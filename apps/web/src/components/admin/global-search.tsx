@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { PanelSearchResult } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { SEARCH_MIN, type SearchSection, announcement, isSearchShortcut, moveActive, optionsOf, sectionsOf } from './global-search-model';
+import { LatestRequest, SEARCH_MIN, type SearchSection, announcement, isAbort, isSearchShortcut, moveActive, optionsOf, sectionsOf } from './global-search-model';
 
 const DEBOUNCE_MS = 300;
 
@@ -57,6 +57,7 @@ export function GlobalSearch() {
   const hintId = `${base}-hint`;
   const input = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
+  const inFlight = useRef(new LatestRequest());
   const [q, setQ] = useState('');
   const [sections, setSections] = useState<SearchSection[] | null>(null);
   const [active, setActive] = useState(-1);
@@ -77,7 +78,9 @@ export function GlobalSearch() {
   useEffect(() => {
     const text = q.trim();
     const mine = ++seq.current;
+    const latest = inFlight.current;
     if (text.length < SEARCH_MIN) {
+      latest.cancel();
       setSections(null);
       setActive(-1);
       setStatus(text.length > 0 ? t('admin.search.tooShort', { min: SEARCH_MIN }) : '');
@@ -85,7 +88,15 @@ export function GlobalSearch() {
     }
     const timer = setTimeout(async () => {
       setStatus(t('admin.search.searching'));
-      const r = await api<PanelSearchResult>('/admin/search/records', { method: 'POST', body: { q: text } });
+      let r: Awaited<ReturnType<typeof api<PanelSearchResult>>>;
+      try {
+        r = await api<PanelSearchResult>('/admin/search/records', { method: 'POST', body: { q: text }, signal: latest.start() });
+      } catch (e) {
+        if (isAbort(e) || mine !== seq.current) return; // a newer search replaced this one
+        setSections([]);
+        setStatus(t('admin.search.failed'));
+        return;
+      }
       if (mine !== seq.current) return; // a newer search has started: this answer is stale
       if (r.status !== 200) {
         setSections([]);
@@ -98,7 +109,10 @@ export function GlobalSearch() {
       setOpen(true);
       setStatus(announcement(next, text));
     }, DEBOUNCE_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      latest.cancel();
+    };
   }, [q, listId]);
 
   const options = sections ? optionsOf(sections) : [];

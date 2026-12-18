@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { listBookingsQuerySchema } from '@mt/shared';
 import type { AuditActor } from '../../platform/audit/audit.service';
-import { MATCH_CAP, containsPattern, foldedWordsMatch } from '../../platform/database/folded-search';
+import { foldedWordsMatch, listWords, upperContains } from '../../platform/database/folded-search';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { Prisma } from '../../generated/prisma/client';
 import { runTransaction } from '../../platform/database/transaction';
@@ -27,7 +27,7 @@ export class BookingAdminService {
     const rows = await this.prisma.booking.findMany({
       where: {
         status: q.status, packageId: q.packageId, editionId: q.editionId, customerId: q.customerId,
-        ...(q.q ? { id: { in: await this.matching(q.q) } } : {}),
+        ...(q.q ? { id: { in: await this.matchingPage(q.q, q) } } : {}),
         ...(q.cursor ? { AND: [{ id: { lt: q.cursor } }] } : {}),
       },
       orderBy: { id: 'desc' },
@@ -43,17 +43,23 @@ export class BookingAdminService {
   }
 
   /**
-   * Ids of the bookings whose reference holds the text, or whose customer's given name, family name or email holds every
-   * word of it, without regard to case or accents ("Fernandez" finds "Fernández"; task 19.3). The newest MATCH_CAP, in the
-   * list's order.
+   * One page of ids of the bookings whose reference holds the text, or whose customer's given name, family name or email
+   * holds every word of it (at most six), without regard to case or accents ("Fernandez" finds "Fernández"; task 19.3).
+   * The list's filters, order, cursor and size are applied here too, so the page is complete however many bookings match
+   * (task 19.fix-4).
    */
-  private async matching(text: string): Promise<string[]> {
-    const words = text.split(/\s+/).filter(Boolean);
+  private async matchingPage(text: string, q: z.infer<typeof listBookingsQuerySchema>): Promise<string[]> {
+    const eq = (column: Prisma.Sql, value: string | undefined, cast: Prisma.Sql) => (value ? Prisma.sql`${column} = ${value}::${cast}` : Prisma.sql`TRUE`);
     const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT b."id" FROM "bookings" b JOIN "customers" c ON c."id" = b."customerId"
-      WHERE upper(b."reference") LIKE upper(${containsPattern(text)})
-         OR (${foldedWordsMatch(words, [Prisma.sql`c."givenName"`, Prisma.sql`c."familyName"`, Prisma.sql`c."email"::text`])})
-      ORDER BY b."id" DESC LIMIT ${MATCH_CAP}`;
+      WHERE ${eq(Prisma.sql`b."status"`, q.status, Prisma.sql`"BookingStatus"`)}
+        AND ${eq(Prisma.sql`b."packageId"`, q.packageId, Prisma.sql`uuid`)}
+        AND ${eq(Prisma.sql`b."editionId"`, q.editionId, Prisma.sql`uuid`)}
+        AND ${eq(Prisma.sql`b."customerId"`, q.customerId, Prisma.sql`uuid`)}
+        AND ${q.cursor ? Prisma.sql`b."id" < ${q.cursor}::uuid` : Prisma.sql`TRUE`}
+        AND (${upperContains(Prisma.sql`b."reference"`, text)}
+             OR (${foldedWordsMatch(listWords(text), [Prisma.sql`c."givenName"`, Prisma.sql`c."familyName"`, Prisma.sql`c."email"::text`])}))
+      ORDER BY b."id" DESC LIMIT ${q.limit + 1}`;
     return rows.map((r) => r.id);
   }
 

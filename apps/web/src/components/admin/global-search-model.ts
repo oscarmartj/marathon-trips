@@ -80,11 +80,37 @@ export function announcement(sections: readonly SearchSection[], q: string): str
   return n === 1 ? t('admin.search.countOne') : t('admin.search.count', { count: n });
 }
 
-/** `/` (outside a text field) or Ctrl+K / Cmd+K focus the search. */
+/**
+ * `/` or Ctrl+K / Cmd+K focus the search, but never from inside a text field, a list box or an editable area: there the
+ * keys keep their own meaning (on macOS, Ctrl+K deletes to the end of the line; task 19.fix-4).
+ */
 export function isSearchShortcut(e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; target: unknown }): boolean {
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') return true;
-  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return false;
   const el = e.target as { tagName?: string; isContentEditable?: boolean } | null;
   const tag = el?.tagName?.toUpperCase();
-  return !(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable);
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) return false;
+  if (e.altKey) return false;
+  if (e.ctrlKey || e.metaKey) return e.key.toLowerCase() === 'k';
+  return e.key === '/';
 }
+
+/**
+ * At most one search request in flight: starting one aborts the one before, so a slow answer to an older text never costs
+ * the API or the network more than it must (task 19.fix-4). The component still ignores any answer that is not the latest.
+ */
+export class LatestRequest {
+  private controller: AbortController | null = null;
+
+  start(): AbortSignal {
+    this.controller?.abort();
+    this.controller = new AbortController();
+    return this.controller.signal;
+  }
+
+  cancel(): void {
+    this.controller?.abort();
+    this.controller = null;
+  }
+}
+
+/** An aborted request is not an error worth showing. */
+export const isAbort = (e: unknown): boolean => typeof e === 'object' && e !== null && (e as { name?: string }).name === 'AbortError';
