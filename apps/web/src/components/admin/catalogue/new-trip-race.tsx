@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { DISTANCE_KINDS } from '@mt/shared';
+import { DISTANCE_KINDS, RACE_TYPES } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { enAU, slugify, withEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
@@ -44,6 +44,7 @@ export function RaceStep({ trip, setIds, next }: StepProps) {
   const [failure, setFailure] = useState<string | null>(null);
   const [match, setMatch] = useState<RaceMatch | null>(null);
   const [busy, setBusy] = useState(false);
+  const [raceType, setRaceType] = useState<string>('road');
   const newRace = !race;
   const needsDistance = !race || race.distances.length === 0;
   const editionFixed = trip.ids.packageId !== null && trip.ids.editionId !== null;
@@ -65,6 +66,7 @@ export function RaceStep({ trip, setIds, next }: StepProps) {
   }
 
   async function submit(useExisting?: RaceMatch) {
+    if (busy) return;
     setFailure(null);
     if (useExisting) {
       // The person chose the race that already exists: from now on only what it lacks is asked.
@@ -74,10 +76,13 @@ export function RaceStep({ trip, setIds, next }: StepProps) {
       return;
     }
     const found = raceProblems(v, { newRace, needsDate, needsDistance });
+    // The web address is made from the name: a name with no letters or digits it can use gives none.
+    if (newRace && v.name.trim() !== '' && slugify(v.name.trim()) === '') found.unshift({ field: 'name', key: 'raceNameAddress' });
     const fieldId: Record<string, string> = { name: 'new-trip-name', country: 'new-trip-geo-country', city: 'new-trip-geo-city', zone: 'new-trip-geo-zone', raceDate: 'new-trip-date', distanceName: 'new-trip-distance-name', distanceMetres: 'new-trip-distance-metres', summary: 'new-trip-summary' };
     setProblems(found.map((p) => ({ field: fieldId[p.field] ?? 'new-trip-name', text: t(`admin.newTrip.errors.${p.key}`) })));
     if (found.length > 0) return;
     setBusy(true);
+    let moveOn = false;
     try {
       let raceId = race?.id ?? null;
       let editionId = editionFixed ? trip.ids.editionId : null;
@@ -96,7 +101,7 @@ export function RaceStep({ trip, setIds, next }: StepProps) {
         const created = await api<{ id: string }>('/admin/catalogue/races', {
           method: 'POST',
           body: {
-            slug: slugify(name), name: withEnAU(undefined, name), countryCode: v.countryCode, city: v.city.trim(), timeZone: v.timeZone, raceType: 'road',
+            slug: slugify(name), name: withEnAU(undefined, name), countryCode: v.countryCode, city: v.city.trim(), timeZone: v.timeZone, raceType,
             typicalMonth: Number(v.raceDate.slice(5, 7)), summary: withEnAU(undefined, v.summary), firstEdition: { startDate: v.raceDate, endDate: null, dateStatus: 'provisional' },
           },
         });
@@ -117,19 +122,20 @@ export function RaceStep({ trip, setIds, next }: StepProps) {
             return;
           }
           editionId = (made.body as { id: string }).id;
+          // A retry after a later failure uses this edition, never makes another (one per year).
+          setEditionChoice(editionId);
         } else editionId = editionChoice;
         setIds({ raceId, editionId });
       }
-      if (needsDistance && !(await addDistance(raceId))) {
-        await trip.reload();
-        return;
-      }
-      await trip.reload();
-      if (editionId) next();
+      if (needsDistance && !(await addDistance(raceId))) return;
+      if (editionId) moveOn = true;
     } catch {
       setFailure(t('admin.pricing.errors.network'));
     } finally {
+      // Whatever happened, read again what is saved, so "Save and continue" carries on from there.
+      await trip.reload();
       setBusy(false);
+      if (moveOn) next();
     }
   }
 
@@ -151,10 +157,15 @@ export function RaceStep({ trip, setIds, next }: StepProps) {
             <input id="new-trip-name" type="text" maxLength={150} required value={v.name} aria-describedby={describedBy('new-trip-name', true, !!err('new-trip-name'))} aria-invalid={err('new-trip-name') ? true : undefined} onChange={(e) => set({ name: e.target.value })} />
           </WField>
           <RaceGeoFields {...geo} />
+          <WField id="new-trip-race-type" label={t('admin.catalogue.races.fields.raceType')} hint={t(`${R}.typeHint`)}>
+            <select id="new-trip-race-type" value={raceType} aria-describedby="new-trip-race-type-hint" onChange={(e) => setRaceType(e.target.value)}>
+              {RACE_TYPES.map((k) => <option key={k} value={k}>{t(`admin.catalogue.raceTypes.${k}`)}</option>)}
+            </select>
+          </WField>
         </>
       )}
       {match ? (
-        <div className="notice stack" role="status">
+        <div className="notice stack" role="status" data-testid="new-trip-race-exists">
           <p>{t(`${R}.exists`, { name: match.name, city: match.city, country: match.countryCode, status: t(`admin.catalogue.raceStatuses.${match.status}`) })}</p>
           <div className="actions"><button type="button" className="btn" onClick={() => void submit(match)}>{t(`${R}.useExisting`, { name: match.name })}</button></div>
           <p>{t(`${R}.orRename`)}</p>

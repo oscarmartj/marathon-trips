@@ -1,11 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ROOM_TYPES } from '@mt/shared';
 import { api } from '@/lib/api-client';
-import { enAU, wholeNumber, withEnAU } from '@/lib/catalogue-panel';
+import { enAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
-import { roomDefaults } from '@/lib/new-trip-panel';
+import { placesOf, roomDefaults, roomProblems, saveEntriesAndRoom, type EntryWant, type RoomWant, type StockProgress } from '@/lib/new-trip-panel';
 import { roomTypePoolLabel } from '@/lib/package-editor-panel';
 import { Status } from '../../auth/field';
 import { catalogueError, useLoad, type CustomFieldContext } from './kit';
@@ -43,6 +43,8 @@ export function RoomsStep({ trip, next, back }: StepProps) {
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pickHotel, setPickHotel] = useState('');
+  const [progress, setProgress] = useState<StockProgress>({ made: {} });
+  const moveOn = useRef(false);
   if (!pkg || !race) return <p role="status">{t('admin.common.loading')}</p>;
 
   const update = (patch: Values) => setValues((prev) => ({ ...prev, ...patch }));
@@ -62,87 +64,74 @@ export function RoomsStep({ trip, next, back }: StepProps) {
   const choices = hotelChoices(hotels ?? [], pkg.hotels.map((h) => h.hotel.id), race, false);
   const cityHotels = choices.options.filter((h) => choices.narrowed || h.city.toLowerCase() === race.city.toLowerCase());
   const refresh = async () => {
-    await trip.reload();
-    void reloadPools();
-    void reloadHotels();
+    await Promise.all([trip.reload(), reloadPools(), reloadHotels()]);
   };
 
-  /** The stock for an entry or a room: the chosen one, the one of that name, or a new one with the places typed. */
-  async function stockFor(kind: 'room' | 'entry', choice: string, label: string, placesText: string): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
-    if (choice !== CREATE_POOL) return { ok: true, id: choice };
-    const existing = findPool(pools, kind, label);
-    if (existing) return { ok: true, id: existing.id };
-    const capacity = wholeNumber(placesText);
-    if (capacity === undefined || capacity < 0 || capacity > 100000) return { ok: false, message: t('admin.catalogue.packages.editor.placesInvalid') };
-    const r = await api<{ id: string }>(`/admin/catalogue/editions/${pkg!.editionId}/pools`, { method: 'POST', body: { kind, label, capacity } });
-    if (r.status !== 201) return { ok: false, message: catalogueError(r) };
-    return { ok: true, id: (r.body as { id: string }).id };
-  }
-
-  const placesMissing = (choice: string, label: string, text: string, kind: 'room' | 'entry') => choice === CREATE_POOL && !findPool(pools, kind, label) && wholeNumber(text) === undefined;
+  const placesMissing = (choice: string, label: string, text: string, kind: 'room' | 'entry') => choice === CREATE_POOL && !findPool(pools, kind, label) && placesOf(text) === null;
+  const entryWants = (): EntryWant[] => missingEntries.map((d) => {
+    const label = entryPoolLabel(enAU(d.name));
+    return { distanceId: d.id, distanceName: enAU(d.name), choice: String(values[`entry-${d.id}`] ?? defaultPoolChoice(pools, 'entry', label)), label, places: String(values[`entryPlaces-${d.id}`] ?? '') };
+  });
 
   async function submit() {
+    if (busy) return;
     setFailure(null);
     const found: Problem[] = [];
-    for (const d of missingEntries) {
-      const label = entryPoolLabel(enAU(d.name));
-      const choice = String(values[`entry-${d.id}`] ?? defaultPoolChoice(pools, 'entry', label));
-      if (placesMissing(choice, label, String(values[`entryPlaces-${d.id}`] ?? ''), 'entry')) found.push({ field: `new-trip-entry-${d.id}-places`, text: t('admin.newTrip.errors.entryPlaces', { distance: enAU(d.name) }) });
+    for (const e of entryWants()) {
+      if (placesMissing(e.choice, e.label, e.places, 'entry')) found.push({ field: `new-trip-entry-${e.distanceId}-places`, text: t('admin.newTrip.errors.entryPlaces', { distance: e.distanceName }) });
     }
     if (pkg!.hotels.length === 0) found.push({ field: 'new-hotel-here-name', text: t('admin.newTrip.errors.hotel') });
     const typedRoom = String(roomValues.roomPlaces) !== '' || roomNeeded;
-    if (target && typedRoom) {
-      if (String(roomValues.roomName).trim() === '') found.push({ field: 'new-trip-room-name', text: t('admin.newTrip.errors.roomName') });
-      if (placesMissing(String(roomValues.roomPoolId), roomTypePoolLabel(target.hotel.name, roomType), String(roomValues.roomPlaces), 'room')) found.push({ field: 'new-trip-room-places', text: t('admin.newTrip.errors.roomPlaces') });
+    const room: RoomWant | null = target && typedRoom ? {
+      packageHotelId: target.id, name: String(roomValues.roomName), roomType, min: String(roomValues.minOccupancy), max: String(roomValues.maxOccupancy),
+      choice: String(roomValues.roomPoolId), label: roomTypePoolLabel(target.hotel.name, roomType), places: String(roomValues.roomPlaces),
+    } : null;
+    if (room) {
+      const fields: Record<string, string> = { name: 'new-trip-room-name', occupancy: 'new-trip-room-minOccupancy', places: 'new-trip-room-places' };
+      for (const p of roomProblems(room, !!findPool(pools, 'room', room.label))) found.push({ field: fields[p.field]!, text: t(`admin.newTrip.errors.${p.key}`) });
     }
     setProblems(found);
     if (found.length > 0) return;
     setBusy(true);
     try {
-      for (const d of missingEntries) {
-        const label = entryPoolLabel(enAU(d.name));
-        const stock = await stockFor('entry', String(values[`entry-${d.id}`] ?? defaultPoolChoice(pools, 'entry', label)), label, String(values[`entryPlaces-${d.id}`] ?? ''));
-        if (!stock.ok) {
-          setFailure(t(`${M}.failEntry`, { distance: enAU(d.name), error: stock.message }));
-          return;
-        }
-        const r = await api(`/admin/catalogue/packages/${pkg!.id}/entry-options`, { method: 'POST', body: { raceDistanceId: d.id, entryPoolId: stock.id } });
-        if (!(r.status >= 200 && r.status < 300)) {
-          setFailure(t(`${M}.failEntry`, { distance: enAU(d.name), error: catalogueError(r) }));
-          return;
-        }
+      const out = await saveEntriesAndRoom(api, { editionId: pkg!.editionId, packageId: pkg!.id, entries: entryWants(), room, progress });
+      setProgress(out.progress);
+      if (!out.ok) {
+        const error = out.result ? (out.result.body?.code === 'places_invalid' ? t('admin.catalogue.packages.editor.placesInvalid') : catalogueError(out.result)) : t('admin.pricing.errors.network');
+        const base = out.what === 'entry' ? t(`${M}.failEntry`, { distance: out.name ?? '', error }) : out.what === 'room' ? t(`${M}.failRoom`, { error }) : error;
+        setFailure(out.stockKept ? `${base} ${t(`${M}.stockKept`, { label: out.stockKept })}` : base);
+        return;
       }
-      if (target && typedRoom) {
-        const stock = await stockFor('room', String(roomValues.roomPoolId), roomTypePoolLabel(target.hotel.name, roomType), String(roomValues.roomPlaces));
-        if (!stock.ok) {
-          setFailure(t(`${M}.failRoom`, { error: stock.message }));
-          return;
-        }
-        const r = await api(`/admin/catalogue/packages/${pkg!.id}/hotels/${target.id}/rooms`, {
-          method: 'POST',
-          body: { name: withEnAU(undefined, String(roomValues.roomName)), roomType, minOccupancy: wholeNumber(String(roomValues.minOccupancy)) ?? 0, maxOccupancy: wholeNumber(String(roomValues.maxOccupancy)) ?? 0, roomPoolId: stock.id },
-        });
-        if (!(r.status >= 200 && r.status < 300)) {
-          setFailure(t(`${M}.failRoom`, { error: catalogueError(r) }));
-          return;
-        }
-        setValues({});
-      }
-      await refresh();
+      if (out.roomMade) setValues((prev) => ({ ...Object.fromEntries(Object.entries(prev).filter(([k]) => k.startsWith('entry'))) }));
       // A hotel added without a room stays on this step: the next one needs a room to price.
-      if (!roomNeeded || typedRoom) next();
+      if (!roomNeeded || out.roomMade) moveOn.current = true;
     } catch {
       setFailure(t('admin.pricing.errors.network'));
     } finally {
+      // Whatever happened, read again what is saved: a retry starts from the server, never from this page's old lists.
+      await refresh();
       setBusy(false);
+      if (moveOn.current) {
+        moveOn.current = false;
+        next();
+      }
     }
   }
 
   async function addPicked() {
+    if (busy) return;
     setFailure(null);
-    const r = await api(`/admin/catalogue/packages/${pkg!.id}/hotels`, { method: 'POST', body: { hotelId: pickHotel || cityHotels[0]?.id } });
-    if (!(r.status >= 200 && r.status < 300)) setFailure(catalogueError(r));
-    await refresh();
+    setBusy(true);
+    try {
+      const r = await api(`/admin/catalogue/packages/${pkg!.id}/hotels`, { method: 'POST', body: { hotelId: pickHotel || cityHotels[0]?.id } });
+      // A second press after the first went through: the hotel is in the package, which is what was asked.
+      if (!(r.status >= 200 && r.status < 300) && !(r.status === 409 && r.body?.code === 'hotel_already_linked')) setFailure(catalogueError(r));
+    } catch {
+      setFailure(t('admin.pricing.errors.network'));
+    } finally {
+      await refresh();
+      setBusy(false);
+    }
   }
 
   return (
@@ -199,7 +188,7 @@ export function RoomsStep({ trip, next, back }: StepProps) {
                   {cityHotels.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
                 </select>
               </WField>
-              <div className="actions"><button type="button" className="btn" onClick={() => void addPicked()}>{t(`${M}.addPicked`)}</button></div>
+              <div className="actions"><button type="button" className="btn" disabled={busy} onClick={() => void addPicked()}>{t(`${M}.addPicked`)}</button></div>
             </div>
           ) : <p>{t(`${M}.noHotelInCity`, { city: race.city })}</p>}
           <NewHotelForm packageId={pkg.id} race={{ city: race.city, countryCode: race.countryCode }} hotels={hotels ?? []} onChanged={() => void refresh()} />
@@ -207,7 +196,7 @@ export function RoomsStep({ trip, next, back }: StepProps) {
       ) : null}
       <Status message={failure} />
       <div className="actions wizard__actions">
-        <button className="btn" type="submit" form="new-trip-rooms-form" disabled={busy}>{t('admin.newTrip.continue')}</button>
+        <button className="btn" type="submit" form="new-trip-rooms-form" disabled={busy} data-testid="new-trip-continue">{t('admin.newTrip.continue')}</button>
         <button className="btn btn--plain" type="button" onClick={back}>{t('admin.newTrip.back')}</button>
       </div>
     </div>
@@ -232,7 +221,8 @@ function RoomFields({ values, update, hotel, pools, problems }: { values: Values
       <WField id="new-trip-room-name" label={t('admin.catalogue.packages.roomName')} error={err('new-trip-room-name')}>
         <input id="new-trip-room-name" type="text" maxLength={100} value={String(values.roomName)} onChange={(e) => update({ roomName: e.target.value })} />
       </WField>
-      <OccupancyField ctx={contextOf('new-trip-room', values, update)} />
+      <OccupancyField ctx={contextOf('new-trip-room', values, update)} open={!!err('new-trip-room-minOccupancy')} />
+      {err('new-trip-room-minOccupancy') ? <p className="form-error">{err('new-trip-room-minOccupancy')}</p> : null}
       <PlacesField ctx={contextOf('new-trip-room', values, update)} fieldKey="roomPoolId" stockLabel={t('admin.catalogue.packages.roomPool')} pools={pools} createLabel={label} capacityKey="roomPlaces" />
       {err('new-trip-room-places') ? <p className="form-error">{err('new-trip-room-places')}</p> : null}
     </>

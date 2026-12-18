@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { api, type ApiResult } from '@/lib/api-client';
 import { goLiveLines } from '@/lib/go-live';
@@ -55,18 +55,32 @@ export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: P
   const [report, setReport] = useState<StepResult[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState(false);
   const offersNights = pkg.maxExtraNightsBefore + pkg.maxExtraNightsAfter > 0;
 
+  /**
+   * "Go live" reads everything again (the go-live facts and the prices) and only then builds the question, in the effect
+   * below: the plan is made from the state those reads left, never from what the page held before (review 19.9, round 1).
+   */
   async function startReview() {
+    if (busy) return;
     setMessage(null);
     setBusy(true);
-    const r = await api<GoLiveView>(`/admin/catalogue/editions/${pkg.editionId}/go-live?packageId=${encodeURIComponent(pkg.id)}`);
+    try {
+      await Promise.all([prices.reload(), goLive.reload()]);
+    } finally {
+      setPending(true);
+    }
+  }
+  useEffect(() => {
+    if (!pending) return;
+    setPending(false);
     setBusy(false);
-    if (r.status !== 200) {
-      setMessage(catalogueError(r));
+    const view = goLive.data;
+    if (!view || goLive.error) {
+      setMessage(goLive.error ?? t('admin.pricing.errors.network'));
       return;
     }
-    const view = r.body as unknown as GoLiveView;
     const here = view.packages?.find((p) => p.id === pkg.id) ?? null;
     if (!here) {
       setMessage(t(`${G}.notVisible`));
@@ -78,7 +92,7 @@ export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: P
       access: prices.access === 'ok', canPublish: prices.canEdit, changes: changes.length, missing: prices.draft?.missing.length ?? 0, typed: grid.typed, draft, replacesVersionId: prices.list?.lastId ?? null,
     });
     setReview({ view, pkg: here, plan, changes, draft, replacesVersionId: prices.list?.lastId ?? null });
-  }
+  }, [pending, goLive.data, goLive.error, prices, grid.typed, pkg.id, offersNights]);
 
   async function goLiveNow() {
     const rv = review;
@@ -114,8 +128,12 @@ export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: P
     // The public pages are refreshed after any change that went through, as each of these requests does on its own pages.
     const refreshed = done > 0 ? await requestPricesRefresh() : null;
     setReport(reportOf(rv.plan.steps, done, failure, failure === null ? refreshed : null));
-    setBusy(false);
-    await Promise.all([goLive.reload(), prices.reload(), trip.reload()]);
+    // "Go live" is pressed again only once the page shows what the run changed.
+    try {
+      await Promise.all([goLive.reload(), prices.reload(), trip.reload()]);
+    } finally {
+      setBusy(false);
+    }
   }
 
   const view = goLive.data;
@@ -129,13 +147,13 @@ export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: P
       <GoLiveChecklist goLive={goLive} packageId={pkg.id} wizardLink={false} onChanged={() => { void trip.reload(); void prices.reload(); }} />
       {stepUp.prompt}
       {visible ? (
-        <div className="notice stack" role="status">
+        <div className="notice stack" role="status" data-testid="go-live-live">
           <p>{t(`${G}.live`)}</p>
           {view ? <p><a className="btn btn--secondary" href={`/races/${view.race.slug}`} target="_blank" rel="noopener">{t(`${G}.see`)}<span className="visually-hidden"> {t('admin.catalogue.goLive.newTab')}</span></a></p> : null}
         </div>
       ) : (
         <div className="actions wizard__actions">
-          <button type="button" className="btn" disabled={busy || prices.access === 'loading' || !view} onClick={() => void startReview()}>{t(`${G}.button`)}</button>
+          <button type="button" className="btn" data-testid="go-live" disabled={busy || prices.access === 'loading' || !view} onClick={() => void startReview()}>{t(`${G}.button`)}</button>
           <button className="btn btn--plain" type="button" onClick={back}>{t('admin.newTrip.back')}</button>
         </div>
       )}
@@ -165,14 +183,14 @@ export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: P
         onCancel={() => setReview(null)}
         onConfirm={() => void goLiveNow()}
       >
-        {rv ? <ReviewBody review={rv} labels={grid.labels} order={grid.cells} paymentsTodo={payments ? payments.state !== 'done' : false} /> : null}
+        {rv ? <ReviewBody review={rv} labels={grid.labels} order={grid.cells} payments={payments?.state ?? null} /> : null}
       </ConfirmDialog>
     </div>
   );
 }
 
 /** The question's body: every step that will run, in order, with the list of prices; or why it cannot run. */
-export function ReviewBody({ review, labels, order, paymentsTodo }: { review: Review; labels: Readonly<Record<string, string>>; order: readonly string[]; paymentsTodo: boolean }) {
+export function ReviewBody({ review, labels, order, payments }: { review: Review; labels: Readonly<Record<string, string>>; order: readonly string[]; /** The state of the 19.5 line "Customers can pay". */ payments: string | null }) {
   const { plan } = review;
   if (plan.block) {
     return (
@@ -199,7 +217,8 @@ export function ReviewBody({ review, labels, order, paymentsTodo }: { review: Re
         ))}
         <li>{t(`${G}.plan.refresh`)}</li>
       </ol>
-      {paymentsTodo ? <p className="notice" role="note">{t(`${G}.paymentsTodo`)}</p> : null}
+      {payments === 'todo' ? <p className="notice" role="note">{t(`${G}.paymentsTodo`)}</p> : null}
+      {payments === 'hidden' ? <p className="notice" role="note">{t(`${G}.paymentsHidden`)}</p> : null}
       <p>{t(`${G}.stopsAtRefusal`)}</p>
     </div>
   );

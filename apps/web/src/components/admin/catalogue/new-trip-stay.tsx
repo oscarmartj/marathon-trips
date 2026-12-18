@@ -63,17 +63,23 @@ export function StayStep({ trip, setIds, next, back }: StepProps) {
   async function submit(useExisting?: PackageRow) {
     setFailure(null);
     if (useExisting) {
+      // The person chose the trip that exists: it is used as it is (nothing typed here is written over it).
       setMatch(null);
       setIds({ packageId: useExisting.id });
+      next();
       return;
     }
+    if (busy) return;
     const found = stayProblems(v);
+    // The web address is made from the name: a name with no letters or digits it can use gives none.
+    if (!pkg && v.name.trim() !== '' && slugify(v.name.trim()) === '') found.unshift({ field: 'name', key: 'packageNameAddress' });
     const ids: Record<string, string> = { name: 'new-trip-package-name', checkInDate: 'new-trip-check-in', checkOutDate: 'new-trip-check-out', balanceDueDate: 'new-trip-balance', types: `new-trip-type-${PARTICIPATION_TYPES[0]}` };
     setProblems(found.map((p) => ({ field: ids[p.field] ?? 'new-trip-package-name', text: t(`admin.newTrip.errors.${p.key}`) })));
     if (found.length > 0) return;
     const editionId = trip.ids.editionId;
     if (!editionId) return;
     setBusy(true);
+    let moveOn = false;
     try {
       const name = v.name.trim();
       if (!pkg) {
@@ -108,21 +114,19 @@ export function StayStep({ trip, setIds, next, back }: StepProps) {
           });
           if (!(r.status >= 200 && r.status < 300)) {
             setFailure(catalogueError(r));
-            await trip.reload();
             return;
           }
         }
-        if (!(await saveParticipation(pkg.id, pkg.participationOptions.filter((o) => o.enabled).map((o) => o.type)))) {
-          await trip.reload();
-          return;
-        }
+        if (!(await saveParticipation(pkg.id, pkg.participationOptions.filter((o) => o.enabled).map((o) => o.type)))) return;
       }
-      await trip.reload();
-      next();
+      moveOn = true;
     } catch {
       setFailure(t('admin.pricing.errors.network'));
     } finally {
+      // Whatever happened, read again what is saved: a retry changes only what is still different (never a second package).
+      await trip.reload();
       setBusy(false);
+      if (moveOn) next();
     }
   }
 
@@ -139,7 +143,7 @@ export function StayStep({ trip, setIds, next, back }: StepProps) {
         <input id="new-trip-package-name" type="text" maxLength={150} required value={v.name} aria-describedby={describedBy('new-trip-package-name', true, !!err('new-trip-package-name'))} aria-invalid={err('new-trip-package-name') ? true : undefined} onChange={(e) => { setNameTyped(true); setMatch(null); setV((prev) => ({ ...prev, name: e.target.value })); }} />
       </WField>
       {match ? (
-        <div className="notice stack" role="status">
+        <div className="notice stack" role="status" data-testid="new-trip-package-exists">
           <p>{t(`${S}.exists`, { name: enAU(match.name) || match.slug, status: t(`admin.catalogue.saleStatuses.${match.saleStatus}`) })}</p>
           <div className="actions"><button type="button" className="btn" onClick={() => void submit(match)}>{t(`${S}.useExisting`, { name: enAU(match.name) || match.slug })}</button></div>
           <p>{t(`${S}.orRename`)}</p>

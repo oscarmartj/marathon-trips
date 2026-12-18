@@ -80,12 +80,16 @@ function PricesStep({ trip, next, back, prices, grid }: StepProps & { prices: Pr
   const previewVersion = prices.draft?.id ?? prices.current?.id ?? null;
 
   async function submit() {
+    if (busy) return;
     setFailure(null);
-    const deposit = mode === 'percent' ? (() => { const bps = percentToBps(percent); return bps === null ? null : { mode, bps }; })() : (() => { const minor = dollarsToMinor(amount); return minor === null || minor === '0' ? null : { mode, amountMinor: minor }; })();
+    // The API's own limits, checked before anything is sent: a percentage from 0.01 to 100, an amount above 0 and at most
+    // A$1,000,000 (cents compared as text of digits, no arithmetic).
+    const deposit = mode === 'percent' ? (() => { const bps = percentToBps(percent); return bps === null ? null : { mode, bps }; })() : (() => { const minor = dollarsToMinor(amount); return minor === null || minor === '0' || minor.length > 9 || (minor.length === 9 && minor > '100000000') ? null : { mode, amountMinor: minor }; })();
     const found: Problem[] = deposit ? [] : [{ field: mode === 'percent' ? 'new-trip-deposit-percent' : 'new-trip-deposit-amount', text: t(mode === 'percent' ? 'admin.newTrip.errors.depositPercent' : 'admin.newTrip.errors.depositAmount') }];
     setProblems(found);
     if (found.length > 0) return;
     setBusy(true);
+    let moveOn = false;
     try {
       if (grid.dirty && !(await grid.save())) {
         setFailure(t(`${P}.failGrid`));
@@ -96,16 +100,16 @@ function PricesStep({ trip, next, back, prices, grid }: StepProps & { prices: Pr
         const r = await api(`/admin/catalogue/packages/${pkg.id}`, { method: 'PATCH', body: { deposit, version: pkg.version } });
         if (!(r.status >= 200 && r.status < 300)) {
           setFailure(t(`${P}.failDeposit`, { error: catalogueError(r) }));
-          await trip.reload();
           return;
         }
       }
-      await trip.reload();
-      next();
+      moveOn = true;
     } catch {
       setFailure(t('admin.pricing.errors.network'));
     } finally {
+      await trip.reload();
       setBusy(false);
+      if (moveOn) next();
     }
   }
 

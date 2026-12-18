@@ -136,4 +136,5 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_1991 = create();
   process.env.E2E_STAFF_1992 = create();
   process.env.E2E_STAFF_1993 = create();
+  process.env.E2E_STAFF_1994 = create();
 }

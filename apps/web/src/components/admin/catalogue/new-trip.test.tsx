@@ -29,7 +29,7 @@ const labels = { 'room|r1|2|price': 'Strand Hotel: Double room, 2 people', 'extr
 
 describe('the "Go live" question', () => {
   it('lists every step in order, every price that will be published, and that it stops at a refusal', () => {
-    const html = renderToStaticMarkup(<ReviewBody review={review()} labels={labels} order={[]} paymentsTodo={false} />);
+    const html = renderToStaticMarkup(<ReviewBody review={review()} labels={labels} order={[]} payments="done" />);
     const steps = [...html.matchAll(/data-step="(\w+)"/g)].map((m) => m[1]);
     expect(steps).toEqual(['prices', 'race', 'edition', 'package']);
     expect(html).toContain('Publish 2 price changes:');
@@ -39,15 +39,19 @@ describe('the "Go live" question', () => {
     expect(html).toContain('Refresh the website');
     expect(html).toContain('If a step is refused, the ones after it are not tried');
     expect(html).not.toContain('Customers cannot pay yet');
-    expect(renderToStaticMarkup(<ReviewBody review={review()} labels={labels} order={[]} paymentsTodo />)).toContain('Customers cannot pay yet');
+    expect(renderToStaticMarkup(<ReviewBody review={review()} labels={labels} order={[]} payments="todo" />)).toContain('Customers cannot pay yet');
+    // A session that may not read payments: it is said that it cannot be checked, never that customers cannot pay.
+    const hidden = renderToStaticMarkup(<ReviewBody review={review()} labels={labels} order={[]} payments="hidden" />);
+    expect(hidden).not.toContain('Customers cannot pay yet');
+    expect(hidden).toContain('cannot be checked from your account');
   });
 
   it('says why nothing can run, with the API\'s own list of what is missing', () => {
-    const blocked = renderToStaticMarkup(<ReviewBody review={review({ plan: { steps: [], block: { reason: 'packageMissing', items: [{ code: 'no_room', message: 'Add a room with places' }] }, live: false } })} labels={labels} order={[]} paymentsTodo={false} />);
+    const blocked = renderToStaticMarkup(<ReviewBody review={review({ plan: { steps: [], block: { reason: 'packageMissing', items: [{ code: 'no_room', message: 'Add a room with places' }] }, live: false } })} labels={labels} order={[]} payments="done" />);
     expect(blocked).toContain('The trip cannot open yet. Still to do:');
     expect(blocked).toContain('Add a room with places');
     expect(blocked).not.toContain('data-step');
-    const typed = renderToStaticMarkup(<ReviewBody review={review({ plan: { steps: [], block: { reason: 'pricesTyped' }, live: false } })} labels={labels} order={[]} paymentsTodo={false} />);
+    const typed = renderToStaticMarkup(<ReviewBody review={review({ plan: { steps: [], block: { reason: 'pricesTyped' }, live: false } })} labels={labels} order={[]} payments="done" />);
     expect(typed).toContain('typed but not saved');
   });
 });

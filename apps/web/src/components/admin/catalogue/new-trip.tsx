@@ -168,7 +168,7 @@ export interface StepProps {
 export function StepActions({ busy, onBack, label = t('admin.newTrip.continue') }: { busy: boolean; onBack?: () => void; label?: string }) {
   return (
     <div className="actions wizard__actions">
-      <button className="btn" type="submit" disabled={busy}>{label}</button>
+      <button className="btn" type="submit" disabled={busy} data-testid="new-trip-continue">{label}</button>
       {onBack ? <button className="btn btn--plain" type="button" onClick={onBack}>{t('admin.newTrip.back')}</button> : null}
     </div>
   );
@@ -259,7 +259,7 @@ export function NewTripWizard({ start }: { start: { race?: string; edition?: str
         </ol>
       </nav>
       <p className="visually-hidden" role="status" aria-live="polite">{announce}</p>
-      <section className="card stack" aria-labelledby="new-trip-step-title">
+      <section className="card stack" aria-labelledby="new-trip-step-title" data-testid="new-trip-step" data-step={step}>
         <h2 id="new-trip-step-title" ref={heading} tabIndex={-1}>{t('admin.newTrip.stepHeading', { number: index + 1, name: t(`admin.newTrip.steps.${step}`) })}</h2>
         <p>{t(`admin.newTrip.help.${step}`)}</p>
         {trip.error ? <Status message={trip.error} /> : null}
@@ -270,7 +270,7 @@ export function NewTripWizard({ start }: { start: { race?: string; edition?: str
         ) : step === 'race' ? (
           <RaceStep key={trip.race?.id ?? 'new'} {...props} />
         ) : step === 'stay' ? (
-          <StayStep key={`${trip.race?.id ?? ''}-${trip.pkg?.id ?? 'new'}`} {...props} />
+          <StayStep key={trip.race?.id ?? 'none'} {...props} />
         ) : step === 'rooms' ? (
           <RoomsStep key={trip.pkg?.id ?? 'none'} {...props} />
         ) : trip.pkg ? (

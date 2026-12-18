@@ -5308,7 +5308,11 @@
         "roomName": "Enter a name for the room.",
         "roomPlaces": "Enter how many of these rooms you can sell.",
         "depositAmount": "Enter the deposit amount, for example 500 or 500.00.",
-        "depositPercent": "Enter the deposit as a percentage between 0.01 and 100."
+        "depositPercent": "Enter the deposit as a percentage between 0.01 and 100.",
+        "raceNameAddress": "Use letters or digits in the race name: its web address is made from them.",
+        "packageNameAddress": "Use letters or digits in the trip name: its web address is made from them.",
+        "occupancyRange": "A room sleeps from 1 to 4 people: enter numbers from 1 to 4.",
+        "occupancyOrder": "The fewest people cannot be more than the most people."
       },
       "race": {
         "name": "Race name",
@@ -5332,7 +5336,8 @@
         "editionOption": "{year} ({status})",
         "newEdition": "Another year (enter its race date)",
         "failDistance": "The race is saved, but its distance was not: {error} Press \"Save and continue\" to try again.",
-        "failEdition": "The edition was not set up: {error}"
+        "failEdition": "The edition was not set up: {error}",
+        "typeHint": "Road, trail or ultra. Visitors use it to filter races."
       },
       "stay": {
         "defaultName": "Race weekend, {count} nights",
@@ -5365,7 +5370,8 @@
         "addPicked": "Add this hotel",
         "noHotelInCity": "No hotel is set up in {city} yet. Add one below.",
         "failEntry": "The {distance} entries were not saved: {error}",
-        "failRoom": "The room was not saved: {error}"
+        "failRoom": "The room was not saved: {error}",
+        "stockKept": "The stock “{label}” was made and is kept: pressing \"Save and continue\" again uses it."
       },
       "prices": {
         "extraLine": "{name}: {price}",
@@ -5422,7 +5428,8 @@
         "live": "Your trip is on the website.",
         "see": "See it on the website",
         "notVisible": "This trip is not in the list you can see. Reload the page.",
-        "refreshLate": "Refresh the website: not done now. The pages catch up within a minute."
+        "refreshLate": "Refresh the website: not done now. The pages catch up within a minute.",
+        "paymentsHidden": "Whether customers can pay cannot be checked from your account (it needs access to payments)."
       }
     }
   }

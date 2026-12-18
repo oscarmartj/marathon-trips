@@ -68,7 +68,7 @@ export function PlacesField({ ctx, fieldKey, stockLabel, pools, createLabel, cap
 }
 
 /** How many people a room sleeps, folded under its default (set from the room type, still editable). */
-export function OccupancyField({ ctx }: { ctx: CustomFieldContext }) {
+export function OccupancyField({ ctx, open }: { ctx: CustomFieldContext; /** Opened by the caller, for example to show an error in it (task 19.9). */ open?: boolean }) {
   const min = String(ctx.values.minOccupancy ?? '');
   const max = String(ctx.values.maxOccupancy ?? '');
   const field = (key: 'minOccupancy' | 'maxOccupancy') => {
@@ -81,7 +81,7 @@ export function OccupancyField({ ctx }: { ctx: CustomFieldContext }) {
     );
   };
   return (
-    <details className="field">
+    <details className="field" open={open || undefined}>
       <summary>{t(`${E}.occupancySummary`, { min, max })}</summary>
       {field('minOccupancy')}
       {field('maxOccupancy')}

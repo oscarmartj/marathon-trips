@@ -6,6 +6,7 @@ import type { GoLivePackageView, GoLiveView, PackageSetupStep } from '@mt/shared
 import { BUSINESS_TIME_ZONE } from './business-time';
 import { t } from './i18n-admin';
 import { occupancyFor } from './package-editor-panel';
+import type { Answer, Caller } from './package-setup';
 
 export const WIZARD_STEPS = ['race', 'stay', 'rooms', 'extras', 'prices', 'golive'] as const;
 export type WizardStep = (typeof WIZARD_STEPS)[number];
@@ -124,7 +125,7 @@ export function raceProblems(v: RaceDraft, parts: { newRace: boolean; needsDate:
     if (v.city.trim() === '') out.push({ field: 'city', key: 'city' });
     if (!v.timeZone) out.push({ field: 'zone', key: 'timeZone' });
   }
-  if (parts.needsDate && !isIsoDate(v.raceDate)) out.push({ field: 'raceDate', key: 'raceDate' });
+  if (parts.needsDate && (!isIsoDate(v.raceDate) || v.raceDate < '2000-01-01' || v.raceDate > '2200-12-31')) out.push({ field: 'raceDate', key: 'raceDate' });
   if (parts.needsDistance) {
     if (v.distanceName.trim() === '') out.push({ field: 'distanceName', key: 'distanceName' });
     if (!/^\d{1,7}$/.test(v.distanceMetres.trim()) || Number(v.distanceMetres) < 1 || Number(v.distanceMetres) > 1_000_000) out.push({ field: 'distanceMetres', key: 'distanceMetres' });
@@ -266,4 +267,132 @@ export function reportOf(plan: readonly GoLiveStep[], done: number, failure: str
   const out: StepResult[] = plan.map((step, i) => (i < done ? { step, state: 'done' } : i === done && failure !== null ? { step, state: 'failed', message: failure } : { step, state: 'notTried' }));
   if (failure === null && refreshed !== null) out.push({ step: 'refresh', state: refreshed ? 'done' : 'failed' });
   return out;
+}
+
+// ---- Step 3: entries and a room, each with its stock (review 19.9, round 1) ----
+
+/** The select value that means "make this stock now" (stock-pools.ts `CREATE_POOL`). */
+export const MAKE_STOCK = '__create__';
+const normalised = (s: string) => s.toLowerCase().replace(/[‐-―−]/g, '-').replace(/\s+/g, ' ').trim();
+
+/** Places as the API accepts them: a whole number from 0 to 100,000. */
+export function placesOf(text: string): number | null {
+  const s = text.trim();
+  if (!/^\d{1,6}$/.test(s)) return null;
+  const n = Number(s);
+  return n <= 100_000 ? n : null;
+}
+
+export interface EntryWant {
+  distanceId: string;
+  distanceName: string;
+  /** A stock id, or `MAKE_STOCK`. */
+  choice: string;
+  label: string;
+  places: string;
+}
+export interface RoomWant {
+  packageHotelId: string;
+  name: string;
+  roomType: string;
+  min: string;
+  max: string;
+  choice: string;
+  label: string;
+  places: string;
+}
+/** What would make the API refuse the room, checked before anything is sent (message keys under admin.newTrip.errors). */
+export function roomProblems(r: RoomWant, stockExists: boolean): Array<{ field: string; key: string }> {
+  const out: Array<{ field: string; key: string }> = [];
+  if (r.name.trim() === '' || r.name.trim().length > 100) out.push({ field: 'name', key: 'roomName' });
+  const min = /^\d$/.test(r.min.trim()) ? Number(r.min) : NaN;
+  const max = /^\d$/.test(r.max.trim()) ? Number(r.max) : NaN;
+  if (!(min >= 1 && min <= 4) || !(max >= 1 && max <= 4)) out.push({ field: 'occupancy', key: 'occupancyRange' });
+  else if (min > max) out.push({ field: 'occupancy', key: 'occupancyOrder' });
+  if (r.choice === MAKE_STOCK && !stockExists && placesOf(r.places) === null) out.push({ field: 'places', key: 'roomPlaces' });
+  return out;
+}
+
+/** The stock this attempt made, by label: a retry uses it instead of making another (the API has no unique label). */
+export interface StockProgress {
+  made: Readonly<Record<string, string>>;
+}
+interface PoolRow {
+  id: string;
+  kind: string;
+  label: string;
+}
+interface PackageRead {
+  entryOptions: Array<{ raceDistance: { id: string } }>;
+  hotels: Array<{ id: string; rooms: Array<{ name: unknown; roomType: string }> }>;
+}
+export type RoomsOutcome =
+  | { ok: true; progress: StockProgress; roomMade: boolean }
+  | {
+    ok: false;
+    progress: StockProgress;
+    what: 'read' | 'entry' | 'room';
+    name?: string;
+    result?: Answer;
+    /** The label of stock made by this attempt and not used yet: it is kept and used on the next try. */
+    stockKept?: string;
+  };
+const okStatus = (s: number) => s >= 200 && s < 300;
+const textOf = (v: unknown): string => (v && typeof v === 'object' && typeof (v as Record<string, unknown>)['en-AU'] === 'string' ? (v as Record<string, string>)['en-AU']! : '');
+
+/**
+ * Saves step 3 from what the server says now, never from what the page read earlier: the package and the edition's
+ * stock are read first, so an entry option or a room that exists is not sent again, and stock of that label (or made by
+ * an earlier attempt, `progress`) is used instead of making another. When the stock is made but the entry or room is
+ * refused, the outcome says so (`stockKept`) and the next attempt uses that stock.
+ */
+export async function saveEntriesAndRoom(call: Caller, args: { editionId: string; packageId: string; entries: readonly EntryWant[]; room: RoomWant | null; progress: StockProgress }): Promise<RoomsOutcome> {
+  const made: Record<string, string> = { ...args.progress.made };
+  const progress = () => ({ made: { ...made } });
+  const [pkgRead, poolsRead] = await Promise.all([
+    call<PackageRead>(`/admin/catalogue/packages/${args.packageId}`),
+    call<PoolRow[]>(`/admin/catalogue/editions/${args.editionId}/pools`),
+  ]);
+  if (pkgRead.status !== 200) return { ok: false, progress: progress(), what: 'read', result: pkgRead };
+  if (poolsRead.status !== 200) return { ok: false, progress: progress(), what: 'read', result: poolsRead };
+  const pkg = pkgRead.body as unknown as PackageRead;
+  const pools = poolsRead.body as unknown as PoolRow[];
+  const known = (kind: string, label: string) => {
+    const id = made[`${kind}|${normalised(label)}`];
+    if (id && pools.some((p) => p.id === id)) return id;
+    return pools.find((p) => p.kind === kind && normalised(p.label) === normalised(label))?.id ?? null;
+  };
+  /** The stock to use: the chosen one, the one of that label, or new stock (remembered in `made`). */
+  const stock = async (kind: 'entry' | 'room', choice: string, label: string, places: string): Promise<{ id: string; fresh: boolean } | Answer> => {
+    if (choice !== MAKE_STOCK) return { id: choice, fresh: false };
+    const have = known(kind, label);
+    if (have) return { id: have, fresh: false };
+    const capacity = placesOf(places);
+    if (capacity === null) return { status: 422, body: { code: 'places_invalid' } };
+    const r = await call<{ id: string }>(`/admin/catalogue/editions/${args.editionId}/pools`, { method: 'POST', body: { kind, label, capacity } });
+    if (r.status !== 201) return r;
+    const id = (r.body as { id: string }).id;
+    made[`${kind}|${normalised(label)}`] = id;
+    return { id, fresh: true };
+  };
+  for (const e of args.entries) {
+    if (pkg.entryOptions.some((o) => o.raceDistance.id === e.distanceId)) continue;
+    const s = await stock('entry', e.choice, e.label, e.places);
+    if (!('id' in s)) return { ok: false, progress: progress(), what: 'entry', name: e.distanceName, result: s };
+    const r = await call(`/admin/catalogue/packages/${args.packageId}/entry-options`, { method: 'POST', body: { raceDistanceId: e.distanceId, entryPoolId: s.id } });
+    if (!okStatus(r.status)) return { ok: false, progress: progress(), what: 'entry', name: e.distanceName, result: r, ...(s.fresh || made[`entry|${normalised(e.label)}`] === s.id ? { stockKept: e.label } : {}) };
+  }
+  const room = args.room;
+  if (!room) return { ok: true, progress: progress(), roomMade: false };
+  const hotel = pkg.hotels.find((h) => h.id === room.packageHotelId);
+  // A room of that name and type is already there (an earlier attempt whose answer was lost): not sent again.
+  if (hotel?.rooms.some((x) => x.roomType === room.roomType && normalised(textOf(x.name)) === normalised(room.name))) return { ok: true, progress: progress(), roomMade: true };
+  const s = await stock('room', room.choice, room.label, room.places);
+  if (!('id' in s)) return { ok: false, progress: progress(), what: 'room', result: s };
+  const r = await call(`/admin/catalogue/packages/${args.packageId}/hotels/${room.packageHotelId}/rooms`, {
+    method: 'POST',
+    body: { name: { 'en-AU': room.name.trim() }, roomType: room.roomType, minOccupancy: Number(room.min), maxOccupancy: Number(room.max), roomPoolId: s.id },
+  });
+  if (!okStatus(r.status)) return { ok: false, progress: progress(), what: 'room', result: r, ...(made[`room|${normalised(room.label)}`] === s.id ? { stockKept: room.label } : {}) };
+  return { ok: true, progress: progress(), roomMade: true };
 }

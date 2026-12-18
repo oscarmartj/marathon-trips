@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import {
   WIZARD_STEPS, addDays, defaultPackageName, distanceDefaults, firstOpenStep, goLivePlan, isIsoDate, newTripHref, nightsOf, raceProblems, reachable,
-  reportOf, roomDefaults, sameName, stayDefaults, stayProblems, stepFromNumber, todayIn, usableEditions, type PricePlanInput,
+  MAKE_STOCK, placesOf, reportOf, roomDefaults, roomProblems, saveEntriesAndRoom, sameName, stayDefaults, stayProblems, stepFromNumber, todayIn, usableEditions, type EntryWant, type PricePlanInput, type RoomWant,
 } from './new-trip-panel';
 import { t } from './i18n-admin';
 
@@ -223,5 +223,112 @@ describe('what "Go live" still has to do', () => {
     ]);
     expect(reportOf(['edition', 'package'], 2, null, true)).toEqual([{ step: 'edition', state: 'done' }, { step: 'package', state: 'done' }, { step: 'refresh', state: 'done' }]);
     expect(reportOf(['package'], 1, null, false).at(-1)).toEqual({ step: 'refresh', state: 'failed' });
+  });
+});
+
+// ---- Step 3 saved from the server's state (review 19.9, round 1) ----
+
+
+/** A small stand-in for the API: pools with no unique label (as InventoryPool), one entry option per distance, rooms 1–4. */
+function fakeApi(opts: { failEntryOnce?: string; loseRoomAnswerOnce?: boolean } = {}) {
+  const pools: Array<{ id: string; kind: string; label: string; capacity: number }> = [];
+  const entryOptions: Array<{ raceDistance: { id: string }; entryPoolId: string }> = [];
+  const rooms: Array<{ name: unknown; roomType: string; roomPoolId: string }> = [];
+  const posts: string[] = [];
+  let n = 0;
+  let failEntry = opts.failEntryOnce;
+  let loseRoom = opts.loseRoomAnswerOnce ?? false;
+  const call = async (path: string, init?: { method?: string; body?: unknown }) => {
+    const body = (init?.body ?? {}) as Record<string, unknown>;
+    if (!init?.method) {
+      if (path.endsWith('/pools')) return { status: 200, body: structuredClone(pools) };
+      return { status: 200, body: { entryOptions: structuredClone(entryOptions), hotels: [{ id: 'ph1', rooms: structuredClone(rooms) }] } };
+    }
+    posts.push(path);
+    if (path.endsWith('/pools')) {
+      const id = `pool-${++n}`;
+      pools.push({ id, kind: String(body.kind), label: String(body.label), capacity: Number(body.capacity) });
+      return { status: 201, body: { id } };
+    }
+    if (path.endsWith('/entry-options')) {
+      if (entryOptions.some((o) => o.raceDistance.id === body.raceDistanceId)) return { status: 409, body: { code: 'entry_option_exists' } };
+      if (failEntry === body.raceDistanceId) {
+        failEntry = undefined;
+        return { status: 500, body: { code: 'internal' } };
+      }
+      entryOptions.push({ raceDistance: { id: String(body.raceDistanceId) }, entryPoolId: String(body.entryPoolId) });
+      return { status: 201, body: {} };
+    }
+    const min = Number(body.minOccupancy);
+    const max = Number(body.maxOccupancy);
+    if (!(min >= 1 && max <= 4 && min <= max)) return { status: 422, body: { code: 'validation_failed' } };
+    rooms.push({ name: body.name, roomType: String(body.roomType), roomPoolId: String(body.roomPoolId) });
+    if (loseRoom) {
+      loseRoom = false;
+      return { status: 502, body: {} };
+    }
+    return { status: 201, body: {} };
+  };
+  return { call: call as unknown as Parameters<typeof saveEntriesAndRoom>[0], pools, entryOptions, rooms, posts };
+}
+const entry = (id: string, name: string): EntryWant => ({ distanceId: id, distanceName: name, choice: MAKE_STOCK, label: `${name} entries`, places: '30' });
+const room = (over: Partial<RoomWant> = {}): RoomWant => ({ packageHotelId: 'ph1', name: 'Family room', roomType: 'quad', min: '1', max: '4', choice: MAKE_STOCK, label: 'Quad rooms - Strand', places: '5', ...over });
+const args = { editionId: 'e1', packageId: 'p1' };
+
+describe('saving entries and a room, and trying again', () => {
+  it('checks what the API would refuse before sending anything', () => {
+    expect(roomProblems(room(), false)).toEqual([]);
+    expect(roomProblems(room({ max: '5' }), false).map((p) => p.key)).toEqual(['occupancyRange']);
+    expect(roomProblems(room({ min: '0' }), false).map((p) => p.key)).toEqual(['occupancyRange']);
+    expect(roomProblems(room({ min: '3', max: '2' }), false).map((p) => p.key)).toEqual(['occupancyOrder']);
+    expect(roomProblems(room({ name: ' ', places: '' }), false).map((p) => p.key)).toEqual(['roomName', 'roomPlaces']);
+    expect(roomProblems(room({ places: '' }), true)).toEqual([]);
+    expect(roomProblems(room({ name: 'x'.repeat(101) }), false).map((p) => p.key)).toEqual(['roomName']);
+    expect([placesOf('0'), placesOf('100000'), placesOf('100001'), placesOf('1.5'), placesOf('-1'), placesOf('')]).toEqual([0, 100000, null, null, null, null]);
+  });
+
+  it('a room refused by the API and then sent again makes its stock once', async () => {
+    const api = fakeApi();
+    const first = await saveEntriesAndRoom(api.call, { ...args, entries: [], room: room({ max: '5' }), progress: { made: {} } });
+    expect(first).toMatchObject({ ok: false, what: 'room', stockKept: 'Quad rooms - Strand' });
+    const again = await saveEntriesAndRoom(api.call, { ...args, entries: [], room: room(), progress: first.progress });
+    expect(again).toMatchObject({ ok: true, roomMade: true });
+    expect(api.pools.filter((p) => p.label === 'Quad rooms - Strand')).toHaveLength(1);
+    expect(api.rooms).toHaveLength(1);
+    // Even without this attempt's memory (a reload), the stock of that label is found and used.
+    const third = await saveEntriesAndRoom(api.call, { ...args, entries: [], room: room({ name: 'Second family room' }), progress: { made: {} } });
+    expect(third.ok).toBe(true);
+    expect(api.pools.filter((p) => p.label === 'Quad rooms - Strand')).toHaveLength(1);
+  });
+
+  it('two distances, the second refused once: the retry leaves no stray stock and posts nothing twice', async () => {
+    const api = fakeApi({ failEntryOnce: 'd2' });
+    const wants = [entry('d1', 'Marathon'), entry('d2', 'Half marathon')];
+    const first = await saveEntriesAndRoom(api.call, { ...args, entries: wants, room: null, progress: { made: {} } });
+    expect(first).toMatchObject({ ok: false, what: 'entry', name: 'Half marathon', stockKept: 'Half marathon entries' });
+    const again = await saveEntriesAndRoom(api.call, { ...args, entries: wants, room: null, progress: first.progress });
+    expect(again.ok).toBe(true);
+    expect(api.pools.map((p) => p.label).sort()).toEqual(['Half marathon entries', 'Marathon entries']);
+    expect(api.entryOptions.map((o) => o.raceDistance.id).sort()).toEqual(['d1', 'd2']);
+    expect(api.posts.filter((p) => p.endsWith('/entry-options'))).toHaveLength(3);
+    // Each entry option uses its own stock.
+    expect(new Set(api.entryOptions.map((o) => o.entryPoolId)).size).toBe(2);
+  });
+
+  it('a room whose answer was lost is not sent again', async () => {
+    const api = fakeApi({ loseRoomAnswerOnce: true });
+    const first = await saveEntriesAndRoom(api.call, { ...args, entries: [], room: room(), progress: { made: {} } });
+    expect(first.ok).toBe(false);
+    const again = await saveEntriesAndRoom(api.call, { ...args, entries: [], room: room(), progress: first.progress });
+    expect(again).toMatchObject({ ok: true, roomMade: true });
+    expect(api.rooms).toHaveLength(1);
+    expect(api.pools).toHaveLength(1);
+  });
+
+  it('places that are not a whole number from 0 to 100,000 make nothing', async () => {
+    const api = fakeApi();
+    const out = await saveEntriesAndRoom(api.call, { ...args, entries: [{ ...entry('d1', 'Marathon'), places: '1e3' }], room: null, progress: { made: {} } });
+    expect(out).toMatchObject({ ok: false, what: 'entry', result: { body: { code: 'places_invalid' } } });
+    expect(api.posts).toEqual([]);
   });
 });
