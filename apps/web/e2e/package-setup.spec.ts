@@ -147,7 +147,10 @@ test('set_up_a_package_from_nothing_to_open_without_leaving_its_page', async ({ 
   await open.click();
   await expect(page.getByText('Current status: Open for booking.')).toBeVisible();
   expect((await purged).status()).toBe(200);
-  await expect(page.getByText('Open for booking: the package is shown on the website and travellers can book it.')).toBeVisible();
+  // Task 19.5: the race is still a draft, so the page says the package is hidden instead of "shown on the website".
+  await expect(page.getByText('Open for booking: travellers can book it once the website shows it.')).toBeVisible();
+  await expect(page.getByText('Hidden: the race is still a draft. Publish the race to show it.')).toBeVisible();
+  await expect(page.getByText('Open for booking: the package is shown on the website and travellers can book it.')).toHaveCount(0);
   await expect(page.getByText(/draft package is hidden/i)).toHaveCount(0);
   const readiness = await call('get', `/admin/catalogue/packages/${pkg.id}/readiness`);
   expect(readiness).toMatchObject({ ready: true, saleStatus: 'open', steps: { details: 'done', entries: 'done', hotels: 'done', extras: 'optional', prices: 'done', deposit: 'done', publish: 'done' } });

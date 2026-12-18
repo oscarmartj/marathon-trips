@@ -35,6 +35,13 @@ describe('GoLiveChecklist', () => {
     expect(html).toContain('href="/admin/content/pages"');
     // Buttons are real buttons (keyboard), and links are links.
     expect(html).toMatch(/<button type="button" class="btn">Publish race<\/button>/);
+    // Step 7 of the package page has the one "Open for booking" button: the line links to it instead.
+    expect(html).not.toMatch(/>Open for booking<\/button>/);
+    expect(html).toContain('href="/admin/packages/p1#package-step-publish-title"');
+  });
+
+  it('on the edition page the open line sends the request itself', () => {
+    expect(renderToStaticMarkup(<GoLiveChecklist goLive={data(view())} />)).toMatch(/<button type="button" class="btn">Open for booking<\/button>/);
   });
 
   it('on the edition page: the trip once, then each package by name', () => {

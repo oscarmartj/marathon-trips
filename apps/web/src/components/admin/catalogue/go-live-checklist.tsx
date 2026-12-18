@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { api } from '@/lib/api-client';
-import { goLiveLines, packageLines, remaining, saleStatusTruth, tripLines, type GoLiveLine, type LineAction, type LineState, type RequestAction } from '@/lib/go-live';
+import { goLiveLines, packageLines, packageStepHref, remaining, saleStatusTruth, tripLines, type GoLiveLine, type LineAction, type LineState, type RequestAction } from '@/lib/go-live';
 import { t } from '@/lib/i18n-admin';
 import { purgeAfterSaleStatus, requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
@@ -101,7 +101,11 @@ export function GoLiveChecklist({ goLive, packageId, onChanged }: { goLive: GoLi
   }
   if (packageId) {
     const pkg = findPackage(view, packageId);
-    const lines = goLiveLines(view, pkg);
+    // On the package page, step 7 below already has the "Open for booking" button (with its list of what is missing):
+    // the line takes you there instead of showing a second button with the same name.
+    const lines = goLiveLines(view, pkg).map((l) => {
+      return l.action?.kind === 'request' && l.action.request === 'openPackage' && pkg ? { ...l, action: { kind: 'link' as const, href: packageStepHref(pkg.id, 'publish'), label: 'admin.catalogue.goLive.actions.openPublishStep' } } : l;
+    });
     return (
       <SectionCard id="go-live" title={title} help={summary(lines)}>
         <ol className="go-live stack">{lines.map((l) => <LineItem key={l.key} line={l} view={view} pkg={pkg} onDone={done} />)}</ol>
@@ -119,7 +123,7 @@ export function GoLiveChecklist({ goLive, packageId, onChanged }: { goLive: GoLi
       {groups.map((p) => (
         <div key={p?.id ?? 'none'} className="stack">
           <h3 id={`go-live-pkg-${p?.id ?? 'none'}`}>
-            {p ? <Link href={`/admin/packages/${p.id}`}>{p.name || p.slug}</Link> : t(view.packages === null ? 'admin.catalogue.goLive.packagesHeading' : 'admin.catalogue.goLive.noPackageHeading')}
+            {p ? <Link className="link-block" href={`/admin/packages/${p.id}`}>{p.name || p.slug}</Link> : t(view.packages === null ? 'admin.catalogue.goLive.packagesHeading' : 'admin.catalogue.goLive.noPackageHeading')}
           </h3>
           <ul aria-labelledby={`go-live-pkg-${p?.id ?? 'none'}`} className="go-live stack">
             {packageLines(view, p).map((l) => <LineItem key={l.key} line={l} view={view} pkg={p} onDone={done} />)}
