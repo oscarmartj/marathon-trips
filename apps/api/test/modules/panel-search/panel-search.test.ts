@@ -218,6 +218,22 @@ describe('accent-insensitive lists (audit friction 7)', () => {
     }
   });
 
+  it('a word of combining marks only matches nothing (task 19.fix-5), and does not spoil the other words', async () => {
+    expect(listWords('\u0301\u0301')).toEqual([]);
+    expect(listWords('fernandez \u0301 %% e\u0301')).toEqual(['fernandez', 'e\u0301']);
+    const crm = await onlyWith([...ALL_CUSTOMER_PERMISSIONS, ...ALL_BOOKING_PERMISSIONS]);
+    // There are customers and bookings to match, so an empty answer means the words matched nothing.
+    expect((await crm.get('/admin/customers')).body.items.length).toBeGreaterThan(0);
+    for (const q of ['\u0301\u0301', '\u0301 \u0308', '\u0301\u0301\u0301 \u20dd']) {
+      expect((await crm.get(`/admin/customers?q=${encodeURIComponent(q)}`)).body.items, JSON.stringify(q)).toEqual([]);
+      expect((await crm.get(`/admin/bookings?q=${encodeURIComponent(q)}`)).body.items, JSON.stringify(q)).toEqual([]);
+    }
+    expect((await crm.get(`/admin/customers?q=${encodeURIComponent(`fernandez${tag} \u0301\u0301`)}`)).body.items.map((i: { id: string }) => i.id)).toEqual([fernandez]);
+    // The same through the search at the top: its words never hold a mark alone either.
+    const top = await crm.post('/admin/search/records', { q: '\u0301\u0301' });
+    expect([top.status, top.body.groups]).toEqual([200, []]);
+  });
+
   it('only the first six words count', async () => {
     expect(listWords('a b c d e f g')).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
     const crm = await onlyWith([...ALL_CUSTOMER_PERMISSIONS]);

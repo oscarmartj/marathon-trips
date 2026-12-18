@@ -68,11 +68,31 @@ export class PaymentAdminService {
     const customer = await this.prisma.customer.findUnique({ where: { id: customerId }, select: { id: true } });
     if (!customer) throw notFound('customer_not_found', 'Customer not found');
     const bookings = await this.prisma.booking.findMany({ where: { customerId }, orderBy: { id: 'desc' }, take: 100, select: { id: true, currency: true } });
-    const items = await Promise.all(bookings.map(async (b) => {
-      const active = await this.prisma.paymentScheduleItem.findMany({ where: { bookingId: b.id, state: 'active' }, select: { kind: true, sequence: true, amountMinor: true, dueDate: true } });
-      const cash = await bookingCash(this.prisma, b.id, this.gateway.mode);
-      return { bookingId: b.id, currency: b.currency, ...summaryJson(moneySummary(active, cash.allocatableMinor)) };
-    }));
+    // One query for every plan item (review 19.7, note 4), and the cash of at most BALANCE_CONCURRENCY bookings at a time,
+    // so a customer with many bookings never floods the connection pool. The numbers are bookingCash()'s, as on the booking.
+    const ids = bookings.map((b) => b.id);
+    const rows = ids.length === 0 ? [] : await this.prisma.paymentScheduleItem.findMany({ where: { bookingId: { in: ids }, state: 'active' }, select: { bookingId: true, kind: true, sequence: true, amountMinor: true, dueDate: true } });
+    const byBooking = new Map<string, typeof rows>();
+    for (const r of rows) byBooking.set(r.bookingId, [...(byBooking.get(r.bookingId) ?? []), r]);
+    const cash = await mapBounded(bookings, BALANCE_CONCURRENCY, (b) => bookingCash(this.prisma, b.id, this.gateway.mode));
+    const items = bookings.map((b, i) => ({ bookingId: b.id, currency: b.currency, ...summaryJson(moneySummary(byBooking.get(b.id) ?? [], cash[i]!.allocatableMinor)) }));
     return { items };
   }
+}
+
+/** How many bookings' cash is read at once for the customer page. */
+export const BALANCE_CONCURRENCY = 4;
+
+/** `fn` over `items` with at most `limit` calls in flight; results in the order of `items`. */
+export async function mapBounded<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }

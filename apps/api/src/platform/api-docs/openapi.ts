@@ -3,7 +3,7 @@ import * as shared from '@mt/shared';
 import { z, type ZodType } from 'zod';
 import type { PermissionRegistry } from '../access/permissions';
 import { AppError } from '../errors/safe-error';
-import { BODY_DOCS, DOC_EXCLUSIONS, DOCUMENTED_HEADERS, PUBLIC_DOC_ROUTES, REQUEST_WITHOUT_BODY } from './classification';
+import { ALSO_REQUIRES, BODY_DOCS, DOC_EXCLUSIONS, DOCUMENTED_HEADERS, PUBLIC_DOC_ROUTES, REQUEST_WITHOUT_BODY } from './classification';
 import type { RouteDoc } from './routes';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- OpenAPI documents are plain JSON trees. */
@@ -163,6 +163,14 @@ function operation(r: RouteDoc, input: BuildInput, c: Components): Json {
     lines.push(`Staff with \`${m.key}\` (${def.description}).`);
     if (def.requiresStepUp) lines.push(def.alwaysFreshStepUp ? 'Needs an authenticator check in the last 5 minutes, even for an owner.' : 'Needs an authenticator check in the last 5 minutes.');
     if (def.apiKeyScopable) lines.push(`An API key with the scope \`${m.key}\` can call it.`);
+    const also = ALSO_REQUIRES[r.key];
+    if (also) {
+      op['x-mt-also-requires'] = [...also];
+      for (const k of also) {
+        const d = input.permissions.get(k) ?? fail('api_docs_permission_unknown', `${r.key}: permission ${k} is not registered`);
+        lines.push(`Also needs \`${k}\` (${d.description}); without it the answer is 403.`);
+      }
+    }
   }
   if (r.flag) {
     op['x-mt-flag'] = r.flag;
@@ -264,6 +272,7 @@ function refsIn(node: unknown, out = new Set<string>()): Set<string> {
 /** The two documents (plan sections 1 and 2): the full one for staff, and the public selection of it. */
 export function buildDocuments(input: BuildInput): { full: Json; public: Json } {
   if (!input.partial) for (const k of Object.keys(BODY_DOCS)) if (!input.routes.some((r) => r.key === k)) fail('api_docs_body_doc_stale', `BODY_DOCS has ${k}, which is not a route`);
+  if (!input.partial) for (const k of Object.keys(ALSO_REQUIRES)) if (!input.routes.some((r) => r.key === k && r.mark.type === 'permission')) fail('api_docs_also_requires_stale', `ALSO_REQUIRES has ${k}, which is not a route with a permission`);
   if (!input.partial) for (const k of Object.keys(REQUEST_WITHOUT_BODY)) if (!input.routes.some((r) => r.key === k)) fail('api_docs_request_list_stale', `REQUEST_WITHOUT_BODY has ${k}, which is not a route`);
   // Task 18.fix-1: a handler that changes something and takes the raw request could read a body nobody documented.
   for (const r of input.routes) {

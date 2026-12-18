@@ -7,7 +7,7 @@ import { PANEL_SEARCH_MIN, type PanelSearchGroup } from '@mt/shared';
 import { describe, expect, it } from 'vitest';
 import { messageCatalogue } from '@/lib/i18n-admin';
 import { GlobalSearch, SearchResultsView } from './global-search';
-import { LatestRequest, SEARCH_MIN, announcement, isAbort, isSearchShortcut, moveActive, optionsOf, sectionsOf } from './global-search-model';
+import { LatestRequest, SEARCH_MIN, announcement, isAbort, isSearchShortcut, moveActive, optionsOf, readAnswer, sectionsOf } from './global-search-model';
 
 const GROUPS: PanelSearchGroup[] = [
   { type: 'customers', items: [{ id: 'c1', name: 'María Fernández', email: 'maria@example.test' }], more: true },
@@ -134,5 +134,39 @@ describe('stale requests', () => {
     } finally {
       globalThis.fetch = original;
     }
+  });
+
+  it('task 19.fix-5: a search aborted while its answer is read is ignored, and a body without groups is a failure, never a crash', async () => {
+    const { api } = await import('@/lib/api-client');
+    const original = globalThis.fetch;
+    const c = new AbortController();
+    // The body is still being read when the field goes away (the component unmounts and aborts).
+    globalThis.fetch = (async () => ({ status: 200, json: async () => { c.abort(); throw new DOMException('stopped', 'AbortError'); } })) as unknown as typeof fetch;
+    try {
+      const err = await api('/admin/search/records', { method: 'POST', body: { q: 'ab' }, signal: c.signal }).then(() => null, (e: unknown) => e);
+      expect(isAbort(err)).toBe(true);
+      // Without a signal, an unreadable body is still an empty one (unchanged for every other caller).
+      globalThis.fetch = (async () => ({ status: 200, json: async () => { throw new SyntaxError('bad json'); } })) as unknown as typeof fetch;
+      expect(await api('/admin/x')).toEqual({ status: 200, body: {} });
+    } finally {
+      globalThis.fetch = original;
+    }
+    const live = new AbortController().signal;
+    expect(readAnswer({ status: 200, body: {} }, c.signal, 'x')).toEqual({ kind: 'ignore' });
+    expect(readAnswer({ status: 200, body: {} }, live, 'x')).toEqual({ kind: 'error', key: 'admin.search.failed' });
+    expect(readAnswer({ status: 200, body: { groups: 'nope' } }, live, 'x')).toEqual({ kind: 'error', key: 'admin.search.failed' });
+    expect(readAnswer({ status: 429, body: {} }, live, 'x')).toEqual({ kind: 'error', key: 'admin.search.tooMany' });
+    expect(readAnswer({ status: 500, body: {} }, live, 'x')).toEqual({ kind: 'error', key: 'admin.search.failed' });
+    expect(readAnswer({ status: 200, body: { groups: [] } }, live, 'x')).toEqual({ kind: 'ok', sections: [] });
+    expect(readAnswer({ status: 200, body: { groups: [] } }, null, 'x')).toEqual({ kind: 'ignore' });
+    // The component reads the last signal after its await: cancelling on unmount marks it aborted, so the answer is ignored.
+    const latest = new LatestRequest();
+    latest.start();
+    latest.cancel();
+    expect(latest.last?.aborted).toBe(true);
+    expect(readAnswer({ status: 200, body: {} }, latest.last, 'x')).toEqual({ kind: 'ignore' });
+    const src = readFileSync(join(__dirname, 'global-search.tsx'), 'utf8');
+    expect(src).toContain('readAnswer(r, latest.last, listId)');
+    expect(src).not.toContain('sectionsOf(r.body');
   });
 });

@@ -132,6 +132,13 @@ export default function globalSetup(): void {
   // may read bookings but not customers or payments.
   process.env.E2E_STAFF_1971 = create();
   process.env.E2E_STAFF_1972 = create('--permissions', 'bookings.booking.read');
+  // A late race answer on the package page (package-late-race.spec.ts, task 19.fix-5): an owner.
+  process.env.E2E_STAFF_1973 = create();
+  // The package page when a read is refused or fails (package-reads-fail.spec.ts, task 19.fix-5): owners 1974 and 1976 (a code
+  // can be used once), and slot 1975, a user who may manage packages, stock and hotels but not read races.
+  process.env.E2E_STAFF_1974 = create();
+  process.env.E2E_STAFF_1976 = create();
+  process.env.E2E_STAFF_1975 = create('--permissions', 'catalogue.package.read,catalogue.package.manage,catalogue.inventory.manage,catalogue.hotel.manage');
   // The New trip assistant (new-trip.spec.ts, task 19.9): owners, one per test (a code works once).
   process.env.E2E_STAFF_1991 = create();
   process.env.E2E_STAFF_1992 = create();

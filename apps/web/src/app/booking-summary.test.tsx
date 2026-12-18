@@ -8,6 +8,7 @@ import type { BookingMoneySummary, BookingOverview, CancellationQuoteView } from
 import { BookingSummaryCard, type MoneyState, type SummaryBooking } from '@/components/admin/crm/booking-summary';
 import { CustomerBookingsTable, type CustomerBooking } from '@/components/admin/crm/customers';
 import { EmailsTable } from '@/components/admin/crm/emails-table';
+import { CancellationPanel } from '@/components/admin/crm/cancellation';
 
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 const en = (s: string) => ({ 'en-AU': s });
@@ -82,7 +83,7 @@ describe('booking summary card', () => {
 
   it('payments: hidden on a refusal, a note before approval, paid in full, the next item when it is due before the last, overpaid', () => {
     expect(card({ money: { kind: 'hidden' } })).toContain('Payments are hidden: you need permission to see payments.');
-    expect(card({ money: ready({ planned: false, paidMinor: '0', outstandingMinor: '0', nextDue: null, lastDueDate: null }) })).toContain('Paid $0.00. The payment plan is made when the request is approved.');
+    expect(card({ b: b({ status: 'requested' }), money: ready({ planned: false, paidMinor: '0', outstandingMinor: '0', nextDue: null, lastDueDate: null }) })).toContain('Paid $0.00. The payment plan is made when the request is approved.');
     expect(card({ money: ready({ paidMinor: '167000', outstandingMinor: '0', nextDue: null, lastDueDate: null }) })).toContain('Paid $1,670.00 · Nothing left to pay');
     const two = card({ money: ready({ paidMinor: '0', outstandingMinor: '167000', nextDue: { kind: 'deposit', dueDate: '2026-12-08', amountMinor: '40000' } }) });
     expect(two).toContain('Paid $0.00 · Balance $1,670.00 due 19 Apr 2027');
@@ -94,6 +95,41 @@ describe('booking summary card', () => {
     expect(card({ quote: quote() })).toContain('If cancelled today: keep $100.00, refund $300.00.');
     expect(card({ quote: quote({ blockedReason: 'cancellation_blocked_by_pending_payment' }) })).toContain('Cancelling is not possible right now.');
     expect(card({ quote: quote(), b: b({ status: 'cancelled' }) })).not.toContain('If cancelled today');
+  });
+
+  it('review 1: a session that may not read payments does not see what cancelling would keep and refund', () => {
+    const out = card({ quote: quote(), money: { kind: 'hidden' } });
+    expect(out).toContain('Payments are hidden');
+    expect(out).not.toContain('If cancelled today');
+    expect(out).not.toContain('$300.00');
+    expect(card({ quote: quote(), money: { kind: 'loading' } })).not.toContain('If cancelled today');
+  });
+
+  it('review 2: without a payment plan the line says why, by status', () => {
+    const none = ready({ planned: false, paidMinor: '40000', outstandingMinor: '0', nextDue: null, lastDueDate: null });
+    expect(card({ money: none, b: b({ status: 'requested' }) })).toContain('Paid $400.00. The payment plan is made when the request is approved.');
+    expect(card({ money: none, b: b({ status: 'declined' }) })).toContain('Paid $400.00. The request was declined, so it has no payment plan.');
+    expect(card({ money: none, b: b({ status: 'expired' }) })).toContain('Paid $400.00. The request expired, so it has no payment plan.');
+    expect(card({ money: none, b: b({ status: 'cancelled' }) })).toContain('Paid $400.00. It was cancelled before it had a payment plan.');
+    for (const status of ['declined', 'expired', 'cancelled']) expect(card({ money: none, b: b({ status }) })).not.toContain('when the request is approved');
+  });
+
+  it('review 8: "Send a payment link" is offered only where the payment links section is on the page', () => {
+    expect(renderToStaticMarkup(<BookingSummaryCard b={b()} overview={overview()} money={ready()} quote={null} />)).toContain('href="#booking-payment-links-title"');
+    const hidden = renderToStaticMarkup(<BookingSummaryCard b={b()} overview={overview()} money={{ kind: 'hidden' }} quote={null} />);
+    expect(hidden).not.toContain('#booking-payment-links-title');
+    expect(text(hidden)).not.toContain('Send a payment link');
+    expect(text(hidden)).toContain('Waiting for the customer to pay the deposit by');
+    // Targets that do not depend on payments stay.
+    expect(renderToStaticMarkup(<BookingSummaryCard b={b()} overview={overview({ nextAction: { kind: 'review_request', by: null } })} money={{ kind: 'hidden' }} quote={null} />)).toContain('href="#booking-actions-title"');
+  });
+
+  it('review 1: the Cancel section shows the quote the page read, without a request of its own', () => {
+    const out = text(renderToStaticMarkup(<CancellationPanel bookingId="b1" status="confirmed" version={3} cancellation={null} onChanged={() => undefined} shared={{ data: quote(), error: null, reload: async () => undefined }} />));
+    expect(out).toContain('$400.00');
+    expect(out).toContain('$300.00');
+    const src = readFileSync(join(__dirname, '../components/admin/crm/cancellation.tsx'), 'utf8');
+    expect(src).toMatch(/cancellable && \(operator \|\| !shared\)/);
   });
 
   it('after a change the deposit line is left to the payment plan (task 6.3, review m4)', () => {
@@ -125,6 +161,12 @@ describe('customer page', () => {
     const out = text(renderToStaticMarkup(<CustomerBookingsTable bookings={bookings} balances={{ kind: 'hidden' }} />));
     expect(out).not.toContain('Still to pay');
     expect(out).toContain('Balances are hidden: you need permission to see payments.');
+  });
+  it('review 3: a failure other than a refusal is said as such, not as a missing permission', () => {
+    const out = text(renderToStaticMarkup(<CustomerBookingsTable bookings={bookings} balances={{ kind: 'error', message: 'Too many requests. Try again in a minute.' }} />));
+    expect(out).not.toContain('Balances are hidden');
+    expect(out).toContain('Balances could not be loaded: Too many requests. Try again in a minute.');
+    expect(out).not.toContain('Still to pay');
   });
   it('emails show subject and status in plain words', () => {
     const out = text(renderToStaticMarkup(<EmailsTable id="e" title="Emails" rows={[

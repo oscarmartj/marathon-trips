@@ -1343,7 +1343,10 @@
             "title": "Advanced",
             "help": "Price history and scheduled prices, pricing rules and promo codes, and every stock of this edition (shared stock and supplier confirmation).",
             "stock": "Stock of this edition"
-          }
+          },
+          "raceUnavailable": "The race could not be read ({reason}), so its distances and city are missing here. Every free hotel is offered, and the package can only be copied into this edition.",
+          "stockUnavailable": "The stock list could not be read ({reason}). You can still create new stock.",
+          "hotelsUnavailable": "The hotel list could not be read ({reason})."
         }
       },
       "hotels": {
@@ -3710,7 +3713,13 @@
         "moneyHeading": "Paid and owed",
         "paidLine": "Paid {paid} · Balance {balance} due {date}",
         "paidInFull": "Paid {paid} · Nothing left to pay",
-        "noPlan": "Paid {paid}. The payment plan is made when the request is approved.",
+        "noPlan": {
+          "requested": "Paid {paid}. The payment plan is made when the request is approved.",
+          "declined": "Paid {paid}. The request was declined, so it has no payment plan.",
+          "expired": "Paid {paid}. The request expired, so it has no payment plan.",
+          "cancelled": "Paid {paid}. It was cancelled before it had a payment plan.",
+          "other": "Paid {paid}. This booking has no payment plan."
+        },
         "nextDue": "Next: the {item}, {amount}, due {date}.",
         "dueItem": {
           "deposit": "deposit",
@@ -3793,7 +3802,8 @@
         "balanceDue": "{amount}, due {date}",
         "balancePaid": "Nothing",
         "balanceNoPlan": "No payment plan yet",
-        "balanceHidden": "Balances are hidden: you need permission to see payments."
+        "balanceHidden": "Balances are hidden: you need permission to see payments.",
+        "balanceError": "Balances could not be loaded: {reason}"
       },
       "quotes": {
         "title": "Quotes",
