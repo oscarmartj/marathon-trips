@@ -33,8 +33,8 @@ test('admin_creates_api_key_sees_secret_once_and_revokes', async ({ page }) => {
   await signIn(page, owner());
   await setIntegrations(page, true);
   try {
-    await goThroughMenu(page, 'Advanced', 'Integrations');
-    await expect(page.getByRole('heading', { level: 1, name: 'Integrations' })).toBeVisible();
+    await goThroughMenu(page, 'Advanced', 'Connections');
+    await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
     // Signing in counts as a fresh authenticator check, so no extra code is asked for within five minutes.
     await page.getByLabel('Name', { exact: true }).fill('E2E key');
     await page.getByLabel(/catalogue\.race\.read/).check();

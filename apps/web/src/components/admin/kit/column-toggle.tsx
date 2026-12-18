@@ -10,9 +10,12 @@ import { t } from '@/lib/i18n-admin';
  */
 export function useColumns<K extends string>(basic: readonly NoInfer<K>[], _all?: readonly K[]): { visible: (key: K) => boolean; all: boolean; toggle: ReactNode } {
   const [all, setAll] = useState(false);
+  const visible = (key: K): boolean => {
+    return all || (basic as readonly string[]).includes(key);
+  };
   return {
     all,
-    visible: (key) => all || (basic as readonly string[]).includes(key),
+    visible,
     toggle: (
       <p>
         <button type="button" className="btn btn--plain" aria-expanded={all} onClick={() => setAll(!all)}>

@@ -3,19 +3,19 @@
     "title": "{brand} admin",
     "nav": {
       "label": "Admin navigation",
-      "dashboard": "Dashboard",
+      "dashboard": "Overview",
       "races": "Races",
       "packages": "Packages",
       "bookings": "Bookings",
       "customers": "Customers",
       "settings": "Settings",
-      "flags": "Feature flags",
-      "staff": "Staff",
+      "flags": "Feature switches",
+      "staff": "Team",
       "roles": "Roles",
       "signIn": "Staff sign-in",
       "enrol": "Set up your account",
       "signOut": "Sign out",
-      "tasks": "Tasks",
+      "tasks": "To do",
       "hotels": "Hotels",
       "race": "Race",
       "edition": "Edition",
@@ -24,37 +24,37 @@
       "suppliers": "Suppliers",
       "supplier": "Supplier",
       "supplierPayments": "Supplier payments",
-      "content": "Content",
+      "content": "Website pages",
       "contentKind": "Content list",
-      "integrations": "Integrations",
+      "integrations": "Connections",
       "customFields": "Custom fields",
       "packagePrices": "Package prices",
-      "priceVersion": "Price version",
-      "pricing": "Pricing rules",
+      "priceVersion": "Price list",
+      "pricing": "Discounts and promo codes",
       "booking": "Booking",
       "customer": "Customer",
       "quotes": "Quotes",
       "quote": "Quote",
-      "templates": "Templates",
+      "templates": "Emails and documents",
       "complaints": "Complaints",
       "complaint": "Complaint",
-      "automations": "Automations",
+      "automations": "Automatic actions",
       "automation": "Automation",
-      "keydates": "Key dates",
+      "keydates": "Deadlines",
       "triplists": "Trip lists",
-      "reports": "Reports",
+      "reports": "Visitor reports",
       "waitlist": "Waiting list",
       "gateways": "Payment gateways",
       "gatewaysConnect": "Set up a payment gateway",
       "gatewayConnect": "Gateway setup",
       "cancellationPolicies": "Cancellation policies",
       "cancellationPolicy": "Cancellation policy",
-      "reconciliation": "Reconciliation",
-      "customerMoney": "Customer money",
-      "tripResults": "Trip results",
-      "account": "Your sessions",
+      "reconciliation": "Payment checks",
+      "customerMoney": "Money held for customers",
+      "tripResults": "Profit and cash forecast",
+      "account": "My account",
       "languages": "Languages",
-      "apiDocs": "API documentation",
+      "apiDocs": "Developer guide",
       "menu": "Menu",
       "groups": {
         "today": "Today",
@@ -110,9 +110,9 @@
       },
       "stock": {
         "title": "Places left",
-        "summary": "Pools that are low or sold out: {count}.",
-        "caption": "Pools with the fewest places left first",
-        "pool": "Pool",
+        "summary": "Running low or sold out: {count}.",
+        "caption": "Fewest places left first",
+        "pool": "Item",
         "trip": "Race",
         "left": "Left",
         "ofCapacity": "{remaining} of {capacity}",
@@ -209,8 +209,8 @@
       "crumb": "Settings"
     },
     "flags": {
-      "title": "Feature flags",
-      "intro": "Switch features on and off. Every change is recorded in the audit log.",
+      "title": "Feature switches",
+      "intro": "Switch features on and off. Every change is recorded in the change history.",
       "key": "Flag",
       "description": "What it does",
       "state": "State",
@@ -220,7 +220,7 @@
       "turnOff": "Turn off"
     },
     "staff": {
-      "title": "Staff",
+      "title": "Team",
       "intro": "Staff accounts, their roles and their sign-in set-up.",
       "email": "Email",
       "roles": "Roles",
@@ -261,14 +261,14 @@
     "common": {
       "loading": "Loading…",
       "forbidden": "You do not have permission to see this.",
-      "error": "Something went wrong. Try again.",
-      "conflict": "Someone else changed this. Reload and try again.",
-      "reason": "Reason (optional, kept in the audit log)",
+      "error": "Something went wrong. Please try again.",
+      "conflict": "Someone else changed this while you were working. Reload the page and try again.",
+      "reason": "Reason (optional, kept in the change history)",
       "allColumns": "Show all columns",
       "fewerColumns": "Show fewer columns"
     },
     "tasks": {
-      "title": "Tasks",
+      "title": "To do",
       "intro": "Work items for the team. This table shows every shared table tool: search, filters, saved views, bulk actions, CSV, tags, notes, history and deleting with restore.",
       "caption": "Tasks",
       "columns": {
@@ -478,7 +478,7 @@
         "too_many_rows": "the file has too many rows",
         "invalid_value": "the value is not valid",
         "duplicate_in_file": "this value appears more than once in the file",
-        "slug_taken": "this web address (slug) is already in use",
+        "slug_taken": "this web address is already used",
         "package_dates_invalid": "check-out must be after check-in",
         "balance_due_after_check_in": "the balance must be due on or before check-in",
         "travellers_range_invalid": "the maximum cannot be below the minimum"
@@ -510,12 +510,12 @@
         "report_recipient_cannot_see_data": "A recipient is not allowed to see this report. Give them access first or choose someone else.",
         "report_schedule_required": "Choose a schedule to send a report to anyone.",
         "range_too_long": "Choose a range of two years or less.",
-        "race_slug_taken": "A race with this web address (slug) already exists.",
+        "race_slug_taken": "This web address is already used. Choose a different ending.",
         "race_not_published": "Only a published race can be featured on the home page.",
         "demo_cannot_be_featured": "Demo races cannot be featured on the home page.",
         "featured_limit_reached": "The home page features at most six races. Remove one first.",
         "featured_set_changed": "The featured list changed while you were working. It has been reloaded: try again.",
-        "package_slug_taken": "A package with this web address (slug) already exists in that edition.",
+        "package_slug_taken": "This web address is already used in that edition. Choose a different ending.",
         "race_not_draft": "Only a draft race can be deleted.",
         "package_not_draft": "Only a draft package can be deleted.",
         "transition_not_allowed": "That status change is not allowed from the current status.",
@@ -538,12 +538,12 @@
         "package_dates_invalid": "Check-out must be after check-in.",
         "balance_due_after_check_in": "The balance must be due on or before check-in.",
         "travellers_range_invalid": "The maximum travellers cannot be below the minimum.",
-        "pool_wrong_kind": "That stock pool is the wrong kind for this item.",
-        "pool_other_edition": "That stock pool belongs to another edition.",
+        "pool_wrong_kind": "That group of places is the wrong kind for this item.",
+        "pool_other_edition": "That group of places belongs to another edition.",
         "capacity_below_consumed": "Capacity cannot be lower than the places already taken.",
-        "pool_in_use": "This stock is used by a package, room, extra, supplier allotment or booking. Remove it from them first.",
-        "pool_has_movements": "Bookings or a change of capacity are recorded against this stock, so it cannot be deleted or change kind. To stop selling it, set its capacity to 0.",
-        "pool_not_found": "That stock could not be found. It may already have been deleted.",
+        "pool_in_use": "These places are used by a package, room, extra, supplier allotment or booking. Remove them from those first.",
+        "pool_has_movements": "Bookings or a change in the number of places are recorded against these places, so they cannot be deleted or change kind. To stop selling them, set the number of places to 0.",
+        "pool_not_found": "Those places could not be found. They may already have been deleted.",
         "hotel_in_use": "This hotel is part of a package, so it cannot be deleted.",
         "hotel_has_rooms": "Remove the rooms first.",
         "hotel_already_linked": "This hotel is already part of the package.",
@@ -566,8 +566,8 @@
         "contract_dates_invalid": "The contract start date cannot be after its end date.",
         "contract_edition_mismatch": "Some allotments of this contract are for another edition.",
         "contract_supplier_mismatch": "That contract belongs to another supplier.",
-        "pool_kind_not_allowed": "Only entry and room stock can be contracted.",
-        "pool_edition_mismatch": "That stock is for a different edition than the contract.",
+        "pool_kind_not_allowed": "Only race entries and rooms can be contracted.",
+        "pool_edition_mismatch": "Those places are for a different edition than the contract.",
         "release_after_event": "The release date is after the race.",
         "allotment_released": "A released allotment cannot be changed.",
         "cost_not_editable": "A paid or called off cost item cannot be changed.",
@@ -709,7 +709,7 @@
       "participation": {
         "runner_with_entry": "Runner, race entry included",
         "runner_own_entry": "Runner, travel only (has own entry)",
-        "supporter": "Supporter (not racing)"
+        "supporter": "Spectator (not racing)"
       },
       "participationHelp": {
         "runner_with_entry": "The race entry is included in the package price.",
@@ -731,7 +731,7 @@
       },
       "raceExtras": {
         "title": "Extras and experiences",
-        "help": "Excursions, experiences, transfers and other extras of this race, set up once. Each package of the race then offers the ones it sells, and prices them in its own price version.",
+        "help": "Excursions, experiences, transfers and other extras of this race, set up once. Each package of the race then offers the ones it sells, and prices them in its own price list.",
         "caption": "Extras and experiences of this race",
         "name": "Name",
         "kind": "Kind",
@@ -768,7 +768,7 @@
       "audiences": {
         "all": "Everyone",
         "runners": "Runners only",
-        "supporters": "Supporters only"
+        "supporters": "Spectators only"
       },
       "lowStock": {
         "title": "Low stock: {count} to check",
@@ -876,8 +876,8 @@
         },
         "fields": {
           "name": "Name",
-          "slug": "Web address (slug)",
-          "slugHint": "Lower case letters, numbers and hyphens. Leave blank to use the name.",
+          "slug": "Web address ending",
+          "slugHint": "Lower case letters, numbers and hyphens, such as sydney-marathon. Leave blank to use the name.",
           "countryCode": "Country",
           "countryHint": "Choose from the list. The time zone list follows the country.",
           "countryPlaceholder": "Select a country",
@@ -923,7 +923,7 @@
           "metres": "Length in metres"
         },
         "claimsTitle": "Claims",
-        "claimsHelp": "The website shows a claim only when it is switched on here. Switching one on needs a note of the evidence and a fresh authenticator code. Guaranteed entry also needs every entry stock pool confirmed by the supplier.",
+        "claimsHelp": "The website shows a claim only when it is switched on here. Switching one on needs a note of the evidence and a fresh authenticator code. Guaranteed entry also needs every entry group of places confirmed by the supplier.",
         "claimOn": "Switched on",
         "claimEvidence": "Evidence",
         "claimEvidenceHint": "Where the written confirmation is kept. Required to switch a claim on.",
@@ -961,42 +961,42 @@
         "detailsTitle": "Dates"
       },
       "pools": {
-        "title": "Stock",
-        "help": "Entries, rooms and extras are drawn from stock pools. A pool that reaches its low-stock level shows a warning. A supplier confirmation is needed, but not enough, for guaranteed entry.",
-        "caption": "Stock pools",
-        "empty": "No stock yet.",
+        "title": "Places available",
+        "help": "Race entries, rooms and extras are sold from the places you add here. You get a warning when only a few are left. Guaranteed entry needs the supplier to confirm the places in writing, but that alone is not enough.",
+        "caption": "Places available",
+        "empty": "No places added yet.",
         "label": "Label",
         "kind": "Kind",
         "capacity": "Capacity",
         "remaining": "Left",
-        "threshold": "Low-stock level",
-        "thresholdHint": "Warn when this many places or fewer are left. Leave blank for no early warning.",
-        "confirmed": "Confirmed by supplier",
-        "confirmedLabel": "Confirmed by the supplier",
-        "confirmedHint": "Tick only when the supplier has confirmed this stock in writing.",
+        "threshold": "Warn me when this many are left",
+        "thresholdHint": "Leave blank for no early warning.",
+        "confirmed": "Supplier has confirmed",
+        "confirmedLabel": "Supplier has confirmed in writing",
+        "confirmedHint": "Tick only when the supplier has confirmed these places in writing.",
         "note": "Confirmation note",
         "low": "Low",
         "soldOut": "Sold out",
-        "add": "Add a stock pool",
-        "addButton": "Add stock pool",
+        "add": "Add places",
+        "addButton": "Add places",
         "edit": "Edit {label}",
         "kindLocked": "The kind stays {kind} because {reason}",
         "lock": {
-          "in_use": "this stock is used by {count} package, supplier or booking records. Remove it from them first to change it.",
-          "movements": "bookings have used this stock."
+          "in_use": "these places are used by {count} package, supplier or booking records. Remove them from those first to change it.",
+          "movements": "bookings have used these places."
         },
-        "deleteHelp": "Nothing uses this stock, so you can delete it. This cannot be undone.",
+        "deleteHelp": "Nothing uses these places, so you can delete them. This cannot be undone.",
         "delete": "Delete {label}",
         "deleteLocked": {
-          "in_use": "This stock cannot be deleted while {count} package, supplier or booking records use it. Remove it from them first.",
-          "movements": "This stock cannot be deleted because bookings or a change of capacity are recorded against it. To stop selling it, set its capacity to 0."
+          "in_use": "These places cannot be deleted while {count} package, supplier or booking records use them. Remove them from those first.",
+          "movements": "These places cannot be deleted because bookings or a change in the number of places are recorded against them. To stop selling them, set the number of places to 0."
         },
         "roomStockName": "Rooms - {hotel}",
         "entryStockName": "{distance} entries",
-        "createOption": "Create new stock: {label}",
-        "newCapacity": "Capacity of the new stock",
-        "newCapacityInvalid": "Enter the capacity of the new stock as a whole number from 0 to 100,000.",
-        "newCapacityHint": "Used only when you choose to create new stock. You can change it later in the stock list.",
+        "createOption": "Add new places: {label}",
+        "newCapacity": "Number of places to add",
+        "newCapacityInvalid": "Enter the number of places as a whole number from 0 to 100,000.",
+        "newCapacityHint": "Used only when you choose to add new places. You can change it later in the list of places.",
         "roomTypeStockName": "{type} - {hotel}"
       },
       "packages": {
@@ -1017,7 +1017,7 @@
         "stayShort": "{from} to {to}",
         "fields": {
           "name": "Name",
-          "slug": "Web address (slug)",
+          "slug": "Web address ending",
           "saleStatus": "Sale status",
           "checkInDate": "Check-in date",
           "checkOutDate": "Check-out date",
@@ -1066,10 +1066,10 @@
         "depositPercentHint": "For example 25 or 12.5.",
         "participationTitle": "Who can book",
         "entriesTitle": "Race entries",
-        "entriesHelp": "Each line links a race distance to the stock pool its entries come from.",
+        "entriesHelp": "Each line links a race distance to the group of places its entries come from.",
         "entryLine": "{distance}, from {pool}",
         "entryDistance": "Distance",
-        "entryPool": "Entry stock",
+        "entryPool": "Entry places",
         "entryAdd": "Add entry option",
         "hotelsTitle": "Hotels and rooms",
         "noRooms": "No rooms yet.",
@@ -1080,7 +1080,7 @@
         "roomType": "Room type",
         "minOccupancy": "Fewest people",
         "maxOccupancy": "Most people",
-        "roomPool": "Room stock",
+        "roomPool": "Room places",
         "unlinkHotel": "Remove this hotel from the package",
         "linkHotel": "Add a hotel",
         "linkHotelHelp": "Choose from the hotels already created.",
@@ -1105,8 +1105,8 @@
         "mandatory": "Compulsory",
         "mandatoryHint": "A compulsory extra is always part of the total.",
         "maxPerBooking": "Most per booking",
-        "extraPool": "Stock",
-        "noStockLimit": "No stock limit",
+        "extraPool": "Places available",
+        "noStockLimit": "No limit on places",
         "extrasHelp": "Tick the extras this package offers. Prices are set in the package's prices. The extras themselves are managed in the race.",
         "noCatalogueExtras": "This race has no extras to offer yet. Create one in the race, then refresh this list.",
         "offerIn": "Offer {name} in this package",
@@ -1183,7 +1183,7 @@
             "demo_cannot_be_published": "Demo data cannot be published.",
             "deposit_not_configured": "Set the deposit (step 6).",
             "no_current_price_version": "Publish prices for this package (step 5).",
-            "price_version_incomplete": "The prices in force do not cover everything the package offers. Fill in the missing prices and publish them (step 5).",
+            "price_version_incomplete": "The live prices do not cover everything the package offers. Fill in the missing prices and publish them (step 5).",
             "price_terms_changed": "Extras changed since the prices were published. Publish the prices again (step 5).",
             "no_participation": "Choose who can book this package (step 1).",
             "entries_missing": "Add a race entry: the package offers runners with the race entry included (step 2).",
@@ -1192,25 +1192,25 @@
             "room_stock_empty": "Give the rooms some stock (step 3)."
           },
           "prices": {
-            "help": "Type prices next to what they price. They are saved in a draft of the price list; the website keeps the prices in force until you publish the draft below.",
+            "help": "Type prices next to what they price. They are saved in a draft of the price list; the website keeps the live prices until you publish the draft below.",
             "draftEditing": "Prices are saved in the draft “{label}”.",
-            "noDraft": "There is no draft yet. Saving a price starts one from the prices in force.",
-            "staleDraft": "The draft “{label}” is older than the prices in force, so it is not used here. Saving a price starts a new draft from the prices in force.",
-            "inForce": "Prices in force: “{label}”.",
-            "noneInForce": "No prices are in force yet.",
-            "fullPage": "All price versions, scheduling and history",
-            "previewLink": "Preview a quote with the draft (pricing engine)",
+            "noDraft": "There is no draft yet. Saving a price starts one from the live prices.",
+            "staleDraft": "The draft “{label}” is older than the live prices, so it is not used here. Saving a price starts a new draft from the live prices.",
+            "inForce": "Live prices: “{label}”.",
+            "noneInForce": "No prices are live yet.",
+            "fullPage": "Price lists and scheduling",
+            "previewLink": "Preview a quote with the draft",
             "draftComplete": "The draft has a price for everything the package offers.",
             "draftLacks": "The draft still lacks prices: {count} to fill in.",
-            "readOnly": "You can see prices but not change them. Changing prices needs permission to manage price versions.",
+            "readOnly": "You can see prices but not change them. Changing prices needs permission to manage price lists.",
             "noAccess": "You do not have permission to see prices.",
             "forbidden": "You do not have permission to change prices.",
             "draftLabel": "Prices from package setup",
             "saved": "Price saved in the draft.",
             "save": "Save price",
             "saveFor": "Save price for {what}",
-            "now": "In force: {amount}",
-            "nowNone": "In force: not set",
+            "now": "Live: {amount}",
+            "nowNone": "Live: not set",
             "unsaved": "Not saved yet.",
             "conflict": "These prices changed elsewhere. They have been reloaded: any price you typed that changed now shows the new amount, so check it and enter yours again.",
             "draftNow": "In the draft: {amount}",
@@ -1226,7 +1226,7 @@
             "roomPrice": "Price per person, {count} in the room ({currency})",
             "nightPrice": "Extra night per person, {count} in the room ({currency})",
             "extraPrice": "Price ({currency})",
-            "suggested": "Suggested: supporters usually pay nothing extra. Nothing is saved until you confirm.",
+            "suggested": "Suggested: spectators usually pay nothing extra. Nothing is saved until you confirm.",
             "confirm": "Confirm price",
             "confirmFor": "Confirm price for {what}",
             "publishTitle": "Publish these prices",
@@ -1320,7 +1320,7 @@
           "placesHint": "How many you can sell. They are kept as “{label}”. You can change the number later.",
           "usesPlaces": "Uses the places of “{label}” ({count} in all).",
           "usesStock": "Uses the places of “{label}”.",
-          "otherStock": "Use other stock (advanced)",
+          "otherStock": "Use other places (advanced)",
           "placesInvalid": "Enter how many places are available, from 0 to 100,000.",
           "occupancy": "People per room",
           "occupancySummary": "People per room: {min} to {max} (change)",
@@ -1353,7 +1353,7 @@
             "audience": {
               "all": "everyone",
               "runners": "runners only",
-              "supporters": "supporters only"
+              "supporters": "spectators only"
             }
           },
           "newHotel": {
@@ -1388,7 +1388,7 @@
           "advanced": {
             "title": "Advanced",
             "help": "Price history and scheduled prices, pricing rules and promo codes, and every stock of this edition (shared stock and supplier confirmation).",
-            "stock": "Stock of this edition"
+            "stock": "Places of this edition"
           }
         }
       },
@@ -1553,7 +1553,7 @@
           "button": "Take down now",
           "title": "Take this image down now?",
           "body": "Use this for a copyright or privacy complaint. The image is removed from the race and the gallery and its public files are deleted straight away. Browsers and search engines may still hold a copy they saved earlier.",
-          "reason": "Reason (recorded in the audit log)",
+          "reason": "Reason (recorded in the change history)",
           "confirm": "Take down now",
           "done": "The image was taken down and its public files were removed. Browsers and search engines may still hold cached copies."
         },
@@ -1868,7 +1868,7 @@
       }
     },
     "reports": {
-      "title": "Reports",
+      "title": "Visitor reports",
       "intro": "How many people look at each race, start the builder, ask to book and pay. Build your own counts, and have them emailed to your team on a schedule.",
       "funnelTitle": "Funnel by race",
       "funnelIntro": "Visits to the race page, visits to a package page (where the builder is), booking requests, requests approved and bookings that reached a paid state, by the day the request was made.",
@@ -1999,7 +1999,7 @@
       "downloadList": "Download {list} as CSV"
     },
     "keydates": {
-      "title": "Key dates",
+      "title": "Deadlines",
       "intro": "Release dates for held places, balances falling due, entry submission deadlines and your own dates. A task opens a week before each one.",
       "filterLabel": "Show dates for",
       "allEditions": "All editions",
@@ -2101,7 +2101,7 @@
         "title": "Contracts",
         "empty": "No contracts yet.",
         "reference": "Reference",
-        "editionId": "Edition ID (optional)",
+        "editionId": "Edition code (optional)",
         "editionHint": "Copy it from the edition page address. Needed to contract places.",
         "signedAt": "Signed on",
         "validFrom": "Valid from",
@@ -2117,8 +2117,8 @@
         "title": "Contracted places",
         "empty": "No contracted places yet.",
         "contract": "Contract",
-        "pool": "Stock",
-        "choosePool": "Choose stock",
+        "pool": "Places available",
+        "choosePool": "Choose places",
         "poolOption": "{kind}: {label}",
         "quantity": "Places",
         "releaseDate": "Release date",
@@ -2131,7 +2131,7 @@
         "needEdition": "Link this contract to an edition to contract places.",
         "noDate": "no release date",
         "committed": "Committed cost: {amount}",
-        "kindsNote": "Contracted stock can be {kinds}. Releasing places does not change what the catalogue sells.",
+        "kindsNote": "Contracted places can be {kinds}. Releasing places does not change what the catalogue sells.",
         "line": "{quantity} {kind} in {pool} under {contract}, {cost} each, release {date}",
         "kinds": {
           "room": "rooms",
@@ -2209,7 +2209,7 @@
       "filterLabel": "Filter suppliers by a custom field"
     },
     "content": {
-      "title": "Content",
+      "title": "Website pages",
       "intro": "Write and publish pages, race guides, questions, banners, menus, images and redirects. Published changes appear on the public site within about a minute, with no deploy.",
       "kindTitle": "{kind}",
       "kindIntro": "Add, edit, publish and delete. Drafts stay private until you publish them.",
@@ -2346,8 +2346,8 @@
       }
     },
     "integrations": {
-      "title": "Integrations",
-      "intro": "API keys let another tool use the admin API; webhooks tell another tool when something happens. Every change needs your authenticator code and is recorded in the audit log.",
+      "title": "Connections",
+      "intro": "API keys let another tool use the admin API; webhooks tell another tool when something happens. Every change needs your authenticator code and is recorded in the change history.",
       "keysTitle": "API keys",
       "keysIntro": "A key can only do what you choose from your own permissions, never anything that needs an authenticator code. It stops working when it expires, when you revoke it, or when its owner is disabled.",
       "hooksTitle": "Webhooks",
@@ -2388,7 +2388,7 @@
     },
     "gateways": {
       "title": "Payment gateways",
-      "intro": "The gateways installed in the code and your accounts with them. Accounts are in test mode: no real money can be taken until a gateway passes its tests against the real sandbox. Every change needs your authenticator code and is recorded in the audit log.",
+      "intro": "The gateways installed in the code and your accounts with them. Accounts are in test mode: no real money can be taken until a gateway passes its tests against the real sandbox. Every change needs your authenticator code and is recorded in the change history.",
       "unnamed": "an account",
       "catalogue": {
         "title": "Available gateways",
@@ -2423,10 +2423,10 @@
         }
       },
       "adapterStatus": {
-        "verified": "Verified",
-        "experimental": "Experimental",
-        "planned": "Planned",
-        "unknown": "Missing from the code"
+        "verified": "Tested and ready",
+        "experimental": "Still being tested",
+        "planned": "Coming later",
+        "unknown": "Not installed"
       },
       "accounts": {
         "title": "Your accounts",
@@ -2436,14 +2436,14 @@
         "mode": "Mode",
         "status": "Status",
         "lastTest": "Last connection test",
-        "webhook": "Webhook",
+        "webhook": "Payment notifications",
         "actions": "Actions",
         "testMode": "Test",
         "liveMode": "Live",
         "webhookReceived": "Last event {at}",
         "webhookNone": "No events yet",
         "webhookRejected": "Last delivery rejected ({reason})",
-        "webhookSecretMissing": "Webhook secret not set",
+        "webhookSecretMissing": "Notification password not set",
         "current": "covers the current details",
         "stale": "run it again: the details changed since"
       },
@@ -2461,11 +2461,11 @@
         "test": "Test connection",
         "rename": "Rename",
         "credentials": "Change credentials",
-        "webhookSecret": "Set webhook secret",
-        "webhookUrl": "New webhook address"
+        "webhookSecret": "Set notification password",
+        "webhookUrl": "New notification address"
       },
       "webhookUrlConfirm": {
-        "title": "Make a new webhook address for {account}?",
+        "title": "Make a new notification address for {account}?",
         "body": "The current address stops working at once: the provider's events are refused until you register the new one with it. The new address is shown once. Your authenticator code may be asked next."
       },
       "create": {
@@ -2475,7 +2475,7 @@
         "name": "Account name",
         "submit": "Add account",
         "created": "Account added.",
-        "secretAfter": "Register the webhook address below with the gateway, then set the webhook secret the gateway gives you."
+        "secretAfter": "Register the notification address below with the gateway, then set the notification password the gateway gives you."
       },
       "credentials": {
         "title": "Change credentials of {account}",
@@ -2485,16 +2485,16 @@
         "cancel": "Cancel"
       },
       "webhookSecret": {
-        "title": "Webhook secret of {account}",
-        "submit": "Save webhook secret",
-        "saved": "Webhook secret saved."
+        "title": "Notification password of {account}",
+        "submit": "Save notification password",
+        "saved": "Notification password saved."
       },
       "rename": {
         "label": "New name",
         "submit": "Save name"
       },
       "url": {
-        "label": "Webhook address of {account}",
+        "label": "Notification address of {account}",
         "copyNow": "Copy it now and register it with the gateway: it will not be shown again. You can make a new one, which stops the old one at once."
       },
       "confirm": {
@@ -2512,7 +2512,7 @@
         "provider_rejected": "The gateway refused the request",
         "provider_auth_failed": "The credentials were not accepted",
         "provider_not_found": "The gateway did not find the account",
-        "webhook_secret_missing": "The webhook secret is not set",
+        "webhook_secret_missing": "The notification password is not set",
         "manual_instructions_invalid": "No bank transfer method is switched on with valid details",
         "credentials_unreadable": "The saved credentials cannot be read with the current encryption key",
         "notRecorded": "The details changed while it ran, so this result was not saved."
@@ -2527,8 +2527,8 @@
         "no_method_for_country": "Customers in {country} have no way to pay at the moment.",
         "active_without_current_test": "{account} is active but its last connection test did not pass with the current details.",
         "paused_by_system": "{account} was paused when the system started: {reason}.",
-        "webhook_rejected_since_change": "{account} rejected a webhook since its details last changed. Check the webhook secret.",
-        "webhook_secret_missing": "{account} has no webhook secret yet.",
+        "webhook_rejected_since_change": "{account} rejected a webhook since its details last changed. Check the notification password.",
+        "webhook_secret_missing": "{account} has no notification password yet.",
         "adapter_missing": "The gateway of {account} is missing from the code.",
         "adapter_planned_with_account": "The gateway of {account} is only planned.",
         "unknown": "Something about {account} needs a look."
@@ -2599,8 +2599,8 @@
         "newTab": "(opens in a new tab)",
         "copiesLabel": "What to copy:",
         "copyField": "{field}, into this panel",
-        "copyWebhookUrl": "the webhook address from this panel, to the provider",
-        "copyWebhookSecret": "the webhook secret from the provider, into this panel",
+        "copyWebhookUrl": "the notification address from this panel, to the provider",
+        "copyWebhookSecret": "the notification password from the provider, into this panel",
         "keyPermissionsTitle": "Permissions the API key needs",
         "stepNotes": "Notes:"
       },
@@ -2631,7 +2631,7 @@
           "openAccount": "Open a Stripe account in Australia. Check the restricted businesses list, the pricing and how payouts work before you rely on it.",
           "askWrittenConfirmation": "Ask Stripe in writing whether it accepts prepaid travel packages with a deposit and a balance, from a sole trader with an ABN. Keep the answer.",
           "copyTestSecretKey": "In test mode, copy a secret key (sk_test_…) or a restricted key (rk_test_…) and paste it into this panel.",
-          "createWebhookEndpoint": "In Stripe's dashboard, add a webhook endpoint with this account's webhook address and subscribe it to every event listed below, disputes included.",
+          "createWebhookEndpoint": "In Stripe's dashboard, add a webhook endpoint with this account's notification address and subscribe it to every event listed below, disputes included.",
           "copyWebhookSecret": "Copy the endpoint's signing secret (whsec_…) and paste it into this panel.",
           "runSandboxSuite": "To move the adapter towards verified, a developer runs the sandbox test suite with the variables listed below and opens a reviewed pull request. Connecting an account here does not do that."
         }
@@ -2642,7 +2642,7 @@
           "askWrittenConfirmation": "Ask Stripe, and Afterpay, Klarna and Zip through it, in writing whether they accept prepaid travel packages. Keep the answer.",
           "enablePayLaterMethods": "In that account's dashboard, switch on Afterpay, Klarna and Zip.",
           "copyTestSecretKey": "In test mode, copy that account's secret key (sk_test_…) and paste it into this panel.",
-          "createWebhookEndpoint": "Add a webhook endpoint with this account's webhook address and subscribe it to every event listed below, disputes included.",
+          "createWebhookEndpoint": "Add a webhook endpoint with this account's notification address and subscribe it to every event listed below, disputes included.",
           "copyWebhookSecret": "Copy the endpoint's signing secret (whsec_…) and paste it into this panel.",
           "runSandboxSuite": "To move the adapter towards verified, a developer runs the sandbox test suite with the variables listed below and opens a reviewed pull request."
         }
@@ -2653,8 +2653,8 @@
           "askWrittenConfirmation": "Ask PayPal in writing how its rule on prepayment for future delivery applies to travel packages. Keep the answer.",
           "createSandboxApp": "In PayPal's developer website, create a sandbox REST app (Australian business account, AUD) and copy its client ID and secret into this panel.",
           "createSandboxBuyer": "Create a sandbox buyer account to pay with in tests.",
-          "createWebhook": "Add a webhook to the sandbox app with this account's webhook address and subscribe it to every event listed below, reversals and disputes included.",
-          "copyWebhookId": "Copy the webhook's ID and paste it into this panel as the webhook secret.",
+          "createWebhook": "Add a webhook to the sandbox app with this account's notification address and subscribe it to every event listed below, reversals and disputes included.",
+          "copyWebhookId": "Copy the webhook's ID and paste it into this panel as the notification password.",
           "runSandboxSuite": "To move the adapter towards verified, a developer runs the sandbox test suite with the variables listed below and opens a reviewed pull request."
         }
       },
@@ -2663,8 +2663,8 @@
           "openAccount": "Open a Pin Payments test account. Check the pricing.",
           "askWrittenConfirmation": "Ask Pin Payments in writing whether it accepts prepaid travel packages from a sole trader with an ABN. Keep the answer.",
           "copyKeys": "In Pin Payments' dashboard, copy the test secret key and publishable key into this panel.",
-          "createWebhookEndpoint": "Add a webhook endpoint with this account's webhook address.",
-          "copyWebhookKey": "Copy the endpoint's key and paste it into this panel as the webhook secret.",
+          "createWebhookEndpoint": "Add a webhook endpoint with this account's notification address.",
+          "copyWebhookKey": "Copy the endpoint's key and paste it into this panel as the notification password.",
           "turnOffReceiptsAndSurcharges": "Turn off the provider's own receipts and any surcharge.",
           "runSandboxSuite": "To move the adapter towards verified, a developer runs the sandbox test suite with the variables listed below and opens a reviewed pull request."
         }
@@ -2684,7 +2684,7 @@
           "openSandbox": "Open an Airwallex sandbox (self-service). Check the acceptable use policy.",
           "askWrittenConfirmation": "Ask Airwallex in writing whether it accepts prepaid travel packages from a sole trader with an ABN. Keep the answer.",
           "createApiKey": "In the sandbox, create an API key with the permissions listed below and copy the client ID and API key into this panel.",
-          "createWebhookSubscription": "Create one webhook subscription with this account's webhook address and every event listed below, plus every dispute, chargeback and reversal event.",
+          "createWebhookSubscription": "Create one webhook subscription with this account's notification address and every event listed below, plus every dispute, chargeback and reversal event.",
           "copyWebhookSecret": "Copy the subscription's secret and paste it into this panel.",
           "turnOffSurcharges": "Turn off any surcharge.",
           "runSandboxSuite": "To move the adapter towards verified, a developer runs the sandbox test suite with the variables listed below and opens a reviewed pull request."
@@ -2742,10 +2742,10 @@
       "stepCodes": {
         "not_tested": "Run a connection test.",
         "test_not_current": "The details changed since the last test: run it again.",
-        "webhook_secret_missing": "Set the webhook secret first.",
+        "webhook_secret_missing": "Set the notification password first.",
         "no_signed_event_yet": "No signed event has arrived since the details last changed. Send a test event from the provider.",
-        "bad_signature_since_change": "A delivery was rejected for a bad signature since the details last changed. Check the webhook secret.",
-        "bad_signature_after_last_event": "A delivery was rejected for a bad signature after the last good event. Check the webhook secret, then wait for a new event.",
+        "bad_signature_since_change": "A delivery was rejected for a bad signature since the details last changed. Check the notification password.",
+        "bad_signature_after_last_event": "A delivery was rejected for a bad signature after the last good event. Check the notification password, then wait for a new event.",
         "paused": "Paused. Activate it once the connection test passes.",
         "staff": "Paused by staff. Activate it once the connection test passes.",
         "boot_adapter_missing": "Paused because its gateway is missing from the code.",
@@ -2777,20 +2777,20 @@
         }
       },
       "webhook": {
-        "title": "Webhook",
+        "title": "Payment notifications",
         "accountTitle": "This account's webhook",
-        "urlTitle": "Webhook address of {account}",
+        "urlTitle": "Notification address of {account}",
         "urlOnce": "Copy it now and register it with the provider: it will not be shown again.",
-        "copy": "Copy the webhook address",
-        "copied": "Webhook address copied.",
+        "copy": "Copy the notification address",
+        "copied": "Notification address copied.",
         "copyFailed": "Could not copy. Select the address and copy it by hand.",
         "lost": "Lost the address? Make a new one. The old one stops working at once, and you will need your authenticator code.",
-        "regenerate": "Make a new webhook address",
-        "regenerateTitle": "Make a new webhook address?",
+        "regenerate": "Make a new notification address",
+        "regenerateTitle": "Make a new notification address?",
         "eventsTitle": "Events to subscribe to",
         "eventsIntro": "Subscribe the webhook to each of these. A name ending in * means every event that starts with it.",
         "anySigned": "Any signed event counts: this provider has no fixed list to subscribe to.",
-        "generated": "This gateway's webhook secret is made by the system: there is nothing to paste.",
+        "generated": "This gateway's notification password is made by the system: there is nothing to paste.",
         "none": "This gateway sends no events, so there is no webhook to register."
       },
       "signed": {
@@ -2830,7 +2830,7 @@
         },
         "link": "Stripe Link",
         "subLimits": "{type}: {min} to {max} (unverified)",
-        "subLimitsMinor": "{type}: {min} to {max} in minor units (unverified)",
+        "subLimitsMinor": "{type}: {min} to {max} (unverified)",
         "subTypes": {
           "afterpay_clearpay": "Afterpay",
           "klarna": "Klarna",
@@ -2871,10 +2871,10 @@
         "credentialsIntro": "Paste test-mode values only. Fill in only what changes. The new details are tested first; if the test fails nothing changes.",
         "credentialsSubmit": "Save and test credentials",
         "credentialsSaved": "Credentials changed and tested.",
-        "webhookSecretTitle": "Webhook secret",
+        "webhookSecretTitle": "Notification password",
         "webhookSecretIntro": "Paste the secret the provider gave you for this account's webhook.",
-        "webhookSecretSubmit": "Save webhook secret",
-        "webhookSecretSaved": "Webhook secret saved.",
+        "webhookSecretSubmit": "Save notification password",
+        "webhookSecretSaved": "Notification password saved.",
         "neverShown": "Saved values are never shown here."
       },
       "errors": {
@@ -3080,8 +3080,8 @@
       }
     },
     "pricing": {
-      "title": "Pricing rules and promo codes",
-      "intro": "Rules change a total for everyone who matches them, such as early bird discounts and supplements. Promo codes give a discount to people who type the code. Every change needs a fresh authenticator code and is recorded in the audit log.",
+      "title": "Discounts and promo codes",
+      "intro": "Rules change a total for everyone who matches them, such as early bird discounts and supplements. Promo codes give a discount to people who type the code. Every change needs a fresh authenticator code and is recorded in the change history.",
       "common": {
         "reload": "Reload the latest version"
       },
@@ -3092,7 +3092,7 @@
       },
       "phases": {
         "draft": "Draft",
-        "in_force": "In force now",
+        "in_force": "Live now",
         "scheduled": "Scheduled",
         "past": "Ended",
         "archived": "Discarded or withdrawn"
@@ -3104,16 +3104,16 @@
       },
       "versions": {
         "title": "Prices",
-        "intro": "Price versions for this package. Only one version is in force at a time. A new version starts as a draft: fill in its prices, check them with the preview, then publish it now or schedule it.",
+        "intro": "Price lists for this package. Only one price list is live at a time. A new version starts as a draft: fill in its prices, check them with the preview, then publish it now or schedule it.",
         "backToPackage": "Back to {name}",
         "rulesLink": "Rules and promo codes for this package",
-        "nowTitle": "In force now",
-        "inForce": "{label} has been in force since {since}.",
-        "noneInForce": "No prices are in force. A package cannot open for booking until a complete version is published.",
-        "help": "Publishing a version ends the one in force at the moment the new one starts. Customers always see the prices in force; existing bookings keep the prices they were made with.",
+        "nowTitle": "Live now",
+        "inForce": "{label} has been live since {since}.",
+        "noneInForce": "No prices are live. A package cannot open for booking until a complete version is published.",
+        "help": "Publishing a version ends the one live at the moment the new one starts. Customers always see the live prices; existing bookings keep the prices they were made with.",
         "listTitle": "All versions",
-        "empty": "There are no price versions yet. Add the first one below.",
-        "caption": "Price versions",
+        "empty": "There are no price lists yet. Add the first one below.",
+        "caption": "Price lists",
         "columns": {
           "label": "Name",
           "status": "Status",
@@ -3131,18 +3131,18 @@
         "fields": {
           "label": "Name",
           "labelHint": "For example: Early season 2027.",
-          "copy": "Start from the prices now in force ({label})"
+          "copy": "Start from the prices now live ({label})"
         },
         "create": "Add draft",
-        "withdrawConfirm": "Withdraw this scheduled price version? It will not take effect."
+        "withdrawConfirm": "Withdraw this scheduled price list? It will not take effect."
       },
       "detail": {
-        "title": "Price version",
+        "title": "Price list",
         "intro": "Prices, a preview with the pricing engine, and publishing for one version.",
         "back": "Back to the prices of {name}",
         "phase": {
           "draft": "A draft: it can be edited and has no effect on customers.",
-          "in_force": "In force now. Its prices are frozen.",
+          "in_force": "Live now. Its prices are frozen.",
           "scheduled": "Scheduled. Its prices are frozen.",
           "past": "Ended. Its prices are frozen.",
           "archived": "Discarded or withdrawn. It is never used."
@@ -3154,10 +3154,10 @@
         "withdrawHelp": "A scheduled version can be withdrawn until shortly before it starts. The version before it carries on.",
         "withdrawButton": "Withdraw this version",
         "discardTitle": "Discard this draft",
-        "discardHelp": "Discarding removes the draft from the list. Its prices stay in the audit log. This cannot be undone.",
+        "discardHelp": "Discarding removes the draft from the list. Its prices stay in the change history. This cannot be undone.",
         "discardButton": "Discard this draft",
         "discardConfirm": "Discard this draft? Its prices are lost. Prices already published are not affected.",
-        "withdrawConfirm": "Withdraw this scheduled price version? It will not take effect."
+        "withdrawConfirm": "Withdraw this scheduled price list? It will not take effect."
       },
       "editor": {
         "formLabel": "Prices of this version",
@@ -3287,8 +3287,8 @@
       "publish": {
         "title": "Publish",
         "help": "Publishing sets the prices customers pay for new bookings. You will be asked for a fresh authenticator code.",
-        "endsCurrent": "{label} is in force now. It ends when this version starts.",
-        "noCurrent": "No prices are in force now.",
+        "endsCurrent": "{label} is live now. It ends when this version starts.",
+        "noCurrent": "No prices are live now.",
         "afterScheduled": "{label} is already scheduled to start {when}. This version must start after it, or withdraw that one first.",
         "blocked": {
           "unsaved": "Save your changes before publishing.",
@@ -3303,21 +3303,21 @@
         "startPast": "The start time must be in the future.",
         "button": "Publish prices now",
         "scheduleButton": "Schedule prices",
-        "published": "Published. These prices are in force now.",
+        "published": "Published. These prices are live now.",
         "scheduled": "Scheduled. These prices start {when}."
       },
       "kinds": {
         "early_bird": "Early bird discount",
         "late_supplement": "Late booking supplement",
         "group_discount": "Group discount",
-        "occupancy_supplement": "Occupancy supplement",
+        "occupancy_supplement": "Extra charge by room size",
         "custom": "Custom"
       },
       "kindHints": {
         "early_bird": "Needs a booking deadline or a minimum number of days before check-in.",
         "late_supplement": "Needs the most days before check-in at which it applies.",
         "group_discount": "Needs a minimum number of travellers.",
-        "occupancy_supplement": "Needs at least one room occupancy.",
+        "occupancy_supplement": "Needs at least one room size.",
         "custom": "Any conditions you like, or none."
       },
       "directions": {
@@ -3460,8 +3460,8 @@
         "maxDays": "At most this many days before check-in",
         "minTravellers": "At least this many travellers",
         "maxTravellers": "At most this many travellers",
-        "occupancies": "Room occupancy",
-        "occupanciesHint": "Tick none for any occupancy.",
+        "occupancies": "People in the room",
+        "occupanciesHint": "Tick none for any room size.",
         "occupancyOption": "{count} in the room",
         "participationTypes": "Kinds of traveller",
         "participationTypesHint": "Tick none for every kind.",
@@ -3517,13 +3517,13 @@
         "price_version_not_last": "Only the last scheduled version can be withdrawn.",
         "price_version_start_in_past": "The start time must be in the future.",
         "price_version_overlap": "Another version was published at the same time. Reload and try again.",
-        "price_version_not_found": "That price version does not exist.",
+        "price_version_not_found": "That price list does not exist.",
         "package_not_found": "That package does not exist.",
         "currency_mismatch": "That amount is in a different currency from the package.",
         "rate_duplicated": "The same price is listed twice.",
         "rate_target_not_in_package": "A price is for a room, distance or extra that the package does not have. Reload and try again.",
         "distance_required_iff_runner_with_entry": "Only a runner with an entry has a distance, and always has one.",
-        "no_current_price_version": "This package has no prices in force yet.",
+        "no_current_price_version": "This package has no live prices yet.",
         "rule_not_found": "That rule does not exist.",
         "rule_archived": "An archived rule cannot be changed.",
         "rule_limit_reached": "This scope already has the most rules allowed. Archive one first.",
@@ -3756,7 +3756,7 @@
         "kind": {
           "runner_with_entry": "runner with a race entry",
           "runner_own_entry": "runner with their own entry",
-          "supporter": "supporter"
+          "supporter": "spectator"
         },
         "kindWithDistance": "{kind} ({distance})",
         "lead": "lead traveller",
@@ -3768,7 +3768,7 @@
         "priceNote": "From the booking's own price record (version {version}). Later price changes do not alter it.",
         "subtotal": {
           "accommodation": "Accommodation",
-          "participation": "Race entries and supporters",
+          "participation": "Race entries and spectators",
           "extras": "Extras",
           "surcharges": "Surcharges",
           "discounts": "Discounts"
@@ -3885,7 +3885,7 @@
         "types": {
           "runner_with_entry": "Runners, race entry included",
           "runner_own_entry": "Runners, travel only (have own entry)",
-          "supporter": "Supporters (not racing)"
+          "supporter": "Spectators (not racing)"
         },
         "nightsBefore": "Extra nights before",
         "nightsAfter": "Extra nights after",
@@ -4013,12 +4013,12 @@
         "preview": "Preview the change",
         "apply": "Apply the change",
         "previewHeading": "Preview from the pricing engine",
-        "drift": "Price basis drift (in the customer's favour): {amount}",
+        "drift": "Price change since booking (in the customer's favour): {amount}",
         "done": "The booking has been changed.",
         "participationTypes": {
           "runner_with_entry": "Runner, race entry included",
           "runner_own_entry": "Runner, travel only (has own entry)",
-          "supporter": "Supporter (not racing)"
+          "supporter": "Spectator (not racing)"
         }
       },
       "refunds": {
@@ -4208,7 +4208,7 @@
       }
     },
     "templates": {
-      "title": "Email and document templates",
+      "title": "Emails and documents",
       "intro": "Edit the wording of the emails and PDF documents customers receive. A change is saved as a draft and only goes out once you put it into use.",
       "channel": "Kind",
       "channels": {
@@ -4531,7 +4531,7 @@
       }
     },
     "automations": {
-      "title": "Automations",
+      "title": "Automatic actions",
       "intro": "Rules that do routine work for you: when something happens, or on a schedule, check some conditions and then create a task, tag a booking, send an email or call a webhook. An automation never takes payments, refunds, changes a booking's status or changes anyone's access.",
       "detailTitle": "Automation",
       "detailIntro": "Change the rule, switch it on or off, test it and see every time it ran.",
@@ -4951,15 +4951,15 @@
       "confirmDelete": "Delete this routing rule? Payments will follow the remaining rules. You will be asked for an authenticator code next if needed."
     },
     "reconciliation": {
-      "title": "Reconciliation",
+      "title": "Payment checks",
       "intro": "Every day at 4:10 am (Brisbane time) each payment gateway account is compared with what the gateway reports: payments, refunds, disputes and payouts. Each difference also opens a task. Nothing is changed by a reconciliation except the gateway fees of a payout, which are recorded once.",
       "runsHeading": "Recent reconciliations",
       "none": "No reconciliation has run yet.",
-      "row": "{account}, {date}, run {attempt}: {status}, {count} differences, {checked} items compared",
+      "row": "{account}, {date}: {status}, {count} differences found, {checked} items compared",
       "details": "Show the differences",
       "hide": "Hide the differences",
       "noDifferences": "No differences.",
-      "difference": "{code}: {entity} {id}",
+      "difference": "{code}: {entity}",
       "ours": "The app: {value}",
       "gateway": "The gateway: {value}",
       "runNow": "Run now for {account}",
@@ -5009,7 +5009,7 @@
       }
     },
     "customerMoney": {
-      "title": "Customer money",
+      "title": "Money held for customers",
       "intro": "What customers have paid, per trip, split into what is still owed to suppliers, margin not yet earned, overpayments to give back and margin earned. Keep the \"keep separate\" amount in the customer bank account. Margin counts as earned only once every booking of the trip has travelled. Without supplier costs in the trip's currency there is no margin: everything is kept separate.",
       "asOf": "As at {when} (Brisbane date {today}). Test-mode amounts outside production.",
       "none": "No customer money is held.",
@@ -5058,7 +5058,7 @@
       "noReleases": "No held places."
     },
     "tripResults": {
-      "title": "Trip results and cash forecast",
+      "title": "Profit and cash forecast",
       "intro": "What each trip has earned against what it has cost, what you expect to receive and pay, and the files for your accountant. Every figure comes from the app. Each currency stands alone: nothing is converted.",
       "asOf": "As at {when} (Brisbane). Today is {today}.",
       "loadError": "The figures could not be loaded.",
@@ -5092,8 +5092,8 @@
         "totalRow": "{currency}: {trips} trips. Kept {kept}. Earned {earned}. Result so far {cash}. Result expected {expected}. Final results {final} from {settled} finished trips.",
         "unlinkedHeading": "Supplier costs with no trip",
         "unlinkedRow": "{currency}: {cost} recorded, {paid} paid, {unpaid} unpaid. These are not in any trip's result.",
-        "checksHeading": "Checks against the ledger and the cost items",
-        "checkRow": "{currency}, {what}: report {reported}, ledger {ledger}. {outcome}",
+        "checksHeading": "Checks against the payment records and the cost items",
+        "checkRow": "{currency}, {what}: report {reported}, payment records {ledger}. {outcome}",
         "checkMatches": "Matches.",
         "checkDiffers": "Does not match.",
         "checkNames": {
@@ -5105,7 +5105,7 @@
         "fxHeading": "Payments with a bank amount you typed",
         "fxNone": "No supplier payment has a bank amount typed in another currency.",
         "fxRow": "{supplier} paid from {bank}: {payments} payments, {supplierAmount} for {bankAmount}. Average rate {rate} {bankCurrency} per {supplierCurrency}.",
-        "fxLedger": "{currency}: payments say {fromPayments}, the ledger says {inLedger}. {outcome}",
+        "fxLedger": "{currency}: payments say {fromPayments}, the payment records say {inLedger}. {outcome}",
         "footer": "Revenue is earned when a booking is called off or its trip has finished, and only on money collected. Costs in another currency are never converted: only a payment where you typed both amounts, for one trip, with the bank paying in the trip's currency, is counted. The rate shown is worked out from your two amounts and is for information only. This is not tax advice."
       },
       "forecast": {
@@ -5140,11 +5140,11 @@
       },
       "export": {
         "title": "Files for your accountant",
-        "intro": "CSV files that open in a spreadsheet. Each download is recorded in the audit log, and you will be asked for a fresh authenticator code. Files carry no customer names, emails or notes you typed.",
+        "intro": "CSV files that open in a spreadsheet. Each download is recorded in the change history, and you will be asked for a fresh authenticator code. Files carry no customer names, emails or notes you typed.",
         "dataset": "File",
         "datasets": {
           "trip_result": "Results by trip",
-          "ledger": "Ledger movements",
+          "ledger": "Payment records",
           "supplier_payments": "Supplier payments"
         },
         "from": "First day",
@@ -5168,7 +5168,7 @@
       }
     },
     "account": {
-      "title": "Your sessions",
+      "title": "My account",
       "intro": "Where you're signed in to the panel. Signing out the other sessions asks for your authenticator code.",
       "current": "This session",
       "device": "{browser} on {os}",
@@ -5193,7 +5193,7 @@
       "neverChanged": "Never changed: only English (Australia) is served.",
       "switchOn": "Switch {name} on",
       "switchOff": "Switch {name} off",
-      "reason": "Reason (required, kept in the audit log)",
+      "reason": "Reason (required, kept in the change history)",
       "reasonRequired": "Write a reason of at least 3 characters.",
       "stepUpNote": "Changing this asks for your authenticator code.",
       "cannotManage": "Only an owner, or a role given the language permission, can change this.",
@@ -5206,7 +5206,7 @@
       }
     },
     "apiDocs": {
-      "title": "API documentation",
+      "title": "Developer guide",
       "intro": "Every operation of the API, with the access each one needs: public, customer session, staff permission (and whether it needs a recent authenticator check) or API key scope. Needs the permission to see the system monitor.",
       "jsonLink": "Download the full OpenAPI document (JSON)",
       "publicNote": "The public page at /docs/api shows only the public operations and those an API key can call. Switch it on or off with the docs.public_api flag.",
@@ -5293,7 +5293,7 @@
       "settings": "Settings",
       "gateways": "Payment gateways",
       "setup": "Set up",
-      "priceVersion": "Price version"
+      "priceVersion": "Price list"
     },
     "search": {
       "label": "Find customers, bookings, races and packages",
@@ -5322,7 +5322,7 @@
       "title": "Money",
       "intro": "What you are holding for customers, what each trip has earned and what you expect to receive and pay. Each figure comes from the app.",
       "jumpLabel": "On this page",
-      "profitSection": "Profit by trip",
+      "profitSection": "Profit and cash forecast",
       "ownPage": "{name} on its own page",
       "nothing": "Your role does not include any money reports. Ask an owner if you need access."
     }

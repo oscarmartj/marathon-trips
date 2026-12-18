@@ -52,7 +52,7 @@ test('custom_template_rule_and_test_send', async ({ page, browser }) => {
 
   // The template: created in the panel, wording drafted, previewed and put into use.
   await page.goto('/admin/templates');
-  await expect(page.getByRole('heading', { level: 1, name: 'Email and document templates' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Emails and documents' })).toBeVisible();
   await page.getByLabel('Name', { exact: true }).fill(name);
   await page.getByLabel('The customer (a notice about their booking or quote)').check();
   await page.getByRole('button', { name: 'Create template' }).click();

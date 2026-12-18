@@ -126,6 +126,6 @@ test('a staff member sees their own sessions in the panel', async ({ page }) => 
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await page.goto('/admin/account');
-  await expect(page.getByRole('heading', { name: 'Your sessions', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'My account', level: 1 })).toBeVisible();
   await expect(page.getByText('This session')).toBeVisible();
 });

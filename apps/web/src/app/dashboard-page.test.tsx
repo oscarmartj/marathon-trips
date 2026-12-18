@@ -31,7 +31,7 @@ describe('the staff start page', () => {
     const t = text(html);
     expect(t).toContain('Requests waiting for an answer: 3.');
     expect(t).toContain('Overdue: 1. Falling due in the next 14 days: 2.');
-    expect(t).toContain('Pools that are low or sold out: 2.');
+    expect(t).toContain('Running low or sold out: 2.');
     expect(t).toContain('Confirmed: 40. Waiting to confirm: 5.');
     expect(t).toContain('Fremantle Run 2027: Race weekend');
     for (const href of ['/admin/bookings/b1', '/admin/bookings/b2', '/admin/editions/e1', '/admin/races/r1', '/admin/tasks']) expect(html).toContain(`href="${href}"`);

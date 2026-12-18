@@ -68,11 +68,11 @@ describe('sale status text', () => {
 describe('InlinePrices', () => {
   const fields = [{ cell: participationCell('supporter', null), label: 'Price per person (AUD)' }];
   it('the supporter price is suggested at 0, marked as suggested, and needs a confirm', () => {
-    const html = renderToStaticMarkup(<InlinePrices id="price-supporter" legend="Supporter (not racing)" fields={fields} prices={prices()} suggestion={{ [fields[0]!.cell]: '0.00' }} />);
+    const html = renderToStaticMarkup(<InlinePrices id="price-supporter" legend="Spectator (not racing)" fields={fields} prices={prices()} suggestion={{ [fields[0]!.cell]: '0.00' }} />);
     expect(html).toContain('value="0.00"');
     expect(html).toMatch(/aria-describedby="[^"]*-suggested[^"]*"/);
     expect(text(html)).toContain(t('admin.catalogue.packages.setup.prices.suggested'));
-    expect(text(html)).toContain('Confirm price for Supporter (not racing)');
+    expect(text(html)).toContain('Confirm price for Spectator (not racing)');
   });
   it('a saved supporter price is shown as saved, not suggested', () => {
     const html = renderToStaticMarkup(<InlinePrices id="price-supporter" legend="Supporter" fields={fields} prices={prices({ saved: { [fields[0]!.cell]: '25.00' } })} suggestion={{ [fields[0]!.cell]: '0.00' }} />);
@@ -90,7 +90,7 @@ describe('InlinePrices', () => {
   });
   it('shows the amount in force beside the input', () => {
     const html = renderToStaticMarkup(<InlinePrices id="p1" legend="Room" fields={fields} prices={prices({ inForce: { [fields[0]!.cell]: '12.50' } })} />);
-    expect(text(html)).toContain('In force: A$12.50');
+    expect(text(html)).toContain('Live: A$12.50');
   });
 });
 
@@ -119,7 +119,7 @@ describe('InlinePricesForm after a reload (code review round 3)', () => {
     const html = render(after);
     expect(html).toContain('value="450"');
     expect(text(html)).toContain('In the draft: A$400.00');
-    expect(text(html)).toContain('In force: A$380.00');
+    expect(text(html)).toContain('Live: A$380.00');
     expect(html).toMatch(/aria-describedby="[^"]*-draft[^"]*"/);
     expect(html).not.toContain('-changed');
     expect(html).toMatch(/<button class="btn" type="submit">/);
@@ -149,7 +149,7 @@ describe('PricesStep', () => {
     expect(text(html)).toContain('Publish these prices');
   });
   it('says when an old draft is left alone', () => {
-    expect(text(render(prices({ draft: null, choice: { kind: 'stale', draft: row() } })))).toContain('older than the prices in force');
+    expect(text(render(prices({ draft: null, choice: { kind: 'stale', draft: row() } })))).toContain('older than the live prices');
   });
   it('no permission to see prices: says so, no inputs', () => {
     const html = render(prices({ access: 'forbidden' }));

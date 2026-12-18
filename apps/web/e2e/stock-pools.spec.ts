@@ -56,12 +56,12 @@ test('stock_kind_stays_unused_stock_changes_and_deletes_used_stock_explains', as
   await call(page, 'post', `/admin/catalogue/packages/${w.pkg.id}/entry-options`, { raceDistanceId: w.marathon.id, entryPoolId: w.marathonEntries });
 
   await page.goto(`/admin/editions/${w.edition.id}`);
-  const form = page.locator('form', { has: page.getByRole('button', { name: 'Add stock pool', exact: true }) });
-  const table = page.getByRole('table', { name: 'Stock pools' });
+  const form = page.locator('form', { has: page.getByRole('button', { name: 'Add places', exact: true }) });
+  const table = page.getByRole('table', { name: 'Places available' });
   const add = async (label: string, capacity: string) => {
     await form.getByLabel('Label').fill(label);
     await form.getByLabel('Capacity').fill(capacity);
-    await form.getByRole('button', { name: 'Add stock pool', exact: true }).click();
+    await form.getByRole('button', { name: 'Add places', exact: true }).click();
     await expect(table.getByRole('rowheader', { name: label })).toBeVisible();
   };
 
@@ -113,8 +113,8 @@ test('room_and_entry_stock_default_to_their_own_or_offer_to_create_it', async ({
   // one stock per room type and hotel by default, made from "Places available"; the choice is under "Use other stock".
   await page.locator('summary', { hasText: `Add a room to ${w.hotelName}` }).click();
   const roomForm = page.locator('form', { has: page.getByRole('button', { name: 'Add room', exact: true }) });
-  const roomStock = roomForm.getByLabel('Room stock');
-  await expect(roomStock.locator('option:checked')).toHaveText(`Create new stock: Double rooms - ${w.hotelName}`);
+  const roomStock = roomForm.getByLabel('Room places');
+  await expect(roomStock.locator('option:checked')).toHaveText(`Add new places: Double rooms - ${w.hotelName}`);
   await roomForm.getByLabel('Room name').fill('Double room');
   await roomForm.getByLabel('Places available').fill('6');
   await roomForm.getByRole('button', { name: 'Add room', exact: true }).click();
@@ -128,16 +128,16 @@ test('room_and_entry_stock_default_to_their_own_or_offer_to_create_it', async ({
   await expect(roomForm.getByText(`Uses the places of “Double rooms - ${w.hotelName}” (6 in all).`)).toBeVisible();
   // Another room type gets its own stock, and sleeps the people of its type unless changed.
   await roomForm.getByLabel('Room type').selectOption({ label: 'Triple' });
-  await expect(roomStock.locator('option:checked')).toHaveText(`Create new stock: Triple rooms - ${w.hotelName}`);
+  await expect(roomStock.locator('option:checked')).toHaveText(`Add new places: Triple rooms - ${w.hotelName}`);
   await expect(roomForm.getByText('People per room: 1 to 3 (change)')).toBeVisible();
   await roomForm.getByLabel('Room type').selectOption({ label: 'Double' });
 
   // Entries: a distance without stock offers to create "<distance> entries"; a distance with its own stock picks it.
   const entryForm = page.locator('form', { has: page.getByRole('button', { name: 'Add entry option', exact: true }) });
   await entryForm.getByLabel('Distance').selectOption({ label: 'Half marathon' });
-  await expect(entryForm.getByLabel('Entry stock').locator('option:checked')).toHaveText('Create new stock: Half marathon entries');
+  await expect(entryForm.getByLabel('Entry places').locator('option:checked')).toHaveText('Add new places: Half marathon entries');
   await entryForm.getByLabel('Distance').selectOption({ label: 'Marathon' });
-  await expect(entryForm.getByLabel('Entry stock').locator('option:checked')).toHaveText('Marathon entries');
+  await expect(entryForm.getByLabel('Entry places').locator('option:checked')).toHaveText('Marathon entries');
   await entryForm.getByLabel('Distance').selectOption({ label: 'Half marathon' });
   await entryForm.getByLabel('Places available').fill('25');
   await entryForm.getByRole('button', { name: 'Add entry option', exact: true }).click();

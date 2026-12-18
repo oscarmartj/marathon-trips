@@ -91,7 +91,7 @@ test('full_api_docs_only_for_staff_with_the_permission', async ({ page, request,
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await page.goto('/admin/api-docs');
-  await expect(page.getByRole('heading', { level: 1, name: 'API documentation' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Developer guide' })).toBeVisible();
   await page.locator('.swagger-ui .opblock-tag[data-tag="access"]').click();
   await expect(page.locator('.swagger-ui [data-path="/admin/staff"]').first()).toBeVisible();
   expect(await violations()).toEqual([]);

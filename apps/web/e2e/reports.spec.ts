@@ -57,8 +57,8 @@ test('funnel_and_report_builder', async ({ page }) => {
   }
 
   await setReports(page, true);
-  await goThroughMenu(page, 'Website', 'Reports');
-  await expect(page.getByRole('heading', { level: 1, name: 'Reports' })).toBeVisible();
+  await goThroughMenu(page, 'Website', 'Visitor reports');
+  await expect(page.getByRole('heading', { level: 1, name: 'Visitor reports' })).toBeVisible();
 
   // The funnel has the race with its visits.
   const funnelRow = page.getByTestId('funnel-table').getByRole('row', { name: new RegExp(raceName) });

@@ -236,7 +236,7 @@ test('one_price_changed_and_published_from_the_bar', async ({ page }) => {
   await expect(review.getByRole('listitem')).toHaveText(`${t.hotelName}: Twin room, 2 people: A$900.00 → A$850.00`);
   await expect(review.getByText('Bookings already made keep the prices they were made with.', { exact: false })).toBeVisible();
   await review.getByRole('button', { name: 'Publish now' }).click();
-  await expect(bar.getByText('Published. These prices are in force now.')).toBeVisible();
+  await expect(bar.getByText('Published. These prices are live now.')).toBeVisible();
   expect((await purged).status()).toBe(200);
   await expect(bar.getByText('Ready to open: everything needed is in place.')).toBeVisible();
 
@@ -354,7 +354,7 @@ test('publishing_from_the_bar_asks_for_the_authenticator_code_and_needs_the_pric
   expect((await call(page, 'get', `/admin/pricing/packages/${t.pkg.id}/price-versions`)).currentId).toBe(t.launchId);
   await page.getByLabel('Authenticator code').fill(code(publisher.secret));
   await page.getByRole('button', { name: 'Confirm' }).click();
-  await expect(bar.getByText('Published. These prices are in force now.')).toBeVisible();
+  await expect(bar.getByText('Published. These prices are live now.')).toBeVisible();
   const list = await call(page, 'get', `/admin/pricing/packages/${t.pkg.id}/price-versions`);
   expect(list.currentId).not.toBe(t.launchId);
   const current = await call(page, 'get', `/admin/pricing/price-versions/${list.currentId}`);

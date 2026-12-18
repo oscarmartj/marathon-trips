@@ -24,7 +24,7 @@ async function signIn(page: Page, s: Staff) {
 
 async function open(page: Page, kind: 'Emails' | 'Documents', template: string) {
   await page.goto('/admin/templates');
-  await expect(page.getByRole('heading', { level: 1, name: 'Email and document templates' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Emails and documents' })).toBeVisible();
   await page.getByLabel('Kind', { exact: true }).selectOption({ label: kind });
   await page.getByLabel('Template', { exact: true }).selectOption({ label: template });
   await expect(page.getByRole('heading', { level: 2, name: 'Wording' })).toBeVisible();

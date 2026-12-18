@@ -13,7 +13,9 @@ import { getStaffSession } from '@/lib/server-session';
  */
 export default async function Page() {
   const session = await getStaffSession();
-  const can = (part: keyof typeof MONEY_OVERVIEW_PARTS) => canSeeMoneyPart(part, session);
+  const can = (part: keyof typeof MONEY_OVERVIEW_PARTS): boolean => {
+    return canSeeMoneyPart(part, session);
+  };
   return (
     <AdminPage current="/admin/money" title={t('admin.money.title')} intro={t('admin.money.intro')}>
       <nav aria-label={t('admin.money.jumpLabel')}>

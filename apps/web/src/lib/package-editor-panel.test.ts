@@ -91,7 +91,7 @@ describe('cellLabels', () => {
     expect(l[roomCell('r1', 2, 'price')]).toBe('Old Camp: Twin room, 2 people');
     expect(l[roomCell('r1', 2, 'night')]).toBe('Old Camp: Twin room, 2 people, extra night');
     expect(l[participationCell('runner_with_entry', 'd1')]).toBe('Race entry: Marathon');
-    expect(l[participationCell('supporter', null)]).toBe('Supporter (not racing)');
+    expect(l[participationCell('supporter', null)]).toBe('Spectator (not racing)');
     expect(l[extraCell('x1')]).toBe('Cruise');
     expect(l[roomCell('r1', 3, 'price')]).toBeUndefined();
   });

@@ -54,7 +54,7 @@ describe('booking summary card', () => {
     expect(out).toContain('Gold Coast Marathon 2027, Race weekend');
     expect(out).toContain('Twin room at Seaside Hotel, 2 people');
     expect(out).toContain('Mia Fernández: runner with a race entry (Marathon), lead traveller');
-    expect(out).toContain('Traveller 2 (name not given yet): supporter');
+    expect(out).toContain('Traveller 2 (name not given yet): spectator');
     expect(out).toContain('City tour × 2');
     expect(out).toContain('Includes 0 extra night(s) before and 1 after the trip.');
     expect(out).toContain('$1,000.00');
@@ -77,7 +77,7 @@ describe('booking summary card', () => {
 
   it('an erased traveller says so', () => {
     const out = card({ overview: overview({ travellers: [{ slot: 1, kind: 'supporter', distance: null, isLead: true, name: null, erased: true }] }) });
-    expect(out).toContain('Traveller 1 (details erased): supporter, lead traveller');
+    expect(out).toContain('Traveller 1 (details erased): spectator, lead traveller');
   });
 
   it('payments: hidden on a refusal, a note before approval, paid in full, the next item when it is due before the last, overpaid', () => {

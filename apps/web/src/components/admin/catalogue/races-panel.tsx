@@ -145,7 +145,7 @@ export function RacesPanel() {
   return (
     <div className="stack">
       {/* Task 19.8: adding a race comes first (it was at the very bottom); the list is next, featured races and collections below it. */}
-      <NewRace open={data?.total === 0} newCf={newCf} />
+      <NewRace open={data?.items.length === 0} newCf={newCf} />
       <LowStockNotice />
       <Section id="races-list" title={t('admin.catalogue.races.listTitle')}>
         <form
