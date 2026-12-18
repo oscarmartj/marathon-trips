@@ -4,6 +4,12 @@ import type { PanelSearchGroup, PanelSearchType } from '@mt/shared';
 import { statusLabel } from './kit/status-badge';
 import { t } from '@/lib/i18n-admin';
 
+/**
+ * The fewest characters worth a search: PANEL_SEARCH_MIN of @mt/shared, copied here because a value import of @mt/shared
+ * would bring zod into every panel page (zod probes `new Function`, which the CSP refuses). A test keeps the two equal.
+ */
+export const SEARCH_MIN = 2;
+
 export interface SearchOption {
   /** DOM id, for aria-activedescendant. */
   id: string;

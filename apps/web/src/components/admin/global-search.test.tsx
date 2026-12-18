@@ -3,11 +3,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { PanelSearchGroup } from '@mt/shared';
+import { PANEL_SEARCH_MIN, type PanelSearchGroup } from '@mt/shared';
 import { describe, expect, it } from 'vitest';
 import { messageCatalogue } from '@/lib/i18n-admin';
 import { GlobalSearch, SearchResultsView } from './global-search';
-import { announcement, isSearchShortcut, moveActive, optionsOf, sectionsOf } from './global-search-model';
+import { SEARCH_MIN, announcement, isSearchShortcut, moveActive, optionsOf, sectionsOf } from './global-search-model';
 
 const GROUPS: PanelSearchGroup[] = [
   { type: 'customers', items: [{ id: 'c1', name: 'María Fernández', email: 'maria@example.test' }], more: true },
@@ -48,7 +48,7 @@ describe('sections and links', () => {
     expect(out).toContain('role="combobox"');
     expect(out).toContain('aria-expanded="false"');
     expect(out).toContain('aria-keyshortcuts="/ Control+K Meta+K"');
-    expect(out).toMatch(/<label for="[^"]+-q" class="visually-hidden">Search customers, bookings, races and packages<\/label>/);
+    expect(out).toMatch(/<label for="[^"]+-q" class="visually-hidden">Find customers, bookings, races and packages<\/label>/);
     expect(out).toContain('role="status"');
     expect(out).toContain('Press / or Ctrl+K to search');
   });
@@ -88,5 +88,12 @@ describe('copy and privacy', () => {
     const src = readFileSync(join(__dirname, 'global-search.tsx'), 'utf8');
     expect(src).toContain("api<PanelSearchResult>('/admin/search/records', { method: 'POST', body: { q: text } })");
     expect(src).not.toMatch(/search\/records\?|encodeURIComponent|localStorage|sessionStorage/);
+  });
+  it('the client code imports only types from @mt/shared (zod would trip the CSP) and keeps the same minimum', () => {
+    expect(SEARCH_MIN).toBe(PANEL_SEARCH_MIN);
+    for (const f of ['global-search.tsx', 'global-search-model.ts']) {
+      const src = readFileSync(join(__dirname, f), 'utf8');
+      expect(src, f).not.toMatch(/^import (?!type )[^;]*from '@mt\/shared'/m);
+    }
   });
 });

@@ -1,11 +1,10 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { PANEL_SEARCH_MIN } from '@mt/shared';
 import type { PanelSearchResult } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { type SearchSection, announcement, isSearchShortcut, moveActive, optionsOf, sectionsOf } from './global-search-model';
+import { SEARCH_MIN, type SearchSection, announcement, isSearchShortcut, moveActive, optionsOf, sectionsOf } from './global-search-model';
 
 const DEBOUNCE_MS = 300;
 
@@ -78,10 +77,10 @@ export function GlobalSearch() {
   useEffect(() => {
     const text = q.trim();
     const mine = ++seq.current;
-    if (text.length < PANEL_SEARCH_MIN) {
+    if (text.length < SEARCH_MIN) {
       setSections(null);
       setActive(-1);
-      setStatus(text.length > 0 ? t('admin.search.tooShort', { min: PANEL_SEARCH_MIN }) : '');
+      setStatus(text.length > 0 ? t('admin.search.tooShort', { min: SEARCH_MIN }) : '');
       return;
     }
     const timer = setTimeout(async () => {

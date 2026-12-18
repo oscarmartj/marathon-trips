@@ -4833,7 +4833,7 @@
       "priceVersion": "Price version"
     },
     "search": {
-      "label": "Search customers, bookings, races and packages",
+      "label": "Find customers, bookings, races and packages",
       "placeholder": "Search…",
       "shortcut": "Press / or Ctrl+K to search",
       "results": "Search results",

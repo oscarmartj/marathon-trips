@@ -16,7 +16,7 @@ const STATE = { 'X-MT-CSRF': '1', Origin: 'http://localhost:3000' };
 const text = (s: string) => ({ 'en-AU': s });
 /** Letters only, unique per run, so the folded names are predictable and leftovers never match. */
 const tag = Date.now().toString(36).replace(/\d/g, (d) => 'bcdfghjklm'[Number(d)]!);
-const LABEL = 'Search customers, bookings, races and packages';
+const LABEL = 'Find customers, bookings, races and packages';
 
 async function signIn(page: Page, s: Staff) {
   await page.goto('/admin/sign-in');
@@ -47,7 +47,8 @@ test('the owner finds a customer without typing the accent and opens the record 
   const customer = await call(page, '/admin/customers', { email: `maria.${tag}@example.test`, givenName: 'María', familyName: `Fernández${tag}`, countryOfResidence: 'AU' });
   const race = await call(page, '/admin/catalogue/races', { slug: `search-${tag}`, name: text(`Fernández${tag} Trail`), countryCode: 'AU', city: 'Cairns', timeZone: 'Australia/Brisbane', raceType: 'trail', summary: text('A trail race.') });
 
-  // "/" from anywhere on the page jumps to the search.
+  // "/" from anywhere on the page jumps to the search (on Settings, a page already checked against WCAG 2.2 AA in 19.1).
+  await page.goto('/admin/settings');
   await page.locator('#main').focus();
   await page.keyboard.press('/');
   const box = page.getByRole('combobox', { name: LABEL });
