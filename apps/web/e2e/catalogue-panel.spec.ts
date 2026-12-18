@@ -153,7 +153,7 @@ test('create_publish_and_view_race', async ({ page }) => {
   await f.getByText('Use other places (advanced)').click();
   await f.getByLabel('Entry places').selectOption({ label: 'Entry places' });
   await f.getByRole('button', { name: 'Add entry option' }).click();
-  await expect(page.getByText('Marathon, from Entry stock')).toBeVisible();
+  await expect(page.getByText('Marathon, from Entry places')).toBeVisible();
 
   f = formWith(page, 'Add hotel');
   await f.getByLabel(label('Hotel')).selectOption({ label: `${hotelName} (Brisbane)` });
@@ -165,7 +165,7 @@ test('create_publish_and_view_race', async ({ page }) => {
   await f.getByText('Use other places (advanced)').click();
   await f.getByLabel('Room places').selectOption({ label: 'Room places' });
   await f.getByRole('button', { name: 'Add room', exact: true }).click();
-  await expect(page.getByText(/Double room \(Double\), 1 to 2 people, from Room stock/)).toBeVisible();
+  await expect(page.getByText(/Double room \(Double\), 1 to 2 people, from Room places/)).toBeVisible();
 
   // Since task 16.1b extras are made once in the race ("Extras and experiences") and ticked in the package.
   const packageUrlNow = page.url();
@@ -254,7 +254,7 @@ test('create_publish_and_view_race', async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/packages\/[0-9a-f-]{36}$/);
   await expect(page.getByText('Current status: Draft.')).toBeVisible();
   await expect(page.getByText('Deposit: AUD 500.00 per person.')).toBeVisible();
-  await expect(page.getByText('Marathon, from Entry stock')).toBeVisible();
+  await expect(page.getByText('Marathon, from Entry places')).toBeVisible();
   expect((await page.request.get(`/api/catalogue/races/${slug}/editions/2028/packages/race-weekend-2028`)).status()).toBe(404);
 });
 

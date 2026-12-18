@@ -286,7 +286,7 @@ function RacePageLinks({ race }: { race: RaceView }) {
   return (
     <Section id="race-page-links" title={t('admin.catalogue.raceTabs.pageLinksTitle')}>
       <p>
-        <a className="btn" href={`/races/${race.slug}`} target="_blank" rel="noreferrer">{t('admin.catalogue.raceTabs.preview')}<span className="visually-hidden"> {t('admin.catalogue.raceTabs.newTab')}</span></a>
+        <a className="btn" href={`/races/${race.slug}`} target="_blank" rel="noopener noreferrer">{t('admin.catalogue.raceTabs.preview')}<span className="visually-hidden"> {t('admin.catalogue.raceTabs.newTab')}</span></a>
       </p>
       {race.status === 'published' ? null : <p className="field__hint">{t('admin.catalogue.raceTabs.previewDraft')}</p>}
       <h3>{t('admin.catalogue.raceTabs.itineraryTitle')}</h3>

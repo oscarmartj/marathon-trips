@@ -122,7 +122,7 @@ test('set_up_a_package_from_nothing_to_open_without_leaving_its_page', async ({ 
   await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
   const supporter = grid.getByLabel('Spectator (not racing): price per person (AUD)');
   await expect(supporter).toHaveValue('0.00');
-  await expect(grid.getByText('Suggested: supporters usually pay nothing extra.', { exact: false })).toBeVisible();
+  await expect(grid.getByText('Suggested: spectators usually pay nothing extra.', { exact: false })).toBeVisible();
   const draftId = (await call('get', `/admin/pricing/packages/${pkg.id}/price-versions`)).items[0].id as string;
   expect((await call('get', `/admin/pricing/price-versions/${draftId}`)).rates.participationRates.map((r: { participationType: string }) => r.participationType).sort()).toEqual(['runner_own_entry', 'runner_with_entry']);
   await grid.getByRole('button', { name: 'Keep A$0.00 for Spectator (not racing)' }).click();

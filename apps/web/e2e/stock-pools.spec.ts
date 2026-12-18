@@ -94,7 +94,7 @@ test('stock_kind_stays_unused_stock_changes_and_deletes_used_stock_explains', as
   await used.locator('summary').click();
   await expect(used.getByLabel('Kind')).toHaveCount(0);
   await expect(used.getByRole('button', { name: /^Delete/ })).toHaveCount(0);
-  await expect(used.getByText('cannot be deleted while 1 package, supplier or booking records use it')).toBeVisible();
+  await expect(used.getByText('cannot be deleted while 1 package, supplier or booking records use them')).toBeVisible();
   await expect(used.getByText('The kind stays Entries because')).toBeVisible();
 
   // The API refuses it too, with a clear code, and nothing changed.

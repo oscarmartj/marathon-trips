@@ -148,7 +148,7 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   await expect(summary).toContainText(`${raceName} 2027, Race weekend ${run}`);
   await expect(summary).toContainText(`Double room at Beach Hotel ${run}, 2 people`);
   const travellers = page.getByTestId('booking-travellers');
-  await expect(travellers.getByRole('listitem')).toHaveText([`Ada ${family}: runner with a race entry (Marathon), lead traveller`, 'Traveller 2 (name not given yet): supporter']);
+  await expect(travellers.getByRole('listitem')).toHaveText([`Ada ${family}: runner with a race entry (Marathon), lead traveller`, 'Traveller 2 (name not given yet): spectator']);
   const price = page.getByTestId('booking-price');
   await expect(price).toContainText('$1,000.00');
   await expect(price).toContainText('$325.00');
