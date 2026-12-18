@@ -15,3 +15,6 @@ export { readPackageForAutomations, existingCatalogueIds, readEditionLabels, lis
 export type { PackageForAutomations, EditionLabel } from './automation-read';
 export { readStockForDashboard } from './dashboard-read';
 export type { StockForDashboard } from './dashboard-read';
+// Task 19.5: the go-live checklist of an edition.
+export { EditionGoLiveReader, GO_LIVE_PACKAGE_LIMIT } from './go-live-read';
+export type { EditionGoLiveFacts, PackageGoLiveFacts } from './go-live-read';

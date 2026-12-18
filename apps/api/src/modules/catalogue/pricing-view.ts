@@ -4,7 +4,7 @@ import { demandOf } from './inventory.service';
 import type { DemandConfiguration } from './inventory.service';
 import { fromDate } from './support';
 import type { Tx } from './support';
-import { PUBLIC_SALE_STATUSES } from './transitions';
+import { packageVisibility } from './transitions';
 
 /** What pricing needs to know about a package (plan 2.1, section 9). Read-only; amounts are bigint. */
 export interface PackagePricingView {
@@ -77,7 +77,7 @@ export class PackagePricingReader {
       raceId: p.edition.raceId,
       currency: p.currency,
       saleStatus: p.saleStatus as SaleStatus,
-      publiclyVisible: p.edition.race.status === 'published' && !p.edition.race.isDemo && p.edition.status !== 'draft' && PUBLIC_SALE_STATUSES.includes(p.saleStatus as SaleStatus),
+      publiclyVisible: packageVisibility({ raceStatus: p.edition.race.status, isDemo: p.edition.race.isDemo, editionStatus: p.edition.status, saleStatus: p.saleStatus }).visible,
       checkInDate: fromDate(p.checkInDate)!,
       checkOutDate: fromDate(p.checkOutDate)!,
       balanceDueDate: fromDate(p.balanceDueDate)!,

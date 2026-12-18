@@ -6,8 +6,8 @@ import { randomBytes } from 'node:crypto';
 import { ConsoleLogger, Logger } from '@nestjs/common';
 import { PANEL_SEARCH_PERMISSIONS, PANEL_SEARCH_TYPES } from '@mt/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { containsPattern, searchWords } from '../../../src/platform/database/folded-search';
-import { PANEL_SEARCHES_PER_MINUTE_PER_USER } from '../../../src/modules/panel-search/rate-limit.guard';
+import { listWords, searchWords } from '../../../src/platform/database/folded-search';
+import { PANEL_SEARCHES_PER_MINUTE_PER_IP, PANEL_SEARCHES_PER_MINUTE_PER_USER } from '../../../src/modules/panel-search/rate-limit.guard';
 import { STATE_HEADERS, TestApp, createStaff, makeApp, signInStaff } from '../../support/auth';
 import { CATALOGUE_AND_PRICING, Client, buildWorld, closeCatalogue, raceBody, staffClient } from '../../support/catalogue';
 import { ALL_BOOKING_PERMISSIONS, makeBookingFor, makeCustomer } from '../../support/bookings';
@@ -91,10 +91,12 @@ describe('matching', () => {
     expect(r.body.groups.map((g: Group) => g.type)).toEqual(PANEL_SEARCH_TYPES);
   });
 
-  it('wildcards are literal and words are bound, not SQL', async () => {
-    expect(containsPattern('50%_a\\b')).toBe('%50\\%\\_a\\\\b%');
+  it('wildcards are literal, full-width ones too, and words are bound, not SQL', async () => {
     expect(searchWords(`o'brien  a@b.c; DROP TABLE x --`)).toEqual(["o'brien", 'a@b.c', 'DROP', 'TABLE', 'x', '--']);
-    for (const q of ['%%', '__', '%_%', `' OR 1=1 --`]) {
+    // unaccent folds ％ ＿ ＼ into % _ \ (task 19.fix-4): matching is a plain substring test, so none of them is a wildcard.
+    const folded = await t.prisma.$queryRaw<Array<{ f: string }>>`SELECT public.mt_fold('％＿＼') AS f`;
+    expect(folded[0]!.f).toBe('%_\\');
+    for (const q of ['%%', '__', '%_%', '％％', '＿＿', '＼＼', '％＿', `' OR 1=1 --`]) {
       const r = await search(owner, q);
       expect(r.status, q).toBe(200);
       for (const g of r.body.groups as Group[]) expect(g.items, `${q} ${g.type}`).toEqual([]);
@@ -133,12 +135,23 @@ describe('matching', () => {
 });
 
 describe('permissions', () => {
-  it.each(PANEL_SEARCH_TYPES)('a role with only the %s read permission gets that group and nothing else', async (type) => {
-    const c = await onlyWith([PANEL_SEARCH_PERMISSIONS[type]]);
+  it.each(PANEL_SEARCH_TYPES)('a role with only the %s permissions gets that group and nothing else', async (type) => {
+    const c = await onlyWith([...PANEL_SEARCH_PERMISSIONS[type]]);
     const r = await search(c, tag);
     expect(r.status).toBe(200);
     expect(r.body.groups.map((g: Group) => g.type)).toEqual([type]);
     expect(Object.keys(r.body)).toEqual(['groups']);
+  });
+
+  it('tasks need table use as well as "See tasks", as the task table and GET /admin/search do', async () => {
+    expect(PANEL_SEARCH_PERMISSIONS.tasks).toEqual(['common.task.read', 'common.table.use']);
+    const readOnly = await onlyWith(['common.task.read']);
+    expect((await search(readOnly, `zoe ${tag}`)).body).toEqual({ groups: [] });
+    const tableOnly = await onlyWith(['common.table.use']);
+    expect((await search(tableOnly, `zoe ${tag}`)).body).toEqual({ groups: [] });
+    // The old index search answers the same way for the same session.
+    const both = await onlyWith(['common.task.read', 'common.table.use']);
+    expect(groupsOf((await search(both, `zoe ${tag}`)).body).tasks!.items).toEqual([{ id: taskId, title: `Ring Zoë ${tag} about her visa` }]);
   });
 
   it('a role without any read permission gets no group and no count', async () => {
@@ -151,12 +164,12 @@ describe('permissions', () => {
   });
 
   it('bookings permission alone gives no customer detail; customer hits hold only id, name and email', async () => {
-    const bookings = await onlyWith([PANEL_SEARCH_PERMISSIONS.bookings]);
+    const bookings = await onlyWith([...PANEL_SEARCH_PERMISSIONS.bookings]);
     const b = groupsOf((await search(bookings, bookingReference)).body).bookings!;
     expect(Object.keys(b.items[0]!).sort()).toEqual(['id', 'raceName', 'reference', 'status', 'year']);
     expect(JSON.stringify(b)).not.toContain(`Fernández${tag}`);
     expect(JSON.stringify(b)).not.toContain(`maria.${tag}`);
-    const customers = await onlyWith([PANEL_SEARCH_PERMISSIONS.customers]);
+    const customers = await onlyWith([...PANEL_SEARCH_PERMISSIONS.customers]);
     const c = groupsOf((await search(customers, `fernandez${tag}`)).body).customers!;
     expect(c.items).toEqual([{ id: fernandez, name: `María Fernández${tag}`, email: `maria.${tag}@example.test` }]);
   });
@@ -196,6 +209,53 @@ describe('accent-insensitive lists (audit friction 7)', () => {
     expect(next.body.items).toHaveLength(3);
     expect(next.body.items.map((i: { id: string }) => i.id)).not.toContain(page.body.items[0].id);
   });
+
+  it('full-width wildcards match nothing in the lists either', async () => {
+    const crm = await onlyWith([...ALL_CUSTOMER_PERMISSIONS, ...ALL_BOOKING_PERMISSIONS]);
+    for (const q of ['％％', '＿＿', '＼＼', '%%', '__']) {
+      expect((await crm.get(`/admin/customers?q=${encodeURIComponent(q)}`)).body.items, q).toEqual([]);
+      expect((await crm.get(`/admin/bookings?q=${encodeURIComponent(q)}`)).body.items, q).toEqual([]);
+    }
+  });
+
+  it('only the first six words count', async () => {
+    expect(listWords('a b c d e f g')).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    const crm = await onlyWith([...ALL_CUSTOMER_PERMISSIONS]);
+    const seven = `maria fernandez${tag} maria maria maria maria zzzq${tag}`;
+    expect((await crm.get(`/admin/customers?q=${encodeURIComponent(seven)}`)).body.items.map((i: { id: string }) => i.id)).toEqual([fernandez]);
+  });
+
+  it('pages are complete: deletion, filters and the cursor are applied in the search itself (task 19.fix-4)', async () => {
+    const crm = await onlyWith([...ALL_CUSTOMER_PERMISSIONS, ...ALL_BOOKING_PERMISSIONS]);
+    const word = `paged${tag}`;
+    // Newest first: two deleted and one anonymised customer that match, created after the live ones.
+    const live = [] as string[];
+    for (let i = 0; i < 4; i++) live.push(await makeCustomer(t, { givenName: 'Paged', familyName: word }));
+    for (let i = 0; i < 2; i++) await makeCustomer(t, { givenName: 'Paged', familyName: word, deletedAt: new Date() });
+    await makeCustomer(t, { givenName: 'Paged', familyName: word, anonymisedAt: new Date() });
+    const seen: string[] = [];
+    let cursor = '';
+    for (let n = 0; n < 5; n++) {
+      const r = await crm.get(`/admin/customers?q=${word}&limit=1${cursor ? `&cursor=${cursor}` : ''}`);
+      expect(r.body.items).toHaveLength(1);
+      seen.push(r.body.items[0].id);
+      if (!r.body.nextCursor) break;
+      cursor = r.body.nextCursor;
+    }
+    expect(seen).toEqual([...live].reverse());
+    // Bookings: the oldest match is the only one in the filtered state; a one-row page still finds it.
+    const w = await t.prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { packageId: true, editionId: true } });
+    const versionId = (await t.prisma.bookingSnapshot.findFirstOrThrow({ where: { bookingId } })).priceVersionId!;
+    const made: string[] = [];
+    for (const cid of live) made.push((await makeBookingFor(t, { pkg: { id: w.packageId }, edition: { id: w.editionId }, versionId }, cid)).bookingId);
+    await t.prisma.$executeRaw`UPDATE "bookings" SET "status" = 'expired', "expiredAt" = now(), "version" = "version" + 1 WHERE "id" = ${made[0]}::uuid`;
+    const expired = await crm.get(`/admin/bookings?q=${word}&status=expired&limit=1`);
+    expect(expired.body.items.map((i: { id: string }) => i.id)).toEqual([made[0]]);
+    const byCustomer = await crm.get(`/admin/bookings?q=${word}&customerId=${live[1]}&packageId=${w.packageId}&editionId=${w.editionId}&limit=1`);
+    expect(byCustomer.body.items.map((i: { id: string }) => i.id)).toEqual([made[1]]);
+    const all = await crm.get(`/admin/bookings?q=${word}&limit=50`);
+    expect(all.body.items.map((i: { id: string }) => i.id)).toEqual([...made].reverse());
+  });
 });
 
 describe('no search words in logs or the audit trail', () => {
@@ -232,14 +292,72 @@ describe('no search words in logs or the audit trail', () => {
   });
 });
 
-describe('rate limit', () => {
-  it(`the ${PANEL_SEARCHES_PER_MINUTE_PER_USER + 1}th search in a minute by one person is 429`, async () => {
-    const c = await onlyWith([PANEL_SEARCH_PERMISSIONS.races]);
-    for (let i = 0; i < PANEL_SEARCHES_PER_MINUTE_PER_USER; i++) expect((await search(c, `ra${i}`)).status).toBe(200);
-    const r = await search(c, tag);
-    expect(r.status).toBe(429);
-    expect(r.headers['retry-after']).toBe('60');
-    // Another person is not affected.
-    expect((await search(await onlyWith([PANEL_SEARCH_PERMISSIONS.races]), tag)).status).toBe(200);
+/** Everything printed while `run` runs, every Nest logger level included (see bank-transfer-setup.test.ts). */
+async function captureOutput(run: () => Promise<void>): Promise<string> {
+  const output: string[] = [];
+  const spies: Array<ReturnType<typeof vi.spyOn>> = [];
+  const previous = (Logger as unknown as { staticInstanceRef?: unknown }).staticInstanceRef;
+  Logger.overrideLogger(new ConsoleLogger({ logLevels: ['error', 'warn', 'log', 'debug', 'verbose'] }));
+  for (const stream of [process.stdout, process.stderr]) {
+    spies.push(vi.spyOn(stream, 'write').mockImplementation(((chunk: unknown, ...rest: unknown[]) => {
+      output.push(String(chunk));
+      (rest.find((x) => typeof x === 'function') as (() => void) | undefined)?.();
+      return true;
+    }) as typeof stream.write));
+  }
+  for (const level of ['log', 'warn', 'error', 'info', 'debug'] as const) spies.push(vi.spyOn(console, level).mockImplementation((...a: unknown[]) => void output.push(a.map(String).join(' '))));
+  try {
+    await run();
+    new Logger('Control').log('control-line');
+  } finally {
+    for (const sp of spies) sp.mockRestore();
+    if (previous) Logger.overrideLogger(previous as ConsoleLogger);
+  }
+  const all = output.join('\n');
+  expect(all).toContain('control-line');
+  return all;
+}
+
+describe('rate limit (per person and per address, behind a trusted proxy)', () => {
+  let tr: TestApp;
+  beforeAll(async () => {
+    // A proxy on the loopback address is trusted, so each test chooses its client address with X-Forwarded-For.
+    tr = await makeApp({ TRUST_PROXY: 'loopback' });
+  });
+  afterAll(async () => {
+    await tr.close();
+  });
+  const person = async (address: string) => {
+    const s = await createStaff(tr, { permissions: [...PANEL_SEARCH_PERMISSIONS.races] });
+    const cookie = await signInStaff(tr, s);
+    return (q: string) => tr.http().post(SEARCH).set(STATE_HEADERS).set('Cookie', cookie).set('X-Forwarded-For', address).send({ q });
+  };
+
+  it(`the ${PANEL_SEARCHES_PER_MINUTE_PER_USER + 1}th search in a minute by one person is 429, and the words reach no log line`, async () => {
+    const a = await person('203.0.113.10');
+    const words = `limited${tag}`;
+    const out = await captureOutput(async () => {
+      for (let i = 0; i < PANEL_SEARCHES_PER_MINUTE_PER_USER; i++) expect((await a(`${words}${i}`)).status).toBe(200);
+      const r = await a(words);
+      expect(r.status).toBe(429);
+      expect(r.headers['retry-after']).toBe('60');
+      expect(JSON.stringify(r.body)).not.toContain(tag);
+    });
+    expect(out.toLowerCase()).not.toContain(tag);
+    // Another person from another address is not affected.
+    expect((await (await person('203.0.113.11'))(words)).status).toBe(200);
+  });
+
+  it(`${PANEL_SEARCHES_PER_MINUTE_PER_IP} searches a minute per address, an IPv6 /64 counting as one address`, async () => {
+    const [a, b, c] = [await person('2001:db8:1:2::a'), await person('2001:db8:1:2::b'), await person('2001:db8:1:2:ffff::c')];
+    const elsewhere = await person('2001:db8:1:3::1');
+    const out = await captureOutput(async () => {
+      for (let i = 0; i < PANEL_SEARCHES_PER_MINUTE_PER_IP / 2; i++) expect((await a(`ip${tag}${i}`)).status).toBe(200);
+      for (let i = 0; i < PANEL_SEARCHES_PER_MINUTE_PER_IP / 2; i++) expect((await b(`ip${tag}${i}`)).status).toBe(200);
+      // A third person in the same /64 has not searched yet, but the address has used its minute.
+      expect((await c(`ip${tag}`)).status).toBe(429);
+    });
+    expect(out.toLowerCase()).not.toContain(tag);
+    expect((await elsewhere(`ip${tag}`)).status).toBe(200);
   });
 });

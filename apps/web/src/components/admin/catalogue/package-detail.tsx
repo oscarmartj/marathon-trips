@@ -13,6 +13,7 @@ import { Status } from '../../auth/field';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
 import { ActionButton, type ApiCall, EntityForm, type Outcome, Section, catalogueError, outcome, useLoad } from './kit';
 import { InstantBookingSection } from './instant-booking-section';
+import { GoLiveChecklist, saleStatusHelp, useGoLive } from './go-live-checklist';
 import { InlinePrices, PricesStep, SaleStatusStep, SetupChecklist, stepSectionId, usePackagePrices } from './package-setup';
 import { StockChoice } from './pool-form';
 import { PackageExtrasSection } from './package-extras-section';
@@ -76,6 +77,8 @@ export function PackageDetail({ id }: { id: string }) {
   const { data: hotels } = useLoad<HotelRow[]>(pkg ? '/admin/catalogue/hotels' : null);
   const { data: readiness, reload: reloadReadiness } = useLoad<PackageReadinessView>(`/admin/catalogue/packages/${id}/readiness`);
   const prices = usePackagePrices(id, pkg, reloadReadiness);
+  // Task 19.5: what is left before this package is on sale, and what the website really shows.
+  const goLive = useGoLive(pkg?.editionId);
   const [showAllHotels, setShowAllHotels] = useState(false);
   const cf = useCustomFieldForm('Package', pkg?.customFields, false, 'package-cf');
   if (!pkg) return error ? <Status message={error} /> : <p role="status">{t('admin.common.loading')}</p>;
@@ -92,6 +95,7 @@ export function PackageDetail({ id }: { id: string }) {
     void reloadPools();
     void reloadReadiness();
     void prices.reload();
+    void goLive.reload();
   };
   /**
    * The stock id for a room or entry option. "Create new stock" makes the pool first (or reuses one with that name that now
@@ -129,6 +133,8 @@ export function PackageDetail({ id }: { id: string }) {
       <h2>{enAU(pkg.name) || pkg.slug}</h2>
       <PricesNotCopiedFromUrl />
       {pkg.edition.race.isDemo ? <p className="notice" role="note">{t('admin.catalogue.races.demoNotice')}</p> : null}
+
+      <GoLiveChecklist goLive={goLive} packageId={id} onChanged={done} />
 
       <SetupChecklist readiness={readiness} />
 
@@ -359,7 +365,7 @@ export function PackageDetail({ id }: { id: string }) {
 
       <DepositSection pkg={pkg} onSave={(deposit) => save(() => api(base, { method: 'PATCH', body: { deposit, version: pkg.version } }))} />
 
-      <SaleStatusStep saleStatus={pkg.saleStatus} version={pkg.version} base={base} readiness={readiness} onDone={done} />
+      <SaleStatusStep saleStatus={pkg.saleStatus} version={pkg.version} base={base} readiness={readiness} onDone={done} help={saleStatusHelp(goLive, id, pkg.saleStatus, done)} />
 
       <InstantBookingSection packageId={id} onChanged={done} />
 

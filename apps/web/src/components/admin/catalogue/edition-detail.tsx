@@ -13,6 +13,7 @@ import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-fiel
 import { ActionButton, EntityForm, Section, catalogueError, formatDay, outcome, useLoad } from './kit';
 import { LowStockNotice } from './low-stock-notice';
 import { PoolForm } from './pool-form';
+import { GoLiveChecklist, useGoLive } from './go-live-checklist';
 import { EditionItinerarySection } from './edition-itinerary-section';
 import { EditionDates, EditionForm, type RaceView } from './race-detail';
 
@@ -50,6 +51,8 @@ export function EditionDetail({ id }: { id: string }) {
   const { data: race } = useLoad<RaceView>(edition ? `/admin/catalogue/races/${edition.raceId}` : null);
   const { data: pools, reload: reloadPools } = useLoad<Pool[]>(`/admin/catalogue/editions/${id}/pools`);
   const newPackageCf = useCustomFieldForm('Package', undefined, true, 'new-package-cf');
+  // Task 19.5: what is left before this trip is on sale.
+  const goLive = useGoLive(id);
   if (!edition) return error ? <Status message={error} /> : <p role="status">{t('admin.common.loading')}</p>;
 
   return (
@@ -57,13 +60,14 @@ export function EditionDetail({ id }: { id: string }) {
       <h2>{t('admin.catalogue.editions.heading', { race: race ? enAU(race.name) || race.slug : '', year: edition.year })}</h2>
       {edition.dateStatus === 'provisional' ? <p className="notice" role="note">{t('admin.catalogue.editions.provisionalNotice')}</p> : null}
       <LowStockNotice editionId={id} />
+      <GoLiveChecklist goLive={goLive} onChanged={() => void reload()} />
 
       <Section id="edition-status" title={t('admin.catalogue.editions.statusTitle')}>
         <p>{t('admin.catalogue.editions.statusNow', { status: t(`admin.catalogue.editionStatuses.${edition.status}`) })}</p>
         <p>{t(`admin.catalogue.editions.statusHelp.${edition.status}`)}</p>
         <div className="actions">
           {EDITION_STATUSES.filter((s) => s !== edition.status).map((s) => (
-            <ActionButton key={s} danger={s === 'completed' || s === 'cancelled'} confirmBody={s === 'completed' || s === 'cancelled' ? t(`admin.catalogue.editionStatusConfirm.${s}`) : undefined} text={t(`admin.catalogue.editionStatusActions.${s}`)} run={() => api(`/admin/catalogue/editions/${id}/status`, { method: 'POST', body: { status: s, version: edition.version } })} onDone={() => { void requestPricesRefresh(); void reload(); }} />
+            <ActionButton key={s} danger={s === 'completed' || s === 'cancelled'} confirmBody={s === 'completed' || s === 'cancelled' ? t(`admin.catalogue.editionStatusConfirm.${s}`) : undefined} text={t(`admin.catalogue.editionStatusActions.${s}`)} run={() => api(`/admin/catalogue/editions/${id}/status`, { method: 'POST', body: { status: s, version: edition.version } })} onDone={() => { void requestPricesRefresh(); void reload(); void goLive.reload(); }} />
           ))}
         </div>
       </Section>

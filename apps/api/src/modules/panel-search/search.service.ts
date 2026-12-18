@@ -4,7 +4,7 @@ import type { PanelSearchGroup, PanelSearchResult, PanelSearchType } from '@mt/s
 import { Prisma } from '../../generated/prisma/client';
 import { AccessService } from '../../platform/access/access.service';
 import type { AuthContext } from '../../platform/access/auth-context';
-import { containsPattern, foldedWordsMatch, searchWords } from '../../platform/database/folded-search';
+import { foldedWordsMatch, searchWords, upperContains } from '../../platform/database/folded-search';
 import { PrismaService } from '../../platform/database/prisma.service';
 
 const READ = PANEL_SEARCH_GROUP_SIZE + 1;
@@ -26,7 +26,7 @@ export class PanelSearchService {
     const words = searchWords(q);
     if (words.length === 0) return { groups: [] };
     const eff = await this.access.effectiveFor(this.prisma, auth);
-    const allowed = PANEL_SEARCH_TYPES.filter((type) => eff.keys.has(PANEL_SEARCH_PERMISSIONS[type]));
+    const allowed = PANEL_SEARCH_TYPES.filter((type) => PANEL_SEARCH_PERMISSIONS[type].every((key) => eff.keys.has(key)));
     const groups = await Promise.all(allowed.map((type) => this.group(type, words, q)));
     return { groups };
   }
@@ -50,7 +50,7 @@ export class PanelSearchService {
           FROM "bookings" b
           JOIN "race_editions" e ON e."id" = b."editionId"
           JOIN "races" r ON r."id" = e."raceId"
-          WHERE upper(b."reference") LIKE upper(${containsPattern(reference)})
+          WHERE ${upperContains(Prisma.sql`b."reference"`, reference)}
           ORDER BY b."requestedAt" DESC, b."id" DESC
           LIMIT ${READ}`;
         return { type, ...bounded(rows) };

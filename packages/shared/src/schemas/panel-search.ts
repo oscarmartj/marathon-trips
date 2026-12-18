@@ -7,14 +7,17 @@ export const PANEL_SEARCH_MIN = 2;
 export const PANEL_SEARCH_MAX = 100;
 export const PANEL_SEARCH_GROUP_SIZE = 5;
 
-/** The read permission each group needs. A caller without it gets neither the group nor any sign of it. */
+/**
+ * The permissions each group needs, all of them. A caller without one gets neither the group nor any sign of it. Tasks
+ * also need `common.table.use`, as the task table and `GET /admin/search` do (task 19.fix-4).
+ */
 export const PANEL_SEARCH_PERMISSIONS = {
-  customers: 'bookings.customer.read',
-  bookings: 'bookings.booking.read',
-  races: 'catalogue.race.read',
-  packages: 'catalogue.package.read',
-  tasks: 'common.task.read',
-} as const;
+  customers: ['bookings.customer.read'],
+  bookings: ['bookings.booking.read'],
+  races: ['catalogue.race.read'],
+  packages: ['catalogue.package.read'],
+  tasks: ['common.task.read', 'common.table.use'],
+} as const satisfies Record<string, readonly string[]>;
 
 export type PanelSearchType = keyof typeof PANEL_SEARCH_PERMISSIONS;
 export const PANEL_SEARCH_TYPES = Object.keys(PANEL_SEARCH_PERMISSIONS) as PanelSearchType[];

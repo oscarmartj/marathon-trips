@@ -28,7 +28,15 @@ export const ACCESS_MARK_KEYS = Object.values(MARK_KEYS);
 /** No session needed. `exposes` says what an anonymous caller can reach, for review. */
 export const Public = (exposes: string) => applyDecorators(SetMetadata(MARK_KEYS.public, { type: 'public', exposes } satisfies AccessMark));
 
-/** A signed-in user acting on something of their own. */
+/**
+ * A signed-in user acting on something of their own.
+ *
+ * One exception, on purpose: `POST /admin/search/records` (task 19.3, the search at the top of the panel) uses the staff
+ * `self` mark although it reads other records. It needs a staff session and refuses API keys, and the route by itself
+ * returns nothing: the service checks, for each group of results, every read permission that group needs
+ * (PANEL_SEARCH_PERMISSIONS) and never queries a group the caller cannot read. A route permission of its own would only
+ * stop someone who can read customers from searching them. Do not copy this for a route that returns data by itself.
+ */
 export const OwnedBy = (spec: OwnedBySpec) => applyDecorators(SetMetadata(MARK_KEYS.owned, { type: 'owned', spec } satisfies AccessMark));
 
 /** Staff with this permission (and a recent TOTP check if the permission requires step-up). */

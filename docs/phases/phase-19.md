@@ -19,12 +19,13 @@
 | 19.4 | Datos bancarios y PayID en la configuración de transferencia; enlace desde la reserva. | #158 | Alto | | Hecha |
 | 19.fix-2 | Datos bancarios: notas menores del revisor de 19.4. | #161 | Medio | 19.4 | Hecha |
 | 19.fix-3 | Guardia de peticiones: notas menores del revisor de 19.1. | #162 | Medio | 19.1 | Hecha |
-| 19.5 | Lista "What's left before this trip is on sale" (`GET /admin/catalogue/editions/:id/go-live`, solo lectura) y texto veraz de "Open for booking". | | Alto | 19.1 | Pendiente |
+| 19.5 | Lista "What's left before this trip is on sale" (`GET /admin/catalogue/editions/:id/go-live`, solo lectura) y texto veraz de "Open for booking". | #164 | Alto | 19.1 | Hecha |
 | 19.6 | Editor de paquete: una acción principal, extra y hotel creados en el sitio con su precio, precios con "cambios sin publicar", avanzado plegado. | | Alto | 19.1 | Pendiente |
 | 19.7 | Ficha de reserva que responde quién, qué y cuánto se debe; ficha de cliente. | #166 | Alto | 19.1 | Hecha |
 | 19.8 | Portada "Needs you", página de carrera con pestañas, listas con la acción principal arriba, glosario de textos. | | Medio | 19.1, 19.5 | Pendiente |
 | 19.9 | Asistente "New trip" de 6 pasos sobre los endpoints existentes. | | Alto | 19.5, 19.6 | Pendiente |
 | 19.fix-1 | El reproductor de vídeo de la carrera conserva el foco del teclado (el e2e de `race-media` fallaba de forma intermitente en CI). | #160 | Medio | | Hecha |
+| 19.fix-4 | Buscador: notas menores del revisor de 19.3. | #165 | Alto | 19.3 | Hecha |
 | 19.close | Cierre de fase 19. | | Bajo | todas | Pendiente |
 
 **Modelo:** riesgo medio, Sonnet con esfuerzo medio y plan en `docs/plans/`; riesgo alto (pagos, precios, permisos, datos personales), Opus con esfuerzo alto, plan revisado por un Opus independiente antes del código y revisor antes de fusionar.

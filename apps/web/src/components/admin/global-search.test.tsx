@@ -7,7 +7,7 @@ import { PANEL_SEARCH_MIN, type PanelSearchGroup } from '@mt/shared';
 import { describe, expect, it } from 'vitest';
 import { messageCatalogue } from '@/lib/i18n-admin';
 import { GlobalSearch, SearchResultsView } from './global-search';
-import { SEARCH_MIN, announcement, isSearchShortcut, moveActive, optionsOf, sectionsOf } from './global-search-model';
+import { LatestRequest, SEARCH_MIN, announcement, isAbort, isSearchShortcut, moveActive, optionsOf, sectionsOf } from './global-search-model';
 
 const GROUPS: PanelSearchGroup[] = [
   { type: 'customers', items: [{ id: 'c1', name: 'María Fernández', email: 'maria@example.test' }], more: true },
@@ -75,7 +75,13 @@ describe('keyboard and announcements', () => {
     expect(isSearchShortcut(k('/'))).toBe(true);
     expect(isSearchShortcut(k('/', { target: { tagName: 'INPUT' } }))).toBe(false);
     expect(isSearchShortcut(k('/', { target: { tagName: 'DIV', isContentEditable: true } }))).toBe(false);
-    expect(isSearchShortcut(k('k', { ctrlKey: true, target: { tagName: 'INPUT' } }))).toBe(true);
+    expect(isSearchShortcut(k('k', { ctrlKey: true }))).toBe(true);
+    // Inside a field, Ctrl+K and Cmd+K keep their own meaning (macOS: delete to the end of the line).
+    for (const target of [{ tagName: 'INPUT' }, { tagName: 'textarea' }, { tagName: 'SELECT' }, { tagName: 'DIV', isContentEditable: true }]) {
+      expect(isSearchShortcut(k('k', { ctrlKey: true, target })), JSON.stringify(target)).toBe(false);
+      expect(isSearchShortcut(k('k', { metaKey: true, target })), JSON.stringify(target)).toBe(false);
+    }
+    expect(isSearchShortcut(k('k', { ctrlKey: true, altKey: true }))).toBe(false);
     expect(isSearchShortcut(k('K', { metaKey: true }))).toBe(true);
     expect(isSearchShortcut(k('k'))).toBe(false);
   });
@@ -86,7 +92,7 @@ describe('copy and privacy', () => {
     const search = (messageCatalogue('en-AU') as { admin: { search: Record<string, unknown> } }).admin.search;
     for (const k of ['label', 'placeholder', 'shortcut', 'results', 'tooShort', 'searching', 'none', 'count', 'countOne', 'more', 'failed', 'tooMany', 'booking', 'package']) expect(search[k], k).toBeTypeOf('string');
     const src = readFileSync(join(__dirname, 'global-search.tsx'), 'utf8');
-    expect(src).toContain("api<PanelSearchResult>('/admin/search/records', { method: 'POST', body: { q: text } })");
+    expect(src).toContain("api<PanelSearchResult>('/admin/search/records', { method: 'POST', body: { q: text }, signal: latest.start() })");
     expect(src).not.toMatch(/search\/records\?|encodeURIComponent|localStorage|sessionStorage/);
   });
   it('the client code imports only types from @mt/shared (zod would trip the CSP) and keeps the same minimum', () => {
@@ -94,6 +100,39 @@ describe('copy and privacy', () => {
     for (const f of ['global-search.tsx', 'global-search-model.ts']) {
       const src = readFileSync(join(__dirname, f), 'utf8');
       expect(src, f).not.toMatch(/^import (?!type )[^;]*from '@mt\/shared'/m);
+    }
+  });
+});
+
+describe('stale requests', () => {
+  it('starting a search aborts the one still in flight; cancelling aborts the last', () => {
+    const r = new LatestRequest();
+    const first = r.start();
+    expect(first.aborted).toBe(false);
+    const second = r.start();
+    expect(first.aborted).toBe(true);
+    expect(second.aborted).toBe(false);
+    r.cancel();
+    expect(second.aborted).toBe(true);
+    expect(isAbort(new DOMException('stopped', 'AbortError'))).toBe(true);
+    expect(isAbort(new Error('network'))).toBe(false);
+  });
+
+  it('api() hands the signal to fetch, so an aborted search stops on the network', async () => {
+    const { api } = await import('@/lib/api-client');
+    const seen: Array<AbortSignal | undefined> = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      seen.push(init.signal ?? undefined);
+      return new Response('{"groups":[]}', { status: 200 });
+    }) as typeof fetch;
+    try {
+      const c = new AbortController();
+      await api('/admin/search/records', { method: 'POST', body: { q: 'ab' }, signal: c.signal });
+      await api('/admin/x');
+      expect(seen).toEqual([c.signal, undefined]);
+    } finally {
+      globalThis.fetch = original;
     }
   });
 });
