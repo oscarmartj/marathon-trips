@@ -139,4 +139,9 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_1974 = create();
   process.env.E2E_STAFF_1976 = create();
   process.env.E2E_STAFF_1975 = create('--permissions', 'catalogue.package.read,catalogue.package.manage,catalogue.inventory.manage,catalogue.hotel.manage');
+  // The New trip assistant (new-trip.spec.ts, task 19.9): owners, one per test (a code works once).
+  process.env.E2E_STAFF_1991 = create();
+  process.env.E2E_STAFF_1992 = create();
+  process.env.E2E_STAFF_1993 = create();
+  process.env.E2E_STAFF_1994 = create();
 }

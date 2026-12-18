@@ -10,8 +10,10 @@ import { t } from '@/lib/i18n-admin';
  * through a portal on the document body, so it is never nested inside a paragraph or span of the page. The confirm button can be held back (for example until a reason is written).
  */
 export function ConfirmDialog({
-  open, title, confirmLabel, confirmDisabled = false, danger = false, busy = false, onConfirm, onCancel, children,
+  open, title, confirmLabel, confirmDisabled = false, danger = false, busy = false, onConfirm, onCancel, children, 'data-mutation': mutation,
 }: {
+  /** The registry id of the request this dialog sends (mutations.registry.ts), on the dialog element as `data-mutation`. */
+  'data-mutation'?: string;
   open: boolean;
   title: string;
   confirmLabel: string;
@@ -45,7 +47,7 @@ export function ConfirmDialog({
   }, [open, mounted]);
   if (!mounted) return null;
   return createPortal(
-    <dialog ref={ref} className="media-dialog" aria-labelledby={titleId} onCancel={(e) => { e.preventDefault(); onCancel(); }}>
+    <dialog ref={ref} className="media-dialog" aria-labelledby={titleId} data-mutation={mutation} onCancel={(e) => { e.preventDefault(); onCancel(); }}>
       <div className="stack">
         <h3 id={titleId}>{title}</h3>
         {children}

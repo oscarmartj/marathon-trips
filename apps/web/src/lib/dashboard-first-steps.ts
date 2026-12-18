@@ -15,8 +15,9 @@ interface StepDef {
   key: string;
 }
 
-/** In the order a new trip is set up. "Add a race" becomes "New trip" when the guided wizard (task 19.9) is in the menu. */
+/** In the order a new trip is set up. "New trip" (the guided wizard of task 19.9) is first for a session whose menu shows it; otherwise "Add a race". */
 const STEPS: readonly StepDef[] = [
+  { href: '/admin/new-trip', key: 'newTrip' },
   { href: '/admin/races', key: 'race' },
   { href: '/admin/gateways', key: 'payments' },
   { href: '/admin/content', key: 'terms' },
@@ -25,5 +26,7 @@ const STEPS: readonly StepDef[] = [
 
 export function firstStepsFor(session: MenuSession | null, label: (key: string, part: 'label' | 'hint') => string): FirstStep[] {
   const visible = new Set(visibleGroups(session).flatMap((g) => g.items.map((i) => i.path)));
-  return STEPS.filter((s) => visible.has(s.href)).map((s) => ({ href: s.href, label: label(s.key, 'label'), hint: label(s.key, 'hint') }));
+  // The wizard replaces "Add a race" for a person who can use it; the races list is still one click away from the menu.
+  const wizard = visible.has('/admin/new-trip');
+  return STEPS.filter((s) => visible.has(s.href) && !(wizard && s.href === '/admin/races')).map((s) => ({ href: s.href, label: label(s.key, 'label'), hint: label(s.key, 'hint') }));
 }

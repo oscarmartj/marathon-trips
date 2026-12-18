@@ -15,6 +15,8 @@ const MENU_ROUTES_OF_THE_AUDIT = [
   '/admin/flags', '/admin/integrations', '/admin/api-docs', '/admin/gateways', '/admin/reconciliation', '/admin/customer-money',
   '/admin/trip-results', '/admin/staff', '/admin/account', '/admin/roles',
 ];
+// Pages added to the menu after the audit, each with its task. Every audit page must still be there as well.
+const MENU_ROUTES_ADDED = ['/admin/new-trip' /* 19.9 */];
 const LINK_ONLY_ROUTES_OF_THE_AUDIT = [
   '/admin/races/[id]', '/admin/editions/[id]', '/admin/packages/[id]', '/admin/packages/[id]/preview', '/admin/packages/[id]/prices',
   '/admin/packages/[id]/prices/[versionId]', '/admin/cancellation-policies/[id]', '/admin/suppliers/[id]', '/admin/content/[kind]',
@@ -38,12 +40,12 @@ const pathsOf = (s: MenuSession | null) => visibleGroups(s).flatMap((g) => g.ite
 // Task 19.8: Money › Overview is one menu entry in place of Customer money and Trip results, which keep their pages and hang
 // from it. Every route of the audit is still reachable: from a menu entry or from the entry it hangs from.
 const MOVED_UNDER_MONEY_OVERVIEW = ['/admin/customer-money', '/admin/trip-results'];
-const MENU_ROUTES_NOW = [...MENU_ROUTES_OF_THE_AUDIT.filter((r) => !MOVED_UNDER_MONEY_OVERVIEW.includes(r)), '/admin/money'];
+const MENU_ROUTES_NOW = [...MENU_ROUTES_OF_THE_AUDIT.filter((r) => !MOVED_UNDER_MONEY_OVERVIEW.includes(r)), '/admin/money', ...MENU_ROUTES_ADDED];
 
 describe('admin menu: the route map of the audit', () => {
-  it('has the menu routes of the audit (Money › Overview in place of the two reports), each once, in 7 groups', () => {
-    expect(adminNavPaths).toHaveLength(30);
-    expect(new Set(adminNavPaths).size).toBe(30);
+  it('has the menu routes of the audit (Money › Overview in place of the two reports) and the pages added since, each once, in 7 groups', () => {
+    expect(adminNavPaths).toHaveLength(30 + MENU_ROUTES_ADDED.length);
+    expect(new Set(adminNavPaths).size).toBe(30 + MENU_ROUTES_ADDED.length);
     expect([...adminNavPaths].sort()).toEqual([...MENU_ROUTES_NOW].sort());
     expect(adminNavGroups.map((g) => g.key)).toEqual(['today', 'trips', 'bookings', 'money', 'website', 'settings', 'advanced']);
     expect(adminNavGroups.find((g) => g.key === 'money')!.items.map((i) => i.path)).toEqual(['/admin/money', '/admin/suppliers/payments', '/admin/gateways', '/admin/reconciliation']);
@@ -71,7 +73,7 @@ describe('admin menu: the route map of the audit', () => {
     const known = new Set([...adminNavPaths, ...Object.keys(linkedOnlyRoutes)]);
     const missing = panelPages(panelDir).filter((p) => !known.has(p));
     expect(missing).toEqual([]);
-    expect(known.size).toBe(31 + 18 + 1);
+    expect(known.size).toBe(31 + MENU_ROUTES_ADDED.length + 18 + 1);
   });
 
   it('labels every entry and group through the translation layer', () => {
@@ -95,6 +97,11 @@ describe('admin menu: the route map of the audit', () => {
 describe('admin menu: what a session is shown', () => {
   it('shows an owner every link while every module is on', () => {
     expect(pathsOf(everything({ isOwner: true })).sort()).toEqual([...MENU_ROUTES_NOW].sort());
+  });
+
+  it('shows "New trip" (task 19.9) only to a session that may create races', () => {
+    expect(pathsOf(everything({ permissions: ['catalogue.race.read'] }))).not.toContain('/admin/new-trip');
+    expect(pathsOf(everything({ permissions: ['catalogue.race.read', 'catalogue.race.manage'] }))).toContain('/admin/new-trip');
   });
 
   it('shows a role with no permissions only the pages that need none, and no empty group', () => {

@@ -337,3 +337,10 @@ progress { width: min(32rem, 100%); height: 1.25rem; }
 .race-tabs__tab { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-3); color: var(--color-ink); text-decoration: none; border-bottom: 4px solid transparent; margin-bottom: -2px; }
 .race-tabs__tab:hover { border-bottom-color: var(--color-border); }
 .race-tabs__tab--current { font-weight: 700; border-bottom-color: var(--color-ink); }
+
+/* Task 19.9: the New trip assistant. The step indicator wraps; links in it and in the error summary are at least 24px tall (2.5.8). */
+.wizard__steps { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
+.wizard__step { border: 1px solid var(--color-border); border-radius: var(--radius); padding: 2px var(--space-3); }
+.wizard__step--current { border-color: var(--color-night); border-width: 2px; font-weight: 700; }
+.wizard__step a, .error-summary a { display: inline-block; min-height: 24px; padding-block: 2px; }
+.error-summary li + li { margin-top: var(--space-2); }

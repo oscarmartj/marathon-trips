@@ -55,6 +55,7 @@ export const publicRoutes: readonly RouteDef[] = [
 export const adminRoutes: readonly RouteDef[] = [
   { path: '/admin', file: 'admin/(panel)/page.tsx', labelKey: 'admin.nav.dashboard', nav: true },
   { path: '/admin/races', file: 'admin/(panel)/races/page.tsx', labelKey: 'admin.nav.races', nav: true },
+  { path: '/admin/new-trip', file: 'admin/(panel)/new-trip/page.tsx', labelKey: 'admin.nav.newTrip', nav: true },
   { path: '/admin/races/[id]', file: 'admin/(panel)/races/[id]/page.tsx', labelKey: 'admin.nav.race' },
   { path: '/admin/editions/[id]', file: 'admin/(panel)/editions/[id]/page.tsx', labelKey: 'admin.nav.edition' },
   { path: '/admin/packages', file: 'admin/(panel)/packages/page.tsx', labelKey: 'admin.nav.packages', nav: true },
