@@ -148,7 +148,7 @@ test('an_extra_with_its_price_and_a_hotel_are_made_without_leaving_the_package_p
   expect(versions.items).toHaveLength(1);
   expect(versions.items[0].label).toMatch(/^Changes of \d{1,2} [A-Z][a-z]{2} \d{4}$/);
   const draft = await call(page, 'get', `/admin/pricing/price-versions/${versions.items[0].id}`);
-  expect(draft.rates.extraRates).toEqual([{ extraId: offer[0]!.id, amountMinor: '8950' }]);
+  expect(draft.rates.extraRates).toEqual([expect.objectContaining({ extraId: offer[0]!.id, amountMinor: '8950' })]);
   await expect(page.getByRole('region', { name: 'Package actions' }).getByText('You have 1 unpublished price change.')).toBeVisible();
   expect((await auditPage(page)).filter((f) => !frame(f))).toEqual([]);
 

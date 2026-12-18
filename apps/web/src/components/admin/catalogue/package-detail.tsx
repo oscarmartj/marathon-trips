@@ -358,9 +358,9 @@ export function PackageDetail({ id }: { id: string }) {
       <SectionCard id="package-advanced" title={t('admin.catalogue.packages.editor.advanced.title')} collapsible defaultOpen={false}>
         <p>{t('admin.catalogue.packages.editor.advanced.help')}</p>
         <ul>
-          {prices.access === 'ok' ? <li><Link href={`/admin/packages/${id}/prices`}>{t('admin.catalogue.packages.editor.bar.history')}</Link></li> : null}
-          <li><Link href={`/admin/pricing?packageId=${id}`}>{t('admin.pricing.versions.rulesLink')}</Link></li>
-          <li><Link href={`/admin/editions/${pkg.editionId}#edition-pools-title`}>{t('admin.catalogue.packages.editor.advanced.stock')}</Link></li>
+          {prices.access === 'ok' ? <li><Link className="link-block" href={`/admin/packages/${id}/prices`}>{t('admin.catalogue.packages.editor.bar.history')}</Link></li> : null}
+          <li><Link className="link-block" href={`/admin/pricing?packageId=${id}`}>{t('admin.pricing.versions.rulesLink')}</Link></li>
+          <li><Link className="link-block" href={`/admin/editions/${pkg.editionId}#edition-pools-title`}>{t('admin.catalogue.packages.editor.advanced.stock')}</Link></li>
         </ul>
       </SectionCard>
 

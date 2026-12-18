@@ -203,7 +203,7 @@ export function PriceGrid({ grid, prices, currency, packageId }: { grid: PriceGr
         {draft ? t(`${G}.draftNamed`, { label: draft.label }) : t(`${G}.noDraft`)}
         {prices.draft ? <> {prices.draft.missing.length === 0 ? t('admin.catalogue.packages.setup.prices.draftComplete') : t('admin.catalogue.packages.setup.prices.draftLacks', { count: prices.draft.missing.length })}</> : null}
       </p>
-      {prices.draft ? <p><Link href={`/admin/packages/${packageId}/prices/${prices.draft.id}`}>{t(`${G}.preview`)}</Link></p> : null}
+      {prices.draft ? <p><Link className="link-block" href={`/admin/packages/${packageId}/prices/${prices.draft.id}`}>{t(`${G}.preview`)}</Link></p> : null}
     </form>
   );
 }
