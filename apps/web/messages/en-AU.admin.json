@@ -3646,7 +3646,80 @@
           "cancel": "Cancellation recorded. What was kept and what may go back are shown below."
         },
         "cancelConfirm": "Cancel this booking? The customer is told, and this cannot be undone. You will be asked for an authenticator code next.",
-        "declineConfirm": "Decline this request? The customer is told, and this cannot be undone. You will be asked for an authenticator code next if needed."
+        "declineConfirm": "Decline this request? The customer is told, and this cannot be undone. You will be asked for an authenticator code next if needed.",
+        "trip": "Trip",
+        "tripLine": "{race} {year}, {package}",
+        "extraNights": "Includes {before} extra night(s) before and {after} after the trip.",
+        "rooms": "Rooms",
+        "roomLine": "{room} at {hotel}, {people}",
+        "roomLineNoHotel": "{room}, {people}",
+        "roomUnknown": "A room no longer in the package",
+        "onePerson": "1 person",
+        "people": "{count} people",
+        "travellerLine": "{who}: {what}",
+        "travellerSlot": "Traveller {slot}",
+        "travellerNoName": "Traveller {slot} (name not given yet)",
+        "travellerErased": "Traveller {slot} (details erased)",
+        "namesHidden": "Names are hidden: you need permission to see customers.",
+        "kind": {
+          "runner_with_entry": "runner with a race entry",
+          "runner_own_entry": "runner with their own entry",
+          "supporter": "supporter"
+        },
+        "kindWithDistance": "{kind} ({distance})",
+        "lead": "lead traveller",
+        "extras": "Extras",
+        "noExtras": "None",
+        "extraLine": "{name} × {quantity}",
+        "extraUnknown": "An extra no longer in the package",
+        "priceHeading": "Price as booked",
+        "priceNote": "From the booking's own price record (version {version}). Later price changes do not alter it.",
+        "subtotal": {
+          "accommodation": "Accommodation",
+          "participation": "Race entries and supporters",
+          "extras": "Extras",
+          "surcharges": "Surcharges",
+          "discounts": "Discounts"
+        },
+        "moneyHeading": "Paid and owed",
+        "paidLine": "Paid {paid} · Balance {balance} due {date}",
+        "paidInFull": "Paid {paid} · Nothing left to pay",
+        "noPlan": "Paid {paid}. The payment plan is made when the request is approved.",
+        "nextDue": "Next: the {item}, {amount}, due {date}.",
+        "dueItem": {
+          "deposit": "deposit",
+          "balance": "balance",
+          "instalment": "instalment",
+          "adjustment": "change to the price",
+          "penalty": "cancellation charge"
+        },
+        "overpaid": "{amount} was paid over what is owed.",
+        "moneyHidden": "Payments are hidden: you need permission to see payments.",
+        "ifCancelled": "If cancelled today: keep {kept}, refund {refund}.",
+        "ifCancelledBlocked": "Cancelling is not possible right now. The reason is under More actions.",
+        "next": {
+          "heading": "Next step:",
+          "review_request": "Approve or decline this request.",
+          "review_requestBy": "Approve or decline this request by {when}.",
+          "await_deposit": "Waiting for the customer to pay the deposit.",
+          "await_depositBy": "Waiting for the customer to pay the deposit by {when}.",
+          "confirm": "The deposit is paid. The booking is waiting to be confirmed.",
+          "collect_balance": "Waiting for the balance.",
+          "collect_balanceBy": "Waiting for the balance, due {when}.",
+          "ready": "Paid in full. Nothing to do before the trip.",
+          "readyBy": "Paid in full. The trip starts {when}.",
+          "check_refund": "Cancelled. Check what goes back to the customer under More actions.",
+          "closed": "Nothing to do: this booking is closed.",
+          "link": {
+            "review_request": "Decide",
+            "await_deposit": "Send a payment link",
+            "collect_balance": "Send a payment link",
+            "check_refund": "Open More actions"
+          }
+        },
+        "emailsHeading": "Emails about this booking",
+        "moreActions": "More actions",
+        "moreActionsHint": "Cancel the booking, refund money and change the booking. Each asks before it changes anything."
       },
       "customers": {
         "searchLabel": "Search customers",
@@ -3684,7 +3757,17 @@
         "alerts": "Alerts",
         "noAlerts": "No alerts.",
         "alertRow": "{race}, {status}",
-        "anyRace": "Any race"
+        "anyRace": "Any race",
+        "noPhone": "Not given",
+        "account": "Account",
+        "since": "Customer since",
+        "change": "Change contact details",
+        "departs": "Departs",
+        "balance": "Still to pay",
+        "balanceDue": "{amount}, due {date}",
+        "balancePaid": "Nothing",
+        "balanceNoPlan": "No payment plan yet",
+        "balanceHidden": "Balances are hidden: you need permission to see payments."
       },
       "quotes": {
         "title": "Quotes",
@@ -4018,6 +4101,18 @@
           "chargeback_reinstatement": "Chargeback reversal note",
           "void": "Receipt voided"
         }
+      },
+      "emailStatus": {
+        "queued": "Waiting to send",
+        "sent": "Sent",
+        "failed": "Not delivered",
+        "suppressed": "Not sent (unsubscribed or blocked)"
+      },
+      "emailColumns": {
+        "subject": "Subject",
+        "status": "Status",
+        "when": "When",
+        "noSubject": "No subject yet"
       }
     },
     "templates": {

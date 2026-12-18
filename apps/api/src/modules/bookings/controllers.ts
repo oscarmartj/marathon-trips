@@ -16,6 +16,7 @@ import { WaitlistOffersService } from './waitlist-offers.service';
 import { BookingAdminService } from './admin.service';
 import { BookingAmendmentService } from './amendment.service';
 import { BookingCancellationService } from './cancellation.service';
+import { BookingOverviewService } from './overview.service';
 import { mapLoadError } from './request.service';
 import { CustomerAdminService } from './customer-admin.service';
 import { BOOKINGS_CRM_PERMISSIONS as C, BOOKINGS_PERMISSIONS as P } from './manifest';
@@ -85,6 +86,7 @@ export class BookingsAdminController {
     @Inject(BookingAdminService) private readonly bookings: BookingAdminService,
     @Inject(BookingAmendmentService) private readonly amendments: BookingAmendmentService,
     @Inject(BookingCancellationService) private readonly cancellations: BookingCancellationService,
+    @Inject(BookingOverviewService) private readonly overviews: BookingOverviewService,
   ) {}
 
   @Get() @RequirePermission(P.read)
@@ -95,6 +97,13 @@ export class BookingsAdminController {
 
   @Get(':id') @RequirePermission(P.read)
   get(@Param('id', uuid()) id: string) { return this.bookings.get(id); }
+
+  /**
+   * Task 19.7: the booking summary: trip, rooms, travellers, extras and the price of its current snapshot, and the next
+   * action. Traveller names and emails only for a session that may read customers. Read-only.
+   */
+  @Get(':id/overview') @RequirePermission(P.read)
+  overview(@Param('id', uuid()) id: string, @Req() req: ApiRequest) { return this.overviews.overview(id, req.auth!); }
 
   @Post(':id/approve') @HttpCode(200) @RequirePermission(P.approve)
   approve(@Param('id', uuid()) id: string, @Body(new ZodPipe(approveBookingSchema)) b: In<typeof approveBookingSchema>, @Req() req: ApiRequest) {

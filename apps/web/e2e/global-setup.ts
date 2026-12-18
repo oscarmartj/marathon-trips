@@ -123,4 +123,8 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_1961 = create();
   process.env.E2E_STAFF_1962 = create();
   process.env.E2E_STAFF_1963 = create();
+  // The booking summary and the customer page (admin-booking-summary.spec.ts, task 19.7): an owner, and slot 1972, a user who
+  // may read bookings but not customers or payments.
+  process.env.E2E_STAFF_1971 = create();
+  process.env.E2E_STAFF_1972 = create('--permissions', 'bookings.booking.read');
 }

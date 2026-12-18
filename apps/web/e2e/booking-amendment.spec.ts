@@ -154,6 +154,8 @@ test('booking_amendment_customer_change_and_payment', async ({ page, browser }) 
 
     // ---- The panel shows the change ----
     await page.goto(`/admin/bookings/${bookingId}`);
+    // Task 19.7: changes sit under "More actions", closed until asked for.
+    await page.locator('#booking-more > summary').click();
     await expect(page.getByRole('heading', { name: 'Changes' })).toBeVisible();
     await expect(page.getByRole('table', { name: 'Changes to this booking' }).getByRole('row')).toHaveCount(2);
     await expect(page.getByRole('cell', { name: 'the customer' })).toBeVisible();

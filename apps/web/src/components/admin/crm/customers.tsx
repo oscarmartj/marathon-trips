@@ -7,7 +7,11 @@ import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/builder';
 import { localisedText } from '@/lib/catalogue';
 import { t } from '@/lib/i18n-admin';
-import { EntityForm, type FieldDef, Section, type Values, useLoad } from '../catalogue/kit';
+import { EntityForm, type FieldDef, Section, type Values, formatDay, useLoad } from '../catalogue/kit';
+import { StatusBadge, entityStatus } from '../kit';
+import { useRead } from './booking-summary';
+import { EmailsTable, type EmailRow } from './emails-table';
+import type { BookingMoneySummary } from '@mt/shared';
 import { RecordNotes, crmError, formatMoment, fullName, statusLabel } from './crm-kit';
 import { NewQuoteForm } from './quotes';
 
@@ -121,49 +125,115 @@ interface CustomerView {
   signedUp: boolean;
   version: number;
   createdAt: string;
-  bookings: Array<{ id: string; reference: string; status: string; currency: string; totalMinor: string; requestedAt: string; package: { name: Record<string, string> } }>;
+  bookings: CustomerBooking[];
   quotes: Array<{ id: string; reference: string; status: string; expiresAt: string | null; currency: string; totalMinor: string; package: { name: Record<string, string> } }>;
-  emails: Array<{ id: string; templateKey: string; subject: string | null; status: string; sentAt: string | null; createdAt: string }>;
+  emails: EmailRow[];
   alerts: Array<{ id: string; status: string; confirmedAt: string | null; race: { name: Record<string, string> } | null }>;
 }
 
-/** The customer record (task 2.5): contact, then the history of bookings, quotes, emails and alerts, notes, and a new quote. */
+export interface CustomerBooking {
+  id: string;
+  reference: string;
+  status: string;
+  departureDate: string;
+  currency: string;
+  totalMinor: string;
+  requestedAt: string;
+  package: { name: Record<string, string>; edition?: { year: number; race: { name: Record<string, string> } } };
+}
+
+/** GET /admin/payments/customers/:id/balances: paid and owed per booking, from the payment plan on the server. */
+export type Balances = { kind: 'loading' } | { kind: 'hidden' } | { kind: 'ready'; byBooking: Map<string, BookingMoneySummary> };
+
+/** The customer's bookings as a table (task 19.7): trip, departure, status and total; the balance when this session may read payments. */
+export function CustomerBookingsTable({ bookings, balances }: { bookings: CustomerBooking[]; balances: Balances }) {
+  if (bookings.length === 0) return <p>{t('admin.crm.customer.noBookings')}</p>;
+  const showBalance = balances.kind !== 'hidden';
+  return (
+    <div className="table-wrap">
+      <table className="table">
+        <caption className="visually-hidden">{t('admin.crm.customer.bookings')}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{t('admin.crm.columns.reference')}</th>
+            <th scope="col">{t('admin.crm.booking.trip')}</th>
+            <th scope="col">{t('admin.crm.customer.departs')}</th>
+            <th scope="col">{t('admin.crm.columns.status')}</th>
+            <th scope="col">{t('admin.crm.columns.total')}</th>
+            {showBalance ? <th scope="col">{t('admin.crm.customer.balance')}</th> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {bookings.map((b) => {
+            const m = balances.kind === 'ready' ? balances.byBooking.get(b.id) : undefined;
+            return (
+              <tr key={b.id}>
+                <th scope="row"><Link href={`/admin/bookings/${b.id}`}>{b.reference}</Link></th>
+                <td>{b.package.edition ? t('admin.crm.booking.tripLine', { race: localisedText(b.package.edition.race.name), year: String(b.package.edition.year), package: localisedText(b.package.name) }) : localisedText(b.package.name)}</td>
+                <td>{formatDay(b.departureDate)}</td>
+                <td><StatusBadge {...entityStatus('booking', b.status)} /></td>
+                <td>{formatMoney(b.totalMinor, b.currency)}</td>
+                {showBalance ? <td>{balanceCell(m, b.currency)}</td> : null}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {balances.kind === 'hidden' ? <p className="field__hint">{t('admin.crm.customer.balanceHidden')}</p> : null}
+    </div>
+  );
+}
+
+function balanceCell(m: BookingMoneySummary | undefined, currency: string): string {
+  if (!m) return '';
+  if (!m.planned) return t('admin.crm.customer.balanceNoPlan');
+  if (m.outstandingMinor === '0' || !m.lastDueDate) return t('admin.crm.customer.balancePaid');
+  return t('admin.crm.customer.balanceDue', { amount: formatMoney(m.outstandingMinor, currency), date: formatDay(m.lastDueDate) });
+}
+
+/** The customer record (tasks 2.5 and 19.7): who they are, their bookings with status and balance, quotes, messages, alerts and notes. */
 export function CustomerDetail({ id }: { id: string }) {
   const { data: c, error, reload } = useLoad<CustomerView>(`/admin/customers/${id}`);
+  const balances = useBalances(id);
   if (!c) return error ? <Status message={error} /> : <p role="status">{t('admin.common.loading')}</p>;
   return (
     <div className="stack">
       <Section id="customer-contact" title={t('admin.crm.customer.contact')}>
-        <p>{c.signedUp ? t('admin.crm.customer.signedUp') : t('admin.crm.customer.notSignedUp')}</p>
-        <p>{t('admin.crm.customer.emailLine', { email: c.email })}</p>
-        <EntityForm
-          id="customer-edit"
-          fields={contactFields(false)}
-          initial={{ givenName: c.givenName, familyName: c.familyName, phone: c.phone ?? '', countryOfResidence: c.countryOfResidence }}
-          submit={t('admin.crm.customer.save')}
-          onSubmit={async (v: Values) => {
-            const r = await api(`/admin/customers/${id}`, {
-              method: 'PATCH',
-              body: { version: c.version, givenName: String(v.givenName).trim(), familyName: String(v.familyName).trim(), countryOfResidence: String(v.countryOfResidence).trim(), phone: String(v.phone).trim() || null },
-            });
-            if (r.status === 200) {
-              await reload();
-              return { ok: true as const, message: t('admin.catalogue.common.saved') };
-            }
-            return { ok: false as const, message: crmError(r) };
-          }}
-        />
+        <dl>
+          <dt>{t('admin.crm.customer.fields.email')}</dt>
+          <dd>{c.email}</dd>
+          <dt>{t('admin.crm.customer.fields.phone')}</dt>
+          <dd>{c.phone ?? t('admin.crm.customer.noPhone')}</dd>
+          <dt>{t('admin.crm.customer.fields.country')}</dt>
+          <dd>{c.countryOfResidence}</dd>
+          <dt>{t('admin.crm.customer.account')}</dt>
+          <dd>{c.signedUp ? t('admin.crm.customer.signedUp') : t('admin.crm.customer.notSignedUp')}</dd>
+          <dt>{t('admin.crm.customer.since')}</dt>
+          <dd>{formatMoment(c.createdAt)}</dd>
+        </dl>
+        <details className="more-actions">
+          <summary className="more-actions__summary">{t('admin.crm.customer.change')}</summary>
+          <EntityForm
+            id="customer-edit"
+            fields={contactFields(false)}
+            initial={{ givenName: c.givenName, familyName: c.familyName, phone: c.phone ?? '', countryOfResidence: c.countryOfResidence }}
+            submit={t('admin.crm.customer.save')}
+            onSubmit={async (v: Values) => {
+              const r = await api(`/admin/customers/${id}`, {
+                method: 'PATCH',
+                body: { version: c.version, givenName: String(v.givenName).trim(), familyName: String(v.familyName).trim(), countryOfResidence: String(v.countryOfResidence).trim(), phone: String(v.phone).trim() || null },
+              });
+              if (r.status === 200) {
+                await reload();
+                return { ok: true as const, message: t('admin.catalogue.common.saved') };
+              }
+              return { ok: false as const, message: crmError(r) };
+            }}
+          />
+        </details>
       </Section>
       <Section id="customer-bookings" title={t('admin.crm.customer.bookings')}>
-        {c.bookings.length === 0 ? <p>{t('admin.crm.customer.noBookings')}</p> : (
-          <ul className="stack">
-            {c.bookings.map((b) => (
-              <li key={b.id}>
-                <Link href={`/admin/bookings/${b.id}`}>{b.reference}</Link> {t('admin.crm.customer.rowLine', { name: localisedText(b.package.name), status: statusLabel('booking', b.status), total: formatMoney(b.totalMinor, b.currency) })}
-              </li>
-            ))}
-          </ul>
-        )}
+        <CustomerBookingsTable bookings={c.bookings} balances={balances} />
       </Section>
       <Section id="customer-quotes" title={t('admin.crm.customer.quotes')}>
         {c.quotes.length === 0 ? <p>{t('admin.crm.customer.noQuotes')}</p> : (
@@ -177,15 +247,7 @@ export function CustomerDetail({ id }: { id: string }) {
         )}
         <NewQuoteForm customerId={id} />
       </Section>
-      <Section id="customer-emails" title={t('admin.crm.customer.emails')}>
-        {c.emails.length === 0 ? <p>{t('admin.crm.customer.noEmails')}</p> : (
-          <ul className="stack">
-            {c.emails.map((m) => (
-              <li key={m.id}>{t('admin.crm.customer.emailRow', { subject: m.subject ?? m.templateKey, status: m.status, when: formatMoment(m.sentAt ?? m.createdAt) })}</li>
-            ))}
-          </ul>
-        )}
-      </Section>
+      <EmailsTable id="customer-emails" title={t('admin.crm.customer.emails')} rows={c.emails} />
       <Section id="customer-alerts" title={t('admin.crm.customer.alerts')}>
         {c.alerts.length === 0 ? <p>{t('admin.crm.customer.noAlerts')}</p> : (
           <ul className="stack">
@@ -200,4 +262,12 @@ export function CustomerDetail({ id }: { id: string }) {
       </Section>
     </div>
   );
+}
+
+/** The balances, or `hidden` when this session may not read payments or customers (403). */
+function useBalances(id: string): Balances {
+  const r = useRead<{ items: Array<BookingMoneySummary & { bookingId: string }> }>(`/admin/payments/customers/${id}/balances`, 0);
+  if (!r) return { kind: 'loading' };
+  if (r.status !== 200 || !r.body) return { kind: 'hidden' };
+  return { kind: 'ready', byBooking: new Map(r.body.items.map(({ bookingId, ...m }) => [bookingId, m])) };
 }
