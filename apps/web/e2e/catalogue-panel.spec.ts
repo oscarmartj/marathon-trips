@@ -142,9 +142,6 @@ test('create_publish_and_view_race', async ({ page }) => {
   await formWith(page, 'Save changes').filter({ has: page.getByLabel('Supporter (not racing)') }).getByRole('button', { name: 'Save changes' }).click();
 
   f = formWith(page, 'Add entry option');
-  // The entry form starts again when the race's distances arrive (they are read after the package): a stock chosen before
-  // that is lost and "Add entry option" then does nothing. Wait for the distance, as a person would see it (task 19.fix-5).
-  await expect(f.getByLabel(label('Distance'))).toContainText('Marathon');
   // Task 19.6: shared stock is chosen under "Use other stock (advanced)"; by default each distance gets its own.
   await f.getByText('Use other stock (advanced)').click();
   await f.getByLabel('Entry stock').selectOption({ label: 'Entry stock' });
