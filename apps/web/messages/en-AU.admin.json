@@ -3481,7 +3481,17 @@
         "alerts": "Alerts",
         "noAlerts": "No alerts.",
         "alertRow": "{race}, {status}",
-        "anyRace": "Any race"
+        "anyRace": "Any race",
+        "noPhone": "Not given",
+        "account": "Account",
+        "since": "Customer since",
+        "change": "Change contact details",
+        "departs": "Departs",
+        "balance": "Still to pay",
+        "balanceDue": "{amount}, due {date}",
+        "balancePaid": "Nothing",
+        "balanceNoPlan": "No payment plan yet",
+        "balanceHidden": "Balances are hidden: you need permission to see payments."
       },
       "quotes": {
         "title": "Quotes",

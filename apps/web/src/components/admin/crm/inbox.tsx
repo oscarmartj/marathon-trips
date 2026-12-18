@@ -8,7 +8,7 @@ import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/builder';
 import { INBOX_MIN_SEARCH, inboxParams } from '@/lib/bookings-inbox';
 import { t } from '@/lib/i18n-admin';
-import { Section, formatDay, useLoad } from '../catalogue/kit';
+import { Section, useLoad } from '../catalogue/kit';
 import { useStepUp } from '../step-up';
 import { ConfirmButton } from '../kit';
 import { RecordNotes, crmError, formatMoment, fullName, statusLabel } from './crm-kit';

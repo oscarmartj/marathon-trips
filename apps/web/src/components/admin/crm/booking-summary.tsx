@@ -166,7 +166,9 @@ function MoneyLines({ money, currency }: { money: MoneyState; currency: string }
   if (money.kind === 'hidden') return <p>{t('admin.crm.booking.moneyHidden')}</p>;
   if (money.kind === 'error') return <Status message={money.message} />;
   const s = money.summary;
-  const m = (minor: string) => formatMoney(minor, currency);
+  function m(minor: string): string {
+    return formatMoney(minor, currency);
+  }
   if (!s.planned) return <p data-testid="booking-paid">{t('admin.crm.booking.noPlan', { paid: m(s.paidMinor) })}</p>;
   return (
     <>
