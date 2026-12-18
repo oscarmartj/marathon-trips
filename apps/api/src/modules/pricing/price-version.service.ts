@@ -324,10 +324,12 @@ export class PriceVersionService {
    * Discards a draft by archiving it (plan 2.1, M1): the row stays, its rates are removed and kept in the audit entry.
    * An archived version is never priced, published or changed again.
    */
-  async discard(actor: Actor, id: string): Promise<void> {
+  /** Task 19.6: `expectedVersion`, when given, is a compare-and-set: a draft changed since the caller read it is kept (409). */
+  async discard(actor: Actor, id: string, expectedVersion?: number): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const v = await this.lockVersion(tx, id);
       if (v.status !== 'draft') throw conflict('price_version_not_draft', 'Only a draft price version can be discarded');
+      if (expectedVersion !== undefined && v.version !== expectedVersion) throw versionConflict();
       // Its rates go (they were never in force; the audit keeps them) so they never pin a room or a distance.
       const rates = await loadRates(tx, id, v.currency);
       await tx.roomRate.deleteMany({ where: { priceVersionId: id } });

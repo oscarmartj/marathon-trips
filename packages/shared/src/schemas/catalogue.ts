@@ -115,7 +115,8 @@ export interface GoLiveView {
   can: { publishRace: boolean; announceEdition: boolean; openPackage: boolean };
 }
 /** Task 19.6: GET /admin/catalogue/editions/:id/go-live?packageId=<uuid> reads that package even beyond the limit. */
-export const goLiveQuerySchema = z.strictObject({ packageId: z.uuid().optional() });
+// Unknown query fields are ignored, as they were before the parameter existed (review 19.6, round 1).
+export const goLiveQuerySchema = z.object({ packageId: z.uuid().optional() });
 export type RaceStatus = (typeof RACE_STATUSES)[number];
 export type EditionStatus = (typeof EDITION_STATUSES)[number];
 

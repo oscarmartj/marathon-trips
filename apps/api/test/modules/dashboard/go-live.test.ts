@@ -340,7 +340,8 @@ describe('review round 1', () => {
     const bare = await staffClient(t, [P.raceRead]);
     expect(((await bare.get(`${path(other.edition.id)}?packageId=${first}`)).body as GoLiveView).packages).toBeNull();
     expect((await client.get(`${path(other.edition.id)}?packageId=nope`)).status).toBe(422);
-    expect((await client.get(`${path(other.edition.id)}?other=1`)).status).toBe(422);
+    // Unknown query fields stay ignored, as before the parameter existed.
+    expect((await client.get(`${path(other.edition.id)}?other=1`)).status).toBe(200);
   });
 
   it('coverage_guard_other_currency: the currency is passed through (the simulator takes AUD only)', async () => {
