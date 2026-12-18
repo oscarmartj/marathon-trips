@@ -15,13 +15,16 @@ export function searchWords(q: string): string[] {
   return (q.match(/[\p{L}\p{N}@._+'-]+/gu) ?? []).slice(0, MAX_SEARCH_WORDS);
 }
 
-/** Words of a list's search box (Customers, Bookings): split on spaces, as those lists always have. */
+/**
+ * Words of a list's search box (Customers, Bookings): split on spaces, as those lists always have. A word with no letter or
+ * digit is dropped (task 19.fix-5): one made only of combining marks folds to '' and would match every row.
+ */
 export function listWords(q: string): string[] {
-  return q.split(/\s+/).filter(Boolean).slice(0, MAX_SEARCH_WORDS);
+  return q.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).slice(0, MAX_SEARCH_WORDS);
 }
 
-/** The folded column holds the folded text somewhere. */
-export const foldedContains = (column: Prisma.Sql, text: string): Prisma.Sql => Prisma.sql`strpos(public.mt_fold(${column}), public.mt_fold(${text})) > 0`;
+/** The folded column holds the folded text somewhere. A text that folds to nothing matches nothing (strpos(x, '') is 1). */
+export const foldedContains = (column: Prisma.Sql, text: string): Prisma.Sql => Prisma.sql`(public.mt_fold(${text}) <> '' AND strpos(public.mt_fold(${column}), public.mt_fold(${text})) > 0)`;
 
 /** The column holds the text somewhere, ignoring case only (references). */
 export const upperContains = (column: Prisma.Sql, text: string): Prisma.Sql => Prisma.sql`strpos(upper(${column}), upper(${text})) > 0`;
