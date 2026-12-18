@@ -12,7 +12,7 @@ import { catalogueError, useLoad, type CustomFieldContext } from './kit';
 import { hotelChoices, type HotelRow } from './hotel-choices';
 import { NewHotelForm, OccupancyField, PlacesField } from './package-editor-forms';
 import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool } from './stock-pools';
-import { ErrorSummary, StepActions, WField, type Problem, type StepProps } from './new-trip';
+import { ErrorSummary, WField, type Problem, type StepProps } from './new-trip';
 
 const M = 'admin.newTrip.rooms';
 type Values = Record<string, string | boolean>;

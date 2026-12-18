@@ -197,7 +197,6 @@ export function NewTripWizard({ start }: { start: { race?: string; edition?: str
       live = false;
     };
     // The address is read once; later changes are this page's own.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const trip = useTrip(ids ?? { raceId: null, editionId: null, packageId: null });
 

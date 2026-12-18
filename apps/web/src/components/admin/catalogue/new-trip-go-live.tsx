@@ -24,7 +24,7 @@ type Prices = ReturnType<typeof usePackagePrices>;
 type Grid = ReturnType<typeof usePriceGrid>;
 
 /** What the dialog shows and the run uses: read when "Go live" is pressed, so exactly what was reviewed is sent. */
-interface Review {
+export interface Review {
   view: GoLiveView;
   pkg: GoLivePackageView;
   plan: GoLivePlan;
@@ -172,7 +172,7 @@ export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: P
 }
 
 /** The question's body: every step that will run, in order, with the list of prices; or why it cannot run. */
-function ReviewBody({ review, labels, order, paymentsTodo }: { review: Review; labels: Readonly<Record<string, string>>; order: readonly string[]; paymentsTodo: boolean }) {
+export function ReviewBody({ review, labels, order, paymentsTodo }: { review: Review; labels: Readonly<Record<string, string>>; order: readonly string[]; paymentsTodo: boolean }) {
   const { plan } = review;
   if (plan.block) {
     return (
