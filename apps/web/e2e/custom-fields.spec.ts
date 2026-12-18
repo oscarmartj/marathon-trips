@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
+import { openNewRace } from './new-race';
 
 interface Staff {
   email: string;
@@ -60,6 +61,7 @@ test('custom_field_appears_in_form_filter_and_export', async ({ page }) => {
 
     // The new field is on the race form straight away, and its value is saved with the race.
     await page.goto('/admin/races');
+    await openNewRace(page);
     f = formWith(page, 'Add race');
     await f.getByLabel(label('Name')).fill(`${run} Red Run`);
     await f.getByLabel('City').fill('Gold Coast');
@@ -79,6 +81,7 @@ test('custom_field_appears_in_form_filter_and_export', async ({ page }) => {
 
     // A second race without the value.
     await page.goto('/admin/races');
+    await openNewRace(page);
     f = formWith(page, 'Add race');
     await f.getByLabel(label('Name')).fill(`${run} Plain Run`);
     await f.getByLabel('City').fill('Cairns');

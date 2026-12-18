@@ -49,7 +49,7 @@ test('owner_writes_the_race_story_sees_it_in_the_preview_and_the_public_api_and_
   test.setTimeout(180_000);
   await signIn(page, owner('E2E_STAFF_92'));
   const race = await publishedRace(page);
-  await page.goto(`/admin/races/${race.id}`);
+  await page.goto(`/admin/races/${race.id}?tab=page`);
   const section = page.locator('section', { has: page.getByRole('heading', { name: 'Race story' }) });
   await expect(section.getByText('Nothing to show yet.').first()).toBeVisible();
 

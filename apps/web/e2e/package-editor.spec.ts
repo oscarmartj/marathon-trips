@@ -196,7 +196,7 @@ test('an_extra_with_its_price_and_a_hotel_are_made_without_leaving_the_package_p
   expect((await auditPage(page)).filter((f) => !frame(f))).toEqual([]);
 
   // The race page shows the extra's price in this package: not published yet.
-  await page.goto(`/admin/races/${race.id}`);
+  await page.goto(`/admin/races/${race.id}?tab=editions`);
   const row = page.getByRole('table', { name: 'Extras and experiences of this race' }).getByRole('row', { name: new RegExp(cruise) });
   await expect(row).toContainText('no price yet (A$89.50 not published yet)');
 

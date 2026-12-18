@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
+import { openNewRace } from './new-race';
 
 interface Staff {
   email: string;
@@ -74,6 +75,8 @@ test('create_publish_and_view_race', async ({ page }) => {
   // A race, its distance and an edition.
   await page.goto('/admin/races');
   await expect(page.getByRole('heading', { level: 1, name: 'Races' })).toBeVisible();
+  // Task 19.8: "New race" is a card at the top of the list; it is open on an empty list and folded away otherwise.
+  await openNewRace(page);
   f = formWith(page, 'Add race');
   await f.getByLabel(label('Name')).fill(raceName);
   await f.getByLabel('City').fill('Gold Coast');
@@ -88,6 +91,10 @@ test('create_publish_and_view_race', async ({ page }) => {
   await f.getByRole('button', { name: 'Add distance', exact: true }).click();
   await expect(page.getByRole('table', { name: 'Distances' }).getByRole('cell', { name: '42.195 km' })).toBeVisible();
 
+  // Task 19.8: the editions are on their own tab, a real link whose address says so.
+  await page.getByRole('tab', { name: 'Editions & packages' }).click();
+  await expect(page).toHaveURL(/\/admin\/races\/[0-9a-f-]{36}\?tab=editions$/);
+  await expect(page.getByRole('tab', { name: 'Editions & packages' })).toHaveAttribute('aria-selected', 'true');
   f = formWith(page, 'Add edition');
   await f.getByLabel('Year').fill('2027');
   await f.getByLabel('Start date').fill('2027-07-04');
@@ -162,7 +169,7 @@ test('create_publish_and_view_race', async ({ page }) => {
 
   // Since task 16.1b extras are made once in the race ("Extras and experiences") and ticked in the package.
   const packageUrlNow = page.url();
-  await page.goto(raceUrl);
+  await page.goto(`${raceUrl}?tab=editions`);
   f = formWith(page, 'Add to catalogue');
   await f.getByLabel(label('Name')).fill('City tour');
   await f.getByRole('button', { name: 'Add to catalogue', exact: true }).click();
@@ -227,7 +234,7 @@ test('create_publish_and_view_race', async ({ page }) => {
   await expect(page.getByRole('link', { name: raceName, exact: true })).toBeVisible();
 
   // Copy the package to the next edition.
-  await page.goto(raceUrl);
+  await page.goto(`${raceUrl}?tab=editions`);
   f = formWith(page, 'Add edition');
   await f.getByLabel('Year').fill('2028');
   await f.getByRole('button', { name: 'Add edition', exact: true }).click();

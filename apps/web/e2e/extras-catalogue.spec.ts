@@ -85,7 +85,7 @@ test('two_extras_created_on_the_race_offered_in_two_packages_and_seen_in_the_bui
   const w = await world(page);
 
   // The race: create an excursion and an experience (the new kind) in "Extras and experiences".
-  await page.goto(`/admin/races/${w.race.id}`);
+  await page.goto(`/admin/races/${w.race.id}?tab=editions`);
   const section = page.getByRole('region', { name: 'Extras and experiences', exact: true });
   await expect(section.getByText('This race has no extras yet.')).toBeVisible();
   const form = section.locator('form', { has: page.getByRole('button', { name: 'Add to catalogue', exact: true }) });
@@ -122,7 +122,7 @@ test('two_extras_created_on_the_race_offered_in_two_packages_and_seen_in_the_bui
     await axe(page);
   }
   // The race page now says where each one is offered.
-  await page.goto(`/admin/races/${w.race.id}`);
+  await page.goto(`/admin/races/${w.race.id}?tab=editions`);
   await expect(table.getByRole('row', { name: /City tour/ }).getByRole('link')).toHaveCount(2);
 
   // The "create a new extra" link goes to the race, in a new tab, so this page keeps its place.
@@ -143,7 +143,7 @@ test('two_extras_created_on_the_race_offered_in_two_packages_and_seen_in_the_bui
   }
 
   // Archiving an extra that packages offer breaks nothing: the packages keep offering it and say it is archived.
-  await page.goto(`/admin/races/${w.race.id}`);
+  await page.goto(`/admin/races/${w.race.id}?tab=editions`);
   await table.getByRole('row', { name: /City tour/ }).getByRole('button', { name: 'Archive' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await expect(table.getByRole('row', { name: /City tour/ })).toContainText('Archived');
@@ -163,7 +163,7 @@ test('a_priced_extra_cannot_change_how_it_is_charged_and_the_panel_says_why', as
   await publishRace(page, w);
   await priceAndOpen(page, w.packages[0]!.id, w);
 
-  await page.goto(`/admin/races/${w.race.id}`);
+  await page.goto(`/admin/races/${w.race.id}?tab=editions`);
   const section = page.getByRole('region', { name: 'Extras and experiences', exact: true });
   const row = section.getByRole('table').getByRole('row', { name: /Winery visit/ });
   await row.getByText('Edit Winery visit').click();
