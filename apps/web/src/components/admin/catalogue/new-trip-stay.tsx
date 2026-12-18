@@ -41,6 +41,9 @@ export function StayStep({ trip, setIds, next, back }: StepProps) {
   const [failure, setFailure] = useState<string | null>(null);
   const [match, setMatch] = useState<PackageRow | null>(null);
   const [busy, setBusy] = useState(false);
+  // The package this step made: until it has been read, "Save and continue" waits (it never makes a second one).
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const waiting = createdId !== null && pkg === null;
 
   const setDates = (patch: Partial<typeof v>) => setV((prev) => {
     const out = { ...prev, ...patch };
@@ -69,7 +72,7 @@ export function StayStep({ trip, setIds, next, back }: StepProps) {
       next();
       return;
     }
-    if (busy) return;
+    if (busy || waiting) return;
     const found = stayProblems(v);
     // The web address is made from the name: a name with no letters or digits it can use gives none.
     if (!pkg && v.name.trim() !== '' && slugify(v.name.trim()) === '') found.unshift({ field: 'name', key: 'packageNameAddress' });
@@ -102,7 +105,8 @@ export function StayStep({ trip, setIds, next, back }: StepProps) {
           return;
         }
         const packageId = (created.body as { id: string }).id;
-        // Saved: the address names the package now, so a failure below loses nothing.
+        // Saved: the address names the package now, so a failure below loses nothing; this step stays on screen.
+        setCreatedId(packageId);
         setIds({ packageId });
         if (!(await saveParticipation(packageId, []))) return;
       } else {
@@ -169,7 +173,7 @@ export function StayStep({ trip, setIds, next, back }: StepProps) {
       </fieldset>
       <p className="field__hint">{t(`${S}.rules`, { max: pkg?.maxTravellers ?? MAX_TRAVELLERS })}</p>
       <Status message={failure} />
-      <StepActions busy={busy} onBack={back} />
+      <StepActions busy={busy || waiting} onBack={back} />
     </form>
   );
 }

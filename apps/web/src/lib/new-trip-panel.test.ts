@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import {
   WIZARD_STEPS, addDays, defaultPackageName, distanceDefaults, firstOpenStep, goLivePlan, isIsoDate, newTripHref, nightsOf, raceProblems, reachable,
-  MAKE_STOCK, placesOf, reportOf, roomDefaults, roomProblems, saveEntriesAndRoom, sameName, stayDefaults, stayProblems, stepFromNumber, todayIn, usableEditions, type EntryWant, type PricePlanInput, type RoomWant,
+  MAKE_STOCK, forgetStock, orphanStock, placesOf, reportOf, roomDefaults, roomProblems, saveEntriesAndRoom, sameName, stayDefaults, stayProblems, stepFromNumber, todayIn, usableEditions, type EntryWant, type PricePlanInput, type RoomWant,
 } from './new-trip-panel';
 import { t } from './i18n-admin';
 
@@ -332,5 +332,27 @@ describe('saving entries and a room, and trying again', () => {
     const out = await saveEntriesAndRoom(api.call, { ...args, entries: [{ ...entry('d1', 'Marathon'), places: '1e3' }], room: null, progress: { made: {} } });
     expect(out).toMatchObject({ ok: false, what: 'entry', result: { body: { code: 'places_invalid' } } });
     expect(api.posts).toEqual([]);
+  });
+});
+
+describe('stock left by a failed attempt', () => {
+  const pools = [
+    { id: 'quad', kind: 'room', label: 'Quad rooms - Strand', capacity: 6, usage: { canDelete: true } },
+    { id: 'used', kind: 'room', label: 'Twin rooms - Strand', capacity: 4, usage: { canDelete: false } },
+    { id: 'other', kind: 'room', label: 'Double rooms - Strand', capacity: 9, usage: { canDelete: true } },
+  ];
+  const made = { made: { 'room|quad rooms - strand': 'quad', 'room|twin rooms - strand': 'used' } };
+  it('is offered when the room type changed after the failure, and only if this attempt made it and nothing uses it', () => {
+    expect(orphanStock(made, pools, [{ kind: 'room', label: 'Triple rooms - Strand', choice: MAKE_STOCK }]).map((p) => p.id)).toEqual(['quad']);
+    // Stock this page did not make is never offered for removal, even when unused.
+    expect(orphanStock({ made: {} }, pools, [{ kind: 'room', label: 'Triple rooms - Strand', choice: MAKE_STOCK }])).toEqual([]);
+  });
+  it('is not offered while it is still what will be used: same label, or chosen by id', () => {
+    expect(orphanStock(made, pools, [{ kind: 'room', label: 'quad rooms -  strand', choice: MAKE_STOCK }])).toEqual([]);
+    expect(orphanStock(made, pools, [{ kind: 'room', label: 'Triple rooms - Strand', choice: 'quad' }])).toEqual([]);
+  });
+  it('is forgotten once removed or handed over', () => {
+    expect(forgetStock(made, 'quad')).toEqual({ made: { 'room|twin rooms - strand': 'used' } });
+    expect(orphanStock(forgetStock(made, 'quad'), pools, [{ kind: 'room', label: 'Triple rooms - Strand', choice: MAKE_STOCK }])).toEqual([]);
   });
 });

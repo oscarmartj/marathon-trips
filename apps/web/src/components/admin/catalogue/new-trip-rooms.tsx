@@ -5,12 +5,13 @@ import { ROOM_TYPES } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { enAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
-import { placesOf, roomDefaults, roomProblems, saveEntriesAndRoom, type EntryWant, type RoomWant, type StockProgress } from '@/lib/new-trip-panel';
+import { forgetStock, orphanStock, placesOf, roomDefaults, roomProblems, saveEntriesAndRoom, type EntryWant, type RoomWant, type StockProgress } from '@/lib/new-trip-panel';
 import { roomTypePoolLabel } from '@/lib/package-editor-panel';
 import { Status } from '../../auth/field';
 import { catalogueError, useLoad, type CustomFieldContext } from './kit';
 import { hotelChoices, type HotelRow } from './hotel-choices';
 import { NewHotelForm, OccupancyField, PlacesField } from './package-editor-forms';
+import { ConfirmButton } from '../kit';
 import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool } from './stock-pools';
 import { ErrorSummary, WField, type Problem, type StepProps } from './new-trip';
 
@@ -21,6 +22,7 @@ interface PoolView {
   kind: string;
   label: string;
   capacity?: number;
+  usage?: { canDelete: boolean };
 }
 
 /** A `CustomFieldContext` over a slice of this step's state, so the 19.6 fields can be reused as they are. */
@@ -44,6 +46,7 @@ export function RoomsStep({ trip, next, back }: StepProps) {
   const [busy, setBusy] = useState(false);
   const [pickHotel, setPickHotel] = useState('');
   const [progress, setProgress] = useState<StockProgress>({ made: {} });
+  const [done, setDone] = useState<string | null>(null);
   const moveOn = useRef(false);
   if (!pkg || !race) return <p role="status">{t('admin.common.loading')}</p>;
 
@@ -73,19 +76,40 @@ export function RoomsStep({ trip, next, back }: StepProps) {
     return { distanceId: d.id, distanceName: enAU(d.name), choice: String(values[`entry-${d.id}`] ?? defaultPoolChoice(pools, 'entry', label)), label, places: String(values[`entryPlaces-${d.id}`] ?? '') };
   });
 
+  const typedRoom = String(roomValues.roomPlaces) !== '' || roomNeeded;
+  const roomWant = (): RoomWant | null => (target && typedRoom ? {
+    packageHotelId: target.id, name: String(roomValues.roomName), roomType, min: String(roomValues.minOccupancy), max: String(roomValues.maxOccupancy),
+    choice: String(roomValues.roomPoolId), label: roomTypePoolLabel(target.hotel.name, roomType), places: String(roomValues.roomPlaces),
+  } : null);
+  // Stock made by a failed attempt that what is asked now no longer uses (review 19.9): offered, never left silently.
+  const orphans = orphanStock(progress, pools ?? [], [
+    ...entryWants().map((e) => ({ kind: 'entry', label: e.label, choice: e.choice })),
+    ...(target ? [{ kind: 'room', label: roomTypePoolLabel(target.hotel.name, roomType), choice: String(roomValues.roomPoolId) }] : []),
+  ]);
+
+  async function removeStock(id: string): Promise<string | void> {
+    setFailure(null);
+    // The API removes stock only while nothing uses it (16.2); it says so when it cannot.
+    const r = await api(`/admin/catalogue/pools/${id}`, { method: 'DELETE' });
+    if (r.status >= 200 && r.status < 300) {
+      setProgress((prev) => forgetStock(prev, id));
+      setDone(t(`${M}.stockRemoved`));
+    } else if (r.status === 404) setProgress((prev) => forgetStock(prev, id));
+    await refresh();
+    if (!(r.status >= 200 && r.status < 300) && r.status !== 404) return catalogueError(r);
+  }
+
   async function submit() {
     if (busy) return;
     setFailure(null);
+    setDone(null);
     const found: Problem[] = [];
+    for (const o of orphans) found.push({ field: `new-trip-stock-${o.id}`, text: t('admin.newTrip.errors.stockLeft', { label: o.label }) });
     for (const e of entryWants()) {
       if (placesMissing(e.choice, e.label, e.places, 'entry')) found.push({ field: `new-trip-entry-${e.distanceId}-places`, text: t('admin.newTrip.errors.entryPlaces', { distance: e.distanceName }) });
     }
     if (pkg!.hotels.length === 0) found.push({ field: 'new-hotel-here-name', text: t('admin.newTrip.errors.hotel') });
-    const typedRoom = String(roomValues.roomPlaces) !== '' || roomNeeded;
-    const room: RoomWant | null = target && typedRoom ? {
-      packageHotelId: target.id, name: String(roomValues.roomName), roomType, min: String(roomValues.minOccupancy), max: String(roomValues.maxOccupancy),
-      choice: String(roomValues.roomPoolId), label: roomTypePoolLabel(target.hotel.name, roomType), places: String(roomValues.roomPlaces),
-    } : null;
+    const room = roomWant();
     if (room) {
       const fields: Record<string, string> = { name: 'new-trip-room-name', occupancy: 'new-trip-room-minOccupancy', places: 'new-trip-room-places' };
       for (const p of roomProblems(room, !!findPool(pools, 'room', room.label))) found.push({ field: fields[p.field]!, text: t(`admin.newTrip.errors.${p.key}`) });
@@ -155,6 +179,17 @@ export function RoomsStep({ trip, next, back }: StepProps) {
           );
         })}
 
+        {orphans.map((o) => (
+          <div key={o.id} id={`new-trip-stock-${o.id}`} tabIndex={-1} className="notice stack" role="note" data-testid="new-trip-stock-left">
+            <p>{t(`${M}.stockLeft`, { label: o.label, count: o.capacity ?? 0 })}</p>
+            <div className="actions">
+              {o.kind === 'room' && target ? (
+                <button type="button" className="btn" onClick={() => update({ roomPoolId: o.id })}>{t(`${M}.useStock`, { label: o.label })}</button>
+              ) : null}
+              <ConfirmButton text={t(`${M}.removeStock`, { label: o.label })} body={t(`${M}.removeStockBody`, { label: o.label })} className="btn btn--plain" disabled={busy} onConfirm={() => removeStock(o.id)} />
+            </div>
+          </div>
+        ))}
         <h3>{t(`${M}.hotelsTitle`)}</h3>
         {pkg.hotels.map((h) => (
           <div key={h.id}>
@@ -195,6 +230,7 @@ export function RoomsStep({ trip, next, back }: StepProps) {
         </div>
       ) : null}
       <Status message={failure} />
+      <Status message={done} tone="info" />
       <div className="actions wizard__actions">
         <button className="btn" type="submit" form="new-trip-rooms-form" disabled={busy} data-testid="new-trip-continue">{t('admin.newTrip.continue')}</button>
         <button className="btn btn--plain" type="button" onClick={back}>{t('admin.newTrip.back')}</button>

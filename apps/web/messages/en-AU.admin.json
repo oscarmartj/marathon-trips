@@ -5322,7 +5322,8 @@
         "raceNameAddress": "Use letters or digits in the race name: its web address is made from them.",
         "packageNameAddress": "Use letters or digits in the trip name: its web address is made from them.",
         "occupancyRange": "A room sleeps from 1 to 4 people: enter numbers from 1 to 4.",
-        "occupancyOrder": "The fewest people cannot be more than the most people."
+        "occupancyOrder": "The fewest people cannot be more than the most people.",
+        "stockLeft": "Decide what to do with the stock “{label}” made earlier."
       },
       "race": {
         "name": "Race name",
@@ -5381,7 +5382,12 @@
         "noHotelInCity": "No hotel is set up in {city} yet. Add one below.",
         "failEntry": "The {distance} entries were not saved: {error}",
         "failRoom": "The room was not saved: {error}",
-        "stockKept": "The stock “{label}” was made and is kept: pressing \"Save and continue\" again uses it."
+        "stockKept": "The stock “{label}” was made and is kept: pressing \"Save and continue\" again uses it.",
+        "stockLeft": "The stock “{label}” ({count} places) was made by the attempt that failed, and nothing uses it now.",
+        "useStock": "Use “{label}” for this room",
+        "removeStock": "Remove “{label}”",
+        "removeStockBody": "Removes the stock “{label}”. Nothing uses it, so nothing else changes.",
+        "stockRemoved": "The stock was removed."
       },
       "prices": {
         "extraLine": "{name}: {price}",

@@ -186,6 +186,7 @@ export function NewTripWizard({ start }: { start: { race?: string; edition?: str
   const [announce, setAnnounce] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
+  const shownStep = useRef<WizardStep | null>(null);
   useEffect(() => {
     let live = true;
     void resolveIds(start).then((r) => {
@@ -240,7 +241,12 @@ export function NewTripWizard({ start }: { start: { race?: string; edition?: str
   };
   function can(s: WizardStep) { return reachable(s, ids!); }
   // Until the records named by the address have been read again, the steps wait (their forms start from them).
-  const fresh = (!ids.raceId || trip.race?.id === ids.raceId) && (!ids.packageId || trip.pkg?.id === ids.packageId);
+  const raceFresh = !ids.raceId || trip.race?.id === ids.raceId;
+  const fresh = raceFresh && (!ids.packageId || trip.pkg?.id === ids.packageId);
+  // The stay step names the package it has just made while its other requests are still running: it stays on screen (with
+  // what was ticked and any error) instead of waiting for the package to be read (review 19.9).
+  const keepMounted = step === 'stay' && shownStep.current === 'stay' && raceFresh;
+  if (fresh || !keepMounted) shownStep.current = fresh ? step : null;
 
   return (
     <div className="stack wizard">
@@ -265,7 +271,7 @@ export function NewTripWizard({ start }: { start: { race?: string; edition?: str
         {trip.error ? <Status message={trip.error} /> : null}
         {!can(step) ? (
           <p className="notice" role="note">{t('admin.newTrip.needsEarlier')} <a href="#" onClick={(e) => { e.preventDefault(); go(ids.raceId && ids.editionId ? 'stay' : 'race'); }}>{t('admin.newTrip.goEarlier')}</a></p>
-        ) : !fresh && !trip.error ? (
+        ) : !fresh && !keepMounted && !trip.error ? (
           <p role="status">{t('admin.common.loading')}</p>
         ) : step === 'race' ? (
           <RaceStep key={trip.race?.id ?? 'new'} {...props} />
