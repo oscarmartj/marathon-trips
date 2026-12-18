@@ -93,8 +93,8 @@ describe('stock that nothing uses', () => {
     expect(html).toContain('2 lists of places in this edition are not used by any entry or room.');
     expect(html).toContain('“Quad rooms - Strand” (6 places)');
     expect(html.match(/data-testid="new-trip-stock-use"/g)).toHaveLength(1);
-    expect(html).toContain('Use “Quad rooms - Strand” for this room');
-    expect(html).toContain('Remove “Marathon entries”');
+    expect(html).toContain('Use the places “Quad rooms - Strand” for this room');
+    expect(html).toContain('Remove the places “Marathon entries”');
     expect(html).toContain('href="/admin/editions/e1#edition-pools-title"');
   });
   it('offers no "Use" where no room is being added, and says nothing when all stock is used', () => {

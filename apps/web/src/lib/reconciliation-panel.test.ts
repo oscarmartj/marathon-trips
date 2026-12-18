@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { accountsOf, adminReceiptHref, differenceLabel, differenceRecord, entityLabel, moneyOrDash, receiptKindLabel, runStatusLabel, sideText } from './reconciliation-panel';
+import { accountsOf, adminReceiptHref, canOpenBookings, differenceLabel, differenceRecord, entityLabel, moneyOrDash, receiptKindLabel, runStatusLabel, sideText } from './reconciliation-panel';
 import { receiptHref } from './account';
 
 describe('reconciliation, customer money and receipts panels (task 4.6)', () => {
@@ -40,5 +40,19 @@ describe('reconciliation, customer money and receipts panels (task 4.6)', () => 
     expect(differenceRecord(ours, { [id]: { bookingId: 'b-1', bookingReference: 'MT-ABC123' } })).toEqual({ kind: 'booking', reference: 'MT-ABC123', href: '/admin/bookings/b-1' });
     expect(differenceRecord({ code: 'unknown_gateway_payment', entityType: 'GatewayObject', entityId: 'pi_3Abc' }, {})).toEqual({ kind: 'gateway', reference: 'pi_3Abc' });
     expect(differenceRecord(ours, {})).toBeNull();
+  });
+
+  it('shows the booking reference as plain text when the session cannot open bookings, and the gateway reference of a payout or payout line (task 19.fix-7)', () => {
+    const id = '0198d0a0-0000-7000-8000-000000000001';
+    const ours = { code: 'payment_amount_differs', entityType: 'Payment', entityId: id };
+    const records = { [id]: { bookingId: 'b-1', bookingReference: 'MT-ABC123' } };
+    expect(differenceRecord(ours, records, false)).toEqual({ kind: 'booking', reference: 'MT-ABC123', href: null });
+    expect(differenceRecord(ours, records, true)).toMatchObject({ href: '/admin/bookings/b-1' });
+    const line = { code: 'settlement_line_unmatched', entityType: 'SettlementLine', entityId: '0198d0a0-0000-7000-8000-000000000002' };
+    expect(differenceRecord(line, { [line.entityId]: { gatewayReference: 'l_adj' } })).toEqual({ kind: 'gateway', reference: 'l_adj' });
+    expect(canOpenBookings({ isOwner: false, permissions: ['payments.reconciliation.read'] })).toBe(false);
+    expect(canOpenBookings({ isOwner: false, permissions: ['bookings.booking.read'] })).toBe(true);
+    expect(canOpenBookings({ isOwner: true, permissions: [] })).toBe(true);
+    expect(canOpenBookings(null)).toBe(false);
   });
 });

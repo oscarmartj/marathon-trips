@@ -133,6 +133,16 @@
         "confirmed": "Confirmed",
         "pending": "Waiting to confirm"
       },
+      "emailTrouble": {
+        "title": "Customers with email trouble",
+        "intro": "These customers have emails that failed to send or are stuck waiting, from the last 14 days. Open a customer to see each email and how it went.",
+        "caption": "Customers with failed or waiting emails, newest first",
+        "customer": "Customer",
+        "failed": "Failed",
+        "stuck": "Waiting to send",
+        "more": "Only the 10 newest customers are listed. Others are affected too; this list shrinks as emails are sent.",
+        "unavailable": "The list of affected customers could not be loaded. Reload the page to try again."
+      },
       "needs": {
         "title": "Needs you",
         "allClear": "All clear: nothing needs you right now.",
@@ -177,8 +187,8 @@
           "tasksSoon": "Tasks due in the next week",
           "priceChanges": "Packages with price changes that are not published",
           "stock": "Places running low or sold out",
-          "emailsFailed": "Customer emails that failed to send (opens the latest customer)",
-          "emailsStuck": "Customer emails stuck waiting to be sent (opens the latest customer)",
+          "emailsFailed": "Customer emails that failed to send (listed below)",
+          "emailsStuck": "Customer emails stuck waiting to be sent (listed below)",
           "priceChangesMore": "Packages with price changes that are not published (there may be more)"
         },
         "allClearPartial": "Nothing needs you in the areas you can see.",
@@ -1400,6 +1410,7 @@
           },
           "raceUnavailable": "The race could not be read ({reason}), so its distances and city are missing here. Every free hotel is offered, and the package can only be copied into this edition.",
           "stockUnavailable": "The list of places could not be read ({reason}). You can still add new places.",
+          "stockStale": "The list of places could not be refreshed ({reason}), so it may be out of date. The list from earlier is still shown.",
           "hotelsUnavailable": "The hotel list could not be read ({reason})."
         }
       },
@@ -5409,7 +5420,7 @@
         "packageNameAddress": "Use letters or digits in the trip name: its web address is made from them.",
         "occupancyRange": "A room sleeps from 1 to 4 people: enter numbers from 1 to 4.",
         "occupancyOrder": "The fewest people cannot be more than the most people.",
-        "stockLeft": "Decide what to do with the stock “{label}” made earlier."
+        "stockLeft": "Decide what to do with the places “{label}” made earlier."
       },
       "race": {
         "name": "Race name",
@@ -5459,7 +5470,7 @@
         "defaultName": "{type} room",
         "entriesTitle": "Race entries",
         "noEntries": "This trip does not include race entries, so there is nothing to set up here.",
-        "entryLine": "{distance}: uses {stock}",
+        "entryLine": "{distance}: uses the places “{stock}”",
         "entryFor": "{distance} entries",
         "hotelsTitle": "Hotel and rooms",
         "roomFor": "A room at {hotel}",
@@ -5469,11 +5480,11 @@
         "noHotelInCity": "No hotel is set up in {city} yet. Add one below.",
         "failEntry": "The {distance} entries were not saved: {error}",
         "failRoom": "The room was not saved: {error}",
-        "stockKept": "The stock “{label}” was made and is kept: pressing \"Save and continue\" again uses it.",
-        "useStock": "Use “{label}” for this room",
-        "removeStock": "Remove “{label}”",
-        "removeStockBody": "Removes the stock “{label}”. Nothing uses it, so nothing else changes.",
-        "stockRemoved": "The stock was removed.",
+        "stockKept": "The places “{label}” were made and are kept: pressing \"Save and continue\" again uses them.",
+        "useStock": "Use the places “{label}” for this room",
+        "removeStock": "Remove the places “{label}”",
+        "removeStockBody": "Removes the places “{label}”. Nothing uses them, so nothing else changes.",
+        "stockRemoved": "The places were removed.",
         "unusedOne": "1 list of places in this edition is not used by any entry or room.",
         "unused": "{count} lists of places in this edition are not used by any entry or room.",
         "unusedLine": "“{label}” ({count} places)"

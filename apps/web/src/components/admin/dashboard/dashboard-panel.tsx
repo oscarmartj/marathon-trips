@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { DashboardNeedsYou, DashboardView } from '@mt/shared';
+import type { DashboardEmailTrouble, DashboardNeedsYou, DashboardView } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { type NeedsLine, bookingPath, detailSections, editionPath, formatInstant, hasAnySource, needsYouLines, racePath, seesEverySource, tripLine } from '@/lib/dashboard-panel';
@@ -207,6 +207,44 @@ function FirstSteps({ steps }: { steps: readonly FirstStep[] }) {
   );
 }
 
+/** The customers behind the two email lines: names with a link to each customer's page, newest first. Read only when a line needs it. */
+export function EmailTrouble({ data, failed }: { data: DashboardEmailTrouble | null; failed: boolean }) {
+  return (
+    <div id="dash-emails">
+    <Section id="dash-emails" title={t('admin.dashboard.emailTrouble.title')}>
+      {failed ? <p className="notice" role="alert">{t('admin.dashboard.emailTrouble.unavailable')}</p> : null}
+      {!data ? (failed ? null : <p role="status">{t('admin.common.loading')}</p>) : (
+        <>
+          <p>{t('admin.dashboard.emailTrouble.intro')}</p>
+          <div className="table-wrap">
+            <table className="table">
+              <caption>{t('admin.dashboard.emailTrouble.caption')}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{t('admin.dashboard.emailTrouble.customer')}</th>
+                  <th scope="col">{t('admin.dashboard.emailTrouble.failed')}</th>
+                  <th scope="col">{t('admin.dashboard.emailTrouble.stuck')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((i) => (
+                  <tr key={i.customerId}>
+                    <th scope="row"><a href={`/admin/customers/${i.customerId}`}>{i.name}</a></th>
+                    <td>{i.failed}</td>
+                    <td>{i.stuckQueued}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {data.more ? <p className="field__hint">{t('admin.dashboard.emailTrouble.more')}</p> : null}
+        </>
+      )}
+    </Section>
+    </div>
+  );
+}
+
 /** "Needs you": one list, most urgent first. Nothing waiting: say so, and offer the first steps. */
 function NeedsYou({ lines, steps, failed, everything }: { lines: NeedsLine[]; steps: readonly FirstStep[]; failed: boolean; everything: boolean }) {
   return (
@@ -233,12 +271,13 @@ function NeedsYou({ lines, steps, failed, everything }: { lines: NeedsLine[]; st
  * The start page: "Needs you" first, then the detail behind it for each source that has something to show. Nothing is
  * worked out here: counts, amounts and dates are the API's, and a section the API left out (no permission) is not there.
  */
-export function DashboardSections({ view, extra = null, steps = [], needsFailed = false }: { view: DashboardView; extra?: DashboardNeedsYou | null; steps?: readonly FirstStep[]; needsFailed?: boolean }) {
+export function DashboardSections({ view, extra = null, steps = [], needsFailed = false, emailTrouble = null, emailTroubleFailed = false }: { view: DashboardView; extra?: DashboardNeedsYou | null; steps?: readonly FirstStep[]; needsFailed?: boolean; emailTrouble?: DashboardEmailTrouble | null; emailTroubleFailed?: boolean }) {
   if (!needsFailed && !hasAnySource(view, extra)) return <p className="notice" role="note">{t('admin.dashboard.nothingToShow')}</p>;
   const s = view.sections;
   return (
     <div className="stack" data-testid="dashboard">
       <NeedsYou lines={needsYouLines(view, extra)} steps={steps} failed={needsFailed} everything={seesEverySource(view, extra)} />
+      {(extra?.parts.emails?.failed ?? 0) + (extra?.parts.emails?.stuckQueued ?? 0) > 0 ? <EmailTrouble data={emailTrouble} failed={emailTroubleFailed} /> : null}
       {detailSections(view).map((k) => {
         switch (k) {
           case 'newRequests': return <NewRequests key={k} data={s.newRequests!} />;
@@ -258,6 +297,8 @@ export function DashboardPanel({ steps = [] }: { steps?: readonly FirstStep[] })
   const [extra, setExtra] = useState<DashboardNeedsYou | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [needsFailed, setNeedsFailed] = useState(false);
+  const [emailTrouble, setEmailTrouble] = useState<DashboardEmailTrouble | null>(null);
+  const [emailTroubleFailed, setEmailTroubleFailed] = useState(false);
   useEffect(() => {
     let current = true;
     void Promise.all([api<DashboardView>('/admin/dashboard'), api<DashboardNeedsYou>('/admin/dashboard/needs-you')]).then(([sections, needs]) => {
@@ -266,12 +307,23 @@ export function DashboardPanel({ steps = [] }: { steps?: readonly FirstStep[] })
       else if (sections.status === 403) setView({ today: '', generatedAt: '', sections: {} });
       else { setError(catalogueError(sections)); return; }
       // The extra sources are an addition: if they cannot be read the page still shows everything else, and says so.
-      if (needs.status === 200) setExtra(needs.body as unknown as DashboardNeedsYou);
+      if (needs.status === 200) {
+        const body = needs.body as unknown as DashboardNeedsYou;
+        setExtra(body);
+        // Only when an email line shows: the names of the customers behind it.
+        if ((body.parts.emails?.failed ?? 0) + (body.parts.emails?.stuckQueued ?? 0) > 0) {
+          void api<DashboardEmailTrouble>('/admin/dashboard/needs-you/email-trouble').then((r) => {
+            if (!current) return;
+            if (r.status === 200) setEmailTrouble(r.body as unknown as DashboardEmailTrouble);
+            else setEmailTroubleFailed(true);
+          });
+        }
+      }
       else if (needs.status !== 403) setNeedsFailed(true);
     });
     return () => { current = false; };
   }, []);
   if (error) return <Status message={error} />;
   if (!view) return <p role="status">{t('admin.common.loading')}</p>;
-  return <DashboardSections view={view} extra={extra} steps={steps} needsFailed={needsFailed} />;
+  return <DashboardSections view={view} extra={extra} steps={steps} needsFailed={needsFailed} emailTrouble={emailTrouble} emailTroubleFailed={emailTroubleFailed} />;
 }

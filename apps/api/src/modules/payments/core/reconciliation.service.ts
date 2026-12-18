@@ -69,7 +69,7 @@ export interface RunView {
   errorCode: string | null;
   checkedObjects: number;
   /** Task 19.8: for a difference about one of our own payments, refunds or disputes, the booking it belongs to, by object id. */
-  records: Record<string, { bookingId: string; bookingReference: string }>;
+  records: Record<string, { bookingId: string; bookingReference: string } | { gatewayReference: string }>;
   differences: Difference[];
   startedAt: Date;
   finishedAt: Date | null;
@@ -526,7 +526,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
     };
   }
 
-  /** The booking (id and MT- reference) behind each payment, refund or dispute named by a difference. Gateway-only objects have none. */
+  /** The booking (id and MT- reference) behind each payment, refund or dispute named by a difference; the gateway's reference for a payout or payout line. */
   private async recordsOf(list: readonly Difference[]): Promise<RunView['records']> {
     const isUuid = (v: string) => /^[0-9a-f-]{36}$/.test(v);
     const ids = (type: string) => [...new Set(list.filter((d) => d.entityType === type && isUuid(d.entityId)).map((d) => d.entityId))];
@@ -539,7 +539,14 @@ export class ReconciliationService implements OnApplicationBootstrap {
     const rows = [...payments, ...refunds, ...disputes];
     const bookings = rows.length ? await this.prisma.booking.findMany({ where: { id: { in: [...new Set(rows.map((x) => x.bookingId))] } }, select: { id: true, reference: true } }) : [];
     const reference = new Map(bookings.map((x) => [x.id, x.reference]));
+    const [settlements, lines] = await Promise.all([
+      ids('Settlement').length ? this.prisma.settlement.findMany({ where: { id: { in: ids('Settlement') } }, select: { id: true, providerSettlementRef: true } }) : [],
+      ids('SettlementLine').length ? this.prisma.settlementLine.findMany({ where: { id: { in: ids('SettlementLine') } }, select: { id: true, providerLineRef: true } }) : [],
+    ]);
     const out: RunView['records'] = {};
+    // A payout or one of its lines has no booking: the gateway's own reference for it is what a person can look up.
+    for (const s of settlements) out[s.id] = { gatewayReference: s.providerSettlementRef };
+    for (const l of lines) out[l.id] = { gatewayReference: l.providerLineRef };
     for (const row of rows) {
       const ref = reference.get(row.bookingId);
       if (ref) out[row.id] = { bookingId: row.bookingId, bookingReference: ref };
