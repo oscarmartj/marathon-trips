@@ -19,7 +19,7 @@
 | 19.4 | Datos bancarios y PayID en la configuración de transferencia; enlace desde la reserva. | #158 | Alto | | Hecha |
 | 19.fix-2 | Datos bancarios: notas menores del revisor de 19.4. | #161 | Medio | 19.4 | Hecha |
 | 19.fix-3 | Guardia de peticiones: notas menores del revisor de 19.1. | #162 | Medio | 19.1 | Hecha |
-| 19.5 | Lista "What's left before this trip is on sale" (`GET /admin/catalogue/editions/:id/go-live`, solo lectura) y texto veraz de "Open for booking". | | Alto | 19.1 | Pendiente |
+| 19.5 | Lista "What's left before this trip is on sale" (`GET /admin/catalogue/editions/:id/go-live`, solo lectura) y texto veraz de "Open for booking". | #164 | Alto | 19.1 | Hecha |
 | 19.6 | Editor de paquete: una acción principal, extra y hotel creados en el sitio con su precio, precios con "cambios sin publicar", avanzado plegado. | | Alto | 19.1 | Pendiente |
 | 19.7 | Ficha de reserva que responde quién, qué y cuánto se debe; ficha de cliente. | | Alto | 19.1 | Pendiente |
 | 19.8 | Portada "Needs you", página de carrera con pestañas, listas con la acción principal arriba, glosario de textos. | | Medio | 19.1, 19.5 | Pendiente |
