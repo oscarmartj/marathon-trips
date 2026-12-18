@@ -5295,7 +5295,8 @@
           "closed": "Closed",
           "withdrawn": "Withdrawn"
         }
-      }
+      },
+      "actionFailed": "That could not be done. Check your connection and try again."
     },
     "crumbs": {
       "races": "Races",
@@ -5451,7 +5452,8 @@
         "around": "Dates start 2 nights before race day ({date}) and end the day after.",
         "who": "Who can book",
         "rules": "Bookings are for 1 to {max} travellers, with no extra nights. You can change this later on the package page.",
-        "failParticipation": "The trip is saved, but who can book was not: {error} Press \"Save and continue\" to try again."
+        "failParticipation": "The trip is saved, but who can book was not: {error} Press \"Save and continue\" to try again.",
+        "readFailed": "The trip is saved, but it could not be read back: {error}"
       },
       "rooms": {
         "defaultName": "{type} room",
@@ -5468,11 +5470,13 @@
         "failEntry": "The {distance} entries were not saved: {error}",
         "failRoom": "The room was not saved: {error}",
         "stockKept": "The stock “{label}” was made and is kept: pressing \"Save and continue\" again uses it.",
-        "stockLeft": "The stock “{label}” ({count} places) was made by the attempt that failed, and nothing uses it now.",
         "useStock": "Use “{label}” for this room",
         "removeStock": "Remove “{label}”",
         "removeStockBody": "Removes the stock “{label}”. Nothing uses it, so nothing else changes.",
-        "stockRemoved": "The stock was removed."
+        "stockRemoved": "The stock was removed.",
+        "unusedOne": "1 list of places in this edition is not used by any entry or room.",
+        "unused": "{count} lists of places in this edition are not used by any entry or room.",
+        "unusedLine": "“{label}” ({count} places)"
       },
       "prices": {
         "extraLine": "{name}: {price}",
@@ -5531,7 +5535,8 @@
         "notVisible": "This trip is not in the list you can see. Reload the page.",
         "refreshLate": "Refresh the website: not done now. The pages catch up within a minute.",
         "paymentsHidden": "Whether customers can pay cannot be checked from your account (it needs access to payments)."
-      }
+      },
+      "tryAgain": "Try again"
     }
   }
 }

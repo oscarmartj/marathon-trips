@@ -419,3 +419,16 @@ export function orphanStock<P extends { id: string; kind: string; label: string;
 export function forgetStock(progress: StockProgress, id: string): StockProgress {
   return { made: Object.fromEntries(Object.entries(progress.made).filter(([, v]) => v !== id)) };
 }
+
+/**
+ * The safety net under every way stock can be left behind (Back, a step link, a reload, another tab): the edition's
+ * stock that the API reports unused (`usage.canDelete`, the 16.2 rule), except stock that what is being typed now is
+ * about to use. Shown as a notice in step 3 and step 6; never a blocker for going live (review 19.9).
+ */
+export function unusedStock<P extends { id: string; kind: string; label: string; usage?: { canDelete: boolean } }>(
+  pools: readonly P[],
+  wanted: ReadonlyArray<{ kind: string; label: string; choice: string }> = [],
+): P[] {
+  return pools.filter((p) => p.usage?.canDelete === true
+    && !wanted.some((w) => w.choice === p.id || (w.choice === MAKE_STOCK && w.kind === p.kind && normalised(w.label) === normalised(p.label))));
+}

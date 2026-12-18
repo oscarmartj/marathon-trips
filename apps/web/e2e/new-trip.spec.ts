@@ -510,11 +510,21 @@ test('stock_made_by_a_refused_room_is_offered_when_the_room_type_changes_and_nev
   await expect(step(page)).toHaveAttribute('data-step', 'rooms');
   expect(await roomPools()).toHaveLength(1);
 
+  // Back to the stay and on again: this page no longer remembers the failed attempt, but the safety net still names
+  // the stock nothing uses (it does not stop the step now).
+  await step(page).locator('.wizard__actions .btn--plain').click();
+  await expect(step(page)).toHaveAttribute('data-step', 'stay');
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'rooms');
+  await expect(left.locator(`li[data-pool="${quad.id}"]`)).toHaveCount(1);
+
   // Removed after its question, through the stock endpoint (which refuses stock in use).
-  await left.locator('button').last().click();
+  await left.locator(`li[data-pool="${quad.id}"] button`).last().click();
   await page.locator('dialog[open] .actions button').first().click();
   await expect(left).toHaveCount(0);
   expect((await roomPools()).map((p) => p.id)).not.toContain(quad.id);
+  await page.locator('#new-trip-room-type').selectOption('triple');
+  await page.locator('#new-trip-room-places').fill('8');
   await next(page).click();
   await expect(step(page)).toHaveAttribute('data-step', 'extras');
   const pools = await roomPools();
@@ -523,4 +533,50 @@ test('stock_made_by_a_refused_room_is_offered_when_the_room_type_changes_and_nev
   expect(pkg.hotels[0].rooms).toHaveLength(1);
   expect(pkg.hotels[0].rooms[0].roomType).toBe('triple');
   expect(pkg.hotels[0].rooms[0].roomPool.id).toBe(pools[0]!.id);
+});
+
+test('stock_made_by_a_refused_room_can_be_used_for_the_room_after_the_type_changes', async ({ page }) => {
+  test.setTimeout(240_000);
+  const run = Date.now().toString(36);
+  await signIn(page, staff(1997));
+  await page.goto('/admin/new-trip');
+  await page.locator('#new-trip-name').fill(`Hobart Use ${run} Run`);
+  await page.locator('#new-trip-geo-city').fill('Hobart');
+  await page.locator('#new-trip-date').fill('2028-01-16');
+  await page.locator('#new-trip-summary').fill('Use.');
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'stay');
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'rooms');
+  const packageId = new URL(page.url()).searchParams.get('package')!;
+  const editionId = (await (await page.request.get(`/api/admin/catalogue/packages/${packageId}`)).json()).editionId as string;
+  await entryPlaces(page).fill('20');
+  await newHotel(page, `Salamanca ${run} Hotel`, '6 Salamanca Place', plainFill, plainClick);
+  await page.locator('#new-trip-room-type').selectOption('quad');
+  await page.locator('#new-trip-room-places').fill('6');
+  let refused = false;
+  await page.route(`**/api/admin/catalogue/packages/${packageId}/hotels/*/rooms`, async (route) => {
+    if (route.request().method() === 'POST' && !refused) {
+      refused = true;
+      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'internal_error' }) });
+    }
+    return route.continue();
+  });
+  await next(page).click();
+  await expect.poll(() => refused).toBe(true);
+  const roomPools = async () => ((await (await page.request.get(`/api/admin/catalogue/editions/${editionId}/pools`)).json()) as Array<{ id: string; kind: string }>).filter((p) => p.kind === 'room');
+  const quad = (await roomPools())[0]!;
+
+  // A twin after all, sold from the quad stock already made: "Use … for this room".
+  await page.locator('#new-trip-room-type').selectOption('twin');
+  const left = page.getByTestId('new-trip-stock-left');
+  await left.locator(`li[data-pool="${quad.id}"]`).getByTestId('new-trip-stock-use').click();
+  await expect(left).toHaveCount(0);
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'extras');
+  expect((await roomPools()).map((p) => p.id)).toEqual([quad.id]);
+  const pkg = await (await page.request.get(`/api/admin/catalogue/packages/${packageId}`)).json();
+  expect(pkg.hotels[0].rooms).toHaveLength(1);
+  expect(pkg.hotels[0].rooms[0].roomType).toBe('twin');
+  expect(pkg.hotels[0].rooms[0].roomPool.id).toBe(quad.id);
 });

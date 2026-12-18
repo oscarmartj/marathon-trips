@@ -5,7 +5,7 @@ import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { api, type ApiResult } from '@/lib/api-client';
 import { goLiveLines } from '@/lib/go-live';
 import { t } from '@/lib/i18n-admin';
-import { goLivePlan, reportOf, type GoLivePlan, type StepResult } from '@/lib/new-trip-panel';
+import { goLivePlan, reportOf, unusedStock, type GoLivePlan, type StepResult } from '@/lib/new-trip-panel';
 import type { PriceChange } from '@/lib/package-editor-panel';
 import { requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
@@ -13,7 +13,8 @@ import { ConfirmDialog } from '../kit';
 import { pricingError } from '../pricing/pricing-kit';
 import { useStepUp } from '../step-up';
 import { GoLiveChecklist, useGoLive } from './go-live-checklist';
-import { catalogueError } from './kit';
+import { catalogueError, useLoad } from './kit';
+import { UnusedStockNotice, type UnusedPool } from './new-trip-stock';
 import { ChangeList, pendingChanges } from './package-action-bar';
 import type { usePackagePrices } from './package-setup';
 import type { usePriceGrid } from './price-grid';
@@ -50,6 +51,27 @@ function anyFailed(report: readonly StepResult[]): boolean {
 export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: Prices; grid: Grid }) {
   const pkg = trip.pkg!;
   const goLive = useGoLive(pkg.editionId, pkg.id);
+  const { data: pools, reload: reloadPools } = useLoad<UnusedPool[]>(`/admin/catalogue/editions/${pkg.editionId}/pools`);
+  const [stockDone, setStockDone] = useState<string | null>(null);
+
+  /** Removes stock nothing uses, after its question (the API refuses stock in use, 16.2). */
+  async function removeStock(id: string): Promise<string | void> {
+    setStockDone(null);
+    let answer: ApiResult | null = null;
+    try {
+      answer = await api(`/admin/catalogue/pools/${id}`, { method: 'DELETE' });
+    } catch {
+      answer = null;
+    }
+    try {
+      await reloadPools();
+    } catch {
+      /* the list keeps what it showed */
+    }
+    if (!answer) return t('admin.kit.actionFailed');
+    if (answer.status >= 200 && answer.status < 300) setStockDone(t('admin.newTrip.rooms.stockRemoved'));
+    else if (answer.status !== 404) return catalogueError(answer);
+  }
   const stepUp = useStepUp();
   const [review, setReview] = useState<Review | null>(null);
   const [report, setReport] = useState<StepResult[] | null>(null);
@@ -144,6 +166,8 @@ export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: P
 
   return (
     <div className="stack">
+      <UnusedStockNotice pools={unusedStock(pools ?? [])} editionId={pkg.editionId} busy={busy} onRemove={removeStock} />
+      <Status message={stockDone} tone="info" />
       <GoLiveChecklist goLive={goLive} packageId={pkg.id} wizardLink={false} onChanged={() => { void trip.reload(); void prices.reload(); }} />
       {stepUp.prompt}
       {visible ? (

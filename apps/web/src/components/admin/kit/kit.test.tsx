@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ActionButton } from '../catalogue/kit';
 import { AdminMenu } from '../admin-menu';
 import { adminNavGroups, visibleGroups } from '@/lib/admin-nav';
+import { runConfirmed } from './confirm-dialog';
 import { ConfirmButton, EmptyState, FormField, PageHeader, SectionCard, StatusBadge, Toast, entityStatus, statusLabel } from './index';
 
 const html = (n: React.ReactElement) => renderToStaticMarkup(n);
@@ -189,5 +190,15 @@ describe('AdminMenu', () => {
     expect(out).not.toContain('>Feature flags<');
     expect(out).not.toContain('>Suppliers<');
     expect(out).toContain('aria-label="Admin navigation"');
+  });
+});
+
+describe('a confirmed action that throws (review 19.9)', () => {
+  it('shows the kit\'s plain failure instead of failing silently, and the action\'s own message otherwise', async () => {
+    await expect(runConfirmed(async () => { throw new TypeError('Failed to fetch'); })).resolves.toBe('That could not be done. Check your connection and try again.');
+    await expect(runConfirmed(() => { throw new Error('bug'); })).resolves.toBe('That could not be done. Check your connection and try again.');
+    await expect(runConfirmed(async () => 'This stock is in use.')).resolves.toBe('This stock is in use.');
+    await expect(runConfirmed(async () => undefined)).resolves.toBeNull();
+    await expect(runConfirmed(() => undefined)).resolves.toBeNull();
   });
 });

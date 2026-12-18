@@ -147,4 +147,5 @@ export default function globalSetup(): void {
   // New trip follow-ups (new-trip.spec.ts, task 19.fix-6): owners.
   process.env.E2E_STAFF_1995 = create();
   process.env.E2E_STAFF_1996 = create();
+  process.env.E2E_STAFF_1997 = create();
 }

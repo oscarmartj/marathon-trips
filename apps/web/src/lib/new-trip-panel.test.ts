@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import {
   WIZARD_STEPS, addDays, defaultPackageName, distanceDefaults, firstOpenStep, goLivePlan, isIsoDate, newTripHref, nightsOf, raceProblems, reachable,
-  MAKE_STOCK, forgetStock, orphanStock, placesOf, reportOf, roomDefaults, roomProblems, saveEntriesAndRoom, sameName, stayDefaults, stayProblems, stepFromNumber, todayIn, usableEditions, type EntryWant, type PricePlanInput, type RoomWant,
+  MAKE_STOCK, forgetStock, orphanStock, unusedStock, placesOf, reportOf, roomDefaults, roomProblems, saveEntriesAndRoom, sameName, stayDefaults, stayProblems, stepFromNumber, todayIn, usableEditions, type EntryWant, type PricePlanInput, type RoomWant,
 } from './new-trip-panel';
 import { t } from './i18n-admin';
 
@@ -354,5 +354,23 @@ describe('stock left by a failed attempt', () => {
   it('is forgotten once removed or handed over', () => {
     expect(forgetStock(made, 'quad')).toEqual({ made: { 'room|twin rooms - strand': 'used' } });
     expect(orphanStock(forgetStock(made, 'quad'), pools, [{ kind: 'room', label: 'Triple rooms - Strand', choice: MAKE_STOCK }])).toEqual([]);
+  });
+});
+
+describe('the safety net: stock of the edition that nothing uses', () => {
+  const pools = [
+    { id: 'a', kind: 'room', label: 'Quad rooms - Strand', usage: { canDelete: true } },
+    { id: 'b', kind: 'room', label: 'Double rooms - Strand', usage: { canDelete: false } },
+    { id: 'c', kind: 'entry', label: 'Marathon entries', usage: { canDelete: true } },
+    { id: 'd', kind: 'room', label: 'No usage read' },
+  ];
+  it('lists every unused stock, whoever made it, and never one in use or whose use is unknown', () => {
+    expect(unusedStock(pools).map((p) => p.id)).toEqual(['a', 'c']);
+  });
+  it('leaves out what is about to be used by what is being typed', () => {
+    expect(unusedStock(pools, [{ kind: 'entry', label: 'marathon  entries', choice: MAKE_STOCK }]).map((p) => p.id)).toEqual(['a']);
+    expect(unusedStock(pools, [{ kind: 'room', label: 'Triple rooms - Strand', choice: 'a' }]).map((p) => p.id)).toEqual(['c']);
+    // Same label but another kind is not the same stock.
+    expect(unusedStock(pools, [{ kind: 'entry', label: 'Quad rooms - Strand', choice: MAKE_STOCK }]).map((p) => p.id)).toEqual(['a', 'c']);
   });
 });

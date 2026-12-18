@@ -69,6 +69,21 @@ export function ConfirmDialog({
 
 /** What a confirmed action returns: nothing, or an error message to show beside the button (possibly after waiting). */
 type Confirmed = Promise<string | void> | string | void;
+interface ConfirmedAction {
+  (): Confirmed;
+}
+
+/**
+ * Runs a confirmed action and gives the message to show beside its button: the action's own, or, when it throws (a
+ * network failure, a bug), the kit's plain "could not be done" instead of failing silently (review 19.9).
+ */
+export async function runConfirmed(action: ConfirmedAction): Promise<string | null> {
+  try {
+    return (await action()) || null;
+  } catch {
+    return t('admin.kit.actionFailed');
+  }
+}
 
 /**
  * A danger button that asks first. Nothing runs until "Confirm" in the dialog: `onConfirm` is where the API call goes.
@@ -121,12 +136,9 @@ export function ConfirmButton({ text, title, body, confirmLabel, className = 'bt
           // the call runs: focus waits on the landing spot beside it (which also holds any error) until the call settles.
           landing.current?.focus();
           setBusy(true);
-          try {
-            const message = await onConfirm();
-            if (message) setError(message);
-          } finally {
-            setBusy(false);
-          }
+          const message = await runConfirmed(onConfirm);
+          if (message) setError(message);
+          setBusy(false);
         }}
       >
         <p>{body ?? t('admin.kit.confirmBody')}</p>

@@ -4,6 +4,7 @@ import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { GoLiveChecklist, type GoLiveData } from './go-live-checklist';
 import { ErrorSummary } from './new-trip';
 import { ReviewBody, type Review } from './new-trip-go-live';
+import { UnusedStockNotice } from './new-trip-stock';
 
 // Task 19.9: pieces of the New trip assistant that are plain markup. The whole flow runs in e2e/new-trip.spec.ts.
 
@@ -81,5 +82,23 @@ describe('the "What\'s left" list leads back into the assistant', () => {
     expect(renderToStaticMarkup(<GoLiveChecklist goLive={data(view())} packageId="p1" wizardLink={false} />)).not.toContain('/admin/new-trip');
     const two = { ...view(), packages: [pkg(), pkg({ id: 'p2', slug: 'other' })], packagesTotal: 2 };
     expect(renderToStaticMarkup(<GoLiveChecklist goLive={data(two)} />)).not.toContain('/admin/new-trip');
+  });
+});
+
+describe('stock that nothing uses', () => {
+  const pools = [{ id: 'q', kind: 'room', label: 'Quad rooms - Strand', capacity: 6 }, { id: 'm', kind: 'entry', label: 'Marathon entries', capacity: 40 }];
+  const remove = async () => undefined;
+  it('names each one, offers "Use" for room stock while a room is added, removal after a question, and the edition\'s places', () => {
+    const html = renderToStaticMarkup(<UnusedStockNotice pools={pools} editionId="e1" busy={false} onUse={() => undefined} onRemove={remove} />);
+    expect(html).toContain('2 lists of places in this edition are not used by any entry or room.');
+    expect(html).toContain('“Quad rooms - Strand” (6 places)');
+    expect(html.match(/data-testid="new-trip-stock-use"/g)).toHaveLength(1);
+    expect(html).toContain('Use “Quad rooms - Strand” for this room');
+    expect(html).toContain('Remove “Marathon entries”');
+    expect(html).toContain('href="/admin/editions/e1#edition-pools-title"');
+  });
+  it('offers no "Use" where no room is being added, and says nothing when all stock is used', () => {
+    expect(renderToStaticMarkup(<UnusedStockNotice pools={pools} editionId="e1" busy={false} onRemove={remove} />)).not.toContain('new-trip-stock-use');
+    expect(renderToStaticMarkup(<UnusedStockNotice pools={[]} editionId="e1" busy={false} onRemove={remove} />)).toBe('');
   });
 });

@@ -173,6 +173,13 @@ export function StayStep({ trip, setIds, next, back }: StepProps) {
       </fieldset>
       <p className="field__hint">{t(`${S}.rules`, { max: pkg?.maxTravellers ?? MAX_TRAVELLERS })}</p>
       <Status message={failure} />
+      {waiting && trip.error && !busy ? (
+        // The package is saved but could not be read back: say so and read it again, keeping what is ticked.
+        <div className="stack" data-testid="new-trip-package-read-failed">
+          <Status message={t(`${S}.readFailed`, { error: trip.error })} />
+          <div className="actions"><button type="button" className="btn btn--plain" onClick={() => void trip.reload()}>{t('admin.newTrip.tryAgain')}</button></div>
+        </div>
+      ) : null}
       <StepActions busy={busy || waiting} onBack={back} />
     </form>
   );

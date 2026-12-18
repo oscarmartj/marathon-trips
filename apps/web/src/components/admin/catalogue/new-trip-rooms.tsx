@@ -5,13 +5,13 @@ import { ROOM_TYPES } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { enAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
-import { forgetStock, orphanStock, placesOf, roomDefaults, roomProblems, saveEntriesAndRoom, type EntryWant, type RoomWant, type StockProgress } from '@/lib/new-trip-panel';
+import { forgetStock, orphanStock, unusedStock, placesOf, roomDefaults, roomProblems, saveEntriesAndRoom, type EntryWant, type RoomWant, type StockProgress } from '@/lib/new-trip-panel';
 import { roomTypePoolLabel } from '@/lib/package-editor-panel';
 import { Status } from '../../auth/field';
 import { catalogueError, useLoad, type CustomFieldContext } from './kit';
 import { hotelChoices, type HotelRow } from './hotel-choices';
 import { NewHotelForm, OccupancyField, PlacesField } from './package-editor-forms';
-import { ConfirmButton } from '../kit';
+import { UnusedStockNotice } from './new-trip-stock';
 import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool } from './stock-pools';
 import { ErrorSummary, WField, type Problem, type StepProps } from './new-trip';
 
@@ -76,27 +76,40 @@ export function RoomsStep({ trip, next, back }: StepProps) {
     return { distanceId: d.id, distanceName: enAU(d.name), choice: String(values[`entry-${d.id}`] ?? defaultPoolChoice(pools, 'entry', label)), label, places: String(values[`entryPlaces-${d.id}`] ?? '') };
   });
 
-  const typedRoom = String(roomValues.roomPlaces) !== '' || roomNeeded;
+  // A room is being added: its places typed, the first room of a hotel, or stock chosen for it ("Use … for this room").
+  const typedRoom = String(roomValues.roomPlaces) !== '' || roomNeeded || (values.roomPoolId !== undefined && values.roomPoolId !== CREATE_POOL);
   const roomWant = (): RoomWant | null => (target && typedRoom ? {
     packageHotelId: target.id, name: String(roomValues.roomName), roomType, min: String(roomValues.minOccupancy), max: String(roomValues.maxOccupancy),
     choice: String(roomValues.roomPoolId), label: roomTypePoolLabel(target.hotel.name, roomType), places: String(roomValues.roomPlaces),
   } : null);
   // Stock made by a failed attempt that what is asked now no longer uses (review 19.9): offered, never left silently.
-  const orphans = orphanStock(progress, pools ?? [], [
+  const wanted = [
     ...entryWants().map((e) => ({ kind: 'entry', label: e.label, choice: e.choice })),
-    ...(target ? [{ kind: 'room', label: roomTypePoolLabel(target.hotel.name, roomType), choice: String(roomValues.roomPoolId) }] : []),
-  ]);
+    ...(target && typedRoom ? [{ kind: 'room', label: roomTypePoolLabel(target.hotel.name, roomType), choice: String(roomValues.roomPoolId) }] : []),
+  ];
+  const orphans = orphanStock(progress, pools ?? [], wanted);
+  // The safety net: any stock of the edition that nothing uses, however it was left (Back, a reload, another tab).
+  const unused = unusedStock(pools ?? [], wanted);
 
   async function removeStock(id: string): Promise<string | void> {
     setFailure(null);
-    // The API removes stock only while nothing uses it (16.2); it says so when it cannot.
-    const r = await api(`/admin/catalogue/pools/${id}`, { method: 'DELETE' });
-    if (r.status >= 200 && r.status < 300) {
-      setProgress((prev) => forgetStock(prev, id));
-      setDone(t(`${M}.stockRemoved`));
-    } else if (r.status === 404) setProgress((prev) => forgetStock(prev, id));
-    await refresh();
-    if (!(r.status >= 200 && r.status < 300) && r.status !== 404) return catalogueError(r);
+    setDone(null);
+    let answer: Awaited<ReturnType<typeof api>> | null = null;
+    try {
+      // The API removes stock only while nothing uses it (16.2); it says so when it cannot.
+      answer = await api(`/admin/catalogue/pools/${id}`, { method: 'DELETE' });
+    } catch {
+      answer = null;
+    }
+    if (answer && ((answer.status >= 200 && answer.status < 300) || answer.status === 404)) setProgress((prev) => forgetStock(prev, id));
+    if (answer && answer.status >= 200 && answer.status < 300) setDone(t(`${M}.stockRemoved`));
+    try {
+      await refresh();
+    } catch {
+      /* the lists keep what they showed; the message below says what happened */
+    }
+    if (!answer) return t('admin.kit.actionFailed');
+    if (!(answer.status >= 200 && answer.status < 300) && answer.status !== 404) return catalogueError(answer);
   }
 
   async function submit() {
@@ -179,17 +192,7 @@ export function RoomsStep({ trip, next, back }: StepProps) {
           );
         })}
 
-        {orphans.map((o) => (
-          <div key={o.id} id={`new-trip-stock-${o.id}`} tabIndex={-1} className="notice stack" role="note" data-testid="new-trip-stock-left">
-            <p>{t(`${M}.stockLeft`, { label: o.label, count: o.capacity ?? 0 })}</p>
-            <div className="actions">
-              {o.kind === 'room' && target ? (
-                <button type="button" className="btn" onClick={() => update({ roomPoolId: o.id })}>{t(`${M}.useStock`, { label: o.label })}</button>
-              ) : null}
-              <ConfirmButton text={t(`${M}.removeStock`, { label: o.label })} body={t(`${M}.removeStockBody`, { label: o.label })} className="btn btn--plain" disabled={busy} onConfirm={() => removeStock(o.id)} />
-            </div>
-          </div>
-        ))}
+        <UnusedStockNotice pools={unused} editionId={pkg.editionId} busy={busy} onUse={target ? (id) => update({ roomPoolId: id }) : undefined} onRemove={removeStock} />
         <h3>{t(`${M}.hotelsTitle`)}</h3>
         {pkg.hotels.map((h) => (
           <div key={h.id}>
