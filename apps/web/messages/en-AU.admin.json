@@ -1342,7 +1342,10 @@
             "title": "Advanced",
             "help": "Price history and scheduled prices, pricing rules and promo codes, and every stock of this edition (shared stock and supplier confirmation).",
             "stock": "Stock of this edition"
-          }
+          },
+          "raceUnavailable": "The race could not be read ({reason}), so its distances and city are missing here. Every free hotel is offered, and the package can only be copied into this edition.",
+          "stockUnavailable": "The stock list could not be read ({reason}). You can still create new stock.",
+          "hotelsUnavailable": "The hotel list could not be read ({reason})."
         }
       },
       "hotels": {

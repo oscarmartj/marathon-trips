@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BookingMoneySummary, BookingOverview, CancellationQuoteView } from '@mt/shared';
 import { Status } from '../../auth/field';
 import { api } from '@/lib/api-client';
@@ -223,22 +223,36 @@ export interface ReadState<T> { status: number; body: T | null; error: string | 
 
 /** Reads one admin path; `status` tells a refusal (403) from another failure. Reloads when `tick` changes. */
 export function useRead<T>(path: string | null, tick: number) {
+  return useReadable<T>(path, tick).state;
+}
+
+const readStateOf = <T,>(r: { status: number; body: unknown }): ReadState<T> =>
+  r.status === 200 ? { status: 200, body: r.body as T, error: null } : { status: r.status, body: null, error: crmError(r as { status: number; body: { code?: string } }) };
+
+/**
+ * useRead with `reload`: reads this one path again and resolves once its new answer is in the state (task 19.fix-5, review:
+ * the Cancel section shows the new quote, never the old one, after "the quote changed").
+ */
+export function useReadable<T>(path: string | null, tick: number) {
   const [state, setState] = useState<ReadState<T> | null>(null);
+  const sequence = useRef(0);
   useEffect(() => {
+    const mine = ++sequence.current;
     if (path === null) {
       setState(null);
       return;
     }
-    let live = true;
     void api<T>(path).then((r) => {
-      if (!live) return;
-      setState(r.status === 200 ? { status: 200, body: r.body as unknown as T, error: null } : { status: r.status, body: null, error: crmError(r as { status: number; body: { code?: string } }) });
+      if (mine === sequence.current) setState(readStateOf<T>(r));
     });
-    return () => {
-      live = false;
-    };
   }, [path, tick]);
-  return state;
+  const reload = useCallback(async () => {
+    if (path === null) return;
+    const mine = ++sequence.current;
+    const r = await api<T>(path);
+    if (mine === sequence.current) setState(readStateOf<T>(r));
+  }, [path]);
+  return { state, reload };
 }
 
 /** Shows the overview and the cancellation quote (read once by the page) and loads the payment summary. */
