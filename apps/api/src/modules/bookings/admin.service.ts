@@ -2,7 +2,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { listBookingsQuerySchema } from '@mt/shared';
 import type { AuditActor } from '../../platform/audit/audit.service';
+import { MATCH_CAP, containsPattern, foldedWordsMatch } from '../../platform/database/folded-search';
 import { PrismaService } from '../../platform/database/prisma.service';
+import { Prisma } from '../../generated/prisma/client';
 import { runTransaction } from '../../platform/database/transaction';
 import { notFound } from '../../platform/http/api-error';
 import { REQUEST_TX_OPTIONS, mapLoadError } from './request.service';
@@ -12,8 +14,6 @@ import { jsonOf } from './support';
 import { staffView } from './views';
 import { cancellationView } from './cancellation.service';
 
-/** Words of a search box matched against the customer's names and address (every word must match one of them). */
-const searchCustomer = (text: string) => [{ customer: { is: { AND: text.split(/\s+/).filter(Boolean).map((w) => ({ OR: [{ givenName: { contains: w, mode: 'insensitive' as const } }, { familyName: { contains: w, mode: 'insensitive' as const } }, { email: { contains: w, mode: 'insensitive' as const } }] })) } } }];
 
 /** The panel's API for bookings (plan 2.4, section 7), with the inbox's search and counts (task 2.5). */
 @Injectable()
@@ -27,8 +27,8 @@ export class BookingAdminService {
     const rows = await this.prisma.booking.findMany({
       where: {
         status: q.status, packageId: q.packageId, editionId: q.editionId, customerId: q.customerId,
-        ...(q.q ? { OR: [{ reference: { contains: q.q, mode: 'insensitive' as const } }, ...searchCustomer(q.q)] } : {}),
-        ...(q.cursor ? { id: { lt: q.cursor } } : {}),
+        ...(q.q ? { id: { in: await this.matching(q.q) } } : {}),
+        ...(q.cursor ? { AND: [{ id: { lt: q.cursor } }] } : {}),
       },
       orderBy: { id: 'desc' },
       take: q.limit + 1,
@@ -40,6 +40,21 @@ export class BookingAdminService {
     const more = rows.length > q.limit;
     const items = more ? rows.slice(0, q.limit) : rows;
     return { items: jsonOf(items), nextCursor: more ? items[items.length - 1]!.id : null };
+  }
+
+  /**
+   * Ids of the bookings whose reference holds the text, or whose customer's given name, family name or email holds every
+   * word of it, without regard to case or accents ("Fernandez" finds "Fernández"; task 19.3). The newest MATCH_CAP, in the
+   * list's order.
+   */
+  private async matching(text: string): Promise<string[]> {
+    const words = text.split(/\s+/).filter(Boolean);
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT b."id" FROM "bookings" b JOIN "customers" c ON c."id" = b."customerId"
+      WHERE upper(b."reference") LIKE upper(${containsPattern(text)})
+         OR (${foldedWordsMatch(words, [Prisma.sql`c."givenName"`, Prisma.sql`c."familyName"`, Prisma.sql`c."email"::text`])})
+      ORDER BY b."id" DESC LIMIT ${MATCH_CAP}`;
+    return rows.map((r) => r.id);
   }
 
   /** How many bookings are in each state, for the inbox's tabs. */

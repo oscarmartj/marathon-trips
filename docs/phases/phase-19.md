@@ -15,7 +15,7 @@
 |---|---|---|---|---|---|
 | 19.1 | Kit del panel y armazón: menú agrupado, cabecera con migas y nombre del registro, confirmación al borrar, etiquetas de estado. | #159 | Medio | | Hecha |
 | 19.2 | Arreglos encontrados por la auditoría (lista de 10 fallos de `B-flows.md`, salvo los que cubren 19.3 y 19.4). | #157 | Medio | | Hecha |
-| 19.3 | Buscador global arriba: clientes, reservas, carreras y paquetes, sin distinguir acentos, con enlaces. | | Alto | 19.1 | Pendiente |
+| 19.3 | Buscador global arriba: clientes, reservas, carreras y paquetes, sin distinguir acentos, con enlaces. | #163 | Alto | 19.1 | Hecha |
 | 19.4 | Datos bancarios y PayID en la configuración de transferencia; enlace desde la reserva. | #158 | Alto | | Hecha |
 | 19.fix-2 | Datos bancarios: notas menores del revisor de 19.4. | #161 | Medio | 19.4 | Hecha |
 | 19.fix-3 | Guardia de peticiones: notas menores del revisor de 19.1. | #162 | Medio | 19.1 | Hecha |

@@ -116,4 +116,7 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_194 = create();
   // The go-live checklist from blocked to visible on the website (go-live.spec.ts, task 19.5): an owner.
   process.env.E2E_STAFF_195 = create();
+  // The search at the top of the panel (global-search.spec.ts, task 19.3): an owner, and slot 1932, a user who may only read races.
+  process.env.E2E_STAFF_1931 = create();
+  process.env.E2E_STAFF_1932 = create('--permissions', 'catalogue.race.read');
 }
