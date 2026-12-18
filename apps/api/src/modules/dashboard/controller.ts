@@ -20,7 +20,7 @@ export class DashboardController {
   @Get('needs-you') @RequirePermission(DASHBOARD_ROUTE_PERMISSION)
   needsYouView(@Req() req: ApiRequest) { return this.needsYou.view(req.auth!); }
 
-  /** Task 19.fix-7: the customers behind the "emails" line, up to 10 by name. Read-only; needs the permission that reads customers. */
-  @Get('needs-you/email-trouble') @RequirePermission('bookings.customer.read')
+  /** Task 19.fix-7: the customers behind the "emails" line, up to 10 by name. Read-only; needs the dashboard permission here and, checked in the service, the one that reads customers. */
+  @Get('needs-you/email-trouble') @RequirePermission(DASHBOARD_ROUTE_PERMISSION)
   emailTrouble(@Req() req: ApiRequest) { return this.needsYou.emailTrouble(req.auth!); }
 }

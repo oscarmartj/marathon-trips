@@ -198,7 +198,22 @@ describe('what it counts', () => {
     await t.prisma.outboundEmail.updateMany({ where: { dedupeKey: { startsWith: `${MARK}:trouble:` } }, data: { status: 'sent' } });
     expect((await viewer.get('/admin/dashboard/needs-you/email-trouble')).body.items.map((i: { name: string }) => i.name)).not.toContain('Trouble11 Case');
     expect((await (await staffClient(t, [ROUTE])).get('/admin/dashboard/needs-you/email-trouble')).status).toBe(403);
+    expect((await (await staffClient(t, ['bookings.customer.read'])).get('/admin/dashboard/needs-you/email-trouble')).status).toBe(403);
     expect((await t.http().get('/admin/dashboard/needs-you/email-trouble')).status).toBe(401);
+  });
+
+  it('email_trouble_leaves_out_anonymised_customers, in the list and in the count', async () => {
+    const mk = (tag: string) => t.prisma.customer.create({ data: { email: `an-${tag}@${MARK}.example.test`, givenName: `Anon${tag}`, familyName: 'Case', countryOfResidence: 'AU', source: 'panel' } });
+    const before = (await all()).parts.emails!;
+    const [kept, erased] = [await mk('kept'), await mk('erased')];
+    for (const [n, c] of [kept, erased].entries()) await t.prisma.outboundEmail.create({ data: { to: `x@${MARK}.example.test`, templateKey: 'k', templateVersion: 1, locale: 'en-AU', dedupeKey: `${MARK}:anon:${n}`, status: 'failed', customerId: c.id } });
+    await t.prisma.customer.update({ where: { id: erased.id }, data: { anonymisedAt: new Date() } });
+    expect(((await all()).parts.emails!).failed - before.failed).toBe(1);
+    const viewer = await staffClient(t, [ROUTE, 'bookings.customer.read']);
+    const ids = (await viewer.get('/admin/dashboard/needs-you/email-trouble')).body.items.map((i: { customerId: string }) => i.customerId);
+    expect(ids).toContain(kept.id);
+    expect(ids).not.toContain(erased.id);
+    await t.prisma.outboundEmail.updateMany({ where: { dedupeKey: { startsWith: `${MARK}:anon:` } }, data: { status: 'sent' } });
   });
 
   it('go_live: a package open on a draft race is counted as hidden and points at its edition; no personal data anywhere', async () => {

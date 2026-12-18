@@ -135,12 +135,12 @@
       },
       "emailTrouble": {
         "title": "Customers with email trouble",
-        "intro": "These customers have emails that failed to send or are stuck waiting, from the last 14 days. Open a customer to see each email and how it went.",
+        "intro": "These customers have emails that failed to send or are stuck waiting to be sent, from the last 14 days. Open a customer to see each email and how it went.",
         "caption": "Customers with failed or waiting emails, newest first",
         "customer": "Customer",
         "failed": "Failed",
         "stuck": "Waiting to send",
-        "more": "Only the 10 newest customers are listed. Others are affected too; this list shrinks as emails are sent.",
+        "more": "Only the 10 newest customers are listed, and more are affected. Emails waiting to be sent leave this list when they go; emails that failed stay on it for 14 days.",
         "unavailable": "The list of affected customers could not be loaded. Reload the page to try again."
       },
       "needs": {
