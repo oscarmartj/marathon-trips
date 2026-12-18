@@ -36,15 +36,18 @@ export class CollectionCoverageGuard {
   }
 
   /** Built on `route` itself, health ignored, no amount (plan 4.2, 15.1): a rule change is seen through `tx`. */
-  async coverage(tx: Tx, excludeAccountIds: readonly string[] = []): Promise<Coverage> {
+  async coverage(tx: Tx, excludeAccountIds: readonly string[] = [], currency: string = COVERAGE_CURRENCY): Promise<Coverage> {
     const countries = await this.settings.get<string[]>(SALES_COUNTRIES.key, SALES_COUNTRIES.fallback);
-    return this.routing.coverage(tx, { countries, currency: COVERAGE_CURRENCY }, excludeAccountIds);
+    return this.routing.coverage(tx, { countries, currency }, excludeAccountIds);
   }
 
-  /** The sales countries where no method at all is offered (a warning in the panel). */
-  async countriesWithoutMethod(tx: Tx): Promise<string[]> {
+  /**
+   * The sales countries where no method at all is offered (a warning in the panel). Task 19.5: the go-live checklist asks
+   * the same question for a package's currency; the default stays the currency the warnings watch.
+   */
+  async countriesWithoutMethod(tx: Tx, currency: string = COVERAGE_CURRENCY): Promise<string[]> {
     const countries = await this.settings.get<string[]>(SALES_COUNTRIES.key, SALES_COUNTRIES.fallback);
-    const covered = new Set((await this.coverage(tx)).map((c) => c.country));
+    const covered = new Set((await this.coverage(tx, [], currency)).map((c) => c.country));
     return [...countries].sort().filter((c) => !covered.has(c));
   }
 

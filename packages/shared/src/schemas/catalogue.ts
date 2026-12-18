@@ -68,6 +68,38 @@ export interface PackageReadinessView {
   missing: ReadinessItem[];
   steps: Record<PackageSetupStep, ReadinessStepState>;
 }
+/**
+ * Task 19.5: GET /admin/catalogue/editions/:id/go-live, read only. A part the session may not read is null (never a false
+ * "done"): `packages` needs catalogue.package.read, `pricesDraftDiffers` pricing.priceVersion.read and `paymentCoverage`
+ * payments.providerAccount.read. No amounts.
+ */
+export interface GoLivePackageView {
+  id: string;
+  slug: string;
+  name: string;
+  currency: string;
+  saleStatus: SaleStatus;
+  version: number;
+  extrasCount: number;
+  ready: boolean;
+  canOpenNow: boolean;
+  missing: ReadinessItem[];
+  steps: Record<PackageSetupStep, ReadinessStepState>;
+  /** A draft with price changes not published yet; null when the session may not read prices. */
+  pricesDraftDiffers: boolean | null;
+}
+export interface GoLiveView {
+  race: { id: string; slug: string; name: string; status: RaceStatus; version: number; isDemo: boolean; distanceCount: number };
+  edition: { id: string; year: number; status: EditionStatus; version: number };
+  /** The booking terms page (`terms`) is published: a public fact. */
+  termsPublished: boolean;
+  /** Per currency the edition's packages charge in (AUD when none): the sales countries with no way to pay. */
+  paymentCoverage: Array<{ currency: string; uncoveredCountries: string[] }> | null;
+  packages: GoLivePackageView[] | null;
+  visibility: { packages: boolean; pricing: boolean; payments: boolean };
+  /** What the session may do from the checklist's buttons (the API checks again on each request). */
+  can: { publishRace: boolean; announceEdition: boolean; openPackage: boolean };
+}
 export type RaceStatus = (typeof RACE_STATUSES)[number];
 export type EditionStatus = (typeof EDITION_STATUSES)[number];
 
