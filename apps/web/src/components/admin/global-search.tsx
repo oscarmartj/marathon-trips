@@ -1,63 +1,175 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { PanelSearchResult } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { Status } from '../auth/field';
-import { errText } from './table/shared';
+import { SEARCH_MIN, type SearchSection, announcement, isSearchShortcut, moveActive, optionsOf, sectionsOf } from './global-search-model';
 
-interface Hit {
-  entityType: string;
-  entityId: string;
-  title: string;
-  subtitle: string | null;
+const DEBOUNCE_MS = 300;
+
+/** The list of results: a listbox of links grouped by kind (WAI-ARIA combobox pattern). Pure, so it renders in tests. */
+export function SearchResultsView({ listId, sections, activeId, onPick }: {
+  listId: string;
+  sections: readonly SearchSection[];
+  activeId: string | null;
+  onPick?: () => void;
+}) {
+  return (
+    <div id={listId} role="listbox" aria-label={t('admin.search.results')} className="global-search__list">
+      {sections.map((s) => (
+        <div key={s.type} role="group" aria-labelledby={`${listId}-${s.type}`} className="global-search__group">
+          <div role="presentation" id={`${listId}-${s.type}`} className="global-search__group-label">
+            {s.label}
+            {s.more ? <span className="global-search__more"> · {t('admin.search.more', { count: s.options.length })}</span> : null}
+          </div>
+          {s.options.map((o) => (
+            <a
+              key={o.id}
+              id={o.id}
+              role="option"
+              aria-selected={o.id === activeId}
+              tabIndex={-1}
+              href={o.href}
+              className="global-search__option"
+              onClick={onPick}
+            >
+              <span className="global-search__primary">{o.primary}</span>
+              {o.secondary ? <span className="global-search__secondary">{o.secondary}</span> : null}
+            </a>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
 }
 
-/** Where each searchable entity opens in the panel. Add a line when a table gets its page. */
-const RECORD_PATHS: Record<string, string> = { Task: '/admin/tasks' };
-
+/**
+ * The search at the top of every panel page (task 19.3). Typing asks the API (debounced, from two characters) for
+ * customers, bookings, races, packages and tasks; the API returns only the kinds this person may read. Arrow keys choose a
+ * result and Enter opens it; Escape closes the list, then clears the field; `/` or Ctrl+K (Cmd+K) jumps here from anywhere.
+ * The words are sent in the body of a POST, never in a URL, and are not kept anywhere.
+ */
 export function GlobalSearch() {
+  const base = useId().replace(/:/g, '');
+  const inputId = `${base}-q`;
+  const listId = `${base}-list`;
+  const hintId = `${base}-hint`;
+  const input = useRef<HTMLInputElement>(null);
+  const seq = useRef(0);
   const [q, setQ] = useState('');
-  const [hits, setHits] = useState<Hit[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [sections, setSections] = useState<SearchSection[] | null>(null);
+  const [active, setActive] = useState(-1);
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState('');
 
-  async function submit(e: React.FormEvent) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isSearchShortcut(e)) return;
+      e.preventDefault();
+      input.current?.focus();
+      input.current?.select();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    const text = q.trim();
+    const mine = ++seq.current;
+    if (text.length < SEARCH_MIN) {
+      setSections(null);
+      setActive(-1);
+      setStatus(text.length > 0 ? t('admin.search.tooShort', { min: SEARCH_MIN }) : '');
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setStatus(t('admin.search.searching'));
+      const r = await api<PanelSearchResult>('/admin/search/records', { method: 'POST', body: { q: text } });
+      if (mine !== seq.current) return; // a newer search has started: this answer is stale
+      if (r.status !== 200) {
+        setSections([]);
+        setStatus(t(r.status === 429 ? 'admin.search.tooMany' : 'admin.search.failed'));
+        return;
+      }
+      const next = sectionsOf(r.body.groups, listId);
+      setSections(next);
+      setActive(-1);
+      setOpen(true);
+      setStatus(announcement(next, text));
+    }, DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [q, listId]);
+
+  const options = sections ? optionsOf(sections) : [];
+  const expanded = open && options.length > 0;
+  const activeId = expanded && active >= 0 ? (options[active]?.id ?? null) : null;
+
+  function go(index: number) {
+    const o = options[index];
+    if (o) window.location.assign(o.href);
+  }
+
+  function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (expanded) setOpen(false);
+      else {
+        setQ('');
+        setStatus('');
+      }
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (options.length > 0) go(active >= 0 ? active : 0);
+      return;
+    }
+    if (e.key === 'Home' || e.key === 'End') {
+      if (!expanded) return;
+    }
+    const next = moveActive(e.key, active, options.length);
+    if (next === null) return;
     e.preventDefault();
-    if (q.trim() === '') return;
-    const r = await api<Hit[]>(`/admin/search?q=${encodeURIComponent(q.trim())}`);
-    if (r.status === 200) {
-      setHits(r.body as unknown as Hit[]);
-      setError(null);
-    } else setError(errText(r));
+    setOpen(true);
+    setActive(next);
+    document.getElementById(options[next]!.id)?.scrollIntoView({ block: 'nearest' });
   }
 
   return (
-    <div role="search" className="stack">
-      <form onSubmit={submit}>
-        <div className="field">
-          <label htmlFor="global-search">{t('admin.table.search.label')}</label>
-          <input id="global-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} />
-        </div>
-        <button className="btn btn--accent" type="submit">
-          {t('admin.table.search.button')}
-        </button>
+    <div role="search" className="global-search">
+      <form onSubmit={(e) => e.preventDefault()} className="field global-search__field">
+        <label htmlFor={inputId} className="visually-hidden">{t('admin.search.label')}</label>
+        <input
+          ref={input}
+          id={inputId}
+          type="text"
+          role="combobox"
+          autoComplete="off"
+          spellCheck={false}
+          aria-autocomplete="list"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          aria-activedescendant={activeId ?? undefined}
+          aria-describedby={hintId}
+          aria-keyshortcuts="/ Control+K Meta+K"
+          placeholder={t('admin.search.placeholder')}
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOpen(true);
+          }}
+          onKeyDown={onKeyDown}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 150)}
+        />
+        <span id={hintId} className="global-search__hint">{t('admin.search.shortcut')}</span>
       </form>
-      <div aria-live="polite">
-        <Status message={error} />
-        {hits ? (
-          hits.length === 0 ? (
-            <p>{t('admin.table.search.none')}</p>
-          ) : (
-            <ul aria-label={t('admin.table.search.results')} className="plain-list">
-              {hits.map((h) => (
-                <li key={`${h.entityType}-${h.entityId}`}>
-                  {RECORD_PATHS[h.entityType] ? <a href={`${RECORD_PATHS[h.entityType]}?open=${h.entityId}`}>{h.title}</a> : h.title}
-                </li>
-              ))}
-            </ul>
-          )
-        ) : null}
+      {/* Pressing on a result must not move focus out of the field first (its blur closes the list). */}
+      <div className="global-search__popup" hidden={!expanded} onMouseDown={(e) => e.preventDefault()}>
+        <SearchResultsView listId={listId} sections={expanded && sections ? sections : []} activeId={activeId} onPick={() => setOpen(false)} />
       </div>
+      <p role="status" className="visually-hidden">{status}</p>
     </div>
   );
 }

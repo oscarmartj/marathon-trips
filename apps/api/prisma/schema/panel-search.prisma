@@ -1,0 +1,2 @@
+// The search at the top of the staff panel (task 19.3). No tables of its own: it reads customers, bookings, races, packages
+// and tasks, one bounded query per kind the signed-in person may read. The folding function mt_fold is in migration 0052.

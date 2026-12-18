@@ -174,6 +174,7 @@ export const MUTATIONS: readonly Mutation[] = [
   { key: 'POST /admin/reports/:id/run', kind: 'safe', note: 'runs a saved report and shows it; nothing is emailed' },
   { key: 'POST /admin/reports/preview', kind: 'safe', note: 'runs a report definition without saving it' },
   { key: 'POST /admin/roles', kind: 'safe', note: 'creates a role' },
+  { key: 'POST /admin/search/records', kind: 'safe', note: 'searches customers, bookings, races, packages and tasks; changes nothing (POST so the words stay out of URLs)' },
   { key: 'POST /admin/staff', kind: 'safe', note: 'adds a team member and shows a set-up link once; nothing is emailed' },
   { key: 'POST /admin/staff/:id/disable', kind: 'confirmed', what: 'Disable a team member (signed out)' },
   { key: 'POST /admin/staff/:id/enable', kind: 'safe', note: 'undoes Disable' },

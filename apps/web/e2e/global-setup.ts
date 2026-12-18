@@ -114,4 +114,7 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_1916 = create();
   // Bank details in the bank transfer setup and a transfer recorded from the booking (bank-transfer-setup.spec.ts, task 19.4): an owner.
   process.env.E2E_STAFF_194 = create();
+  // The search at the top of the panel (global-search.spec.ts, task 19.3): an owner, and slot 1932, a user who may only read races.
+  process.env.E2E_STAFF_1931 = create();
+  process.env.E2E_STAFF_1932 = create('--permissions', 'catalogue.race.read');
 }

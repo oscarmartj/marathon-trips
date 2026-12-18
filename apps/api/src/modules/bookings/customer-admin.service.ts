@@ -3,7 +3,9 @@ import type { z } from 'zod';
 import type { createCustomerSchema, listCustomersQuerySchema, updateCustomerSchema } from '@mt/shared';
 import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor } from '../../platform/audit/audit.service';
+import { MATCH_CAP, foldedWordsMatch } from '../../platform/database/folded-search';
 import { PrismaService } from '../../platform/database/prisma.service';
+import { Prisma } from '../../generated/prisma/client';
 import { runTransaction } from '../../platform/database/transaction';
 import { conflict, notFound } from '../../platform/http/api-error';
 import { jsonOf } from './support';
@@ -23,8 +25,8 @@ export class CustomerAdminService {
     const rows = await this.prisma.customer.findMany({
       where: {
         deletedAt: null, anonymisedAt: null,
-        ...(q.q ? { AND: words(q.q).map((w) => ({ OR: [{ givenName: { contains: w, mode: 'insensitive' as const } }, { familyName: { contains: w, mode: 'insensitive' as const } }, { email: { contains: w, mode: 'insensitive' as const } }] })) } : {}),
-        ...(q.cursor ? { id: { lt: q.cursor } } : {}),
+        ...(q.q ? { id: { in: await this.matching(q.q) } } : {}),
+        ...(q.cursor ? { AND: [{ id: { lt: q.cursor } }] } : {}),
       },
       orderBy: { id: 'desc' },
       take: q.limit + 1,
@@ -33,6 +35,18 @@ export class CustomerAdminService {
     const more = rows.length > q.limit;
     const items = more ? rows.slice(0, q.limit) : rows;
     return { items: jsonOf(items.map(({ _count, ...c }) => ({ ...c, bookingCount: _count.bookings }))), nextCursor: more ? items[items.length - 1]!.id : null };
+  }
+
+  /**
+   * Ids of the customers whose given name, family name or email holds every word, without regard to case or accents
+   * ("Fernandez" finds "Fernández"; task 19.3). The newest MATCH_CAP, in the list's order.
+   */
+  private async matching(text: string): Promise<string[]> {
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT c."id" FROM "customers" c
+      WHERE ${foldedWordsMatch(words(text), [Prisma.sql`c."givenName"`, Prisma.sql`c."familyName"`, Prisma.sql`c."email"::text`])}
+      ORDER BY c."id" DESC LIMIT ${MATCH_CAP}`;
+    return rows.map((r) => r.id);
   }
 
   /** The record: contact, then everything that happened with this customer, newest first. Payments arrive with task 3.2. */

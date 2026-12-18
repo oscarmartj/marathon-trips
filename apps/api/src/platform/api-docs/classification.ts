@@ -80,6 +80,8 @@ export const RATE_LIMIT_GUARDS: ReadonlySet<string> = new Set([
   'QuoteRateLimitGuard', 'RacePageRateLimitGuard', 'ReportRunRateLimitGuard', 'StaffExportRateLimitGuard', 'VisitRateLimitGuard',
   // Promo code attempts per person and address (pricing), and uploads per staff account (catalogue media).
   'PromoAttemptGuard', 'MediaUploadGuard',
+  // Panel searches per staff user and per address (task 19.3).
+  'PanelSearchRateLimitGuard',
 ]);
 export const NON_RATE_LIMIT_GUARDS: ReadonlySet<string> = new Set([
   // Sets Cache-Control: no-store on gateway account responses.
