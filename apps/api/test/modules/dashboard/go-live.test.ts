@@ -122,7 +122,7 @@ describe('what it reports', () => {
     const where = { locale_slug: { locale: 'en-AU', slug: 'terms' } };
     const before = await t.prisma.contentPage.findUnique({ where });
     try {
-      if (before) await t.prisma.contentPage.update({ where, data: { status: 'draft' } });
+      if (before) await t.prisma.contentPage.update({ where, data: { status: 'draft', publishedAt: null } });
       expect((await view()).termsPublished).toBe(false);
       if (before) await t.prisma.contentPage.update({ where, data: { status: 'published', publishedAt: before.publishedAt ?? new Date() } });
       else await t.prisma.contentPage.create({ data: { slug: 'terms', locale: 'en-AU', kind: 'legal', status: 'published', publishedAt: new Date(), title: 'Terms', intro: 'Intro', body: 'Body' } });
