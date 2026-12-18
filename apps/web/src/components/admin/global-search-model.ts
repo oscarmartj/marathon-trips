@@ -99,10 +99,13 @@ export function isSearchShortcut(e: { key: string; ctrlKey: boolean; metaKey: bo
  */
 export class LatestRequest {
   private controller: AbortController | null = null;
+  /** The signal of the last request started, kept after cancel() so its answer can be told apart (task 19.fix-5). */
+  last: AbortSignal | null = null;
 
   start(): AbortSignal {
     this.controller?.abort();
     this.controller = new AbortController();
+    this.last = this.controller.signal;
     return this.controller.signal;
   }
 
@@ -114,3 +117,15 @@ export class LatestRequest {
 
 /** An aborted request is not an error worth showing. */
 export const isAbort = (e: unknown): boolean => typeof e === 'object' && e !== null && (e as { name?: string }).name === 'AbortError';
+
+/**
+ * What to do with an answer (task 19.fix-5): `ignore` when its request was aborted (a newer search, or the field is gone);
+ * a message key for a refusal, a failure or a body without groups; the sections otherwise. Never throws on a bad body.
+ */
+export function readAnswer(r: { status: number; body: { groups?: unknown } }, signal: { aborted: boolean } | null, idPrefix: string): { kind: 'ignore' } | { kind: 'error'; key: string } | { kind: 'ok'; sections: SearchSection[] } {
+  if (!signal || signal.aborted) return { kind: 'ignore' };
+  if (r.status !== 200) return { kind: 'error', key: r.status === 429 ? 'admin.search.tooMany' : 'admin.search.failed' };
+  if (!Array.isArray(r.body.groups)) return { kind: 'error', key: 'admin.search.failed' };
+  return { kind: 'ok', sections: sectionsOf(r.body.groups as PanelSearchGroup[], idPrefix) };
+}
+

@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { PanelSearchResult } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { LatestRequest, SEARCH_MIN, type SearchSection, announcement, isAbort, isSearchShortcut, moveActive, optionsOf, sectionsOf } from './global-search-model';
+import { LatestRequest, SEARCH_MIN, type SearchSection, announcement, isAbort, isSearchShortcut, moveActive, optionsOf, readAnswer } from './global-search-model';
 
 const DEBOUNCE_MS = 300;
 
@@ -98,12 +98,14 @@ export function GlobalSearch() {
         return;
       }
       if (mine !== seq.current) return; // a newer search has started: this answer is stale
-      if (r.status !== 200) {
+      const answer = readAnswer(r, latest.last, listId);
+      if (answer.kind === 'ignore') return; // aborted (the field was closed or left the page): nothing to show
+      if (answer.kind === 'error') {
         setSections([]);
-        setStatus(t(r.status === 429 ? 'admin.search.tooMany' : 'admin.search.failed'));
+        setStatus(t(answer.key));
         return;
       }
-      const next = sectionsOf(r.body.groups, listId);
+      const next = answer.sections;
       setSections(next);
       setActive(-1);
       setOpen(true);
