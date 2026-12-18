@@ -25,7 +25,7 @@ export interface MutationSite {
   line: number;
   /** Where the chain of calls starts: the file and line of the click (or of the effect) that leads to the request. */
   from: string;
-  /** The control that starts it, without the line: `file <tag attribute>` (`<form onSubmit>`), or `file (no control)`. */
+  /** The control that starts it, without the line: `file <tag attribute>` (`<form onSubmit>`) plus ` #id` when the element has `data-mutation="id"`, or `file (no control)`. */
   via: string;
   reach: Reach;
 }
@@ -148,6 +148,7 @@ export class Scanner {
   /** Every mutating request site in the scanned sources, expanded per caller of the helpers around it. */
   sites(): MutationSite[] {
     const out: MutationSite[] = [];
+    const tags = new Map<string, string>();
     for (const s of this.sources) {
       // The client itself (api-client.ts wraps fetch) and this test support are not requests of the panel.
       if (s.file === 'lib/api-client.ts' || /^components\/admin\/kit\/mutations\./.test(s.file)) continue;
@@ -155,6 +156,16 @@ export class Scanner {
         if (ts.isCallExpression(n)) {
           const req = this.requestOf(n);
           if (req) out.push(...this.expand(n, req));
+        }
+        // `fetch(new Request(url, { method: 'DELETE' }))` carries its method inside an object this scan does not read.
+        if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'Request' && lookup('Request', n) === null) {
+          this.problems.push(`${this.where(n)}: a Request object holds its method where it cannot be read; pass the method in the options of api() or fetch()`);
+        }
+        // A control that an exception names carries `data-mutation="id"`; the id belongs to one control in the panel.
+        if (ts.isJsxAttribute(n) && n.name.getText() === 'data-mutation' && n.initializer && ts.isStringLiteral(n.initializer)) {
+          const prior = tags.get(n.initializer.text);
+          if (prior) this.problems.push(`${this.where(n)}: data-mutation="${n.initializer.text}" is already used at ${prior}; each control has its own`);
+          else tags.set(n.initializer.text, this.where(n));
         }
         n.forEachChild(visit);
       };
@@ -183,8 +194,10 @@ export class Scanner {
     if (!path) return null;
     const client = this.clientOf(callee);
     const obj = init ? this.objectOf(init) : null;
+    // The properties of the options, spreads followed (`{ ...DEL, body }`); `open` when a spread cannot be read.
+    const flat = this.flatProps(obj);
     const prop = (name: string): ts.Expression | undefined => {
-      for (const p of obj?.properties ?? []) {
+      for (const p of flat.props) {
         if (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === name) return p.initializer;
         if (ts.isShorthandPropertyAssignment(p) && p.name.text === name) return p.name;
       }
@@ -201,6 +214,10 @@ export class Scanner {
       this.problems.push(`${this.where(call)}: the request options are not written out, so the method cannot be read`);
       return null;
     }
+    if (flat.open && prop('method') === undefined) {
+      this.problems.push(`${this.where(call)}: the request options hold a spread that cannot be read and no method, so it would fall back to GET unseen; write the method out`);
+      return null;
+    }
     return { method: prop('method') ?? 'GET', path, body: prop('body'), client, callee };
   }
 
@@ -213,9 +230,17 @@ export class Scanner {
     if (d?.kind === 'param') {
       const t = d.decl.type?.getText() ?? '';
       const init = d.decl.initializer?.getText();
-      if (init === 'api' || init === 'fetch' || /\bfetch\b|Caller|ApiCall/.test(t)) return 'param';
+      if (init === 'api' || init === 'fetch' || /\bfetch\b|Caller|ApiCall|typeof\s+api\b/.test(t)) return 'param';
     }
     if (d?.kind === 'var' && d.decl.initializer && ts.isIdentifier(d.decl.initializer) && /^(api|fetch)$/.test(d.decl.initializer.text)) return d.decl.initializer.text as 'api' | 'fetch';
+    // `const send = deps.send ?? fetch`: a client that may be the real one or another passed in.
+    if (d?.kind === 'var' && d.decl.initializer) {
+      let x: ts.Expression = d.decl.initializer;
+      while (ts.isParenthesizedExpression(x)) x = x.expression;
+      if (ts.isBinaryExpression(x) && (x.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || x.operatorToken.kind === ts.SyntaxKind.BarBarToken)) {
+        for (const side of [x.left, x.right]) if (ts.isIdentifier(side) && /^(api|fetch)$/.test(side.text)) return side.text as 'api' | 'fetch';
+      }
+    }
     return null;
   }
 
@@ -231,9 +256,29 @@ export class Scanner {
     return this.boundClient(x, b?.env ?? new Map());
   }
 
-  private objectOf(e: ts.Expression): ts.ObjectLiteralExpression | null {
+  private objectOf(e: ts.Expression, depth = 0): ts.ObjectLiteralExpression | null {
     while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
+    if (ts.isIdentifier(e) && depth < 5) {
+      // `const o = { method: 'DELETE' }; call(path, o)`: the options held in a constant.
+      const d = lookup(e.text, e);
+      if (d?.kind === 'var' && d.decl.initializer && isConst(d.decl)) return this.objectOf(d.decl.initializer, depth + 1);
+      return null;
+    }
     return ts.isObjectLiteralExpression(e) ? e : null;
+  }
+
+  /** The properties of an object literal with its spreads followed; `open` when a spread is not an object written out. */
+  private flatProps(obj: ts.ObjectLiteralExpression | null, depth = 0): { props: ts.ObjectLiteralElementLike[]; open: boolean } {
+    const out = { props: [] as ts.ObjectLiteralElementLike[], open: false };
+    for (const p of obj?.properties ?? []) {
+      if (!ts.isSpreadAssignment(p)) { out.props.push(p); continue; }
+      const inner = depth < 5 ? this.objectOf(p.expression) : null;
+      if (!inner) { out.open = true; continue; }
+      const f = this.flatProps(inner, depth + 1);
+      out.props.push(...f.props);
+      out.open = out.open || f.open;
+    }
+    return out;
   }
 
   /**
@@ -426,7 +471,9 @@ export class Scanner {
     const file = this.src(n).file;
     if (!ts.isJsxAttribute(n)) return `${file} (no control)`;
     const el = n.parent.parent as ts.JsxOpeningLikeElement;
-    return `${file} <${el.tagName.getText()} ${n.name.getText()}>`;
+    const tag = el.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === 'data-mutation');
+    const id = tag?.initializer && ts.isStringLiteral(tag.initializer) ? ` #${tag.initializer.text}` : '';
+    return `${file} <${el.tagName.getText()} ${n.name.getText()}>${id}`;
   }
 
   /** `onConfirm` of ConfirmButton / ConfirmDialog, or `run` of an ActionButton marked `danger` (literally). */
