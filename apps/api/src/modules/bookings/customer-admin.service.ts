@@ -11,7 +11,6 @@ import { conflict, notFound } from '../../platform/http/api-error';
 import { jsonOf } from './support';
 
 const SUMMARY = { id: true, givenName: true, familyName: true, email: true, countryOfResidence: true, source: true, createdAt: true } as const;
-const words = (text: string) => text.split(/\s+/).filter(Boolean);
 
 /** The panel's customers (task 2.5): add one, change the contact, and the record with its whole history. */
 @Injectable()
