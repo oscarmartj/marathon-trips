@@ -173,14 +173,18 @@ export function StayStep({ trip, setIds, next, back }: StepProps) {
       </fieldset>
       <p className="field__hint">{t(`${S}.rules`, { max: pkg?.maxTravellers ?? MAX_TRAVELLERS })}</p>
       <Status message={failure} />
-      {waiting && trip.error && !busy ? (
-        // The package is saved but could not be read back: say so and read it again, keeping what is ticked.
-        <div className="stack" data-testid="new-trip-package-read-failed">
-          <Status message={t(`${S}.readFailed`, { error: trip.error })} />
-          <div className="actions"><button type="button" className="btn btn--plain" onClick={() => void trip.reload()}>{t('admin.newTrip.tryAgain')}</button></div>
-        </div>
-      ) : null}
+      {waiting && trip.error && !busy ? <PackageReadFailed error={trip.error} onRetry={() => void trip.reload()} /> : null}
       <StepActions busy={busy || waiting} onBack={back} />
     </form>
+  );
+}
+
+/** The package is saved but could not be read back: say so, and read it again (what is ticked stays as it is). */
+export function PackageReadFailed({ error, onRetry }: { error: string; onRetry: () => void }) {
+  return (
+    <div className="stack" data-testid="new-trip-package-read-failed">
+      <Status message={t(`${S}.readFailed`, { error })} />
+      <div className="actions"><button type="button" className="btn btn--plain" onClick={onRetry}>{t('admin.newTrip.tryAgain')}</button></div>
+    </div>
   );
 }

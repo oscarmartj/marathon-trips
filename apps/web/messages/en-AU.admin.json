@@ -5483,7 +5483,7 @@
         "stockKept": "The places “{label}” were made and are kept: pressing \"Save and continue\" again uses them.",
         "useStock": "Use the places “{label}” for this room",
         "removeStock": "Remove the places “{label}”",
-        "removeStockBody": "Removes the places “{label}”. Nothing uses them, so nothing else changes.",
+        "removeStockBody": "Removes the places “{label}”. They may have been made for another package of this trip: remove them only if you do not need them.",
         "stockRemoved": "The places were removed.",
         "unusedOne": "1 list of places in this edition is not used by any entry or room.",
         "unused": "{count} lists of places in this edition are not used by any entry or room.",

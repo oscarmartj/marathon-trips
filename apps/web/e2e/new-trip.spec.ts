@@ -215,6 +215,11 @@ test('a_trip_left_half_way_is_resumed_without_making_anything_twice', async ({ p
   // Back through the earlier steps: they show what is saved and save nothing new.
   await page.locator(`nav a[href="/admin/new-trip?package=${packageId}&step=3"]`).click();
   await expect(step(page)).toContainText(hotelName);
+  // In the folded "another room" form, a list of places picked alone (no type, no places) adds no room.
+  const roomPoolId = (await (await page.request.get(`/api/admin/catalogue/packages/${packageId}`)).json()).hotels[0].rooms[0].roomPool.id as string;
+  await page.locator('details:has(#new-trip-room-type) > summary').first().click();
+  await page.locator('details:has(select#new-trip-room) > summary').last().click();
+  await page.locator('select#new-trip-room').selectOption(roomPoolId);
   await next(page).click();
   await expect(step(page)).toHaveAttribute('data-step', 'extras');
   await page.locator(`nav a[href="/admin/new-trip?package=${packageId}&step=2"]`).click();
@@ -442,8 +447,21 @@ test('who_can_book_refused_once_keeps_the_ticks_and_the_message_and_is_sent_on_r
     }
     return route.continue();
   });
+  // The new package cannot be read back at first either.
+  let readFails = true;
+  await page.route(/\/api\/admin\/catalogue\/packages\/[0-9a-f-]{36}$/, async (route) => {
+    if (route.request().method() === 'GET' && readFails) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'internal_error' }) });
+    return route.continue();
+  });
   await next(page).click();
   await expect.poll(() => refused).toBe(true);
+  const readFailed = page.getByTestId('new-trip-package-read-failed');
+  await expect(readFailed).toBeVisible();
+  await expect(next(page)).toBeDisabled();
+  await expect(page.locator('#new-trip-type-runner_own_entry')).toBeChecked();
+  readFails = false;
+  await readFailed.getByRole('button').click();
+  await expect(readFailed).toHaveCount(0);
   // Still on the stay, with the message and the ticks as the owner left them, once the new package has been read.
   await expect(page).toHaveURL(/package=[0-9a-f-]{36}/);
   await expect(step(page)).toHaveAttribute('data-step', 'stay');

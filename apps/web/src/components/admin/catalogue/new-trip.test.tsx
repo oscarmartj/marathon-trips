@@ -5,6 +5,7 @@ import { GoLiveChecklist, type GoLiveData } from './go-live-checklist';
 import { ErrorSummary } from './new-trip';
 import { ReviewBody, type Review } from './new-trip-go-live';
 import { UnusedStockNotice } from './new-trip-stock';
+import { PackageReadFailed } from './new-trip-stay';
 
 // Task 19.9: pieces of the New trip assistant that are plain markup. The whole flow runs in e2e/new-trip.spec.ts.
 
@@ -100,5 +101,14 @@ describe('stock that nothing uses', () => {
   it('offers no "Use" where no room is being added, and says nothing when all stock is used', () => {
     expect(renderToStaticMarkup(<UnusedStockNotice pools={pools} editionId="e1" busy={false} onRemove={remove} />)).not.toContain('new-trip-stock-use');
     expect(renderToStaticMarkup(<UnusedStockNotice pools={[]} editionId="e1" busy={false} onRemove={remove} />)).toBe('');
+  });
+});
+
+describe('a package saved but not read back', () => {
+  it('says so with the error and offers "Try again"', () => {
+    const html = renderToStaticMarkup(<PackageReadFailed error="Something went wrong." onRetry={() => undefined} />);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('The trip is saved, but it could not be read back: Something went wrong.');
+    expect(html).toMatch(/<button type="button" class="btn btn--plain">Try again<\/button>/);
   });
 });

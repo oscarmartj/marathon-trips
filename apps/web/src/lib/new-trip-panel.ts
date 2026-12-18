@@ -432,3 +432,12 @@ export function unusedStock<P extends { id: string; kind: string; label: string;
   return pools.filter((p) => p.usage?.canDelete === true
     && !wanted.some((w) => w.choice === p.id || (w.choice === MAKE_STOCK && w.kind === p.kind && normalised(w.label) === normalised(p.label))));
 }
+
+/**
+ * Whether step 3 adds a room: the first room of a hotel always; another room only when the person filled it in (its
+ * places typed, or a list of places chosen together with a room type they set). A list of places picked alone in the
+ * folded "another room" form adds nothing (review 19.9).
+ */
+export function roomWanted(r: { roomNeeded: boolean; places: string; poolChosen: boolean; typeSet: boolean }): boolean {
+  return r.roomNeeded || r.places.trim() !== '' || (r.poolChosen && r.typeSet);
+}

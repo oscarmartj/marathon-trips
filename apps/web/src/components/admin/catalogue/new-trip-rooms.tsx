@@ -5,7 +5,7 @@ import { ROOM_TYPES } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { enAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
-import { forgetStock, orphanStock, unusedStock, placesOf, roomDefaults, roomProblems, saveEntriesAndRoom, type EntryWant, type RoomWant, type StockProgress } from '@/lib/new-trip-panel';
+import { forgetStock, orphanStock, roomWanted, unusedStock, placesOf, roomDefaults, roomProblems, saveEntriesAndRoom, type EntryWant, type RoomWant, type StockProgress } from '@/lib/new-trip-panel';
 import { roomTypePoolLabel } from '@/lib/package-editor-panel';
 import { Status } from '../../auth/field';
 import { catalogueError, useLoad, type CustomFieldContext } from './kit';
@@ -76,8 +76,8 @@ export function RoomsStep({ trip, next, back }: StepProps) {
     return { distanceId: d.id, distanceName: enAU(d.name), choice: String(values[`entry-${d.id}`] ?? defaultPoolChoice(pools, 'entry', label)), label, places: String(values[`entryPlaces-${d.id}`] ?? '') };
   });
 
-  // A room is being added: its places typed, the first room of a hotel, or stock chosen for it ("Use … for this room").
-  const typedRoom = String(roomValues.roomPlaces) !== '' || roomNeeded || (values.roomPoolId !== undefined && values.roomPoolId !== CREATE_POOL);
+  // A room is being added only when the person filled it in (roomWanted): a list of places picked alone adds nothing.
+  const typedRoom = roomWanted({ roomNeeded, places: String(roomValues.roomPlaces), poolChosen: values.roomPoolId !== undefined && values.roomPoolId !== CREATE_POOL, typeSet: values.roomType !== undefined });
   const roomWant = (): RoomWant | null => (target && typedRoom ? {
     packageHotelId: target.id, name: String(roomValues.roomName), roomType, min: String(roomValues.minOccupancy), max: String(roomValues.maxOccupancy),
     choice: String(roomValues.roomPoolId), label: roomTypePoolLabel(target.hotel.name, roomType), places: String(roomValues.roomPlaces),
