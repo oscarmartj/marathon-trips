@@ -18,6 +18,14 @@ interface Announce {
   (message: string): Promise<void>;
 }
 
+/**
+ * Enter in a text, date or radio field of this form does not publish: publishing the prices (now, or on a date) happens
+ * only when the button is activated, never as a side effect of typing a reason. Buttons keep their own Enter.
+ */
+export function noEnterSubmit(e: Pick<React.KeyboardEvent<HTMLFormElement>, 'key' | 'target' | 'preventDefault'>) {
+  if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault();
+}
+
 export function PublishPanel({ version, list, blocked, onPublished, onReload, sectionId = 'publish', title }: {
   version: VersionDetail;
   list: VersionList;
@@ -61,7 +69,7 @@ export function PublishPanel({ version, list, blocked, onPublished, onReload, se
       {last && last.id !== current?.id ? <p className="notice" role="note">{t('admin.pricing.publish.afterScheduled', { label: last.label, when: formatInstant(last.validFrom) })}</p> : null}
       {blocked ? <p className="notice" role="note">{t(`admin.pricing.publish.blocked.${blocked}`)}</p> : null}
       {runner.prompt}
-      <form className="form stack" onSubmit={publish}>
+      <form className="form stack" data-mutation="price-publish" onSubmit={publish} onKeyDown={noEnterSubmit}>
         <fieldset className="field">
           <legend>{t('admin.pricing.publish.whenLegend')}</legend>
           {/* Task 16.3: the check-field layout gives each radio a 24px target (WCAG 2.5.8), here and on the package page. */}

@@ -2014,8 +2014,6 @@
       "events": "Events",
       "autoDisabled": "Off after repeated failures",
       "sendTest": "Send test",
-      "sendTestTitle": "Send a test event?",
-      "sendTestConfirm": "A signed test event is sent now to {url}.",
       "rotate": "New secret",
       "rotateTitle": "Make a new signing secret?",
       "rotateConfirm": "The current secret stops working at once: deliveries are signed with the new one, shown once. Give it to whoever checks the signatures.",
