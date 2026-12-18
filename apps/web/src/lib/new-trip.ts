@@ -1,0 +1,267 @@
+// Task 19.9 (plan docs/plans/19.9.md): the "New trip" assistant. Pure: the defaults it fills in (dates around race day,
+// the balance due date, a distance's name and length, a room's name and occupancy), which step to open when a trip is
+// resumed, and what "Go live" still has to do. The defaults are applied in the browser by calling the existing endpoints;
+// the API guesses nothing. Nothing here adds, multiplies or rounds an amount: prices stay text or the API's cents.
+import type { GoLivePackageView, GoLiveView, PackageSetupStep } from '@mt/shared';
+import { BUSINESS_TIME_ZONE } from './business-time';
+import { t } from './i18n-admin';
+import { occupancyFor } from './package-editor-panel';
+
+export const WIZARD_STEPS = ['race', 'stay', 'rooms', 'extras', 'prices', 'golive'] as const;
+export type WizardStep = (typeof WIZARD_STEPS)[number];
+export const stepNumber = (s: WizardStep): number => WIZARD_STEPS.indexOf(s) + 1;
+export function stepFromNumber(n: string | null | undefined): WizardStep | null {
+  const i = n && /^[1-6]$/.test(n) ? Number(n) - 1 : -1;
+  return i >= 0 ? WIZARD_STEPS[i]! : null;
+}
+
+// ---- Calendar dates ----
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+/** A real calendar date written YYYY-MM-DD. */
+export function isIsoDate(s: string): boolean {
+  if (!ISO.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
+}
+
+/** Moves a calendar date by whole days. UTC midnight on both sides, so no time zone or daylight saving can shift it. */
+export function addDays(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Today's date in a time zone (by default the business's), as YYYY-MM-DD. */
+export function todayIn(now: Date, timeZone: string = BUSINESS_TIME_ZONE): string {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+/** Nights before race day and after it that a package covers by default (B-flows, section b). */
+export const NIGHTS_BEFORE = 2;
+export const NIGHTS_AFTER = 1;
+/** Days before check-in that the balance is due by default. */
+export const BALANCE_DAYS_BEFORE_CHECK_IN = 60;
+
+export interface StayDefaults {
+  checkInDate: string;
+  checkOutDate: string;
+  balanceDueDate: string;
+  nights: number;
+  /** The balance date would have been in the past, so it is today (or check-in, if that is sooner). */
+  balanceMovedToToday: boolean;
+}
+
+/**
+ * The stay around race day: check in 2 nights before, check out the day after, the balance 60 days before check-in. A
+ * balance date that would already be past becomes today (the business's day), never later than check-in, so the API's
+ * rule "due on or before check-in" always holds. Null when the race date is not a real date.
+ */
+export function stayDefaults(raceDate: string, today: string): StayDefaults | null {
+  if (!isIsoDate(raceDate) || !isIsoDate(today)) return null;
+  const checkInDate = addDays(raceDate, -NIGHTS_BEFORE);
+  const checkOutDate = addDays(raceDate, NIGHTS_AFTER);
+  const wanted = addDays(checkInDate, -BALANCE_DAYS_BEFORE_CHECK_IN);
+  const floor = today < checkInDate ? today : checkInDate;
+  const balanceDueDate = wanted < floor ? floor : wanted;
+  return { checkInDate, checkOutDate, balanceDueDate, nights: NIGHTS_BEFORE + NIGHTS_AFTER, balanceMovedToToday: balanceDueDate !== wanted };
+}
+
+/** Whole nights between two calendar dates. */
+export function nightsOf(checkIn: string, checkOut: string): number | null {
+  if (!isIsoDate(checkIn) || !isIsoDate(checkOut)) return null;
+  return Math.round((Date.parse(`${checkOut}T00:00:00Z`) - Date.parse(`${checkIn}T00:00:00Z`)) / 86_400_000);
+}
+
+/** "Race weekend, 3 nights". */
+export function defaultPackageName(nights: number): string {
+  return nights === 1 ? t('admin.newTrip.stay.defaultNameOne') : t('admin.newTrip.stay.defaultName', { count: nights });
+}
+
+/** What is wrong with the stay before anything is sent (message keys under admin.newTrip.errors), in field order. */
+export function stayProblems(v: { name: string; checkInDate: string; checkOutDate: string; balanceDueDate: string; types: readonly string[] }): Array<{ field: string; key: string }> {
+  const out: Array<{ field: string; key: string }> = [];
+  if (v.name.trim() === '') out.push({ field: 'name', key: 'packageName' });
+  if (!isIsoDate(v.checkInDate)) out.push({ field: 'checkInDate', key: 'checkIn' });
+  if (!isIsoDate(v.checkOutDate)) out.push({ field: 'checkOutDate', key: 'checkOut' });
+  else if (isIsoDate(v.checkInDate) && v.checkOutDate <= v.checkInDate) out.push({ field: 'checkOutDate', key: 'checkOutBeforeCheckIn' });
+  if (!isIsoDate(v.balanceDueDate)) out.push({ field: 'balanceDueDate', key: 'balanceDue' });
+  else if (isIsoDate(v.checkInDate) && v.balanceDueDate > v.checkInDate) out.push({ field: 'balanceDueDate', key: 'balanceAfterCheckIn' });
+  if (v.types.length === 0) out.push({ field: 'types', key: 'whoCanBook' });
+  return out;
+}
+
+// ---- Race and distance ----
+
+/** The usual length of each kind of distance in metres; null where there is none (the owner types it). */
+export const DISTANCE_METRES: Readonly<Record<string, number | null>> = { marathon: 42195, half: 21097, ten_k: 10000, five_k: 5000, ultra: null, other: null };
+
+/** The name and length a distance gets from its kind, unless the owner changes them. */
+export function distanceDefaults(kind: string): { name: string; metres: string } {
+  const m = DISTANCE_METRES[kind] ?? null;
+  return { name: t(`admin.catalogue.distanceKinds.${kind}`), metres: m === null ? '' : String(m) };
+}
+
+export interface RaceDraft {
+  name: string;
+  countryCode: string;
+  city: string;
+  timeZone: string;
+  raceDate: string;
+  summary: string;
+  distanceKind: string;
+  distanceName: string;
+  distanceMetres: string;
+}
+/** What is wrong with step 1 before anything is sent. `needsDate`/`needsDistance` say which parts this race still lacks. */
+export function raceProblems(v: RaceDraft, parts: { newRace: boolean; needsDate: boolean; needsDistance: boolean }): Array<{ field: string; key: string }> {
+  const out: Array<{ field: string; key: string }> = [];
+  if (parts.newRace) {
+    if (v.name.trim() === '') out.push({ field: 'name', key: 'raceName' });
+    if (!v.countryCode) out.push({ field: 'country', key: 'country' });
+    if (v.city.trim() === '') out.push({ field: 'city', key: 'city' });
+    if (!v.timeZone) out.push({ field: 'zone', key: 'timeZone' });
+  }
+  if (parts.needsDate && !isIsoDate(v.raceDate)) out.push({ field: 'raceDate', key: 'raceDate' });
+  if (parts.needsDistance) {
+    if (v.distanceName.trim() === '') out.push({ field: 'distanceName', key: 'distanceName' });
+    if (!/^\d{1,7}$/.test(v.distanceMetres.trim()) || Number(v.distanceMetres) < 1 || Number(v.distanceMetres) > 1_000_000) out.push({ field: 'distanceMetres', key: 'distanceMetres' });
+  }
+  if (parts.newRace && v.summary.trim() === '') out.push({ field: 'summary', key: 'summary' });
+  return out;
+}
+
+/** Case, spacing and accents of a name do not matter when looking for one that already exists. */
+export const sameName = (a: string, b: string): boolean => {
+  const n = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return n(a) === n(b);
+};
+
+/** The editions a new package can go into: not finished, not called off. Newest year first. */
+export function usableEditions<E extends { year: number; status: string }>(editions: readonly E[]): E[] {
+  return editions.filter((e) => e.status === 'draft' || e.status === 'announced' || e.status === 'active').sort((a, b) => b.year - a.year);
+}
+
+// ---- Rooms ----
+
+/** A room's name and how many people it sleeps, from its type ("Double room", 1 to 2). */
+export function roomDefaults(roomType: string): { name: string; min: number; max: number } {
+  return { name: t('admin.newTrip.rooms.defaultName', { type: t(`admin.catalogue.roomTypes.${roomType}`) }), ...occupancyFor(roomType) };
+}
+
+// ---- Which step to open ----
+
+export interface TripRecords {
+  race: { distances: readonly unknown[]; editions: ReadonlyArray<{ status: string; year: number }> } | null;
+  editionId: string | null;
+  pkg: { id: string } | null;
+  /** The package's readiness, from the API. */
+  steps: Partial<Record<PackageSetupStep, string>> | null;
+  /** The package's draft has price changes not published yet. */
+  pricesDraftDiffers?: boolean | null;
+}
+
+/**
+ * The step to open when a trip is resumed: the first one that is not done, read from the records themselves. Extras are
+ * optional, so they are never "the step left"; a trip with everything done opens on "Review and go live".
+ */
+export function firstOpenStep(r: TripRecords): WizardStep {
+  if (!r.race || r.race.distances.length === 0 || (!r.editionId && usableEditions(r.race.editions).length === 0)) return 'race';
+  if (!r.pkg) return 'stay';
+  const s = r.steps;
+  if (!s || s.details === 'todo') return 'stay';
+  if (s.entries === 'todo' || s.hotels === 'todo') return 'rooms';
+  if (s.prices === 'todo' || s.deposit === 'todo') return 'prices';
+  return 'golive';
+}
+
+/** How far the assistant may go: a step needs what the steps before it make. */
+export function reachable(step: WizardStep, r: { raceId: string | null; editionId: string | null; packageId: string | null }): boolean {
+  if (step === 'race') return true;
+  if (step === 'stay') return r.raceId !== null && r.editionId !== null;
+  return r.packageId !== null;
+}
+
+/** The assistant's address for a record, so a trip can be resumed from anywhere (the 19.5 list links here). */
+export const newTripHref = (ids: { package?: string; edition?: string; race?: string }, step?: WizardStep): string => {
+  const q = new URLSearchParams();
+  if (ids.package) q.set('package', ids.package);
+  else if (ids.edition) q.set('edition', ids.edition);
+  else if (ids.race) q.set('race', ids.race);
+  if (step) q.set('step', String(stepNumber(step)));
+  const s = q.toString();
+  return `/admin/new-trip${s ? `?${s}` : ''}`;
+};
+
+// ---- Go live ----
+
+export type GoLiveStep = 'prices' | 'race' | 'edition' | 'package';
+export const GO_LIVE_ORDER: readonly GoLiveStep[] = ['prices', 'race', 'edition', 'package'];
+
+/** The price side of the plan, as the page read it (`pendingChanges`, the fresh draft and the version list). */
+export interface PricePlanInput {
+  /** The session may read prices (else the go-live read has no price facts either). */
+  access: boolean;
+  canPublish: boolean;
+  /** Price cells the fresh draft changes against the prices in force. */
+  changes: number;
+  /** Prices the fresh draft still lacks, from the API. */
+  missing: number;
+  /** Typed in the grid and not saved yet. */
+  typed: number;
+  draft: { id: string; version: number } | null;
+  replacesVersionId: string | null;
+}
+
+/** Codes of the readiness check that publishing prices settles. */
+const PRICE_CODES = new Set(['no_current_price_version', 'price_version_incomplete', 'price_terms_changed']);
+
+export type GoLiveBlock =
+  | { reason: 'demo' | 'raceArchived' | 'editionClosed' | 'noPackage' | 'pricesTyped' | 'pricesMissing' | 'pricesForbidden' }
+  | { reason: 'packageMissing'; items: ReadonlyArray<{ code: string; message: string }> };
+
+export interface GoLivePlan {
+  steps: GoLiveStep[];
+  block: GoLiveBlock | null;
+  /** Shown already: nothing is left to do. */
+  live: boolean;
+}
+
+/**
+ * What "Go live" still has to do, in order, from what the API reports now. A step already done is not in the plan, so
+ * running the plan again after a refusal carries on from there and repeats nothing. The plan is held back (`block`) when
+ * the API's own facts say a step would be refused anyway: the server's readiness gate still decides when it runs.
+ */
+export function goLivePlan(view: GoLiveView, pkg: GoLivePackageView | null, prices: PricePlanInput): GoLivePlan {
+  if (!pkg) return { steps: [], block: { reason: 'noPackage' }, live: false };
+  if (view.race.isDemo) return { steps: [], block: { reason: 'demo' }, live: false };
+  if (view.race.status === 'archived') return { steps: [], block: { reason: 'raceArchived' }, live: false };
+  if (view.edition.status === 'completed' || view.edition.status === 'cancelled') return { steps: [], block: { reason: 'editionClosed' }, live: false };
+  const steps: GoLiveStep[] = [];
+  if (prices.typed > 0) return { steps: [], block: { reason: 'pricesTyped' }, live: false };
+  if (prices.changes > 0) {
+    if (!prices.access || !prices.canPublish || !prices.draft) return { steps: [], block: { reason: 'pricesForbidden' }, live: false };
+    if (prices.missing > 0) return { steps: [], block: { reason: 'pricesMissing' }, live: false };
+    steps.push('prices');
+  }
+  if (view.race.status === 'draft') steps.push('race');
+  if (view.edition.status === 'draft') steps.push('edition');
+  if (pkg.steps.publish !== 'done') {
+    // Prices about to be published settle their own readiness codes; anything else the API lists still stops opening.
+    const left = pkg.missing.filter((m) => !(steps.includes('prices') && PRICE_CODES.has(m.code)));
+    if (left.length > 0) return { steps: [], block: { reason: 'packageMissing', items: left }, live: false };
+    steps.push('package');
+  }
+  return { steps, block: null, live: steps.length === 0 && pkg.publiclyVisible };
+}
+
+export type StepResult = { step: GoLiveStep | 'refresh'; state: 'done' | 'failed' | 'notTried'; message?: string };
+
+/** The report after a run: each planned step done, the one refused (with the API's message), the rest not tried. */
+export function reportOf(plan: readonly GoLiveStep[], done: number, failure: string | null, refreshed: boolean | null): StepResult[] {
+  const out: StepResult[] = plan.map((step, i) => (i < done ? { step, state: 'done' } : i === done && failure !== null ? { step, state: 'failed', message: failure } : { step, state: 'notTried' }));
+  if (failure === null && refreshed !== null) out.push({ step: 'refresh', state: refreshed ? 'done' : 'failed' });
+  return out;
+}

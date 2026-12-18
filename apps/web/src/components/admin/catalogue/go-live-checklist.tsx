@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { api } from '@/lib/api-client';
-import { goLiveLines, packageLines, packageStepHref, saleStatusTruth, summaryOf, tripLines, type GoLiveLine, type LineAction, type LineState, type RequestAction } from '@/lib/go-live';
+import { goLiveLines, packageLines, packageStepHref, remaining, saleStatusTruth, summaryOf, tripLines, type GoLiveLine, type LineAction, type LineState, type RequestAction } from '@/lib/go-live';
 import { t } from '@/lib/i18n-admin';
+import { newTripHref } from '@/lib/new-trip';
 import { purgeAfterSaleStatus, requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
 import { SectionCard, StatusBadge, type Tone } from '../kit';
@@ -88,7 +89,7 @@ function LineItem({ line, view, pkg, onDone }: { line: GoLiveLine; view: GoLiveV
  * then the lines of each package. On a package page: the twelve lines for that package. Each line is ✓, "To do", "Blocked"
  * or "Not visible to you", with one button that does it or takes you to where it is done.
  */
-export function GoLiveChecklist({ goLive, packageId, onChanged }: { goLive: GoLiveData; packageId?: string; onChanged?: () => void }) {
+export function GoLiveChecklist({ goLive, packageId, onChanged, wizardLink = true }: { goLive: GoLiveData; packageId?: string; onChanged?: () => void; wizardLink?: boolean }) {
   const { data: view, error, reload } = goLive;
   const done = () => {
     void reload();
@@ -123,6 +124,7 @@ export function GoLiveChecklist({ goLive, packageId, onChanged }: { goLive: GoLi
     return (
       <SectionCard id="go-live" title={title} help={summary(lines)}>
         <ol className="go-live stack">{lines.map((l) => <LineItem key={l.key} line={l} view={view} pkg={pkg} onDone={done} />)}</ol>
+        {wizardLink && pkg && remaining(lines) > 0 ? <ResumeLink href={newTripHref({ package: pkg.id })} /> : null}
       </SectionCard>
     );
   }
@@ -147,8 +149,14 @@ export function GoLiveChecklist({ goLive, packageId, onChanged }: { goLive: GoLi
           </ul>
         </div>
       ))}
+      {wizardLink && view.packages !== null && packages.length <= 1 && remaining(all) > 0 ? <ResumeLink href={newTripHref(packages[0] ? { package: packages[0].id } : { edition: view.edition.id })} /> : null}
     </SectionCard>
   );
+}
+
+/** Task 19.9: the same trip in the "New trip" assistant, which walks through what is left step by step. */
+function ResumeLink({ href }: { href: string }) {
+  return <p><Link className="link-block" href={href}>{t('admin.newTrip.resume')}</Link></p>;
 }
 
 /** The API left some packages out (more than its limit). */

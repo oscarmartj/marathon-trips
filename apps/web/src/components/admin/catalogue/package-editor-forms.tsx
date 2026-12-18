@@ -221,7 +221,8 @@ export function NewExtraRow({ raceId, packageId, currency, prices, onChanged }: 
             {EXTRA_KINDS.map((k) => <option key={k} value={k}>{t(`admin.catalogue.extraKinds.${k}`)}</option>)}
           </select>
         </div>
-        {canPrice ? (
+        {/* Review 19.6: while an existing extra of that name is shown, its own price box (labelled for its terms) is the only one. */}
+        {canPrice && !existing ? (
           <div className="field">
             <label htmlFor={`${id}-price`}>{t(`${E}.newExtra.price`, { currency })}</label>
             <input id={`${id}-price`} type="text" inputMode="decimal" autoComplete="off" size={8} value={v.price} onChange={(e) => { setV((prev) => ({ ...prev, price: e.target.value })); setDone(null); }} />

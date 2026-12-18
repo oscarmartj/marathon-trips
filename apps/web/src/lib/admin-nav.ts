@@ -33,6 +33,7 @@ export const adminNavGroups: readonly NavGroup[] = [
   },
   {
     key: 'trips', labelKey: 'admin.nav.groups.trips', items: [
+      item('/admin/new-trip', 'admin.nav.newTrip', ['catalogue.race.manage']),
       item('/admin/races', 'admin.nav.races', ['catalogue.race.read']),
       item('/admin/packages', 'admin.nav.packages', ['catalogue.package.read']),
       item('/admin/hotels', 'admin.nav.hotels', ['catalogue.package.read']),
