@@ -325,3 +325,10 @@ progress { width: min(32rem, 100%); height: 1.25rem; }
 .price-grid th[scope='col']:not(:first-child) { min-width: 9rem; }
 .change-list { max-height: min(50vh, 24rem); overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius); padding: var(--space-2) var(--space-3); }
 .change-list:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+
+/* Task 19.9: the New trip assistant. The step indicator wraps; links in it and in the error summary are at least 24px tall (2.5.8). */
+.wizard__steps { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
+.wizard__step { border: 1px solid var(--color-border); border-radius: var(--radius); padding: 2px var(--space-3); }
+.wizard__step--current { border-color: var(--color-night); border-width: 2px; font-weight: 700; }
+.wizard__step a, .error-summary a { display: inline-block; min-height: 24px; padding-block: 2px; }
+.error-summary li + li { margin-top: var(--space-2); }
