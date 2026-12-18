@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { stepAnchor } from '@/components/admin/catalogue/package-setup';
 import { t } from '@/lib/i18n-admin';
-import { LINE_ORDER, goLiveLines, hiddenReason, packageLines, packageStepHref, remaining, saleStatusTruth, tripLines, type GoLiveLine, type LineKey, type LineState } from './go-live';
+import { LINE_ORDER, summaryOf, goLiveLines, hiddenReason, packageLines, packageStepHref, remaining, saleStatusTruth, tripLines, type GoLiveLine, type LineKey, type LineState } from './go-live';
 
 // Task 19.5 (plan docs/plans/19.5.md): every line of the go-live checklist in each state it can take, from what the API
 // reports. The browser only reads flags; it never works out a price.
@@ -11,18 +11,31 @@ const pkg = (over: Partial<GoLivePackageView> = {}): GoLivePackageView => ({
   id: 'p1', slug: 'race-weekend', name: 'Race weekend', currency: 'AUD', saleStatus: 'draft', version: 3, extrasCount: 1,
   ready: true, canOpenNow: true, missing: [],
   steps: { details: 'done', entries: 'done', hotels: 'done', extras: 'optional', prices: 'done', deposit: 'done', publish: 'todo' },
-  pricesDraftDiffers: false, ...over,
+  pricesDraftDiffers: false, publiclyVisible: false, hiddenReason: 'raceDraft', ...over,
 });
-const view = (over: Partial<GoLiveView> = {}, packages: GoLivePackageView[] | null = [pkg()]): GoLiveView => ({
+const rawView = (over: Partial<GoLiveView> = {}, packages: GoLivePackageView[] | null = [pkg()]): GoLiveView => ({
   race: { id: 'r1', slug: 'gold-coast', name: 'Gold Coast Marathon', status: 'published', version: 4, isDemo: false, distanceCount: 1 },
   edition: { id: 'e1', year: 2027, status: 'announced', version: 2 },
   termsPublished: true,
   paymentCoverage: [{ currency: 'AUD', uncoveredCountries: [] }],
-  packages,
+  packages, packagesTotal: packages ? packages.length : null, packageLimit: 20,
   visibility: { packages: packages !== null, pricing: true, payments: true },
   can: { publishRace: true, announceEdition: true, openPackage: true },
   ...over,
 });
+
+// Fixture only: what the API reports about visibility and the publish step for a package in this view (the API's rule is
+// tested against the public catalogue in apps/api/test/modules/dashboard/go-live.test.ts).
+const fixtureFacts = (v: Pick<GoLiveView, 'race' | 'edition'>, p: GoLivePackageView): GoLivePackageView => {
+  const reason = v.race.isDemo ? 'demo' : v.race.status === 'archived' ? 'raceArchived' : v.race.status !== 'published' ? 'raceDraft'
+    : v.edition.status === 'draft' ? 'editionDraft' : ['draft'].includes(p.saleStatus) ? 'packageDraft' : null;
+  const onSale = ['open', 'waitlist', 'sold_out'].includes(p.saleStatus);
+  return { ...p, publiclyVisible: reason === null, hiddenReason: reason, steps: { ...p.steps, publish: onSale ? 'done' : 'todo' } };
+};
+const view = (over: Partial<GoLiveView> = {}, packages: GoLivePackageView[] | null = [pkg()]): GoLiveView => {
+  const v = rawView(over, packages);
+  return { ...v, packagesTotal: over.packagesTotal ?? v.packagesTotal, packages: v.packages ? v.packages.map((p) => fixtureFacts(v, p)) : null };
+};
 const live = (v: GoLiveView, p: GoLivePackageView | null = v.packages?.[0] ?? null) => goLiveLines(v, p);
 const line = (lines: GoLiveLine[], key: LineKey) => lines.find((l) => l.key === key)!;
 const race = (over: Partial<GoLiveView['race']>) => ({ ...view().race, ...over });
@@ -176,7 +189,7 @@ describe('the truthful sale-status sentence', () => {
       expect(truth!.text).toBe(`admin.catalogue.goLive.text.saleHidden.${reason}`);
       expect(t(truth!.text)).toMatch(/^Hidden:/);
     }
-    expect(hiddenReason(v, v.packages![0]!)).toBe(reason === null && v.packages![0]!.saleStatus === 'draft' ? 'packageDraft' : reason);
+    expect(hiddenReason(v.packages![0]!)).toBe(reason === null && v.packages![0]!.saleStatus === 'draft' ? 'packageDraft' : reason);
   });
 
   it('the plain sale sentences never claim the website shows the package', () => {
@@ -189,5 +202,18 @@ describe('the truthful sale-status sentence', () => {
     for (const [, , v, p] of rows) for (const l of live(v, p === undefined ? v.packages?.[0] ?? null : p)) {
       expect(t(`admin.catalogue.goLive.text.${l.text}`, l.values)).not.toMatch(/official|accredit|guarantee/i);
     }
+  });
+});
+
+describe('summaryOf', () => {
+  const l = (state: LineState): GoLiveLine => ({ key: 'race', state, text: 'raceDone' });
+  it.each([
+    [[l('done'), l('done')], 'admin.catalogue.goLive.allDone'],
+    [[l('done'), l('todo')], 'admin.catalogue.goLive.left'],
+    [[l('done'), l('hidden')], 'admin.catalogue.goLive.noneLeftSomeHidden'],
+    [[l('blocked'), l('hidden')], 'admin.catalogue.goLive.leftSomeHidden'],
+  ] as const)('%#', (lines, key) => expect(summaryOf(lines).key).toBe(key));
+  it('a cut list of packages is never "all done"', () => {
+    expect(summaryOf([l('done')], { packages: [pkg()], packagesTotal: 21 }).key).toBe('admin.catalogue.goLive.noneLeftInShown');
   });
 });

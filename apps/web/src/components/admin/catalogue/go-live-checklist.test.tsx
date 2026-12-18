@@ -9,15 +9,28 @@ const pkg = (over: Partial<GoLivePackageView> = {}): GoLivePackageView => ({
   id: 'p1', slug: 'race-weekend', name: 'Race weekend', currency: 'AUD', saleStatus: 'draft', version: 3, extrasCount: 0,
   ready: true, canOpenNow: true, missing: [],
   steps: { details: 'done', entries: 'done', hotels: 'done', extras: 'optional', prices: 'done', deposit: 'done', publish: 'todo' },
-  pricesDraftDiffers: false, ...over,
+  pricesDraftDiffers: false, publiclyVisible: false, hiddenReason: 'raceDraft', ...over,
 });
-const view = (over: Partial<GoLiveView> = {}, packages: GoLivePackageView[] | null = [pkg()]): GoLiveView => ({
+const rawView = (over: Partial<GoLiveView> = {}, packages: GoLivePackageView[] | null = [pkg()]): GoLiveView => ({
   race: { id: 'r1', slug: 'gold-coast', name: 'Gold Coast Marathon', status: 'draft', version: 4, isDemo: false, distanceCount: 1 },
   edition: { id: 'e1', year: 2027, status: 'draft', version: 2 },
-  termsPublished: false, paymentCoverage: null, packages,
+  termsPublished: false, paymentCoverage: null, packages, packagesTotal: packages ? packages.length : null, packageLimit: 20,
   visibility: { packages: packages !== null, pricing: true, payments: false },
   can: { publishRace: true, announceEdition: true, openPackage: true }, ...over,
 });
+
+// Fixture only: what the API reports about visibility and the publish step for a package in this view (the API's rule is
+// tested against the public catalogue in apps/api/test/modules/dashboard/go-live.test.ts).
+const fixtureFacts = (v: Pick<GoLiveView, 'race' | 'edition'>, p: GoLivePackageView): GoLivePackageView => {
+  const reason = v.race.isDemo ? 'demo' : v.race.status === 'archived' ? 'raceArchived' : v.race.status !== 'published' ? 'raceDraft'
+    : v.edition.status === 'draft' ? 'editionDraft' : ['draft'].includes(p.saleStatus) ? 'packageDraft' : null;
+  const onSale = ['open', 'waitlist', 'sold_out'].includes(p.saleStatus);
+  return { ...p, publiclyVisible: reason === null, hiddenReason: reason, steps: { ...p.steps, publish: onSale ? 'done' : 'todo' } };
+};
+const view = (over: Partial<GoLiveView> = {}, packages: GoLivePackageView[] | null = [pkg()]): GoLiveView => {
+  const v = rawView(over, packages);
+  return { ...v, packagesTotal: over.packagesTotal ?? v.packagesTotal, packages: v.packages ? v.packages.map((p) => fixtureFacts(v, p)) : null };
+};
 const data = (v: GoLiveView | null, error: string | null = null): GoLiveData => ({ data: v, error, reload: async () => undefined });
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
@@ -89,5 +102,39 @@ describe('the sale-status sentence of the package page', () => {
   it('once the website shows it: the usual sentence (undefined keeps it)', () => {
     const v = view({ race: { ...view().race, status: 'published' }, edition: { ...view().edition, status: 'announced' } }, [pkg({ saleStatus: 'open' })]);
     expect(saleStatusHelp(data(v), 'p1', 'open')).toBeUndefined();
+  });
+});
+
+describe('the summary never says "everything is done" when it cannot know (review 19.5, round 1)', () => {
+  const shown = { race: { ...rawView().race, status: 'published' as const }, edition: { ...rawView().edition, status: 'announced' as const }, termsPublished: true };
+  it.each([
+    ['packages not readable', view({ ...shown, paymentCoverage: [{ currency: 'AUD', uncoveredCountries: [] }] }, null), undefined],
+    ['ways to pay not readable', view({ ...shown, paymentCoverage: null }, [pkg({ saleStatus: 'open' })]), undefined],
+    ['ways to pay not readable, package page', view({ ...shown, paymentCoverage: null }, [pkg({ saleStatus: 'open' })]), 'p1'],
+    ['both not readable', view({ ...shown, paymentCoverage: null }, null), undefined],
+  ] as const)('%s', (_name, v, packageId) => {
+    const words = text(renderToStaticMarkup(<GoLiveChecklist goLive={data(v)} packageId={packageId} />));
+    expect(words).not.toContain('Everything is done');
+    expect(words).toMatch(/not visible to you, so this list cannot tell whether the trip is on sale/);
+  });
+
+  it('everything visible and done: then, and only then, "Everything is done"', () => {
+    const v = view({ ...shown, paymentCoverage: [{ currency: 'AUD', uncoveredCountries: [] }] }, [pkg({ saleStatus: 'open' })]);
+    expect(text(renderToStaticMarkup(<GoLiveChecklist goLive={data(v)} />))).toContain('Everything is done');
+  });
+
+  it('packages left out by the limit: says so, and never "Everything is done"', () => {
+    const v = view({ ...shown, paymentCoverage: [{ currency: 'AUD', uncoveredCountries: [] }], packagesTotal: 25 }, [pkg({ saleStatus: 'open' })]);
+    const words = text(renderToStaticMarkup(<GoLiveChecklist goLive={data(v)} />));
+    expect(words).toContain('Showing the first 1 of 25 packages.');
+    expect(words).not.toContain('Everything is done');
+  });
+});
+
+describe('what the website shows comes from the API', () => {
+  it('the package lines follow publiclyVisible and hiddenReason as reported', () => {
+    const v = rawView({}, [pkg({ saleStatus: 'open', publiclyVisible: true, hiddenReason: null, steps: { ...pkg().steps, publish: 'done' } })]);
+    const words = text(renderToStaticMarkup(<GoLiveChecklist goLive={data(v)} packageId="p1" />));
+    expect(words).toMatch(/See it on the website\s+✓ Done/);
   });
 });

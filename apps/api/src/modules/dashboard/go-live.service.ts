@@ -4,7 +4,7 @@ import type { AuthContext } from '../../platform/access/auth-context';
 import { AccessService } from '../../platform/access/access.service';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { notFound } from '../../platform/http/api-error';
-import { CATALOGUE_PERMISSIONS, EditionGoLiveReader } from '../catalogue';
+import { CATALOGUE_PERMISSIONS, EditionGoLiveReader, GO_LIVE_PACKAGE_LIMIT } from '../catalogue';
 import { CollectionCoverageGuard, PAYMENTS_PERMISSIONS, TermsService } from '../payments';
 import { PRICING_PERMISSIONS, pricesDraftDiffers } from '../pricing';
 
@@ -35,38 +35,42 @@ export class GoLiveService {
       pricing: can(CATALOGUE_PERMISSIONS.packageRead) && can(PRICING_PERMISSIONS.versionRead),
       payments: can(PAYMENTS_PERMISSIONS.accountRead),
     };
-    return this.prisma.$transaction(async (tx) => {
-      const facts = await this.catalogue.edition(tx, editionId);
-      if (!facts) throw notFound('edition_not_found', 'Edition not found');
-      const pkgs = visibility.packages ? await this.catalogue.packages(tx, editionId) : null;
-      let packages: GoLiveView['packages'] = null;
-      if (pkgs) {
-        packages = [];
-        for (const p of pkgs) packages.push({ ...p, pricesDraftDiffers: visibility.pricing ? await pricesDraftDiffers(tx, p.id) : null });
-      }
+    // Plain reads, outside any transaction and without row locks (review 19.5, round 1): the checklist only shows what it
+    // reads, so stock holds and openings never wait for it, and it cannot take part in a deadlock.
+    const db = this.prisma;
+    const facts = await this.catalogue.edition(db, editionId);
+    if (!facts) throw notFound('edition_not_found', 'Edition not found');
 
-      let paymentCoverage: GoLiveView['paymentCoverage'] = null;
-      if (visibility.payments) {
-        // The currencies of the edition's packages, read here even when the caller may not see the packages themselves.
-        const currencies = [...new Set((await tx.package.findMany({ where: { editionId, deletedAt: null }, select: { currency: true } })).map((p) => p.currency))].sort();
-        paymentCoverage = [];
-        for (const currency of currencies.length > 0 ? currencies : [DEFAULT_CURRENCY]) {
-          paymentCoverage.push({ currency, uncoveredCountries: await this.coverage.countriesWithoutMethod(tx, currency) });
-        }
-      }
-      return {
-        race: facts.race,
-        edition: facts.edition,
-        termsPublished: (await this.terms.current(tx)) !== null,
-        paymentCoverage,
-        packages,
-        visibility,
-        can: {
-          publishRace: can(CATALOGUE_PERMISSIONS.raceManage),
-          announceEdition: can(CATALOGUE_PERMISSIONS.raceManage),
-          openPackage: visibility.packages && can(CATALOGUE_PERMISSIONS.packageSetSaleStatus),
-        },
-      };
-    });
+    let packages: GoLiveView['packages'] = null;
+    let packagesTotal: number | null = null;
+    if (visibility.packages) {
+      const read = await this.catalogue.packages(db, editionId, facts);
+      packagesTotal = read.total;
+      packages = [];
+      for (const p of read.items) packages.push({ ...p, pricesDraftDiffers: visibility.pricing ? await pricesDraftDiffers(db, p.id) : null });
+    }
+
+    let paymentCoverage: GoLiveView['paymentCoverage'] = null;
+    if (visibility.payments) {
+      // The packages' currencies only for someone who may see the packages; otherwise the currency customers are charged in.
+      const currencies = packages && packages.length > 0 ? [...new Set(packages.map((p) => p.currency))].sort() : [DEFAULT_CURRENCY];
+      paymentCoverage = [];
+      for (const currency of currencies) paymentCoverage.push({ currency, uncoveredCountries: await this.coverage.countriesWithoutMethod(db, currency) });
+    }
+    return {
+      race: facts.race,
+      edition: facts.edition,
+      termsPublished: (await this.terms.current(db)) !== null,
+      paymentCoverage,
+      packages,
+      packagesTotal,
+      packageLimit: GO_LIVE_PACKAGE_LIMIT,
+      visibility,
+      can: {
+        publishRace: can(CATALOGUE_PERMISSIONS.raceManage),
+        announceEdition: can(CATALOGUE_PERMISSIONS.raceManage),
+        openPackage: visibility.packages && can(CATALOGUE_PERMISSIONS.packageSetSaleStatus),
+      },
+    };
   }
 }

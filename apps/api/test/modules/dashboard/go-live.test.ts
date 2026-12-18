@@ -9,7 +9,10 @@ import { TestApp, makeApp } from '../../support/auth';
 import { CATALOGUE_AND_PRICING, Client, P, World, buildWorld, closeCatalogue, packageBody, pricePackageFully, setSale, staffClient } from '../../support/catalogue';
 import { onlyAccount, simulatorAccount } from '../../support/payments';
 import { cardFor, draftWith } from '../../support/pricing';
-import { PAYMENTS_PERMISSIONS } from '../../../src/modules/payments';
+import { CollectionCoverageGuard, PAYMENTS_PERMISSIONS } from '../../../src/modules/payments';
+import { GoLiveService } from '../../../src/modules/dashboard/go-live.service';
+import { GO_LIVE_PACKAGE_LIMIT } from '../../../src/modules/catalogue';
+import { anonymous, driveTo } from '../../support/catalogue';
 import { PRICING_PERMISSIONS } from '../../../src/modules/pricing';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
@@ -227,5 +230,110 @@ describe('nothing changes about opening', () => {
     const { full } = t.app.get(ApiDocsService).documents();
     const op = (full.paths as Record<string, Record<string, unknown>>)['/admin/catalogue/editions/{id}/go-live'];
     expect(op?.get).toBeTruthy();
+  });
+});
+
+describe('review round 1', () => {
+  it('go_live_takes_no_row_lock: the read returns while another session holds a pool, and opening still waits for it', async () => {
+    const pg = (await import('pg')).default;
+    const other = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await other.connect();
+    try {
+      await other.query('BEGIN');
+      // A conflicting lock on the package's room pool: FOR SHARE (what the open gate takes) would wait for it.
+      await other.query('SELECT id FROM inventory_pools WHERE id = $1 FOR UPDATE', [w.roomPoolId]);
+      const started = Date.now();
+      const res = await admin.get(path(w.edition.id));
+      expect(res.status).toBe(200);
+      expect(Date.now() - started).toBeLessThan(4000);
+      // The open gate keeps its lock: opening the package waits until the other session ends.
+      let settled = false;
+      const opening = setSale(admin, w.pkg.id, 'open').then((r) => { settled = true; return r; });
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(settled).toBe(false);
+      await other.query('ROLLBACK');
+      expect((await opening).status).toBe(200);
+      await ok(setSale(admin, w.pkg.id, 'closed'), 'close again');
+    } finally {
+      await other.query('ROLLBACK').catch(() => undefined);
+      await other.end();
+    }
+  });
+
+  it('go_live_visibility_matches_the_public_catalogue: publiclyVisible and the reason agree with GET /catalogue/races/:slug', async () => {
+    const v0 = await buildWorld(admin);
+    const id = v0.pkg.id;
+    const pub = async () => {
+      const r = await anonymous(t).get(`/catalogue/races/${v0.race.slug}`);
+      if (r.status !== 200) return false;
+      return (r.body.editions ?? []).some((e: { packages: Array<{ slug: string }> }) => e.packages.some((p) => p.slug === v0.pkg.slug));
+    };
+    const state = async () => (await viewAs(ALL, v0.edition.id)).packages!.find((p) => p.id === id)!;
+    const check = async (reason: string | null) => {
+      const s = await state();
+      expect([s.publiclyVisible, s.hiddenReason]).toEqual([reason === null, reason]);
+      expect(await pub()).toBe(reason === null);
+    };
+    await check('raceDraft');
+    const race = (await admin.get(`/admin/catalogue/races/${v0.race.id}`)).body;
+    await ok(admin.post(`/admin/catalogue/races/${v0.race.id}/status`, { status: 'published', version: race.version }), 'publish');
+    await check('editionDraft');
+    const ed = (await admin.get(`/admin/catalogue/editions/${v0.edition.id}`)).body;
+    await ok(admin.post(`/admin/catalogue/editions/${v0.edition.id}/status`, { status: 'announced', version: ed.version }), 'announce');
+    await check('packageDraft');
+    await driveTo(admin, id, 'open');
+    await check(null);
+    const race2 = (await admin.get(`/admin/catalogue/races/${v0.race.id}`)).body;
+    await ok(admin.post(`/admin/catalogue/races/${v0.race.id}/status`, { status: 'archived', version: race2.version }), 'archive');
+    await check('raceArchived');
+  });
+
+  it('go_live_package_cap: at most GO_LIVE_PACKAGE_LIMIT packages, with the total', async () => {
+    const v = await view();
+    expect(v.packageLimit).toBe(GO_LIVE_PACKAGE_LIMIT);
+    expect(v.packagesTotal).toBe(v.packages!.length);
+    const other = await buildWorld(admin, { priced: false });
+    for (let i = 0; i < GO_LIVE_PACKAGE_LIMIT; i += 1) await ok(admin.post(`/admin/catalogue/editions/${other.edition.id}/packages`, packageBody()), 'package');
+    const big = await viewAs(ALL, other.edition.id);
+    expect(big.packages).toHaveLength(GO_LIVE_PACKAGE_LIMIT);
+    expect(big.packagesTotal).toBe(GO_LIVE_PACKAGE_LIMIT + 1);
+    expect((await viewAs([P.raceRead], other.edition.id)).packagesTotal).toBeNull();
+  });
+
+  it('coverage_guard_other_currency: the currency is passed through (the simulator takes AUD only)', async () => {
+    const active = await t.prisma.providerAccount.findMany({ where: { status: 'active' }, select: { id: true } });
+    const methods = await t.prisma.paymentMethodConfig.findMany({ where: { enabled: true }, select: { id: true } });
+    const guard = t.app.get(CollectionCoverageGuard);
+    try {
+      await t.prisma.paymentMethodConfig.updateMany({ data: { enabled: false } });
+      await onlyAccount(t, (await simulatorAccount(t)).id);
+      expect(await t.prisma.$transaction((tx) => guard.countriesWithoutMethod(tx))).toEqual([]);
+      expect(await t.prisma.$transaction((tx) => guard.countriesWithoutMethod(tx, 'AUD'))).toEqual([]);
+      expect(await t.prisma.$transaction((tx) => guard.countriesWithoutMethod(tx, 'NZD'))).toEqual(['AU']);
+      expect(await t.prisma.$transaction((tx) => guard.coverage(tx, [], 'NZD'))).toEqual([]);
+    } finally {
+      await t.prisma.providerAccount.updateMany({ where: { id: { in: active.map((a) => a.id) } }, data: { status: 'active' } });
+      await t.prisma.paymentMethodConfig.updateMany({ where: { id: { in: methods.map((m) => m.id) } }, data: { enabled: true } });
+    }
+  });
+
+  it('go_live_coverage_currency_without_package_read: the packages\' currencies are read only for someone who may see them', async () => {
+    const asked: string[] = [];
+    let packagesRead = 0;
+    const facts = { race: { id: 'r', slug: 's', name: 'n', status: 'draft' as const, version: 0, isDemo: false, distanceCount: 1 }, edition: { id: 'e', year: 2027, status: 'draft' as const, version: 0 } };
+    const nzd = { id: 'p', slug: 'p', name: 'p', currency: 'NZD', saleStatus: 'draft' as const, version: 0, extrasCount: 0, ready: false, canOpenNow: false, missing: [], steps: { details: 'todo', entries: 'not_needed', hotels: 'todo', extras: 'optional', prices: 'todo', deposit: 'todo', publish: 'todo' }, publiclyVisible: false, hiddenReason: 'raceDraft' as const };
+    const service = (keys: string[]) => new GoLiveService(
+      {} as never,
+      { effectiveFor: async () => ({ isOwner: false, keys: new Set(keys) }) } as never,
+      { edition: async () => facts, packages: async () => { packagesRead += 1; return { items: [nzd], total: 1 }; } } as never,
+      { current: async () => null } as never,
+      { countriesWithoutMethod: async (_db: unknown, currency: string) => { asked.push(currency); return []; } } as never,
+    );
+    const auth = { userId: 'u', via: 'session' } as never;
+    const without = await service([P.raceRead, PAYMENTS_PERMISSIONS.accountRead]).view(auth, 'e');
+    expect([without.paymentCoverage, packagesRead, asked]).toEqual([[{ currency: 'AUD', uncoveredCountries: [] }], 0, ['AUD']]);
+    asked.length = 0;
+    const withRead = await service([P.raceRead, P.packageRead, PAYMENTS_PERMISSIONS.accountRead]).view(auth, 'e');
+    expect([withRead.paymentCoverage, asked]).toEqual([[{ currency: 'NZD', uncoveredCountries: [] }], ['NZD']]);
   });
 });

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { api } from '@/lib/api-client';
-import { goLiveLines, packageLines, packageStepHref, remaining, saleStatusTruth, tripLines, type GoLiveLine, type LineAction, type LineState, type RequestAction } from '@/lib/go-live';
+import { goLiveLines, packageLines, packageStepHref, saleStatusTruth, summaryOf, tripLines, type GoLiveLine, type LineAction, type LineState, type RequestAction } from '@/lib/go-live';
 import { t } from '@/lib/i18n-admin';
 import { purgeAfterSaleStatus, requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
@@ -117,7 +117,10 @@ export function GoLiveChecklist({ goLive, packageId, onChanged }: { goLive: GoLi
   const groups = view.packages !== null && packages.length === 0 ? [null] : view.packages === null ? [null] : packages;
   const all = [...trip, ...groups.flatMap((p) => { return packageLines(view, p); })];
   return (
-    <SectionCard id="go-live" title={title} help={summary(all)}>
+    <SectionCard id="go-live" title={title} help={summary(all, view)}>
+      {packagesCut(view) ? (
+        <p role="note">{t('admin.catalogue.goLive.packagesCut', { count: view.packages?.length ?? 0, number: view.packagesTotal ?? 0 })}</p>
+      ) : null}
       <h3 id="go-live-trip">{t('admin.catalogue.goLive.tripHeading')}</h3>
       <ul aria-labelledby="go-live-trip" className="go-live stack">{trip.map((l) => <LineItem key={l.key} line={l} view={view} pkg={null} onDone={done} />)}</ul>
       {groups.map((p) => (
@@ -134,9 +137,14 @@ export function GoLiveChecklist({ goLive, packageId, onChanged }: { goLive: GoLi
   );
 }
 
-const summary = (lines: readonly GoLiveLine[]) => {
-  const n = remaining(lines);
-  return n === 0 ? t('admin.catalogue.goLive.allDone') : t('admin.catalogue.goLive.left', { count: n });
+/** The API left some packages out (more than its limit). */
+function packagesCut(view: GoLiveView): boolean {
+  return view.packages !== null && view.packagesTotal !== null && view.packagesTotal > view.packages.length;
+}
+
+const summary = (lines: readonly GoLiveLine[], view?: GoLiveView) => {
+  const s = summaryOf(lines, view);
+  return t(s.key, s.values);
 };
 
 /**

@@ -87,15 +87,26 @@ export interface GoLivePackageView {
   steps: Record<PackageSetupStep, ReadinessStepState>;
   /** A draft with price changes not published yet; null when the session may not read prices. */
   pricesDraftDiffers: boolean | null;
+  /** Whether the public website shows the package, by the rule the public catalogue uses, and if not the first reason. */
+  publiclyVisible: boolean;
+  hiddenReason: GoLiveHiddenReason | null;
 }
+export const GO_LIVE_HIDDEN_REASONS = ['demo', 'raceArchived', 'raceDraft', 'editionDraft', 'packageDraft'] as const;
+export type GoLiveHiddenReason = (typeof GO_LIVE_HIDDEN_REASONS)[number];
 export interface GoLiveView {
   race: { id: string; slug: string; name: string; status: RaceStatus; version: number; isDemo: boolean; distanceCount: number };
   edition: { id: string; year: number; status: EditionStatus; version: number };
   /** The booking terms page (`terms`) is published: a public fact. */
   termsPublished: boolean;
-  /** Per currency the edition's packages charge in (AUD when none): the sales countries with no way to pay. */
+  /**
+   * Per currency the edition's packages charge in (AUD when none, or when the session may not read packages): the sales
+   * countries with no way to pay.
+   */
   paymentCoverage: Array<{ currency: string; uncoveredCountries: string[] }> | null;
+  /** At most `packageLimit` packages, in slug order; `packagesTotal` counts them all (null with `packages`). */
   packages: GoLivePackageView[] | null;
+  packagesTotal: number | null;
+  packageLimit: number;
   visibility: { packages: boolean; pricing: boolean; payments: boolean };
   /** What the session may do from the checklist's buttons (the API checks again on each request). */
   can: { publishRace: boolean; announceEdition: boolean; openPackage: boolean };

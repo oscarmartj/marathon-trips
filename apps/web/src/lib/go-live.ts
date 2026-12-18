@@ -1,7 +1,7 @@
 // Task 19.5 (plan docs/plans/19.5.md): "What's left before this trip is on sale". Pure: it turns what
 // GET /admin/catalogue/editions/:id/go-live reports into the twelve lines of docs/research/admin-audit/B-flows.md, each with
 // its state and the one thing to do. Nothing about prices is worked out here: only the API's flags are read.
-import type { GoLivePackageView, GoLiveView, PackageSetupStep, SaleStatus } from '@mt/shared';
+import type { GoLiveHiddenReason, GoLivePackageView, GoLiveView, PackageSetupStep } from '@mt/shared';
 
 export type LineKey =
   | 'race' | 'package' | 'entries' | 'hotels' | 'extras' | 'prices' | 'deposit'
@@ -27,13 +27,8 @@ export interface GoLiveLine {
   action?: LineAction;
 }
 
-/** Why a package is not on the website, first reason first; null when it is shown. */
-export type HiddenReason = 'demo' | 'raceArchived' | 'raceDraft' | 'editionDraft' | 'packageDraft';
-
-/** Sale statuses the website shows (catalogue/transitions.ts PUBLIC_SALE_STATUSES). */
-export const PUBLIC_SALE_STATUSES: readonly SaleStatus[] = ['coming_soon', 'open', 'waitlist', 'sold_out', 'closed'];
-/** Sale statuses in which a package is on sale (catalogue/transitions.ts LIVE_SALE_STATUSES). */
-export const LIVE_SALE_STATUSES: readonly SaleStatus[] = ['open', 'waitlist', 'sold_out'];
+/** Why a package is not on the website, as the API reports it (the public catalogue's own rule). */
+export type HiddenReason = GoLiveHiddenReason;
 
 /** The setup step anchors of the package page (package-setup.tsx `stepAnchor`), kept in step with it by a test. */
 export const packageStepHref = (packageId: string, step: PackageSetupStep) => `/admin/packages/${packageId}#${step === 'extras' ? 'package-extras-title' : `package-step-${step}-title`}`;
@@ -45,15 +40,8 @@ export const NEW_PACKAGE_HREF = '#edition-packages-title';
 
 const L = (label: string) => `admin.catalogue.goLive.actions.${label}`;
 
-/** Why the race page does not show this package (or the race itself, with no package), or null. */
-export function hiddenReason(view: GoLiveView, pkg: Pick<GoLivePackageView, 'saleStatus'> | null): HiddenReason | null {
-  if (view.race.isDemo) return 'demo';
-  if (view.race.status === 'archived') return 'raceArchived';
-  if (view.race.status !== 'published') return 'raceDraft';
-  if (view.edition.status === 'draft') return 'editionDraft';
-  if (pkg && !PUBLIC_SALE_STATUSES.includes(pkg.saleStatus)) return 'packageDraft';
-  return null;
-}
+/** Why the website does not show this package, or null: read from the API, never decided here. */
+export const hiddenReason = (pkg: Pick<GoLivePackageView, 'hiddenReason'>): HiddenReason | null => pkg.hiddenReason;
 
 /** The action that removes a hidden reason, when this session may take it. */
 function reasonAction(view: GoLiveView, reason: HiddenReason, pkg: GoLivePackageView | null): LineAction | undefined {
@@ -120,8 +108,9 @@ function pricesLine(pkg: GoLivePackageView): GoLiveLine {
 }
 
 function openLine(view: GoLiveView, pkg: GoLivePackageView): GoLiveLine {
-  const reason = hiddenReason(view, pkg);
-  if (LIVE_SALE_STATUSES.includes(pkg.saleStatus)) {
+  const reason = hiddenReason(pkg);
+  // Step "publish" is done while the package is on sale (open, waitlist or sold out), as the API's readiness says.
+  if (pkg.steps.publish === 'done') {
     if (reason === null) return { key: 'open', state: 'done', text: 'openVisible', values: { status: pkg.saleStatus } };
     // On sale for the API, but nobody can see it: never say it is on the website.
     return { key: 'open', state: 'blocked', text: `openHidden.${reason}`, action: reasonAction(view, reason, pkg) };
@@ -136,7 +125,7 @@ function openLine(view: GoLiveView, pkg: GoLivePackageView): GoLiveLine {
 }
 
 function websiteLine(view: GoLiveView, pkg: GoLivePackageView): GoLiveLine {
-  const reason = hiddenReason(view, pkg);
+  const reason = hiddenReason(pkg);
   if (reason === null) return { key: 'website', state: 'done', text: 'websiteVisible', action: { kind: 'link', href: publicRaceHref(view), label: L('seeWebsite') } };
   return { key: 'website', state: 'blocked', text: `websiteHidden.${reason}` };
 }
@@ -173,8 +162,23 @@ export function goLiveLines(view: GoLiveView, pkg: GoLivePackageView | null): Go
   return LINE_ORDER.map((k) => all.find((l) => l.key === k)!);
 }
 
-/** How many lines are not done yet (hidden lines are not counted either way). */
+/** How many lines are not done yet, and how many the session cannot see (those are never counted as done). */
 export const remaining = (lines: readonly GoLiveLine[]) => lines.filter((l) => l.state === 'todo' || l.state === 'blocked').length;
+export const hiddenCount = (lines: readonly GoLiveLine[]) => lines.filter((l) => l.state === 'hidden').length;
+
+/**
+ * The checklist's one-line summary, as a message key and values. "Everything is done" only when every line is done:
+ * a line the session cannot see, or a package left out by the API's limit, means it cannot say so (review 19.5, round 1).
+ */
+export function summaryOf(lines: readonly GoLiveLine[], view?: Pick<GoLiveView, 'packages' | 'packagesTotal'>): { key: string; values?: Record<string, number> } {
+  const left = remaining(lines);
+  const hidden = hiddenCount(lines);
+  const cut = view && view.packages && view.packagesTotal !== null && view.packagesTotal > view.packages.length;
+  if (hidden > 0) return { key: left === 0 ? 'admin.catalogue.goLive.noneLeftSomeHidden' : 'admin.catalogue.goLive.leftSomeHidden', values: { count: left, hidden } };
+  if (left > 0) return { key: 'admin.catalogue.goLive.left', values: { count: left } };
+  if (cut) return { key: 'admin.catalogue.goLive.noneLeftInShown' };
+  return { key: 'admin.catalogue.goLive.allDone' };
+}
 
 /**
  * The truthful sentence for the package page's sale status (B-flows friction 2): null when the website shows the package
@@ -182,7 +186,7 @@ export const remaining = (lines: readonly GoLiveLine[]) => lines.filter((l) => l
  */
 export function saleStatusTruth(view: GoLiveView, pkg: GoLivePackageView): { text: string; action?: LineAction } | null {
   if (pkg.saleStatus === 'draft') return null; // the draft sentence already says "hidden"
-  const reason = hiddenReason(view, pkg);
+  const reason = hiddenReason(pkg);
   if (reason === null) return null;
   return { text: `admin.catalogue.goLive.text.saleHidden.${reason}`, action: reasonAction(view, reason, pkg) };
 }

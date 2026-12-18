@@ -1621,7 +1621,11 @@
           "waitlist": "Waitlist: travellers can join the waitlist once the website shows it.",
           "sold_out": "Sold out.",
           "closed": "Closed: bookings are closed."
-        }
+        },
+        "leftSomeHidden": "{count} left to do, and {hidden} lines are not visible to you, so this list cannot tell whether the trip is on sale.",
+        "noneLeftSomeHidden": "Nothing left that you can see, but {hidden} lines are not visible to you, so this list cannot tell whether the trip is on sale.",
+        "noneLeftInShown": "Nothing left in the packages shown here. Check the other packages on their own pages.",
+        "packagesCut": "Showing the first {count} of {number} packages. Open a package to see its own list."
       }
     },
     "reports": {
