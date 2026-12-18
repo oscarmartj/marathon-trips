@@ -62,7 +62,7 @@ export class NeedsYouService {
     const rows = await this.prisma.$queryRaw<Array<{ id: string; givenName: string; familyName: string; failed: number; stuck: number }>>`
       SELECT c.id, c."givenName", c."familyName",
              (count(*) FILTER (WHERE e.status = 'failed'))::int AS failed, (count(*) FILTER (WHERE e.status = 'queued'))::int AS stuck
-      FROM outbound_emails e JOIN customers c ON c.id = e."customerId" AND c."deletedAt" IS NULL
+      FROM outbound_emails e JOIN customers c ON c.id = e."customerId" AND c."deletedAt" IS NULL AND c."anonymisedAt" IS NULL
       WHERE e."createdAt" > ${since} AND (e.status = 'failed' OR (e.status = 'queued' AND e."createdAt" < ${stuckBefore}))
       GROUP BY c.id, c."givenName", c."familyName"
       ORDER BY max(e."createdAt") DESC, c.id LIMIT ${EMAIL_TROUBLE_LIST + 1}`;
@@ -118,7 +118,7 @@ export class NeedsYouService {
       const { since, stuckBefore } = this.emailWindow(now);
       const [row] = await db.$queryRaw<Array<{ failed: number; stuck: number }>>`
         SELECT (count(*) FILTER (WHERE e.status = 'failed'))::int AS failed, (count(*) FILTER (WHERE e.status = 'queued'))::int AS stuck
-        FROM outbound_emails e JOIN customers c ON c.id = e."customerId" AND c."deletedAt" IS NULL
+        FROM outbound_emails e JOIN customers c ON c.id = e."customerId" AND c."deletedAt" IS NULL AND c."anonymisedAt" IS NULL
         WHERE e."createdAt" > ${since} AND (e.status = 'failed' OR (e.status = 'queued' AND e."createdAt" < ${stuckBefore}))`;
       const failed = row?.failed ?? 0;
       const stuckQueued = row?.stuck ?? 0;
