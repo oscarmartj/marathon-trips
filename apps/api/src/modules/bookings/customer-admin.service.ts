@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { createCustomerSchema, listCustomersQuerySchema, updateCustomerSchema } from '@mt/shared';
 import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor } from '../../platform/audit/audit.service';
-import { MATCH_CAP, foldedWordsMatch } from '../../platform/database/folded-search';
+import { foldedWordsMatch, listWords } from '../../platform/database/folded-search';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { Prisma } from '../../generated/prisma/client';
 import { runTransaction } from '../../platform/database/transaction';
@@ -25,7 +25,7 @@ export class CustomerAdminService {
     const rows = await this.prisma.customer.findMany({
       where: {
         deletedAt: null, anonymisedAt: null,
-        ...(q.q ? { id: { in: await this.matching(q.q) } } : {}),
+        ...(q.q ? { id: { in: await this.matchingPage(q.q, q.cursor, q.limit + 1) } } : {}),
         ...(q.cursor ? { AND: [{ id: { lt: q.cursor } }] } : {}),
       },
       orderBy: { id: 'desc' },
@@ -38,14 +38,17 @@ export class CustomerAdminService {
   }
 
   /**
-   * Ids of the customers whose given name, family name or email holds every word, without regard to case or accents
-   * ("Fernandez" finds "Fernández"; task 19.3). The newest MATCH_CAP, in the list's order.
+   * One page of ids of the customers whose given name, family name or email holds every word (at most six), without
+   * regard to case or accents ("Fernandez" finds "Fernández"; task 19.3). The list's own conditions, order, cursor and
+   * size are applied here too, so the page is complete however many customers match (task 19.fix-4).
    */
-  private async matching(text: string): Promise<string[]> {
+  private async matchingPage(text: string, cursor: string | undefined, take: number): Promise<string[]> {
     const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT c."id" FROM "customers" c
-      WHERE ${foldedWordsMatch(words(text), [Prisma.sql`c."givenName"`, Prisma.sql`c."familyName"`, Prisma.sql`c."email"::text`])}
-      ORDER BY c."id" DESC LIMIT ${MATCH_CAP}`;
+      WHERE c."deletedAt" IS NULL AND c."anonymisedAt" IS NULL
+        AND ${cursor ? Prisma.sql`c."id" < ${cursor}::uuid` : Prisma.sql`TRUE`}
+        AND ${foldedWordsMatch(listWords(text), [Prisma.sql`c."givenName"`, Prisma.sql`c."familyName"`, Prisma.sql`c."email"::text`])}
+      ORDER BY c."id" DESC LIMIT ${take}`;
     return rows.map((r) => r.id);
   }
 
