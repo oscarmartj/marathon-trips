@@ -199,3 +199,13 @@ export const CONTROLLER_TAGS: Readonly<Record<string, string>> = {
   PublicMediaController: 'media',
   AdminController: 'access',
 };
+
+/**
+ * Task 19.fix-5: permissions a route checks inside its handler or service (AccessService.assertPermission) on top of the one
+ * on its access mark. The generator documents them as `x-mt-also-requires` and in the description; an entry that is not a
+ * route, or names a permission that is not registered, makes it throw.
+ */
+export const ALSO_REQUIRES: Readonly<Record<string, readonly string[]>> = {
+  'GET /admin/payments/customers/:id/balances': ['bookings.customer.read'],
+};
+
