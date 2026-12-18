@@ -23,6 +23,7 @@ export * from './iso-countries';
 export * from './schemas/complaints';
 export * from './schemas/reports';
 export * from './schemas/dashboard';
+export * from './schemas/panel-search';
 export * from './schemas/travellers';
 export * from './schemas/amendments';
 export * from './schemas/privacy';
