@@ -27,7 +27,7 @@ export class GoLiveService {
     @Inject(CollectionCoverageGuard) private readonly coverage: CollectionCoverageGuard,
   ) {}
 
-  async view(auth: AuthContext, editionId: string): Promise<GoLiveView> {
+  async view(auth: AuthContext, editionId: string, packageId?: string): Promise<GoLiveView> {
     const eff = await this.access.effectiveFor(this.prisma, auth);
     const can = (key: string) => eff.keys.has(key);
     const visibility = {
@@ -44,7 +44,7 @@ export class GoLiveService {
     let packages: GoLiveView['packages'] = null;
     let packagesTotal: number | null = null;
     if (visibility.packages) {
-      const read = await this.catalogue.packages(db, editionId, facts);
+      const read = await this.catalogue.packages(db, editionId, facts, packageId);
       packagesTotal = read.total;
       packages = [];
       for (const p of read.items) packages.push({ ...p, pricesDraftDiffers: visibility.pricing ? await pricesDraftDiffers(db, p.id) : null });

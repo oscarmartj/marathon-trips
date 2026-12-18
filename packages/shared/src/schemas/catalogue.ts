@@ -103,7 +103,10 @@ export interface GoLiveView {
    * countries with no way to pay.
    */
   paymentCoverage: Array<{ currency: string; uncoveredCountries: string[] }> | null;
-  /** At most `packageLimit` packages, in slug order; `packagesTotal` counts them all (null with `packages`). */
+  /**
+   * At most `packageLimit` packages, in slug order; `packagesTotal` counts them all (null with `packages`). Task 19.6: the
+   * package named by `?packageId=` is added after them when it belongs to the edition and is not among them.
+   */
   packages: GoLivePackageView[] | null;
   packagesTotal: number | null;
   packageLimit: number;
@@ -111,6 +114,8 @@ export interface GoLiveView {
   /** What the session may do from the checklist's buttons (the API checks again on each request). */
   can: { publishRace: boolean; announceEdition: boolean; openPackage: boolean };
 }
+/** Task 19.6: GET /admin/catalogue/editions/:id/go-live?packageId=<uuid> reads that package even beyond the limit. */
+export const goLiveQuerySchema = z.strictObject({ packageId: z.uuid().optional() });
 export type RaceStatus = (typeof RACE_STATUSES)[number];
 export type EditionStatus = (typeof EDITION_STATUSES)[number];
 
