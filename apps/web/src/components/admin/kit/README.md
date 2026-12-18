@@ -21,7 +21,7 @@ Small, stable building blocks for the staff panel (task 19.1). Import from `@/co
   components) and fails when a request is not listed, when a listed one is gone, when a `confirmed` one can be reached
   without `ConfirmButton`, `ConfirmDialog` or `ActionButton danger`, and when something the API makes final (a DELETE, a
   status that is never left, a one-way verb such as archive, revoke or a new webhook address, an email or message to a
-  customer or a third party) is called `safe`. An exception names, in `via`, the exact controls that send it. A new action: add it to the
+  customer or a third party) is called `safe`. An exception names, in `via`, the exact controls that send it: each carries `data-mutation="id"` and `via` ends in ` #id`, so another button or form in the same file cannot stand in for it. A new action: add it to the
   registry; the test tells you which key. The table in `docs/done/19.1.md` is generated from the registry
   (`WRITE_REGISTRY_TABLE=1`). Confirmation does not replace an authenticator code where the API asks for one.
 - Write the action as text where the request is sent (`change(row, 'archive')`, `status: 'completed'`, or a condition such as

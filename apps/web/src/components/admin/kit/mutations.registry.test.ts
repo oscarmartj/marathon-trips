@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MUTATIONS, type Mutation } from './mutations.registry';
 import { Scanner, adminSources, sourceOf, type MutationSite } from './mutations.scan';
-import { STATUS_TABLES, apiRoutes, bookingDeadEnds, bookingMailStates, check, deadEnds, pairsOf, tableOf } from './mutations.check';
+import ts from 'typescript';
+import { MESSAGES, SEND_SITES, STATUS_TABLES, apiRoutes, bookingDeadEnds, bookingMailStates, check, deadEnds, messageFindings, pairsOf, sendsIn, tableOf } from './mutations.check';
+import { noEnterSubmit } from '../pricing/publish-panel';
 
 // Task 19.1, round 4. Three review rounds found destructive actions that ran on one click, each time because the guard
 // looked at the words on buttons. This guard looks at the requests instead: every request that changes something is
@@ -304,5 +306,103 @@ describe('the guard fails on every past finding (self-test)', () => {
     // An archive that the API can undo (custom fields have a restore route) may be safe.
     const undone = run({ 'components/admin/f.tsx': `export function A({ id }: { id: string }) { return <button type="button" onClick={() => api(\`/admin/custom-fields/\${id}/archive\`, { method: 'POST', body: {} })}>a</button>; }` }, [safe('POST /admin/custom-fields/:id/archive')]);
     expect(undone.terminalSafe).toEqual([]);
+  });
+});
+
+describe('follow-ups of the 19.1 review (19.fix-3)', () => {
+  const problemsOf = (code: string): string => {
+    const sc = new Scanner([sourceOf('components/admin/f.tsx', head + code)]);
+    sc.sites();
+    return sc.problems.join(' | ');
+  };
+  const keysOf = (code: string) => scan({ 'components/admin/f.tsx': code }).map((x) => x.key);
+  const btn = (call: string) => `<button type="button" onClick={() => void ${call}}>x</button>`;
+
+  it('scanner: options with a spread are resolved, or reported when no method is written', () => {
+    const del = `const DEL = { method: 'DELETE' } as const;
+export function A({ id }: { id: string }) { return ${btn('api(`/admin/suppliers/${id}`, { ...DEL })')}; }`;
+    expect(keysOf(del)).toEqual(['DELETE /admin/suppliers/:id']);
+    expect(problemsOf(del)).toBe('');
+    const open = `export function A({ id, opts }: { id: string; opts: { method: string } }) { return ${btn('api(`/admin/suppliers/${id}`, { ...opts })')}; }`;
+    expect(problemsOf(open)).toContain('spread that cannot be read');
+    // A method written next to an unreadable spread is read all the same.
+    const named = `export function A({ id, opts }: { id: string; opts: object }) { return ${btn("api(`/admin/suppliers/${id}`, { ...opts, method: 'DELETE' })")}; }`;
+    expect(keysOf(named)).toEqual(['DELETE /admin/suppliers/:id']);
+    expect(problemsOf(named)).toBe('');
+  });
+
+  it('scanner: a helper typed `typeof api` with its options held in a variable is a client', () => {
+    const code = `async function purge(call: typeof api, id: string) { const o = { method: 'DELETE' }; await call(\`/admin/suppliers/\${id}\`, o); }
+      export function A({ id }: { id: string }) { return ${btn('purge(api, id)')}; }`;
+    expect(keysOf(code)).toEqual(['DELETE /admin/suppliers/:id']);
+    expect(problemsOf(code)).toBe('');
+    unconfirmedKey(code, 'DELETE /admin/suppliers/:id');
+    // Options held in a variable that is not a constant object are reported, not read as GET.
+    const loose = `async function purge(call: typeof api, id: string, o: RequestInit) { await call(\`/admin/suppliers/\${id}\`, o); }\nexport function A() { return null; }`;
+    expect(problemsOf(loose)).toContain('options are not written out');
+  });
+
+  it('scanner: a Request object is reported', () => {
+    expect(problemsOf(`export function A() { return ${btn("fetch(new Request('/api/admin/reports/1', { method: 'DELETE' }))")}; }`)).toContain('Request object');
+  });
+
+  it('scanner: a client taken from `deps.send ?? fetch` is read, and options that are not literal are reported', () => {
+    const lit = `export function A({ deps }: { deps: { send?: typeof fetch } }) { const send = deps.send ?? fetch; return ${btn("send('/api/admin/reports/1', { method: 'DELETE' })")}; }`;
+    expect(keysOf(lit)).toEqual(['DELETE /admin/reports/1']);
+    const init = `export function A({ deps, init }: { deps: { send?: typeof fetch }; init: RequestInit }) { const send = deps.send ?? fetch; return ${btn("send('/api/admin/reports/1', init)")}; }`;
+    expect(problemsOf(init)).toContain('options are not written out');
+  });
+
+  const unconfirmedKey = (code: string, key: string) => {
+    const f = run({ 'components/admin/f.tsx': code }, [confirmed(key)]);
+    expect(f.unconfirmed.length, key).toBeGreaterThan(0);
+  };
+
+  it('exceptions: `via` names the exact control, so a second control in the same file fails', () => {
+    const exc = (via: string): Mutation => ({ key: 'POST /admin/payments/payments/:id/void', kind: 'exception', what: 'x it', why: 'its own second step, checked here', via: [via] });
+    const file = (second: string) => `export function A({ id }: { id: string }) {
+      const submit = () => api(\`/admin/payments/payments/\${id}/void\`, { method: 'POST', body: {} });
+      return <><form data-mutation="void-form" onSubmit={() => void submit()} />${second}</>;
+    }`;
+    const via = 'components/admin/f.tsx <form onSubmit> #void-form';
+    const ok = run({ 'components/admin/f.tsx': file('') }, [exc(via)]);
+    expect([...ok.unconfirmed, ...ok.stale, ...ok.malformed.filter((m) => !m.includes('no such route'))]).toEqual([]);
+    // Another form of the same kind, without the id, or with another one: not the named control.
+    for (const second of ['<form onSubmit={() => void submit()} />', '<form data-mutation="other" onSubmit={() => void submit()} />']) {
+      const f = run({ 'components/admin/f.tsx': file(second) }, [exc(via)]);
+      expect(f.unconfirmed, second).toHaveLength(1);
+      expect(f.unconfirmed[0]).toContain('does not name');
+    }
+    // A button with the same id is another control, and the id cannot be used twice.
+    const twice = new Scanner([sourceOf('components/admin/f.tsx', `${head}export function A() { return <><form data-mutation="same" /><button data-mutation="same" /></>; }`)]);
+    twice.sites();
+    expect(twice.problems.join(' ')).toContain('already used');
+    // A `via` without an id names no control; an id that no control carries any more is stale.
+    expect(run({ 'components/admin/f.tsx': file('') }, [exc('components/admin/f.tsx <form onSubmit>')]).malformed.join(' ')).toContain('names no control');
+    expect(run({ 'components/admin/f.tsx': file('') }, [exc('components/admin/f.tsx <form onSubmit> #gone')]).stale.join(' ')).toContain('no control');
+  });
+
+  it('every exception of the registry pins its controls by id', () => {
+    for (const m of MUTATIONS) if (m.kind === 'exception') for (const v of m.via) expect(v, m.key).toMatch(/ #[\w-]+$/);
+  });
+
+  it('messages: the proof is the send call in the handler, and a new sending method fails until it is classified', () => {
+    expect(messageFindings()).toEqual([]);
+    const sf = ts.createSourceFile('x.ts', 'class S { async a() { await this.mail.enqueue({}); } b() { return this.deliveries.insertDelivery(1); } }', ts.ScriptTarget.Latest, true);
+    expect(sendsIn(sf)).toEqual([{ handler: 'a', call: 'mail.enqueue' }, { handler: 'b', call: 'deliveries.insertDelivery' }]);
+    // A listed send that goes, a MESSAGES proof that no longer holds, and a send nobody listed.
+    expect(messageFindings(SEND_SITES.filter((x) => x.handler !== 'subscribe')).join(' ')).toContain('alerts.service.ts#subscribe: queues an email');
+    expect(messageFindings(SEND_SITES, MESSAGES.map((m) => ({ ...m, send: 'mail.sendNow' }))).join(' ')).toContain('no longer calls mail.sendNow');
+    expect(messageFindings([...SEND_SITES, { file: 'apps/api/src/modules/crm/quote.service.ts', handler: 'ghost', reason: 'A reason long enough to count as one.' }]).join(' ')).toContain('ghost: listed in SEND_SITES but no longer sends');
+    expect(messageFindings(SEND_SITES.map((x) => (x.handler === 'runOne' ? { ...x, reason: 'short' } : x))).join(' ')).toContain('say who receives it');
+  });
+
+  it('publish prices: Enter in a field of the form does not publish; a button keeps its own Enter', () => {
+    const press = (key: string, tag: string) => { let stopped = false; noEnterSubmit({ key, target: { tagName: tag } as unknown as EventTarget, preventDefault: () => { stopped = true; } }); return stopped; };
+    expect(press('Enter', 'INPUT')).toBe(true);
+    expect(press('Enter', 'BUTTON')).toBe(false);
+    expect(press('a', 'INPUT')).toBe(false);
+    const src = readFileSync(join(__dirname, '..', 'pricing', 'publish-panel.tsx'), 'utf8');
+    expect(src).toMatch(/<form [^>]*onKeyDown=\{noEnterSubmit\}/);
   });
 });
