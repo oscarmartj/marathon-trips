@@ -134,8 +134,12 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   await a.page.getByRole('button', { name: 'Pay (test)' }).click();
   await a.page.getByRole('link', { name: 'Back to the site' }).click();
   await expect(a.page.getByRole('heading', { level: 2, name: 'Payment received' })).toBeVisible({ timeout: 30_000 });
+  // Traveller details open once the booking is confirmed: wait for it on her booking page, as the customer would.
+  await a.page.getByRole('link', { name: 'View your booking' }).click();
+  await expect(a.page).toHaveURL(new RegExp(`/account/bookings/${reference}$`));
+  await expect(a.page.getByText('Booking confirmed.', { exact: true })).toBeVisible({ timeout: 30_000 });
   const named = await a.page.request.put(`/api/account/bookings/${reference}/travellers/1`, { headers: STATE, data: { givenName: 'Ada', familyName: `Quill${run}`, dateOfBirth: '1985-07-02' } });
-  expect(named.status()).toBe(200);
+  expect([named.status(), named.status() === 200 ? '' : await named.text()]).toEqual([200, '']);
 
   // ---- The panel: who, what and how much is owed, from the API ----
   await page.goto(`/admin/bookings/${bookingId}`);
