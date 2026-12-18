@@ -6,7 +6,7 @@ import type { PackageReadinessView } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { enAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
-import { WIZARD_STEPS, firstOpenStep, newTripHref, reachable, stepNumber, type WizardStep } from '@/lib/new-trip';
+import { WIZARD_STEPS, firstOpenStep, newTripHref, reachable, stepNumber, type WizardStep } from '@/lib/new-trip-panel';
 import { Status } from '../../auth/field';
 import { catalogueError } from './kit';
 import type { RaceView } from './race-detail';
@@ -58,7 +58,7 @@ export interface Trip {
   readiness: PackageReadinessView | null;
   error: string | null;
   loaded: boolean;
-  reload: () => Promise<void>;
+  reload(): Promise<void>;
 }
 
 /** Reads the race and package named in the address (a package names its edition and race; an edition names its race). */
@@ -83,8 +83,12 @@ function useTrip(ids: TripIds) {
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const sequence = useRef(0);
+  // A step may ask for a reload right after naming a new record: always read the records the address names now.
+  const latest = useRef(ids);
+  latest.current = ids;
   const reload = useCallback(async () => {
     const mine = ++sequence.current;
+    const ids = latest.current;
     const [r, p, q] = await Promise.all([
       ids.raceId ? api<RaceView>(`/admin/catalogue/races/${ids.raceId}`) : Promise.resolve(null),
       ids.packageId ? api<TripPackage>(`/admin/catalogue/packages/${ids.packageId}`) : Promise.resolve(null),
@@ -97,10 +101,10 @@ function useTrip(ids: TripIds) {
     setPkg(p && p.status === 200 ? p.body : null);
     setReadiness(q && q.status === 200 ? q.body : null);
     setLoaded(true);
-  }, [ids.raceId, ids.packageId]);
+  }, []);
   useEffect(() => {
     void reload();
-  }, [reload]);
+  }, [reload, ids.raceId, ids.packageId]);
   return { ids, race, pkg, readiness, error, loaded, reload };
 }
 
@@ -200,6 +204,8 @@ export function NewTripWizard({ start }: { start: { race?: string; edition?: str
   // With no step in the address, open the first one the records say is not done.
   useEffect(() => {
     if (step !== null || !ids || !trip.loaded) return;
+    // Only from the records the address names (the first read, before the address was resolved, named none).
+    if ((ids.raceId && trip.race?.id !== ids.raceId) || (ids.packageId && trip.pkg?.id !== ids.packageId)) return;
     const edition = ids.editionId;
     setStep(firstOpenStep({ race: trip.race, editionId: edition, pkg: trip.pkg, steps: trip.readiness?.steps ?? null }));
   }, [step, ids, trip.loaded, trip.race, trip.pkg, trip.readiness]);
@@ -214,7 +220,7 @@ export function NewTripWizard({ start }: { start: { race?: string; edition?: str
   // A new step: say which, and move focus to its heading (not on the first render, which keeps the page's own focus).
   useEffect(() => {
     if (!step) return;
-    setAnnounce(t('admin.newTrip.stepAnnounce', { number: stepNumber(step), total: WIZARD_STEPS.length, name: t(`admin.newTrip.steps.${step}`) }));
+    setAnnounce(t('admin.newTrip.stepAnnounce', { number: stepNumber(step), name: t(`admin.newTrip.steps.${step}`) }));
     if (moved.current) heading.current?.focus();
   }, [step]);
 
@@ -233,7 +239,7 @@ export function NewTripWizard({ start }: { start: { race?: string; edition?: str
     next: () => go(WIZARD_STEPS[Math.min(index + 1, WIZARD_STEPS.length - 1)]!),
     back: () => go(WIZARD_STEPS[Math.max(index - 1, 0)]!),
   };
-  const can = (s: WizardStep) => reachable(s, ids);
+  function can(s: WizardStep) { return reachable(s, ids!); }
   // Until the records named by the address have been read again, the steps wait (their forms start from them).
   const fresh = (!ids.raceId || trip.race?.id === ids.raceId) && (!ids.packageId || trip.pkg?.id === ids.packageId);
 
@@ -255,7 +261,7 @@ export function NewTripWizard({ start }: { start: { race?: string; edition?: str
       </nav>
       <p className="visually-hidden" role="status" aria-live="polite">{announce}</p>
       <section className="card stack" aria-labelledby="new-trip-step-title">
-        <h2 id="new-trip-step-title" ref={heading} tabIndex={-1}>{t('admin.newTrip.stepHeading', { number: index + 1, total: WIZARD_STEPS.length, name: t(`admin.newTrip.steps.${step}`) })}</h2>
+        <h2 id="new-trip-step-title" ref={heading} tabIndex={-1}>{t('admin.newTrip.stepHeading', { number: index + 1, name: t(`admin.newTrip.steps.${step}`) })}</h2>
         <p>{t(`admin.newTrip.help.${step}`)}</p>
         {trip.error ? <Status message={trip.error} /> : null}
         {!can(step) ? (

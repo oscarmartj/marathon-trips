@@ -5,7 +5,7 @@ import { PARTICIPATION_TYPES } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { enAU, slugify, withEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
-import { defaultPackageName, nightsOf, sameName, stayDefaults, stayProblems, todayIn } from '@/lib/new-trip';
+import { defaultPackageName, nightsOf, sameName, stayDefaults, stayProblems, todayIn } from '@/lib/new-trip-panel';
 import { Status } from '../../auth/field';
 import { catalogueError } from './kit';
 import { ErrorSummary, StepActions, WField, describedBy, type Problem, type StepProps } from './new-trip';
@@ -49,7 +49,7 @@ export function StayStep({ trip, setIds, next, back }: StepProps) {
     return out;
   });
   const toggle = (type: string, on: boolean) => setV((prev) => ({ ...prev, types: on ? [...prev.types, type] : prev.types.filter((x) => x !== type) }));
-  const err = (id: string) => problems.find((p) => p.field === id)?.text ?? null;
+  function err(id: string) { return problems.find(function about(p) { return p.field === id; })?.text ?? null; }
 
   async function saveParticipation(forPackage: string, current: readonly string[]): Promise<boolean> {
     const wanted = PARTICIPATION_TYPES.filter((p) => v.types.includes(p));

@@ -219,7 +219,7 @@ export interface PricePlanInput {
 const PRICE_CODES = new Set(['no_current_price_version', 'price_version_incomplete', 'price_terms_changed']);
 
 export type GoLiveBlock =
-  | { reason: 'demo' | 'raceArchived' | 'editionClosed' | 'noPackage' | 'pricesTyped' | 'pricesMissing' | 'pricesForbidden' }
+  | { reason: 'demo' | 'raceArchived' | 'editionClosed' | 'noPackage' | 'pricesTyped' | 'pricesMissing' | 'pricesForbidden' | 'pricesNotRead' }
   | { reason: 'packageMissing'; items: ReadonlyArray<{ code: string; message: string }> };
 
 export interface GoLivePlan {
@@ -241,6 +241,8 @@ export function goLivePlan(view: GoLiveView, pkg: GoLivePackageView | null, pric
   if (view.edition.status === 'completed' || view.edition.status === 'cancelled') return { steps: [], block: { reason: 'editionClosed' }, live: false };
   const steps: GoLiveStep[] = [];
   if (prices.typed > 0) return { steps: [], block: { reason: 'pricesTyped' }, live: false };
+  // The API says the draft differs from the prices in force but this page counted no change: it has not read them yet.
+  if (pkg.pricesDraftDiffers === true && prices.changes === 0) return { steps: [], block: { reason: 'pricesNotRead' }, live: false };
   if (prices.changes > 0) {
     if (!prices.access || !prices.canPublish || !prices.draft) return { steps: [], block: { reason: 'pricesForbidden' }, live: false };
     if (prices.missing > 0) return { steps: [], block: { reason: 'pricesMissing' }, live: false };

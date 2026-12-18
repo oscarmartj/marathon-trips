@@ -6,7 +6,7 @@ import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { goLiveLines, packageLines, packageStepHref, remaining, saleStatusTruth, summaryOf, tripLines, type GoLiveLine, type LineAction, type LineState, type RequestAction } from '@/lib/go-live';
 import { t } from '@/lib/i18n-admin';
-import { newTripHref } from '@/lib/new-trip';
+import { newTripHref } from '@/lib/new-trip-panel';
 import { purgeAfterSaleStatus, requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
 import { SectionCard, StatusBadge, type Tone } from '../kit';

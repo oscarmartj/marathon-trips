@@ -5,7 +5,7 @@ import { DISTANCE_KINDS } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { enAU, slugify, withEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
-import { distanceDefaults, raceProblems, sameName, usableEditions, type RaceDraft } from '@/lib/new-trip';
+import { distanceDefaults, raceProblems, sameName, usableEditions, type RaceDraft } from '@/lib/new-trip-panel';
 import { Status } from '../../auth/field';
 import { catalogueError } from './kit';
 import { RaceGeoFields } from './race-geo-fields';
@@ -133,8 +133,8 @@ export function RaceStep({ trip, setIds, next }: StepProps) {
     }
   }
 
-  const geo = { id: 'new-trip-geo', values: { countryCode: v.countryCode, city: v.city, timeZone: v.timeZone }, update: (p: Record<string, string | boolean>) => set(p as Partial<RaceDraft>) };
-  const err = (field: string) => problems.find((p) => p.field === field)?.text ?? null;
+  const geo = { id: 'new-trip-geo', values: { countryCode: v.countryCode, city: v.city, timeZone: v.timeZone }, update: function update(p: Record<string, string | boolean>) { set(p as Partial<RaceDraft>); } };
+  function err(field: string) { return problems.find(function about(p) { return p.field === field; })?.text ?? null; }
   const otherLength = v.distanceKind === 'ultra' || v.distanceKind === 'other';
 
   return (

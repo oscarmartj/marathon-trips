@@ -5260,8 +5260,8 @@
       "stepsLabel": "Steps of a new trip",
       "stepLabel": "{number}. {name}",
       "notYet": "(finish the earlier steps first)",
-      "stepAnnounce": "Step {number} of {total}: {name}",
-      "stepHeading": "Step {number} of {total}: {name}",
+      "stepAnnounce": "Step {number} of 6: {name}",
+      "stepHeading": "Step {number} of 6: {name}",
       "steps": {
         "race": "Race",
         "stay": "Stay",
@@ -5402,7 +5402,8 @@
           "pricesTyped": "Some prices are typed but not saved. Go back to Prices and deposit and save them first.",
           "pricesMissing": "Some prices are still missing. Go back to Prices and deposit and fill them in.",
           "pricesForbidden": "There are price changes to publish, but you cannot publish prices. Ask someone who can.",
-          "packageMissing": "The trip cannot open yet. Still to do:"
+          "packageMissing": "The trip cannot open yet. Still to do:",
+          "pricesNotRead": "The prices on this page are not up to date. Reload the page and try again."
         },
         "steps": {
           "prices": "Publish prices",
@@ -5420,7 +5421,8 @@
         "retryHelp": "Fix what is said above, then press \"Go live\" again. Steps already done are not repeated.",
         "live": "Your trip is on the website.",
         "see": "See it on the website",
-        "notVisible": "This trip is not in the list you can see. Reload the page."
+        "notVisible": "This trip is not in the list you can see. Reload the page.",
+        "refreshLate": "Refresh the website: not done now. The pages catch up within a minute."
       }
     }
   }

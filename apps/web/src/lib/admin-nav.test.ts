@@ -15,6 +15,9 @@ const MENU_ROUTES_OF_THE_AUDIT = [
   '/admin/flags', '/admin/integrations', '/admin/api-docs', '/admin/gateways', '/admin/reconciliation', '/admin/customer-money',
   '/admin/trip-results', '/admin/staff', '/admin/account', '/admin/roles',
 ];
+// Pages added to the menu after the audit, each with its task. Every audit page must still be there as well.
+const MENU_ROUTES_ADDED = ['/admin/new-trip' /* 19.9 */];
+const MENU_ROUTES = [...MENU_ROUTES_OF_THE_AUDIT, ...MENU_ROUTES_ADDED];
 const LINK_ONLY_ROUTES_OF_THE_AUDIT = [
   '/admin/races/[id]', '/admin/editions/[id]', '/admin/packages/[id]', '/admin/packages/[id]/preview', '/admin/packages/[id]/prices',
   '/admin/packages/[id]/prices/[versionId]', '/admin/cancellation-policies/[id]', '/admin/suppliers/[id]', '/admin/content/[kind]',
@@ -36,10 +39,11 @@ const everything = (s: Partial<MenuSession>): MenuSession => ({ isOwner: false, 
 const pathsOf = (s: MenuSession | null) => visibleGroups(s).flatMap((g) => g.items.map((i) => i.path));
 
 describe('admin menu: the route map of the audit', () => {
-  it('has the 31 menu routes of the audit, each once, in 7 groups', () => {
-    expect(adminNavPaths).toHaveLength(31);
-    expect(new Set(adminNavPaths).size).toBe(31);
-    expect([...adminNavPaths].sort()).toEqual([...MENU_ROUTES_OF_THE_AUDIT].sort());
+  it('has the 31 menu routes of the audit, each once, in 7 groups (plus the pages added since)', () => {
+    expect(adminNavPaths).toHaveLength(31 + MENU_ROUTES_ADDED.length);
+    expect(new Set(adminNavPaths).size).toBe(31 + MENU_ROUTES_ADDED.length);
+    for (const p of MENU_ROUTES_OF_THE_AUDIT) expect(adminNavPaths).toContain(p);
+    expect([...adminNavPaths].sort()).toEqual([...MENU_ROUTES].sort());
     expect(adminNavGroups.map((g) => g.key)).toEqual(['today', 'trips', 'bookings', 'money', 'website', 'settings', 'advanced']);
   });
 
@@ -60,7 +64,7 @@ describe('admin menu: the route map of the audit', () => {
     const known = new Set([...adminNavPaths, ...Object.keys(linkedOnlyRoutes)]);
     const missing = panelPages(panelDir).filter((p) => !known.has(p));
     expect(missing).toEqual([]);
-    expect(known.size).toBe(31 + 18);
+    expect(known.size).toBe(31 + MENU_ROUTES_ADDED.length + 18);
   });
 
   it('labels every entry and group through the translation layer', () => {
@@ -81,7 +85,12 @@ describe('admin menu: the route map of the audit', () => {
 
 describe('admin menu: what a session is shown', () => {
   it('shows an owner every link while every module is on', () => {
-    expect(pathsOf(everything({ isOwner: true })).sort()).toEqual([...MENU_ROUTES_OF_THE_AUDIT].sort());
+    expect(pathsOf(everything({ isOwner: true })).sort()).toEqual([...MENU_ROUTES].sort());
+  });
+
+  it('shows "New trip" (task 19.9) only to a session that may create races', () => {
+    expect(pathsOf(everything({ permissions: ['catalogue.race.read'] }))).not.toContain('/admin/new-trip');
+    expect(pathsOf(everything({ permissions: ['catalogue.race.read', 'catalogue.race.manage'] }))).toContain('/admin/new-trip');
   });
 
   it('shows a role with no permissions only the pages that need none, and no empty group', () => {

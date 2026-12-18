@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { api } from '@/lib/api-client';
 import { bpsToPercent, dollarsToMinor, enAU, minorToDollars, percentToBps } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
-import type { WizardStep } from '@/lib/new-trip';
+import type { WizardStep } from '@/lib/new-trip-panel';
 import { extraCell, formatMinor, parseMoney } from '@/lib/pricing-panel';
 import { Status } from '../../auth/field';
 import { PreviewPanel } from '../pricing/preview-panel';
@@ -75,7 +75,7 @@ function PricesStep({ trip, next, back, prices, grid }: StepProps & { prices: Pr
   const [problems, setProblems] = useState<Problem[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const err = (id: string) => problems.find((p) => p.field === id)?.text ?? null;
+  function err(id: string) { return problems.find(function about(p) { return p.field === id; })?.text ?? null; }
   const versions = prices.list?.items ?? [];
   const previewVersion = prices.draft?.id ?? prices.current?.id ?? null;
 

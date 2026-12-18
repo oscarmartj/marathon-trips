@@ -5,7 +5,7 @@ import { ROOM_TYPES } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { enAU, wholeNumber, withEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
-import { roomDefaults } from '@/lib/new-trip';
+import { roomDefaults } from '@/lib/new-trip-panel';
 import { roomTypePoolLabel } from '@/lib/package-editor-panel';
 import { Status } from '../../auth/field';
 import { catalogueError, useLoad, type CustomFieldContext } from './kit';
@@ -216,7 +216,7 @@ export function RoomsStep({ trip, next, back }: StepProps) {
 
 /** Room type (sets name and occupancy unless changed), name, occupancy folded under its default, and places. */
 function RoomFields({ values, update, hotel, pools, problems }: { values: Values; update: (patch: Values) => void; hotel: string; pools: PoolView[]; problems: readonly Problem[] }) {
-  const err = (id: string) => problems.find((p) => p.field === id)?.text ?? null;
+  function err(id: string) { return problems.find(function about(p) { return p.field === id; })?.text ?? null; }
   const type = String(values.roomType);
   const label = roomTypePoolLabel(hotel, type);
   return (

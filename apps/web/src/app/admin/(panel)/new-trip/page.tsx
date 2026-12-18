@@ -1,7 +1,7 @@
 import { AdminPage } from '@/components/admin-page';
 import { NewTripWizard } from '@/components/admin/catalogue/new-trip';
 import { t } from '@/lib/i18n-admin';
-import { stepFromNumber } from '@/lib/new-trip';
+import { stepFromNumber } from '@/lib/new-trip-panel';
 
 type Query = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined): string | undefined => {

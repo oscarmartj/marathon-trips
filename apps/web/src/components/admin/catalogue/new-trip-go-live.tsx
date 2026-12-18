@@ -5,7 +5,7 @@ import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { api, type ApiResult } from '@/lib/api-client';
 import { goLiveLines } from '@/lib/go-live';
 import { t } from '@/lib/i18n-admin';
-import { goLivePlan, reportOf, type GoLivePlan, type StepResult } from '@/lib/new-trip';
+import { goLivePlan, reportOf, type GoLivePlan, type StepResult } from '@/lib/new-trip-panel';
 import type { PriceChange } from '@/lib/package-editor-panel';
 import { requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
@@ -33,7 +33,12 @@ interface Review {
   replacesVersionId: string | null;
 }
 
-const ok = (r: ApiResult) => r.status >= 200 && r.status < 300;
+function ok(r: ApiResult): boolean {
+  return r.status >= 200 && r.status < 300;
+}
+function anyFailed(report: readonly StepResult[]): boolean {
+  return report.some(function failed(r) { return r.state === 'failed'; });
+}
 
 /**
  * Step 6: the "What's left" list of 19.5 for this package, and one "Go live". It reads everything again and asks first,
@@ -116,7 +121,7 @@ export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: P
   const view = goLive.data;
   const here = view?.packages?.find((p) => p.id === pkg.id) ?? null;
   const visible = here?.publiclyVisible === true;
-  const payments = view && here ? goLiveLines(view, here).find((l) => l.key === 'payments') : null;
+  const payments = view && here ? goLiveLines(view, here).find(function isPayments(l) { return l.key === 'payments'; }) : null;
   const rv = review;
 
   return (
@@ -130,7 +135,7 @@ export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: P
         </div>
       ) : (
         <div className="actions wizard__actions">
-          <button type="button" className="btn" disabled={busy} onClick={() => void startReview()}>{t(`${G}.button`)}</button>
+          <button type="button" className="btn" disabled={busy || prices.access === 'loading' || !view} onClick={() => void startReview()}>{t(`${G}.button`)}</button>
           <button className="btn btn--plain" type="button" onClick={back}>{t('admin.newTrip.back')}</button>
         </div>
       )}
@@ -141,13 +146,13 @@ export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: P
           <ul className="stack" data-testid="go-live-report">
             {report.map((r) => (
               <li key={r.step} data-step={r.step} data-state={r.state}>
-                {t(`${G}.result.${r.state}`, { what: t(`${G}.steps.${r.step}`) })}
+                {r.step === 'refresh' && r.state === 'failed' ? t(`${G}.refreshLate`) : t(`${G}.result.${r.state}`, { what: t(`${G}.steps.${r.step}`) })}
                 {r.message ? <> {r.message}</> : null}
               </li>
             ))}
           </ul>
-          {report.some((r) => r.state === 'failed') ? <p>{t(`${G}.retryHelp`)}</p> : null}
-          {!report.some((r) => r.state === 'failed') && here && !visible ? <p>{t(`admin.catalogue.goLive.text.websiteHidden.${here.hiddenReason ?? 'packageDraft'}`)}</p> : null}
+          {anyFailed(report) ? <p>{t(`${G}.retryHelp`)}</p> : null}
+          {!anyFailed(report) && here && !visible ? <p>{t(`admin.catalogue.goLive.text.websiteHidden.${here.hiddenReason ?? 'packageDraft'}`)}</p> : null}
         </div>
       ) : null}
       <ConfirmDialog

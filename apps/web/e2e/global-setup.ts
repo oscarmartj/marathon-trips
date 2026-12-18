@@ -132,4 +132,8 @@ export default function globalSetup(): void {
   // may read bookings but not customers or payments.
   process.env.E2E_STAFF_1971 = create();
   process.env.E2E_STAFF_1972 = create('--permissions', 'bookings.booking.read');
+  // The New trip assistant (new-trip.spec.ts, task 19.9): owners, one per test (a code works once).
+  process.env.E2E_STAFF_1991 = create();
+  process.env.E2E_STAFF_1992 = create();
+  process.env.E2E_STAFF_1993 = create();
 }
