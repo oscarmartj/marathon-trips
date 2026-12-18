@@ -64,7 +64,8 @@
         "website": "Website",
         "settings": "Settings",
         "advanced": "Advanced"
-      }
+      },
+      "money": "Overview"
     },
     "dashboard": {
       "title": "Today",
@@ -262,7 +263,9 @@
       "forbidden": "You do not have permission to see this.",
       "error": "Something went wrong. Try again.",
       "conflict": "Someone else changed this. Reload and try again.",
-      "reason": "Reason (optional, kept in the audit log)"
+      "reason": "Reason (optional, kept in the audit log)",
+      "allColumns": "Show all columns",
+      "fewerColumns": "Show fewer columns"
     },
     "tasks": {
       "title": "Tasks",
@@ -862,7 +865,7 @@
         "searchLabel": "Search races",
         "caption": "Races",
         "empty": "No races match. Add one below.",
-        "newTitle": "Add a race",
+        "newTitle": "New race",
         "create": "Add race",
         "created": "Race added.",
         "columns": {
@@ -1842,6 +1845,26 @@
         "triple": "Triple rooms",
         "quad": "Quad rooms",
         "other": "Other rooms"
+      },
+      "raceTabs": {
+        "label": "Sections of this race",
+        "overview": "Overview",
+        "editions": "Editions & packages",
+        "page": "Race page",
+        "claims": "Claims",
+        "advanced": "Advanced",
+        "pageLinksTitle": "See it as a visitor does",
+        "preview": "Preview race page",
+        "newTab": "(opens in a new tab)",
+        "previewDraft": "This race is not published yet, so visitors cannot see its page. Publish the race on the Overview tab first.",
+        "itineraryTitle": "Itinerary",
+        "itineraryOf": "Edit the {year} itinerary",
+        "guideTitle": "Race guide",
+        "guideLink": "Write or edit the guide for this race",
+        "moreTitle": "More about races",
+        "moreHelp": "These are managed for all races together, on the races list.",
+        "collectionsLink": "Race collections",
+        "csvLink": "Import or export races"
       }
     },
     "reports": {
@@ -5294,6 +5317,14 @@
       },
       "booking": "{race} {year}",
       "package": "{race} {year}"
+    },
+    "money": {
+      "title": "Money",
+      "intro": "What you are holding for customers, what each trip has earned and what you expect to receive and pay. Each figure comes from the app.",
+      "jumpLabel": "On this page",
+      "profitSection": "Profit by trip",
+      "ownPage": "{name} on its own page",
+      "nothing": "Your role does not include any money reports. Ask an owner if you need access."
     }
   }
 }

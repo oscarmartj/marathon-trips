@@ -35,12 +35,23 @@ const allEnabled = ['automations', 'integrations', 'keydates', 'reports', 'suppl
 const everything = (s: Partial<MenuSession>): MenuSession => ({ isOwner: false, permissions: [], enabledModules: allEnabled, ...s });
 const pathsOf = (s: MenuSession | null) => visibleGroups(s).flatMap((g) => g.items.map((i) => i.path));
 
+// Task 19.8: Money › Overview is one menu entry in place of Customer money and Trip results, which keep their pages and hang
+// from it. Every route of the audit is still reachable: from a menu entry or from the entry it hangs from.
+const MOVED_UNDER_MONEY_OVERVIEW = ['/admin/customer-money', '/admin/trip-results'];
+const MENU_ROUTES_NOW = [...MENU_ROUTES_OF_THE_AUDIT.filter((r) => !MOVED_UNDER_MONEY_OVERVIEW.includes(r)), '/admin/money'];
+
 describe('admin menu: the route map of the audit', () => {
-  it('has the 31 menu routes of the audit, each once, in 7 groups', () => {
-    expect(adminNavPaths).toHaveLength(31);
-    expect(new Set(adminNavPaths).size).toBe(31);
-    expect([...adminNavPaths].sort()).toEqual([...MENU_ROUTES_OF_THE_AUDIT].sort());
+  it('has the menu routes of the audit (Money › Overview in place of the two reports), each once, in 7 groups', () => {
+    expect(adminNavPaths).toHaveLength(30);
+    expect(new Set(adminNavPaths).size).toBe(30);
+    expect([...adminNavPaths].sort()).toEqual([...MENU_ROUTES_NOW].sort());
     expect(adminNavGroups.map((g) => g.key)).toEqual(['today', 'trips', 'bookings', 'money', 'website', 'settings', 'advanced']);
+    expect(adminNavGroups.find((g) => g.key === 'money')!.items.map((i) => i.path)).toEqual(['/admin/money', '/admin/suppliers/payments', '/admin/gateways', '/admin/reconciliation']);
+  });
+
+  it('still reaches every one of the 31 menu pages and 18 link-only pages of the audit', () => {
+    const reachable = new Set([...adminNavPaths, ...Object.keys(linkedOnlyRoutes)]);
+    for (const r of [...MENU_ROUTES_OF_THE_AUDIT, ...LINK_ONLY_ROUTES_OF_THE_AUDIT]) expect(reachable.has(r), r).toBe(true);
   });
 
   it('keeps Advanced folded by default and nothing else', () => {
@@ -51,8 +62,8 @@ describe('admin menu: the route map of the audit', () => {
     expect(adminRoutes.filter((r) => r.nav).map((r) => r.path).sort()).toEqual([...adminNavPaths].sort());
   });
 
-  it('reaches the 18 link-only pages from a menu entry that exists', () => {
-    expect(Object.keys(linkedOnlyRoutes).sort()).toEqual([...LINK_ONLY_ROUTES_OF_THE_AUDIT].sort());
+  it('reaches the link-only pages from a menu entry that exists', () => {
+    expect(Object.keys(linkedOnlyRoutes).sort()).toEqual([...LINK_ONLY_ROUTES_OF_THE_AUDIT, ...MOVED_UNDER_MONEY_OVERVIEW].sort());
     for (const [route, parent] of Object.entries(linkedOnlyRoutes)) expect(adminNavPaths, `${route} hangs from ${parent}`).toContain(parent);
   });
 
@@ -60,7 +71,7 @@ describe('admin menu: the route map of the audit', () => {
     const known = new Set([...adminNavPaths, ...Object.keys(linkedOnlyRoutes)]);
     const missing = panelPages(panelDir).filter((p) => !known.has(p));
     expect(missing).toEqual([]);
-    expect(known.size).toBe(31 + 18);
+    expect(known.size).toBe(31 + 18 + 1);
   });
 
   it('labels every entry and group through the translation layer', () => {
@@ -75,13 +86,15 @@ describe('admin menu: the route map of the audit', () => {
     expect(currentNavPath('/admin/bookings/abc')).toBe('/admin/bookings');
     expect(currentNavPath('/admin/suppliers/payments')).toBe('/admin/suppliers/payments');
     expect(currentNavPath('/admin/suppliers/123')).toBe('/admin/suppliers');
+    expect(currentNavPath('/admin/customer-money')).toBe('/admin/money');
+    expect(currentNavPath('/admin/trip-results')).toBe('/admin/money');
     expect(currentNavPath('/admin/nowhere')).toBeNull();
   });
 });
 
 describe('admin menu: what a session is shown', () => {
   it('shows an owner every link while every module is on', () => {
-    expect(pathsOf(everything({ isOwner: true })).sort()).toEqual([...MENU_ROUTES_OF_THE_AUDIT].sort());
+    expect(pathsOf(everything({ isOwner: true })).sort()).toEqual([...MENU_ROUTES_NOW].sort());
   });
 
   it('shows a role with no permissions only the pages that need none, and no empty group', () => {
