@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addExtraWithPrice, addHotelInCity, barState, cellLabels, draftLabelFor, newExtraProblem, newHotelProblem, occupancyFor, roomTypePoolLabel, sameName, unpublishedChanges,
   type BarInput,
-} from './package-editor';
+} from './package-editor-panel';
 import { initPriceForm, priceFormSubmission, reconcilePriceForm, saveItemPrices, typeInto, type Caller } from './package-setup';
 import { extraCell, participationCell, roomCell, type RatesJson, type VersionRow } from './pricing-panel';
 
@@ -362,8 +362,8 @@ describe('price grid: version conflicts (16.3 still holds for the whole grid)', 
 });
 
 describe('no money arithmetic in the editor', () => {
-  it('package-editor.ts never adds, multiplies or rounds an amount', () => {
-    const src = readFileSync(join(__dirname, 'package-editor.ts'), 'utf8');
+  it('package-editor-panel.ts never adds, multiplies or rounds an amount', () => {
+    const src = readFileSync(join(__dirname, 'package-editor-panel.ts'), 'utf8');
     expect(src).not.toMatch(/parseFloat|Number\(.*(price|amount|minor)|Math\.round|toFixed/i);
   });
 });

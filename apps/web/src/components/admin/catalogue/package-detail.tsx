@@ -8,7 +8,7 @@ import { PricesNotCopiedFromUrl, duplicateRedirect } from './duplicate-notice';
 import { bpsToPercent, dollarsToMinor, duplicateDates, duplicateName, enAU, minorToDollars, percentToBps, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
 import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool } from './stock-pools';
-import { occupancyFor, roomTypePoolLabel } from '@/lib/package-editor';
+import { occupancyFor, roomTypePoolLabel } from '@/lib/package-editor-panel';
 import { Status } from '../../auth/field';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
 import { ActionButton, type ApiCall, EntityForm, type Outcome, Section, catalogueError, outcome, useLoad } from './kit';
@@ -64,6 +64,9 @@ interface PoolView extends PoolRef {
   capacity?: number;
 }
 const pick = (keys: readonly string[], prefix: string) => keys.map((k) => ({ value: k, label: t(`${prefix}.${k}`) }));
+function poolsOfKind(pools: PoolView[] | null, kind: string): PoolView[] {
+  return (pools ?? []).filter((p) => p.kind === kind);
+}
 const poolOptions = (pools: PoolView[] | null, kind: string, none?: string) => [
   ...(none ? [{ value: '', label: none }] : []),
   ...(pools ?? []).filter((p) => p.kind === kind).map((p) => ({ value: p.id, label: p.label })),
@@ -142,8 +145,8 @@ export function PackageDetail({ id }: { id: string }) {
     offersNights ? t('admin.catalogue.packages.editor.rules.nights', { before: pkg.maxExtraNightsBefore, after: pkg.maxExtraNightsAfter }) : t('admin.catalogue.packages.editor.rules.noNights'),
     t(pkg.autoConfirmOnDeposit ? 'admin.catalogue.packages.editor.rules.autoConfirm' : 'admin.catalogue.packages.editor.rules.manualConfirm'),
   ].join(' · ');
-  const roomPools = (pools ?? []).filter((p) => p.kind === 'room');
-  const entryPools = (pools ?? []).filter((p) => p.kind === 'entry');
+  const roomPools = poolsOfKind(pools, 'room');
+  const entryPools = poolsOfKind(pools, 'entry');
 
   return (
     <div className="stack package-editor">

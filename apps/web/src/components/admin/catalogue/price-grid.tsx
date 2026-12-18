@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { enAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
-import { cellLabels, type PricedPackage } from '@/lib/package-editor';
+import { cellLabels, type PricedPackage } from '@/lib/package-editor-panel';
 import { cellEdited, formDirty, initPriceForm, priceFormSaved, priceFormSubmission, reconcilePriceForm, typeInto, type PriceForm } from '@/lib/package-setup';
 import { cellsDiffer, extraCell, formatMinor, parseMoney, participationCell, roomCell, type CellFailure, type Cells } from '@/lib/pricing-panel';
 import { Status } from '../../auth/field';
@@ -58,6 +58,18 @@ export function gridGroups(pkg: GridPackage): { groups: GridGroup[]; columns: nu
   return { groups, columns, cells };
 }
 
+const NO_ERRORS: ReadonlyMap<string, CellFailure> = new Map();
+const NO_MESSAGE = null as { text: string; tone: 'error' | 'info' } | null;
+function savedCells(cells: readonly string[], saved: Cells): Cells {
+  return Object.fromEntries(cells.map((c) => [c, saved[c] ?? '']));
+}
+function suggestedCells(cells: readonly string[], saved: Cells): ReadonlySet<string> {
+  return new Set(cells.filter((c) => c === SUPPORTER && (saved[c] ?? '') === ''));
+}
+function startCells(cells: readonly string[], saved: Cells, suggested: ReadonlySet<string>): Cells {
+  return Object.fromEntries(cells.map((c) => [c, suggested.has(c) ? '0.00' : saved[c] ?? '']));
+}
+
 const moneyText = (text: string | undefined): string => {
   const r = parseMoney(text ?? '');
   return r.ok ? formatMinor(r.minor) : '';
@@ -72,14 +84,14 @@ const moneyText = (text: string | undefined): string => {
 export function usePriceGrid(prices: PackagePrices, pkg: GridPackage | null) {
   const shape = useMemo(() => (pkg ? gridGroups(pkg) : { groups: [], columns: 1, cells: [] as string[] }), [pkg]);
   const { cells } = shape;
-  const labels = useMemo<Record<string, string>>(() => (pkg ? cellLabels(pkg) : {}), [pkg]);
-  const savedHere = useMemo<Cells>(() => Object.fromEntries(cells.map((c) => [c, prices.saved[c] ?? ''])), [cells, prices.saved]);
+  const labels = useMemo(function labelsOf() { return pkg ? cellLabels(pkg) : {}; }, [pkg]);
+  const savedHere = useMemo(function savedOf() { return savedCells(cells, prices.saved); }, [cells, prices.saved]);
   // The supporter's suggested 0 shows in an empty cell; it is written only when the person keeps it (16.3).
-  const suggested = useMemo(() => new Set(cells.filter((c) => c === SUPPORTER && (savedHere[c] ?? '') === '')), [cells, savedHere]);
-  const start = useMemo<Cells>(() => Object.fromEntries(cells.map((c) => [c, suggested.has(c) ? '0.00' : savedHere[c] ?? ''])), [cells, savedHere, suggested]);
-  const [form, setForm] = useState<PriceForm>(() => initPriceForm(savedHere, start));
-  const [errors, setErrors] = useState<ReadonlyMap<string, CellFailure>>(new Map());
-  const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
+  const suggested = useMemo(function suggestedOf() { return suggestedCells(cells, savedHere); }, [cells, savedHere]);
+  const start = useMemo(function startOf() { return startCells(cells, savedHere, suggested); }, [cells, savedHere, suggested]);
+  const [form, setForm] = useState(function first(): PriceForm { return initPriceForm(savedHere, start); });
+  const [errors, setErrors] = useState(NO_ERRORS);
+  const [message, setMessage] = useState(NO_MESSAGE);
   useEffect(() => {
     setForm((prev) => reconcilePriceForm(prev, cells, savedHere, start));
   }, [savedHere, start, cells]);
@@ -90,7 +102,7 @@ export function usePriceGrid(prices: PackagePrices, pkg: GridPackage | null) {
   useEffect(() => () => markDirty('price-grid', false), [markDirty]);
 
   /** Saves the typed cells into the draft. True when there was nothing to save or it was saved. */
-  const save = useCallback(async (): Promise<boolean> => {
+  const save = useCallback(async function saveGrid() {
     setMessage(null);
     const { changes, base } = priceFormSubmission(form, new Set());
     if (Object.keys(changes).length === 0) return true;

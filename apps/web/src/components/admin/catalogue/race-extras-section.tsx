@@ -45,7 +45,7 @@ export function offerPriceText(p: OfferPrice | undefined): string | null {
 export function useOfferPrices(entries: readonly CatalogueEntry[] | null): OfferPrices | null {
   const ids = [...new Set((entries ?? []).flatMap((e) => (e.offers ?? []).filter((o) => !o.withdrawn).map((o) => o.packageId)))].sort();
   const key = ids.join(',');
-  const [prices, setPrices] = useState<OfferPrices | null>(null);
+  const [prices, setPrices] = useState(null as OfferPrices | null);
   useEffect(() => {
     let live = true;
     void (async () => {

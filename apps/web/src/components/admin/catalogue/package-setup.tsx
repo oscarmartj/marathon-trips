@@ -14,7 +14,7 @@ import { Status } from '../../auth/field';
 import { PublishPanel } from '../pricing/publish-panel';
 import { ActionButton, Section, catalogueError, useLoad } from './kit';
 import { purgeAfterSaleStatus } from '@/lib/prices-refresh-client';
-import { draftLabelFor } from '@/lib/package-editor';
+import { draftLabelFor } from '@/lib/package-editor-panel';
 
 /** The id of a step's section heading on the package page (the checklist links to it). */
 export const stepAnchor = (step: PackageSetupStep) => (step === 'extras' ? 'package-extras-title' : `package-step-${step}-title`);

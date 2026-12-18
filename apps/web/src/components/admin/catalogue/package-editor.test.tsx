@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { PackageReadinessView } from '@mt/shared';
-import { cellLabels } from '@/lib/package-editor';
+import { cellLabels } from '@/lib/package-editor-panel';
 import { initPriceForm, reconcilePriceForm, typeInto } from '@/lib/package-setup';
 import { extraCell, participationCell, roomCell, type VersionDetail, type VersionRow } from '@/lib/pricing-panel';
 import { ChangeList, LISTED_CHANGES, PackageActionBar } from './package-action-bar';

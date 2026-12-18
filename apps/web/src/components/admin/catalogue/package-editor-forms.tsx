@@ -7,7 +7,7 @@ import { t } from '@/lib/i18n-admin';
 import {
   addExtraWithPrice, addHotelInCity, draftLabelFor, newExtraProblem, newHotelProblem,
   type AddExtraOutcome, type AddHotelOutcome, type ExtraDraft, type ExtraProgress, type HotelDraft, type HotelProgress,
-} from '@/lib/package-editor';
+} from '@/lib/package-editor-panel';
 import type { SaveOutcome } from '@/lib/package-setup';
 import { Status } from '../../auth/field';
 import { catalogueError, type CustomFieldContext } from './kit';

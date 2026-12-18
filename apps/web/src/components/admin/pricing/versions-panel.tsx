@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { enAU } from '@/lib/catalogue-panel';
-import { draftLabelFor } from '@/lib/package-editor';
+import { draftLabelFor } from '@/lib/package-editor-panel';
 import { formatInstant } from '@/lib/panel-time';
 import { versionPhase, type VersionList, type VersionRow } from '@/lib/pricing-panel';
 import { api } from '@/lib/api-client';
@@ -21,7 +21,7 @@ export function VersionsPanel({ packageId }: { packageId: string }) {
   const { data: list, error, reload } = useLoad<VersionList>(`/admin/pricing/packages/${packageId}/price-versions`);
   const runner = useRunner();
   // Task 19.6 (B-flows friction 3): a new draft is named by its date and starts from the prices in force.
-  const [label, setLabel] = useState(() => draftLabelFor(new Date()));
+  const [label, setLabel] = useState(draftLabelFor(new Date()));
   const [copyCurrent, setCopyCurrent] = useState(true);
   const [labelError, setLabelError] = useState<string | null>(null);
   if (!list || !pkg) return error || pkgError ? <Status message={error ?? pkgError} /> : <p role="status">{t('admin.common.loading')}</p>;

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PackageReadinessView } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { barState, unpublishedChanges, type PriceChange } from '@/lib/package-editor';
+import { barState, unpublishedChanges, type PriceChange } from '@/lib/package-editor-panel';
 import { formatMinor, parseMoney, ratesToCells } from '@/lib/pricing-panel';
 import { purgeAfterSaleStatus, requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
@@ -31,8 +31,11 @@ export function pendingChanges(prices: PackagePrices, offersExtraNights: boolean
 /** The list in the publish question: what changes, from what, to what (the API's saved texts, formatted). */
 export function ChangeList({ changes, labels, order = [] }: { changes: readonly PriceChange[]; labels: Readonly<Record<string, string>>; order?: readonly string[] }) {
   // In the grid's order (rooms, extra nights, travellers, extras); anything the grid no longer shows comes last.
-  const at = (cell: string) => (order.includes(cell) ? order.indexOf(cell) : order.length);
-  const shown = [...changes].sort((a, b) => at(a.cell) - at(b.cell)).slice(0, LISTED_CHANGES);
+  function at(cell: string): number {
+    return order.includes(cell) ? order.indexOf(cell) : order.length;
+  }
+  const shown = [...changes].sort(function byGrid(a, b) { return at(a.cell) - at(b.cell); }).slice(0, LISTED_CHANGES);
+  const more = changes.length - shown.length;
   return (
     <>
       <ul className="stack">
@@ -40,7 +43,7 @@ export function ChangeList({ changes, labels, order = [] }: { changes: readonly 
           <li key={c.cell}>{t(`${B}.change`, { what: labels[c.cell] ?? t(`${B}.gone`), was: c.was ? money(c.was) : t(`${B}.noPrice`), now: c.now ? money(c.now) : t(`${B}.noPrice`) })}</li>
         ))}
       </ul>
-      {changes.length > shown.length ? <p>{t(`${B}.andMore`, { count: changes.length - shown.length })}</p> : null}
+      {more ? <p>{t(`${B}.andMore`, { count: more })}</p> : null}
     </>
   );
 }
