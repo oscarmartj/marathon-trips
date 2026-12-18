@@ -29,8 +29,10 @@ export function pendingChanges(prices: PackagePrices, offersExtraNights: boolean
 }
 
 /** The list in the publish question: what changes, from what, to what (the API's saved texts, formatted). */
-export function ChangeList({ changes, labels }: { changes: readonly PriceChange[]; labels: Readonly<Record<string, string>> }) {
-  const shown = changes.slice(0, LISTED_CHANGES);
+export function ChangeList({ changes, labels, order = [] }: { changes: readonly PriceChange[]; labels: Readonly<Record<string, string>>; order?: readonly string[] }) {
+  // In the grid's order (rooms, extra nights, travellers, extras); anything the grid no longer shows comes last.
+  const at = (cell: string) => (order.includes(cell) ? order.indexOf(cell) : order.length);
+  const shown = [...changes].sort((a, b) => at(a.cell) - at(b.cell)).slice(0, LISTED_CHANGES);
   return (
     <>
       <ul className="stack">
@@ -183,7 +185,7 @@ export function PackageActionBar({ base, saleStatus, version, readiness, prices,
         onCancel={() => setReviewing(false)}
         onConfirm={() => void publishNow()}
       >
-        {changes.length === 0 ? <p>{t(`${B}.nothingToPublish`)}</p> : <ChangeList changes={changes} labels={grid.labels} />}
+        {changes.length === 0 ? <p>{t(`${B}.nothingToPublish`)}</p> : <ChangeList changes={changes} labels={grid.labels} order={grid.cells} />}
         {missing > 0 ? <p className="notice" role="note">{t(`${B}.missing`, { count: missing })}</p> : <p>{t(`${B}.reviewHelp`)}</p>}
       </ConfirmDialog>
     </div>
