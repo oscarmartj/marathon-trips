@@ -82,7 +82,7 @@ test('a_trip_goes_from_nothing_to_a_public_race_page_in_fewer_than_half_the_audi
 
   // From the dashboard, as the audit started: open the menu group that holds "New trip", then the entry.
   const menu = page.locator('.admin__nav');
-  await click(menu.locator('details:has(a[href="/admin/new-trip"]) > summary'));
+  await click(menu.locator('details.admin-menu__group:has(a[href="/admin/new-trip"]) > summary'));
   await click(menu.locator('a[href="/admin/new-trip"]'));
   await expect(step(page)).toHaveAttribute('data-step', 'race');
   await expect(page.locator('nav li[aria-current="step"]')).toHaveCount(1);
@@ -277,8 +277,10 @@ test('entries_and_a_room_refused_once_are_saved_on_retry_without_stray_stock', a
   const half = await must(page.request.post(`/api/admin/catalogue/races/${race.id}/distances`, { headers: W, data: { kind: 'half', distanceMetres: 21097, name: text('Half marathon') } }), 'half');
   const editionId = (await (await page.request.get(`/api/admin/catalogue/races/${race.id}`)).json()).editions[0].id as string;
 
+  // The race exists with its distances and an edition: step 1 asks only which edition to sell (one, preselected).
   await page.goto(`/admin/new-trip?race=${race.id}`);
   await expect(step(page)).toHaveAttribute('data-step', 'race');
+  await expect(page.locator('#new-trip-edition')).toHaveValue(editionId);
   await next(page).click();
   await expect(step(page)).toHaveAttribute('data-step', 'stay');
   await next(page).click();

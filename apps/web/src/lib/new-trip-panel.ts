@@ -169,7 +169,8 @@ export interface TripRecords {
  * optional, so they are never "the step left"; a trip with everything done opens on "Review and go live".
  */
 export function firstOpenStep(r: TripRecords): WizardStep {
-  if (!r.race || r.race.distances.length === 0 || (!r.editionId && usableEditions(r.race.editions).length === 0)) return 'race';
+  // Without an edition named, step 1 asks which one to sell: one is never picked silently.
+  if (!r.race || r.race.distances.length === 0 || !r.editionId) return 'race';
   if (!r.pkg) return 'stay';
   const s = r.steps;
   if (!s || s.details === 'todo') return 'stay';

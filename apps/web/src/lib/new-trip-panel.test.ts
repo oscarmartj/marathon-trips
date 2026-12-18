@@ -136,6 +136,8 @@ describe('resuming a trip', () => {
     expect(firstOpenStep({ race: null, editionId: null, pkg: null, steps: null })).toBe('race');
     expect(firstOpenStep({ race: { distances: [], editions: race.editions }, editionId: 'e', pkg: null, steps: null })).toBe('race');
     expect(firstOpenStep({ race: { distances: [{}], editions: [{ year: 2020, status: 'completed' }] }, editionId: null, pkg: null, steps: null })).toBe('race');
+    // A race named alone, even with one edition that could sell: step 1 asks which edition.
+    expect(firstOpenStep({ race, editionId: null, pkg: null, steps: null })).toBe('race');
     expect(firstOpenStep({ race, editionId: 'e', pkg: null, steps: null })).toBe('stay');
     expect(firstOpenStep({ race, editionId: 'e', pkg: { id: 'p' }, steps: { ...done, entries: 'todo' } })).toBe('rooms');
     expect(firstOpenStep({ race, editionId: 'e', pkg: { id: 'p' }, steps: { ...done, hotels: 'todo' } })).toBe('rooms');
