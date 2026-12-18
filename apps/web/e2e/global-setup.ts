@@ -119,4 +119,8 @@ export default function globalSetup(): void {
   // The search at the top of the panel (global-search.spec.ts, task 19.3): an owner, and slot 1932, a user who may only read races.
   process.env.E2E_STAFF_1931 = create();
   process.env.E2E_STAFF_1932 = create('--permissions', 'catalogue.race.read');
+  // The booking summary and the customer page (admin-booking-summary.spec.ts, task 19.7): an owner, and slot 1972, a user who
+  // may read bookings but not customers or payments.
+  process.env.E2E_STAFF_1971 = create();
+  process.env.E2E_STAFF_1972 = create('--permissions', 'bookings.booking.read');
 }

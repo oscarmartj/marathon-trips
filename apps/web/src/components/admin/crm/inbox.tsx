@@ -8,7 +8,7 @@ import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/builder';
 import { INBOX_MIN_SEARCH, inboxParams } from '@/lib/bookings-inbox';
 import { t } from '@/lib/i18n-admin';
-import { Section, formatDay, useLoad } from '../catalogue/kit';
+import { Section, useLoad } from '../catalogue/kit';
 import { useStepUp } from '../step-up';
 import { ConfirmButton } from '../kit';
 import { RecordNotes, crmError, formatMoment, fullName, statusLabel } from './crm-kit';
@@ -20,6 +20,9 @@ import { AmendmentPanel, type AmendmentRow } from './amendments';
 import type { ConfigurationView } from '@/lib/amendments';
 import type { CancellationView } from '@mt/shared';
 import { CancellationPanel } from './cancellation';
+import { BookingSummary, type SummaryBooking, useRead } from './booking-summary';
+import { EmailsTable } from './emails-table';
+import type { BookingOverview } from '@mt/shared';
 
 interface Row {
   id: string;
@@ -141,13 +144,25 @@ interface BookingView {
   cancellation?: CancellationView | null;
 }
 
-/** One booking: what was asked and priced, the actions the state machine allows, and the team's notes. */
+/**
+ * One booking (task 19.7): a summary that says who, what and how much is owed; the decision while it is a request; the
+ * payment sections; emails and notes; and, under "More actions", cancelling, refunds and changes, the same components
+ * with the same requests, permissions, confirmations and authenticator codes as before.
+ */
 export function BookingDetail({ id }: { id: string }) {
   const { data: b, error, reload } = useLoad<BookingView>(`/admin/bookings/${id}`);
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
+  const [tick, setTick] = useState(0);
+  const overview = useRead<BookingOverview>(`/admin/bookings/${id}/overview`, tick);
   const stepUp = useStepUp();
   if (!b) return error ? <Status message={error} /> : <p role="status">{t('admin.common.loading')}</p>;
+
+  /** After anything changes: the booking and the summary (overview, payments, quote) are read again. */
+  const refresh = async () => {
+    await reload();
+    setTick((n) => n + 1);
+  };
 
   async function act(event: 'approve' | 'decline') {
     if (!b) return;
@@ -159,48 +174,21 @@ export function BookingDetail({ id }: { id: string }) {
     if (r.status === 200) {
       setReason('');
       setMessage({ text: t(`admin.crm.booking.done.${event}`), tone: 'info' });
-      await reload();
+      await refresh();
     } else setMessage({ text: crmError(r), tone: 'error' });
   }
 
   const open = b.status === 'requested';
+  const summary: SummaryBooking = {
+    reference: b.reference, status: b.status, currency: b.currency, requestedAt: b.requestedAt, requestExpiresAt: b.requestExpiresAt,
+    approvedInstantly: b.approvedInstantly, customer: b.customer,
+    // After a change the deposit asked is the payment plan's, not the new snapshot's (task 6.3, review m4).
+    unchanged: (b.amendments ?? []).length === 0,
+    travellerCount: b.travellers.filter((x) => x.removedInVersion === null).length, roomCount: b.rooms.length,
+  };
   return (
     <div className="stack">
-      <Section id="booking-summary" title={t('admin.crm.booking.summary', { reference: b.reference })}>
-        <dl>
-          <dt>{t('admin.crm.columns.status')}</dt>
-          <dd>{statusLabel('booking', b.status)}</dd>
-          <dt>{t('admin.crm.columns.customer')}</dt>
-          <dd><Link href={`/admin/customers/${b.customer.id}`}>{fullName(b.customer)}</Link> ({b.customer.email})</dd>
-          <dt>{t('admin.crm.booking.dates')}</dt>
-          <dd>{t('admin.crm.booking.dateRange', { from: formatDay(b.departureDate), to: formatDay(b.returnDate) })}</dd>
-          <dt>{t('admin.crm.columns.total')}</dt>
-          <dd>{formatMoney(b.totalMinor, b.currency)}</dd>
-          {/* After a change the deposit asked is the payment plan's, not the new snapshot's (task 6.3, review m4). */}
-          {(b.amendments ?? []).length === 0 ? (
-            <>
-              <dt>{t('admin.crm.booking.deposit')}</dt>
-              <dd>{t('admin.crm.booking.depositLine', { amount: formatMoney(b.depositMinor, b.currency), date: formatDay(b.balanceDueDate) })}</dd>
-            </>
-          ) : null}
-          <dt>{t('admin.crm.columns.requested')}</dt>
-          <dd>{formatMoment(b.requestedAt)}</dd>
-          {b.approvedInstantly ? (
-            <>
-              <dt>{t('admin.crm.booking.approval')}</dt>
-              <dd>{t('admin.crm.booking.approvedInstantly')}</dd>
-            </>
-          ) : null}
-          {b.requestExpiresAt ? (
-            <>
-              <dt>{t('admin.crm.booking.heldUntil')}</dt>
-              <dd>{formatMoment(b.requestExpiresAt)}</dd>
-            </>
-          ) : null}
-          <dt>{t('admin.crm.booking.travellers')}</dt>
-          <dd>{t('admin.crm.booking.travellerCount', { count: String(b.travellers.filter((x) => x.removedInVersion === null).length), rooms: String(b.rooms.length) })}</dd>
-        </dl>
-      </Section>
+      <BookingSummary id={id} b={summary} tick={tick} overview={overview} />
       {open ? (
         <Section id="booking-actions" title={t('admin.crm.booking.actions')}>
           <div className="field">
@@ -217,21 +205,29 @@ export function BookingDetail({ id }: { id: string }) {
         </Section>
       ) : null}
       <Status message={message?.text ?? null} tone={message?.tone ?? 'error'} />
-      {/* Task 6.4: cancelling, with the penalty and refund the API works out, or the cancellation record. */}
-      <CancellationPanel bookingId={id} status={b.status} version={b.version} cancellation={b.cancellation ?? null} onChanged={reload} />
       <PaymentLinksPanel bookingId={id} status={b.status} customerEmail={b.customer.email} />
-      <TransfersPanel bookingId={id} onChanged={reload} />
-      <RefundsPanel bookingId={id} onChanged={reload} />
+      <TransfersPanel bookingId={id} onChanged={refresh} />
       <ReceiptsPanel bookingId={id} />
-      {b.snapshots ? (
-        <AmendmentPanel
-          bookingId={id} packageId={b.packageId} status={b.status} version={b.currentSnapshotVersion} currency={b.currency} rows={b.amendments ?? []}
-          configuration={b.snapshots.find((s) => s.version === b.currentSnapshotVersion)!.configuration} onChanged={reload}
-        />
-      ) : null}
+      {overview?.body?.emails ? <EmailsTable id="booking-emails" title={t('admin.crm.booking.emailsHeading')} rows={overview.body.emails} /> : null}
       <Section id="booking-notes" title={t('admin.crm.notes.title')}>
         <RecordNotes entityType="Booking" id={id} />
       </Section>
+      {/* Less frequent actions, closed until asked for (audit B, friction 6; C-screens row 14). Open when the booking was cancelled. */}
+      <details id="booking-more" className="card more-actions" open={b.cancellation ? true : undefined}>
+        <summary className="more-actions__summary">{t('admin.crm.booking.moreActions')}</summary>
+        <p className="field__hint">{t('admin.crm.booking.moreActionsHint')}</p>
+        <div className="stack">
+          {/* Task 6.4: cancelling, with the penalty and refund the API works out, or the cancellation record. */}
+          <CancellationPanel bookingId={id} status={b.status} version={b.version} cancellation={b.cancellation ?? null} onChanged={refresh} />
+          <RefundsPanel bookingId={id} onChanged={refresh} />
+          {b.snapshots ? (
+            <AmendmentPanel
+              bookingId={id} packageId={b.packageId} status={b.status} version={b.currentSnapshotVersion} currency={b.currency} rows={b.amendments ?? []}
+              configuration={b.snapshots.find((s) => s.version === b.currentSnapshotVersion)!.configuration} onChanged={refresh}
+            />
+          ) : null}
+        </div>
+      </details>
     </div>
   );
 }

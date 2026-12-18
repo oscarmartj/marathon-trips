@@ -4,6 +4,8 @@ import { notFound } from '../../platform/http/api-error';
 import { allocateByPayment } from './core/allocation';
 import { PaymentCoverageService } from './core/coverage.service';
 import { ProviderGateway } from './core/gateway';
+import { bookingCash } from './core/payable';
+import { moneySummary, summaryJson } from './core/summary';
 
 const str = (v: bigint) => v.toString();
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -38,7 +40,11 @@ export class PaymentAdminService {
     const money = await this.coverage.money(this.prisma, bookingId);
     const succeeded = await this.prisma.payment.findMany({ where: { bookingId, mode: this.gateway.mode, status: 'succeeded' }, select: { id: true, amountMinor: true, succeededAt: true } });
     const { approvalExpiresAt, ...rest } = booking;
+    // Task 19.7: paid, still owed and what is due next, worked out here so the panel only formats them.
+    const active = (schedule?.items ?? []).filter((i) => i.state === 'active');
+    const summary = summaryJson(moneySummary(active, money.collectedMinor));
     return {
+      summary,
       booking: { ...rest, mode: this.gateway.mode, depositDueBy: booking.status === 'approved' && approvalExpiresAt ? approvalExpiresAt.toISOString() : null },
       coverage: { depositCovered: money.depositCovered, totalCovered: money.totalCovered, depositThresholdMinor: str(money.depositThresholdMinor), collectedMinor: str(money.collectedMinor) },
       allocation: {
@@ -52,5 +58,21 @@ export class PaymentAdminService {
       refunds: refunds.map((r) => ({ ...r, amountMinor: str(r.amountMinor) })),
       ledger: ledger.map((t) => ({ ...t, entries: t.entries.map((e) => ({ ...e, amountMinor: str(e.amountMinor) })) })),
     };
+  }
+
+  /**
+   * Task 19.7: paid and still owed for each booking of a customer (the newest 100, as the customer record lists them),
+   * for the customer page. Only ids and amounts: the caller also holds bookings.customer.read (checked by the route).
+   */
+  async customerBalances(customerId: string) {
+    const customer = await this.prisma.customer.findUnique({ where: { id: customerId }, select: { id: true } });
+    if (!customer) throw notFound('customer_not_found', 'Customer not found');
+    const bookings = await this.prisma.booking.findMany({ where: { customerId }, orderBy: { id: 'desc' }, take: 100, select: { id: true, currency: true } });
+    const items = await Promise.all(bookings.map(async (b) => {
+      const active = await this.prisma.paymentScheduleItem.findMany({ where: { bookingId: b.id, state: 'active' }, select: { kind: true, sequence: true, amountMinor: true, dueDate: true } });
+      const cash = await bookingCash(this.prisma, b.id, this.gateway.mode);
+      return { bookingId: b.id, currency: b.currency, ...summaryJson(moneySummary(active, cash.allocatableMinor)) };
+    }));
+    return { items };
   }
 }

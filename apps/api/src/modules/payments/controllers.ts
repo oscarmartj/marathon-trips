@@ -11,7 +11,9 @@ import { CsrfExempt } from '../../platform/http/csrf.guard';
 import { unprocessable } from '../../platform/http/api-error';
 import type { ApiRequest } from '../../platform/http/request-context';
 import { ZodPipe } from '../../platform/http/zod.pipe';
-import { ownsBookingReference } from '../bookings';
+import { BOOKINGS_CRM_PERMISSIONS, ownsBookingReference } from '../bookings';
+import { AccessService } from '../../platform/access/access.service';
+import { PrismaService } from '../../platform/database/prisma.service';
 import { PaymentAttemptSyncService } from './core/attempt-sync.service';
 import { PaymentAttemptsService } from './core/attempts.service';
 import { TermsService } from './core/terms.service';
@@ -133,7 +135,19 @@ export class PaymentsAdminController {
     @Inject(ManualMethodsService) private readonly methods: ManualMethodsService,
     @Inject(ManualTransfersService) private readonly transfers: ManualTransfersService,
     @Inject(CollectionCoverageGuard) private readonly coverage: CollectionCoverageGuard,
+    @Inject(AccessService) private readonly access: AccessService,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
   ) {}
+
+  /**
+   * Task 19.7: paid and still owed for each booking of a customer, for the customer page. Which bookings a customer has
+   * is customer history, so the session also needs bookings.customer.read. Ids and amounts only.
+   */
+  @Get('payments/customers/:id/balances') @RequirePermission(P.paymentRead)
+  async customerBalances(@Param('id', uuid()) id: string, @Req() req: ApiRequest) {
+    await this.access.assertPermission(this.prisma, req.auth, BOOKINGS_CRM_PERMISSIONS.customerRead);
+    return this.admin.customerBalances(id);
+  }
 
   @Get('payments/bookings/:id') @RequirePermission(P.paymentRead)
   async bookingPayments(@Param('id', uuid()) id: string) {
