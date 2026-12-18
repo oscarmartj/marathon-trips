@@ -38,7 +38,7 @@ describe('poolFields', () => {
 });
 
 describe('PoolForm markup', () => {
-  const html = (mode: 'new' | 'editable' | 'locked') => renderToStaticMarkup(<PoolForm id="p" initial={{ ...initial, kind: 'room' }} submit="Add stock pool" kindMode={mode} resetOnSuccess onSubmit={async () => ({ ok: true })} />);
+  const html = (mode: 'new' | 'editable' | 'locked') => renderToStaticMarkup(<PoolForm id="p" initial={{ ...initial, kind: 'room' }} submit="Add places" kindMode={mode} resetOnSuccess onSubmit={async () => ({ ok: true })} />);
   it('a new pool shows the kind with the chosen one selected', () => {
     const out = html('new');
     expect(out).toContain('<label for="p-kind">Kind</label>');
@@ -57,18 +57,18 @@ describe('StockChoice', () => {
   it('offers the hotel\'s pools and creating new stock named after the hotel', () => {
     const out = draw('r1');
     expect(out).toContain('Rooms - Old Camp');
-    expect(out).toContain('Create new stock: Rooms - Hotel Fjord');
+    expect(out).toContain('Add new places: Rooms - Hotel Fjord');
     expect(out).toContain(`value="${CREATE_POOL}"`);
   });
   it('asks for a capacity only while creating', () => {
-    expect(draw('r1')).not.toContain('Capacity of the new stock');
+    expect(draw('r1')).not.toContain('Number of places to add');
     const out = draw(CREATE_POOL, 'Rooms - Hotel Fjord', '8');
-    expect(out).toContain('Capacity of the new stock');
+    expect(out).toContain('Number of places to add');
     expect(out).toMatch(/<input id="room-roomPoolId-capacity"[^>]*required=""[^>]*value="8"/);
   });
   it('"create" for a name that now has stock shows that stock, so a retry does not make a second one', () => {
     const out = draw(CREATE_POOL, 'Rooms – old camp');
     expect(out).toMatch(/<option value="r1" selected="">/);
-    expect(out).not.toContain('Capacity of the new stock');
+    expect(out).not.toContain('Number of places to add');
   });
 });

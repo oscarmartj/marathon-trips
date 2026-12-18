@@ -65,7 +65,7 @@ describe('/docs/api (task 18.1)', () => {
 describe('/admin/api-docs', () => {
   it('points Swagger UI at the full document', async () => {
     const out = html(await resolveAsync(AdminDocsPage() as never));
-    expect(out).toContain('<h1>API documentation</h1>');
+    expect(out).toContain('<h1>Developer guide</h1>');
     expect(out).toContain('href="/admin/api-docs/openapi.json"');
   });
 });

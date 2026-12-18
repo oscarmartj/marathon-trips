@@ -52,8 +52,8 @@ test('key_date_add_change_delete', async ({ page }) => {
   expect((await page.request.post(`/api/admin/catalogue/races/${raceId}/editions`, { headers: csrf, data: { year: 2031 } })).status()).toBe(201);
 
   await setKeyDates(page, true);
-  await goThroughMenu(page, 'Today', 'Key dates');
-  await expect(page.getByRole('heading', { level: 1, name: 'Key dates' })).toBeVisible();
+  await goThroughMenu(page, 'Today', 'Deadlines');
+  await expect(page.getByRole('heading', { level: 1, name: 'Deadlines' })).toBeVisible();
 
   await page.getByLabel('Race edition').selectOption({ label: `Key date race ${run} 2031` });
   await page.getByLabel('Kind of date').selectOption({ label: 'Custom date' });

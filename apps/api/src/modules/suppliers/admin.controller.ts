@@ -31,6 +31,9 @@ export class SuppliersAdminController {
   @Get('releases') @RequirePermission(P.supplierRead)
   releases(@Query(new ZodPipe(releasesQuerySchema)) q: In<typeof releasesQuerySchema>) { return this.allotments.releases(q); }
 
+  @Get('editions') @RequirePermission(P.supplierRead)
+  editions() { return this.suppliers.editions(); }
+
   @Get('coverage') @RequirePermission(P.supplierRead)
   coverage(@Query(new ZodPipe(coverageQuerySchema)) q: In<typeof coverageQuerySchema>) { return this.allotments.coverage(q); }
 

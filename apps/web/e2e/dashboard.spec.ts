@@ -27,7 +27,7 @@ test('dashboard_shows_sections_and_an_overdue_task', async ({ page }) => {
   test.setTimeout(120_000);
   const run = `e2e${Date.now().toString(36)}`;
   await signIn(page, owner());
-  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
 
   const yesterday = new Date(Date.now() - 86_400_000).toISOString();
   const task = await page.request.post('/api/admin/tasks', { headers: { 'X-MT-CSRF': '1', Origin: 'http://localhost:3000' }, data: { title: `Chase the hotel ${run}`, dueAt: yesterday } });
@@ -37,10 +37,11 @@ test('dashboard_shows_sections_and_an_overdue_task', async ({ page }) => {
   await page.reload();
   const board = page.getByTestId('dashboard');
   await expect(board).toBeVisible();
-  // An owner sees all five sections, each under its own heading.
-  for (const name of ['New booking requests', 'Payments to collect', 'Tasks due', 'Places left', 'Alert subscribers by race']) {
-    await expect(board.getByRole('heading', { level: 2, name })).toBeVisible();
-  }
+  // An owner sees the "Needs you" list first; the overdue task is a line in it with a count and a link, and a section
+  // with nothing in it (no requests, no places running low, no subscribers) is not shown at all.
+  await expect(board.getByRole('heading', { level: 2, name: 'Needs you' })).toBeVisible();
+  const needs = board.getByRole('region', { name: 'Needs you' });
+  await expect(needs.getByRole('link', { name: 'Tasks overdue' })).toHaveAttribute('href', '/admin/tasks');
   const tasks = board.getByRole('region', { name: 'Tasks due' });
   const row = tasks.getByRole('row', { name: new RegExp(`Chase the hotel ${run}`) });
   await expect(row).toBeVisible();
@@ -57,5 +58,11 @@ test('dashboard_shows_sections_and_an_overdue_task', async ({ page }) => {
 // The API refuses what the page would show to someone without the permission, whatever the page does.
 test('dashboard_api_needs_its_permission', async ({ request }) => {
   const res = await request.get('/api/admin/dashboard');
+  expect(res.status()).toBe(401);
+});
+
+// Task 19.8: the extra sources of the "Needs you" list answer only a signed-in session with the start page permission.
+test('dashboard_needs_you_api_needs_its_permission', async ({ request }) => {
+  const res = await request.get('/api/admin/dashboard/needs-you');
   expect(res.status()).toBe(401);
 });

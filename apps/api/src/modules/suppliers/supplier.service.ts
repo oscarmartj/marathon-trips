@@ -28,6 +28,13 @@ export class SupplierService {
     @Inject(CustomFieldsService) private readonly customFields: CustomFieldsService,
   ) {}
 
+  /** Task 19.8: editions a contract can be attached to, for a picker: newest year first, then race name. A plain read of at most 300. */
+  async editions(): Promise<{ items: Array<{ id: string; year: number; raceName: string }> }> {
+    const rows = await this.prisma.raceEdition.findMany({ where: { race: { deletedAt: null } }, orderBy: [{ year: 'desc' }, { id: 'desc' }], take: 300, select: { id: true, year: true, race: { select: { name: true } } } });
+    const name = (v: unknown): string => (v && typeof v === 'object' && typeof (v as Record<string, unknown>)['en-AU'] === 'string' ? ((v as Record<string, string>)['en-AU'] as string) : '');
+    return { items: rows.map((r) => ({ id: r.id, year: r.year, raceName: name(r.race.name) })).sort((a, b) => b.year - a.year || a.raceName.localeCompare(b.raceName)) };
+  }
+
   async list(q: z.infer<typeof supplierQuerySchema>) {
     const cf = await this.customFields.filterWhere('Supplier', q.cf);
     const where: Prisma.SupplierWhereInput = {

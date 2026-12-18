@@ -316,6 +316,20 @@ describe('failures, concurrency and access (plan 4.6, 7 and review R10, R11)', (
     expect((await none.get('/admin/payments/reconciliation/runs')).status).toBe(403);
   });
 
+  it('a run names the booking behind each of our objects in a difference; a gateway-only object has none (task 19.8)', async () => {
+    const a = await fresh();
+    const { reference, bookingId, payment } = await paid(a);
+    sim.alterPayment(a.id, payment.providerPaymentRef!, { amountMinor: payment.amountMinor + 1n });
+    sim.foreignPayment(a.id, 4200n);
+    const r = await run(a);
+    const view = await recon().view(r.id);
+    expect(view!.differences.map((d) => d.code)).toEqual(expect.arrayContaining(['payment_amount_differs', 'unknown_gateway_payment']));
+    expect(view!.records[payment.id]).toEqual({ bookingId, bookingReference: reference });
+    const foreign = view!.differences.find((d) => d.code === 'unknown_gateway_payment')!;
+    expect(view!.records[foreign.entityId]).toBeUndefined();
+    expect(Object.keys(view!.records)).toEqual([payment.id]);
+  });
+
   it('manual_accounts_not_applicable', async () => {
     const { id } = await t.app.get(ProviderAccountsService).createManualAccount({ displayName: `Bank transfer ${randomUUID().slice(0, 8)}` });
     await t.prisma.providerAccount.update({ where: { id }, data: { status: 'paused' } });

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
+import { openNewRace } from './new-race';
 
 interface Staff {
   email: string;
@@ -74,6 +75,8 @@ test('create_publish_and_view_race', async ({ page }) => {
   // A race, its distance and an edition.
   await page.goto('/admin/races');
   await expect(page.getByRole('heading', { level: 1, name: 'Races' })).toBeVisible();
+  // Task 19.8: "New race" is a card at the top of the list; it is open on an empty list and folded away otherwise.
+  await openNewRace(page);
   f = formWith(page, 'Add race');
   await f.getByLabel(label('Name')).fill(raceName);
   await f.getByLabel('City').fill('Gold Coast');
@@ -88,6 +91,10 @@ test('create_publish_and_view_race', async ({ page }) => {
   await f.getByRole('button', { name: 'Add distance', exact: true }).click();
   await expect(page.getByRole('table', { name: 'Distances' }).getByRole('cell', { name: '42.195 km' })).toBeVisible();
 
+  // Task 19.8: the editions are on their own tab, a real link whose address says so.
+  await page.getByRole('tab', { name: 'Editions & packages' }).click();
+  await expect(page).toHaveURL(/\/admin\/races\/[0-9a-f-]{36}\?tab=editions$/);
+  await expect(page.getByRole('tab', { name: 'Editions & packages' })).toHaveAttribute('aria-selected', 'true');
   f = formWith(page, 'Add edition');
   await f.getByLabel('Year').fill('2027');
   await f.getByLabel('Start date').fill('2027-07-04');
@@ -100,16 +107,16 @@ test('create_publish_and_view_race', async ({ page }) => {
 
   // Stock: entries, rooms and extras, plus a pool that is nearly gone to trigger the low-stock warning.
   const addPool = async (kind: string, label: string, capacity: string, threshold = '') => {
-    const pf = formWith(page, 'Add stock pool');
+    const pf = formWith(page, 'Add places');
     await pf.getByLabel('Label').fill(label);
     await pf.getByLabel('Kind').selectOption({ label: kind });
     await pf.getByLabel('Capacity').fill(capacity);
-    await pf.getByLabel('Low-stock level').fill(threshold);
-    await pf.getByRole('button', { name: 'Add stock pool', exact: true }).click();
-    await expect(page.getByRole('table', { name: 'Stock pools' }).getByRole('rowheader', { name: label })).toBeVisible();
+    await pf.getByLabel('Warn me when this many are left').fill(threshold);
+    await pf.getByRole('button', { name: 'Add places', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Places available' }).getByRole('rowheader', { name: label })).toBeVisible();
   };
-  await addPool('Entries', 'Entry stock', '10', '2');
-  await addPool('Rooms', 'Room stock', '10');
+  await addPool('Entries', 'Entry places', '10', '2');
+  await addPool('Rooms', 'Room places', '10');
   await addPool('Extras', 'Extra stock', '10');
   await expect(page.getByRole('status').filter({ hasText: 'Low stock' })).toHaveCount(0);
   await addPool('Entries', 'Nearly full entries', '2', '2');
@@ -120,7 +127,7 @@ test('create_publish_and_view_race', async ({ page }) => {
   // A package.
   f = formWith(page, 'Add package');
   await f.getByLabel(label('Name')).fill('Race weekend');
-  await f.getByLabel('Web address (slug)').fill('race-weekend');
+  await f.getByLabel('Web address ending').fill('race-weekend');
   await f.getByLabel('Check-in date').fill('2027-07-02');
   await f.getByLabel('Check-out date').fill('2027-07-06');
   await f.getByLabel('Balance due date').fill('2027-05-02');
@@ -142,11 +149,11 @@ test('create_publish_and_view_race', async ({ page }) => {
   await formWith(page, 'Save changes').filter({ has: page.getByLabel('Supporter (not racing)') }).getByRole('button', { name: 'Save changes' }).click();
 
   f = formWith(page, 'Add entry option');
-  // Task 19.6: shared stock is chosen under "Use other stock (advanced)"; by default each distance gets its own.
-  await f.getByText('Use other stock (advanced)').click();
-  await f.getByLabel('Entry stock').selectOption({ label: 'Entry stock' });
+  // Task 19.6: shared stock is chosen under "Use other places (advanced)"; by default each distance gets its own.
+  await f.getByText('Use other places (advanced)').click();
+  await f.getByLabel('Entry places').selectOption({ label: 'Entry places' });
   await f.getByRole('button', { name: 'Add entry option' }).click();
-  await expect(page.getByText('Marathon, from Entry stock')).toBeVisible();
+  await expect(page.getByText('Marathon, from Entry places')).toBeVisible();
 
   f = formWith(page, 'Add hotel');
   await f.getByLabel(label('Hotel')).selectOption({ label: `${hotelName} (Brisbane)` });
@@ -155,14 +162,14 @@ test('create_publish_and_view_race', async ({ page }) => {
   await page.getByText(/Add a room to/).click();
   f = formWith(page, 'Add room');
   await f.getByLabel('Room name').fill('Double room');
-  await f.getByText('Use other stock (advanced)').click();
-  await f.getByLabel('Room stock').selectOption({ label: 'Room stock' });
+  await f.getByText('Use other places (advanced)').click();
+  await f.getByLabel('Room places').selectOption({ label: 'Room places' });
   await f.getByRole('button', { name: 'Add room', exact: true }).click();
-  await expect(page.getByText(/Double room \(Double\), 1 to 2 people, from Room stock/)).toBeVisible();
+  await expect(page.getByText(/Double room \(Double\), 1 to 2 people, from Room places/)).toBeVisible();
 
   // Since task 16.1b extras are made once in the race ("Extras and experiences") and ticked in the package.
   const packageUrlNow = page.url();
-  await page.goto(raceUrl);
+  await page.goto(`${raceUrl}?tab=editions`);
   f = formWith(page, 'Add to catalogue');
   await f.getByLabel(label('Name')).fill('City tour');
   await f.getByRole('button', { name: 'Add to catalogue', exact: true }).click();
@@ -172,7 +179,7 @@ test('create_publish_and_view_race', async ({ page }) => {
   await expect(page.getByText('Settings for City tour in this package')).toBeVisible();
   await page.getByText('Settings for City tour in this package').click();
   f = formWith(page, 'Save changes').filter({ has: page.getByLabel('Most per booking') });
-  await f.getByLabel(label('Stock')).selectOption({ label: 'Extra stock' });
+  await f.getByLabel(label('Places available')).selectOption({ label: 'Extra stock' });
   await f.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(page.getByText('Saved.').last()).toBeVisible();
   await expect(page.getByText(/City tour \(Excursion, per person, Everyone\)/)).toBeVisible();
@@ -227,7 +234,7 @@ test('create_publish_and_view_race', async ({ page }) => {
   await expect(page.getByRole('link', { name: raceName, exact: true })).toBeVisible();
 
   // Copy the package to the next edition.
-  await page.goto(raceUrl);
+  await page.goto(`${raceUrl}?tab=editions`);
   f = formWith(page, 'Add edition');
   await f.getByLabel('Year').fill('2028');
   await f.getByRole('button', { name: 'Add edition', exact: true }).click();
@@ -239,7 +246,7 @@ test('create_publish_and_view_race', async ({ page }) => {
   await bar.getByRole('button', { name: 'Duplicate package' }).click();
   f = formWith(page, 'Duplicate package');
   await f.getByLabel('Copy into edition').selectOption({ label: '2028' });
-  await f.getByLabel('Web address (slug)').fill('race-weekend-2028');
+  await f.getByLabel('Web address ending').fill('race-weekend-2028');
   await f.getByLabel('Check-in date').fill('2028-07-07');
   await f.getByLabel('Check-out date').fill('2028-07-10');
   await f.getByLabel('Balance due date').fill('2028-05-07');
@@ -247,7 +254,7 @@ test('create_publish_and_view_race', async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/packages\/[0-9a-f-]{36}$/);
   await expect(page.getByText('Current status: Draft.')).toBeVisible();
   await expect(page.getByText('Deposit: AUD 500.00 per person.')).toBeVisible();
-  await expect(page.getByText('Marathon, from Entry stock')).toBeVisible();
+  await expect(page.getByText('Marathon, from Entry places')).toBeVisible();
   expect((await page.request.get(`/api/catalogue/races/${slug}/editions/2028/packages/race-weekend-2028`)).status()).toBe(404);
 });
 
@@ -279,7 +286,7 @@ test('catalogue_csv_check_import_and_export', async ({ page }) => {
   // The same names again are refused; the export carries them.
   await page.getByLabel('CSV file').setInputFiles({ name: 'again.csv', mimeType: 'text/csv', buffer: Buffer.from([header, row(`${run}-a`)].join('\n')) });
   await page.getByRole('button', { name: 'Check file' }).click();
-  await expect(page.getByText('this web address (slug) is already in use').first()).toBeVisible();
+  await expect(page.getByText('this web address is already used').first()).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
   expect(download.suggestedFilename()).toMatch(/^catalogue-races-\d{4}-\d{2}-\d{2}\.csv$/);
   const text = await readFile((await download.path())!, 'utf8');

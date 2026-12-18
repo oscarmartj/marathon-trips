@@ -77,3 +77,49 @@ export interface DashboardView {
 export const DASHBOARD_LIST_SIZE = 8;
 /** Open tasks due within this many days count as "due soon". */
 export const DASHBOARD_TASK_DAYS = 7;
+
+/**
+ * Task 19.8: what the start page's "Needs you" list adds to the five sections above. Every part is optional: it is present
+ * only when the caller holds the permission that reads the data behind it (and, for key dates and supplier payments,
+ * while that module is on), so a part that is missing says nothing, not even a count of zero. Counts only: no names, no
+ * amounts and no addresses.
+ */
+export const DASHBOARD_NEEDS_PERMISSIONS = {
+  complaints: ['complaints.complaint.read'],
+  keyDates: ['keydates.date.read'],
+  supplierPayments: ['suppliers.cost.read'],
+  waitlist: ['waitlist.entry.read'],
+  emails: ['bookings.customer.read'],
+  goLive: ['catalogue.package.read', 'catalogue.race.read'],
+  priceChanges: ['catalogue.package.read', 'pricing.priceVersion.read'],
+  payment: ['payments.providerAccount.read'],
+} as const;
+
+export type DashboardNeedsPart = keyof typeof DASHBOARD_NEEDS_PERMISSIONS;
+
+/** Days ahead that count as "coming up" for key dates and supplier payments. */
+export const DASHBOARD_NEEDS_DAYS = 7;
+
+export interface DashboardNeedsYou {
+  /** Today in Brisbane. */
+  today: string;
+  generatedAt: string;
+  parts: {
+    /** Complaints still to acknowledge, and open ones past their resolve date. */
+    complaints?: { toAcknowledge: number; overdueToResolve: number };
+    /** Key dates and held-place release dates from today to `horizonDays` ahead. */
+    keyDates?: { dueSoon: number; horizonDays: number };
+    /** Costs owed to suppliers: past due, and falling due within `horizonDays`. */
+    supplierPayments?: { overdue: number; dueSoon: number; horizonDays: number };
+    /** Waiting-list offers waiting for an answer, and the ones that lapse within two days. */
+    waitlist?: { openOffers: number; expiringSoon: number };
+    /** Emails about a customer stuck in the queue (older than 15 minutes) or failed, both from the last 3 days, and the customer of the latest one. */
+    emails?: { stuckQueued: number; failed: number; latestCustomerId: string | null };
+    /** Packages open for booking, how many of them visitors cannot see, and whether booking terms are published. */
+    goLive?: { openPackages: number; openButHidden: number; firstHiddenEditionId: string | null; termsPublished: boolean };
+    /** Packages with price changes saved but not published (at most the 20 most recent drafts are checked; `truncated` says there were more). */
+    priceChanges?: { packages: number; firstPackageId: string | null; truncated: boolean };
+    /** Sales countries where no way to pay is offered, for the main currency. */
+    payment?: { uncoveredCountries: number };
+  };
+}

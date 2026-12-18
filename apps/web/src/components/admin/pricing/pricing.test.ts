@@ -90,7 +90,7 @@ describe('pricingError', () => {
     expect(pricingError({ status: 409, body: { code: 'another', message: 'Fixed text.' } })).toBe('Fixed text.');
   });
   it('falls back to the general wording otherwise', () => {
-    expect(pricingError({ status: 500, body: { code: 'unexpected_error', message: 'An unexpected error occurred' } })).toBe('Something went wrong. Try again.');
+    expect(pricingError({ status: 500, body: { code: 'unexpected_error', message: 'An unexpected error occurred' } })).toBe('Something went wrong. Please try again.');
     expect(pricingError({ status: 403, body: {} })).toBe('You do not have permission to see this.');
   });
 });

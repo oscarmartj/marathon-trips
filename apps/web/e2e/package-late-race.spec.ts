@@ -58,12 +58,12 @@ test('package_entry_option_survives_a_late_race_answer', async ({ page }) => {
 
   // As soon as the form is there, the person picks the shared stock...
   const f = page.locator('form', { has: page.getByRole('button', { name: 'Add entry option', exact: true }) });
-  await f.getByText('Use other stock (advanced)').click();
-  await f.getByLabel('Entry stock').selectOption({ label: 'Shared entries' });
+  await f.getByText('Use other places (advanced)').click();
+  await f.getByLabel('Entry places').selectOption({ label: 'Shared entries' });
   // ...and adds the option after the race has answered: what was chosen is still there, and the click does its work.
   await raceAnswered;
   await expect(f.getByLabel(/^Distance/)).toContainText('Marathon');
-  await expect(f.getByLabel('Entry stock')).toHaveValue(pool.id);
+  await expect(f.getByLabel('Entry places')).toHaveValue(pool.id);
   await f.getByRole('button', { name: 'Add entry option' }).click();
   await expect(page.getByText('Marathon, from Shared entries')).toBeVisible();
   expect((await call('get', `/admin/catalogue/packages/${pkg.id}`)).entryOptions.map((o: { entryPool: { id: string } }) => o.entryPool.id)).toEqual([pool.id]);

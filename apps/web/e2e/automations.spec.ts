@@ -46,8 +46,8 @@ test('automation_create_test_enable_disable', async ({ page }) => {
   await signIn(page, owner());
   await setAutomations(page, true);
 
-  await goThroughMenu(page, 'Advanced', 'Automations');
-  await expect(page.getByRole('heading', { level: 1, name: 'Automations' })).toBeVisible();
+  await goThroughMenu(page, 'Advanced', 'Automatic actions');
+  await expect(page.getByRole('heading', { level: 1, name: 'Automatic actions' })).toBeVisible();
   await page.getByLabel('Name', { exact: true }).fill(`Daily ${run}`);
   await page.getByLabel('Starts when').selectOption({ label: 'On a schedule' });
   await page.getByLabel('How often').selectOption({ label: 'Every day' });

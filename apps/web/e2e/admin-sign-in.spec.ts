@@ -20,10 +20,10 @@ test('admin_signs_in_with_password_and_totp', async ({ page }) => {
   await page.getByLabel('Authenticator code').fill(code(s.secret));
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/admin$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
 
   // A change made by the admin, recorded by the API (the audit itself is checked by the API tests).
-  await goThroughMenu(page, 'Advanced', 'Feature flags');
+  await goThroughMenu(page, 'Advanced', 'Feature switches');
   const state = page.getByTestId('flag-state-auth.customer_sign_in');
   const before = await state.textContent();
   await page.getByRole('row', { name: /auth\.customer_sign_in/ }).getByRole('button').click();

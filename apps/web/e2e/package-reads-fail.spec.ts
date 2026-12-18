@@ -47,9 +47,9 @@ async function world(page: Page, run: string) {
 async function formsWork(page: Page, w: Awaited<ReturnType<typeof world>>, run: string, expectStockMessage: boolean) {
   await page.goto(`/admin/packages/${w.pkg.id}`);
   await expect(page.getByText(/^The race could not be read/)).toBeVisible();
-  if (expectStockMessage) await expect(page.getByText(/^The stock list could not be read .*You can still create new stock\.$/)).toBeVisible();
+  if (expectStockMessage) await expect(page.getByText(/^The list of places could not be read .*You can still add new places\.$/)).toBeVisible();
 
-  // Entry option: the form is there; without the stock list, "Create new stock" (Places available) is still offered.
+  // Entry option: the form is there; without the stock list, "Add new places" (Places available) is still offered.
   const entry = page.locator('form', { has: page.getByRole('button', { name: 'Add entry option', exact: true }) });
   await expect(entry).toBeVisible();
   if (expectStockMessage) await expect(entry.getByLabel(/^Places available/)).toBeVisible();

@@ -68,6 +68,8 @@ export interface RunView {
   status: string;
   errorCode: string | null;
   checkedObjects: number;
+  /** Task 19.8: for a difference about one of our own payments, refunds or disputes, the booking it belongs to, by object id. */
+  records: Record<string, { bookingId: string; bookingReference: string }>;
   differences: Difference[];
   startedAt: Date;
   finishedAt: Date | null;
@@ -516,13 +518,36 @@ export class ReconciliationService implements OnApplicationBootstrap {
   async view(runId: string): Promise<RunView | null> {
     const r = await this.prisma.reconciliationRun.findUnique({ where: { id: runId } });
     if (!r) return null;
+    const differences = differencesSchema.parse(r.differences);
     return {
+      records: await this.recordsOf(differences),
       id: r.id, providerAccountId: r.providerAccountId, forDate: r.forDate.toISOString().slice(0, 10), attempt: r.attempt, trigger: r.trigger, status: r.status,
-      errorCode: r.errorCode, checkedObjects: r.checkedObjects, differences: differencesSchema.parse(r.differences), startedAt: r.startedAt, finishedAt: r.finishedAt,
+      errorCode: r.errorCode, checkedObjects: r.checkedObjects, differences, startedAt: r.startedAt, finishedAt: r.finishedAt,
     };
   }
 
-  async list(opts: { accountId?: string; limit?: number } = {}): Promise<Array<Omit<RunView, 'differences'> & { differenceCount: number; accountName: string }>> {
+  /** The booking (id and MT- reference) behind each payment, refund or dispute named by a difference. Gateway-only objects have none. */
+  private async recordsOf(list: readonly Difference[]): Promise<RunView['records']> {
+    const isUuid = (v: string) => /^[0-9a-f-]{36}$/.test(v);
+    const ids = (type: string) => [...new Set(list.filter((d) => d.entityType === type && isUuid(d.entityId)).map((d) => d.entityId))];
+    const pick = { id: true, bookingId: true } as const;
+    const [payments, refunds, disputes] = await Promise.all([
+      ids('Payment').length ? this.prisma.payment.findMany({ where: { id: { in: ids('Payment') } }, select: pick }) : [],
+      ids('Refund').length ? this.prisma.refund.findMany({ where: { id: { in: ids('Refund') } }, select: pick }) : [],
+      ids('Dispute').length ? this.prisma.dispute.findMany({ where: { id: { in: ids('Dispute') } }, select: pick }) : [],
+    ]);
+    const rows = [...payments, ...refunds, ...disputes];
+    const bookings = rows.length ? await this.prisma.booking.findMany({ where: { id: { in: [...new Set(rows.map((x) => x.bookingId))] } }, select: { id: true, reference: true } }) : [];
+    const reference = new Map(bookings.map((x) => [x.id, x.reference]));
+    const out: RunView['records'] = {};
+    for (const row of rows) {
+      const ref = reference.get(row.bookingId);
+      if (ref) out[row.id] = { bookingId: row.bookingId, bookingReference: ref };
+    }
+    return out;
+  }
+
+  async list(opts: { accountId?: string; limit?: number } = {}): Promise<Array<Omit<RunView, 'differences' | 'records'> & { differenceCount: number; accountName: string }>> {
     const rows = await this.prisma.reconciliationRun.findMany({
       where: { mode: this.gateway.mode, ...(opts.accountId ? { providerAccountId: opts.accountId } : {}) },
       orderBy: [{ startedAt: 'desc' }], take: Math.min(opts.limit ?? 60, 200),

@@ -125,21 +125,21 @@ test('create_version_set_rates_preview_publish_and_manage_a_promo_code', async (
   // Task 17.4: publishing asks the web server to render the public pages again ("from" prices).
   const purged = page.waitForResponse((r) => r.url().endsWith('/admin/pricing/refresh') && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Publish prices now' }).click();
-  await expect(page.getByText('Published. These prices are in force now.')).toBeVisible();
+  await expect(page.getByText('Published. These prices are now current.')).toBeVisible();
   expect((await purged).status()).toBe(200);
   await expect(page.getByRole('heading', { name: "Confirm it's you" })).toHaveCount(0);
-  await expect(page.getByText(/In force now\. Its prices are frozen\./)).toBeVisible();
+  await expect(page.getByText(/Current\. Its prices are frozen\./)).toBeVisible();
   const listed = await (await page.request.get(`/api/admin/pricing/packages/${packageId}/price-versions`)).json();
   expect(listed.currentId).toBe(versionId);
   // A published version cannot be edited from the panel: its prices are text, not boxes.
   await expect(page.getByRole('button', { name: 'Save prices' })).toHaveCount(0);
   await page.goto(`/admin/packages/${packageId}/prices`);
-  await expect(page.getByRole('table', { name: 'Price versions' }).getByRole('row', { name: new RegExp(`${versionName} In force now`) })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Price lists' }).getByRole('row', { name: new RegExp(`${versionName} Current`) })).toBeVisible();
 
   // A promo code for this package: add, price with it, change it, switch it off.
   const promo = `E2E${run.toUpperCase()}`.slice(0, 12);
   await page.goto(`/admin/pricing?packageId=${packageId}`);
-  await expect(page.getByRole('heading', { level: 1, name: 'Pricing rules and promo codes' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Discounts, extra charges and promo codes' })).toBeVisible();
   const form = page.getByRole('form', { name: 'Add a promo code' });
   await form.getByLabel(label('Name')).fill('Launch offer');
   await form.getByLabel(label('Code')).fill(promo.toLowerCase());
@@ -190,8 +190,8 @@ test('create_version_set_rates_preview_publish_and_manage_a_promo_code', async (
   await page.goto(`/admin/packages/${packageId}/prices`);
   await page.getByLabel(label('Name')).fill(scheduledName);
   // Task 19.6: a new draft starts from the prices in force unless unticked.
-  await expect(page.getByRole('checkbox', { name: /^Start from the prices now in force/ })).toBeChecked();
-  await page.getByRole('checkbox', { name: /^Start from the prices now in force/ }).check();
+  await expect(page.getByRole('checkbox', { name: /^Start from the prices now current/ })).toBeChecked();
+  await page.getByRole('checkbox', { name: /^Start from the prices now current/ }).check();
   await page.getByRole('button', { name: 'Add draft' }).click();
   await expect(page).toHaveURL(/\/prices\/[0-9a-f-]{36}$/);
   await expect(page.getByText('Every price is set. This version can be published.')).toBeVisible();
@@ -207,9 +207,9 @@ test('create_version_set_rates_preview_publish_and_manage_a_promo_code', async (
   await page.getByRole('button', { name: 'Schedule prices' }).click();
   await expect(page.getByText(/^Scheduled\. These prices start /)).toBeVisible();
   await page.goto(`/admin/packages/${packageId}/prices`);
-  const versions = page.getByRole('table', { name: 'Price versions' });
+  const versions = page.getByRole('table', { name: 'Price lists' });
   await expect(versions.getByRole('row', { name: new RegExp(`${scheduledName} Scheduled`) })).toBeVisible();
-  await expect(versions.getByRole('row', { name: new RegExp(`${versionName} In force now`) })).toBeVisible();
+  await expect(versions.getByRole('row', { name: new RegExp(`${versionName} Current`) })).toBeVisible();
   const purgedAgain = page.waitForResponse((r) => r.url().endsWith('/admin/pricing/refresh') && r.request().method() === 'POST');
   await page.getByRole('button', { name: `Withdraw ${scheduledName}` }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();

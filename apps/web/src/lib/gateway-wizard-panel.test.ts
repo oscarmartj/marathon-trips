@@ -185,7 +185,7 @@ describe('payment methods (methodRows)', () => {
   it('pay-later limits are the API strings formatted, never added up, and always marked unverified', () => {
     const bnpl = row({ method: 'bnpl', notes: ['bnpl_limits_unverified'], subMethods: [{ type: 'afterpay_clearpay', minMinor: '100', maxMinor: '400000', verified: false }, { type: 'zip', minMinor: '100', maxMinor: '500000', verified: false }] });
     expect(methodRows([bnpl], 'AUD')[0]!.subMethods).toEqual(['Afterpay: A$1.00 to A$4,000.00 (unverified)', 'Zip: A$1.00 to A$5,000.00 (unverified)']);
-    expect(methodRows([bnpl], null)[0]!.subMethods[0]).toBe('Afterpay: 100 to 400000 in minor units (unverified)');
+    expect(methodRows([bnpl], null)[0]!.subMethods[0]).toBe('Afterpay: 100 to 400000 (unverified)');
     expect(onlyCurrency(['AUD'])).toBe('AUD');
     expect(onlyCurrency(['AUD', 'NZD'])).toBeNull();
     expect(onlyCurrency(undefined)).toBeNull();
