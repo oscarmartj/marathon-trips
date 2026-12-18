@@ -1,0 +1,177 @@
+'use client';
+
+import Link from 'next/link';
+import { useState, type ReactNode } from 'react';
+import type { GoLivePackageView, GoLiveView } from '@mt/shared';
+import { api } from '@/lib/api-client';
+import { goLiveLines, packageLines, remaining, saleStatusTruth, tripLines, type GoLiveLine, type LineAction, type LineState, type RequestAction } from '@/lib/go-live';
+import { t } from '@/lib/i18n-admin';
+import { purgeAfterSaleStatus, requestPricesRefresh } from '@/lib/prices-refresh-client';
+import { Status } from '../../auth/field';
+import { SectionCard, StatusBadge, type Tone } from '../kit';
+import { catalogueError, useLoad } from './kit';
+
+/** Task 19.5: the go-live read of an edition, for the checklist and the package page's sale-status sentence. */
+export function useGoLive(editionId: string | null | undefined) {
+  return useLoad<GoLiveView>(editionId ? `/admin/catalogue/editions/${editionId}/go-live` : null);
+}
+export type GoLiveData = ReturnType<typeof useGoLive>;
+
+/** The package with this id among those the session may see, or null. */
+function findPackage(view: GoLiveView, id: string): GoLivePackageView | null {
+  return view.packages?.find((p) => { return p.id === id; }) ?? null;
+}
+
+const TONE: Record<LineState, Tone> = { done: 'good', todo: 'attention', blocked: 'bad', hidden: 'neutral' };
+
+// The three requests the checklist can send. Each is the same request, with the same body, that the race, edition and
+// package pages send (mutations.registry.ts: all three are `safe`, and opening keeps its server-side readiness gate).
+// After each, the public pages are purged as those pages do.
+async function publishRace(view: GoLiveView) {
+  const r = await api(`/admin/catalogue/races/${view.race.id}/status`, { method: 'POST', body: { status: 'published', version: view.race.version } });
+  if (r.status >= 200 && r.status < 300) void requestPricesRefresh();
+  return r;
+}
+async function announceEdition(view: GoLiveView) {
+  const r = await api(`/admin/catalogue/editions/${view.edition.id}/status`, { method: 'POST', body: { status: 'announced', version: view.edition.version } });
+  if (r.status >= 200 && r.status < 300) void requestPricesRefresh();
+  return r;
+}
+async function openPackage(pkg: GoLivePackageView) {
+  const r = await api(`/admin/catalogue/packages/${pkg.id}/sale-status`, { method: 'POST', body: { status: 'open', version: pkg.version } });
+  purgeAfterSaleStatus(r.status);
+  return r;
+}
+
+/** One line's button: a link, or one of the three requests above. */
+export function GoLiveActionControl({ action, view, pkg, onDone }: { action: LineAction; view: GoLiveView; pkg: GoLivePackageView | null; onDone: () => void }) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (action.kind === 'link') {
+    return action.href.startsWith('/races/')
+      ? <a className="btn btn--secondary" href={action.href} target="_blank" rel="noopener">{t(action.label)}<span className="visually-hidden"> {t('admin.catalogue.goLive.newTab')}</span></a>
+      : <Link className="btn btn--secondary" href={action.href}>{t(action.label)}</Link>;
+  }
+  const run = async (request: RequestAction) => {
+    setBusy(true);
+    const r = request === 'publishRace' ? await publishRace(view) : request === 'announceEdition' ? await announceEdition(view) : await openPackage(pkg!);
+    setBusy(false);
+    setMessage(r.status >= 200 && r.status < 300 ? null : catalogueError(r));
+    onDone();
+  };
+  return (
+    <span className="action">
+      <button type="button" className="btn" disabled={busy} onClick={() => void run(action.request)}>{t(action.label)}</button>
+      <Status message={message} />
+    </span>
+  );
+}
+
+function LineItem({ line, view, pkg, onDone }: { line: GoLiveLine; view: GoLiveView; pkg: GoLivePackageView | null; onDone: () => void }) {
+  return (
+    <li className="go-live__line" data-line={line.key} data-state={line.state}>
+      <span className="go-live__name">{t(`admin.catalogue.goLive.lines.${line.key}`)}</span>{' '}
+      <StatusBadge tone={TONE[line.state]} label={t(`admin.catalogue.goLive.states.${line.state}`)} />{' '}
+      <span>{t(`admin.catalogue.goLive.text.${line.text}`, line.values)}</span>
+      {line.action && line.state !== 'done' ? <> <GoLiveActionControl action={line.action} view={view} pkg={pkg} onDone={onDone} /></> : null}
+      {line.action && line.state === 'done' && line.key === 'website' ? <> <GoLiveActionControl action={line.action} view={view} pkg={pkg} onDone={onDone} /></> : null}
+      {line.key === 'website' && line.state === 'done' ? <p className="hint">{t('admin.catalogue.goLive.websiteDelay')}</p> : null}
+    </li>
+  );
+}
+
+/**
+ * "What's left before this trip is on sale" (task 19.5). On the edition page (no `packageId`): the lines about the trip,
+ * then the lines of each package. On a package page: the twelve lines for that package. Each line is ✓, "To do", "Blocked"
+ * or "Not visible to you", with one button that does it or takes you to where it is done.
+ */
+export function GoLiveChecklist({ goLive, packageId, onChanged }: { goLive: GoLiveData; packageId?: string; onChanged?: () => void }) {
+  const { data: view, error, reload } = goLive;
+  const done = () => {
+    void reload();
+    onChanged?.();
+  };
+  const title = t('admin.catalogue.goLive.title');
+  if (!view) {
+    return (
+      <SectionCard id="go-live" title={title}>
+        {error ? <Status message={t('admin.catalogue.goLive.loadError')} /> : <p role="status">{t('admin.common.loading')}</p>}
+      </SectionCard>
+    );
+  }
+  if (packageId) {
+    const pkg = findPackage(view, packageId);
+    const lines = goLiveLines(view, pkg);
+    return (
+      <SectionCard id="go-live" title={title} help={summary(lines)}>
+        <ol className="go-live stack">{lines.map((l) => <LineItem key={l.key} line={l} view={view} pkg={pkg} onDone={done} />)}</ol>
+      </SectionCard>
+    );
+  }
+  const packages = view.packages ?? [];
+  const trip = tripLines(view);
+  const groups = view.packages !== null && packages.length === 0 ? [null] : view.packages === null ? [null] : packages;
+  const all = [...trip, ...groups.flatMap((p) => { return packageLines(view, p); })];
+  return (
+    <SectionCard id="go-live" title={title} help={summary(all)}>
+      <h3 id="go-live-trip">{t('admin.catalogue.goLive.tripHeading')}</h3>
+      <ul aria-labelledby="go-live-trip" className="go-live stack">{trip.map((l) => <LineItem key={l.key} line={l} view={view} pkg={null} onDone={done} />)}</ul>
+      {groups.map((p) => (
+        <div key={p?.id ?? 'none'} className="stack">
+          <h3 id={`go-live-pkg-${p?.id ?? 'none'}`}>
+            {p ? <Link href={`/admin/packages/${p.id}`}>{p.name || p.slug}</Link> : t(view.packages === null ? 'admin.catalogue.goLive.packagesHeading' : 'admin.catalogue.goLive.noPackageHeading')}
+          </h3>
+          <ul aria-labelledby={`go-live-pkg-${p?.id ?? 'none'}`} className="go-live stack">
+            {packageLines(view, p).map((l) => <LineItem key={l.key} line={l} view={view} pkg={p} onDone={done} />)}
+          </ul>
+        </div>
+      ))}
+    </SectionCard>
+  );
+}
+
+const summary = (lines: readonly GoLiveLine[]) => {
+  const n = remaining(lines);
+  return n === 0 ? t('admin.catalogue.goLive.allDone') : t('admin.catalogue.goLive.left', { count: n });
+};
+
+/**
+ * The package page's sale-status sentence, made truthful (B-flows friction 2): when the website does not show the package
+ * this says why, with the button that fixes it, instead of "shown on the website". Null while loading or when it is shown.
+ */
+export function SaleStatusTruth({ goLive, packageId, onChanged }: { goLive: GoLiveData; packageId: string; onChanged?: () => void }) {
+  const view = goLive.data;
+  const pkg = (view ? findPackage(view, packageId) : null);
+  if (!view || !pkg) return null;
+  const truth = saleStatusTruth(view, pkg);
+  if (!truth) return null;
+  return (
+    <p className="notice" role="note">
+      {t(truth.text)}
+      {truth.action ? <> <GoLiveActionControl action={truth.action} view={view} pkg={pkg} onDone={() => { void goLive.reload(); onChanged?.(); }} /></> : null}
+    </p>
+  );
+}
+
+/** True while the go-live read is known and says the package is hidden (the sale-status help must not claim otherwise). */
+export function packageHidden(goLive: GoLiveData, packageId: string): boolean | null {
+  const view = goLive.data;
+  const pkg = (view ? findPackage(view, packageId) : null);
+  if (!view || !pkg) return null;
+  return saleStatusTruth(view, pkg) !== null;
+}
+
+/**
+ * The help of the package page's sale-status step (task 19.5): the usual sentence only once the go-live read confirms the
+ * website shows the package; until then a sentence that says nothing about the website; when hidden, why and the fix.
+ */
+export function saleStatusHelp(goLive: GoLiveData, packageId: string, saleStatus: string, onChanged?: () => void): ReactNode | undefined {
+  const hidden = packageHidden(goLive, packageId);
+  if (hidden === false) return undefined;
+  return (
+    <>
+      <p>{t(`admin.catalogue.goLive.salePlain.${saleStatus}`)}</p>
+      {hidden ? <SaleStatusTruth goLive={goLive} packageId={packageId} onChanged={onChanged} /> : null}
+    </>
+  );
+}

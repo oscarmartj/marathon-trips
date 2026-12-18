@@ -72,20 +72,22 @@ export function missingText(code: string, message: string): string {
  * Step 7: the sale status, a sentence for the status the package is in, and the moves the table allows. "Open for booking"
  * stays focusable but inactive (aria-disabled) while the API says something is missing; the list comes before it.
  */
-export function SaleStatusStep({ saleStatus, version, base, readiness, onDone, children }: {
+export function SaleStatusStep({ saleStatus, version, base, readiness, onDone, children, help }: {
   saleStatus: string;
   version: number;
   base: string;
   readiness: PackageReadinessView | null;
   onDone: () => void;
   children?: React.ReactNode;
+  /** Task 19.5: replaces the status sentence when the caller knows what the website really shows. */
+  help?: React.ReactNode;
 }) {
   const [message, setMessage] = useState<string | null>(null);
   const canOpen = readiness?.canOpenNow === true;
   return (
     <Section id={stepSectionId('publish')} title={t('admin.catalogue.packages.setup.stepTitles.publish')}>
       <p>{t('admin.catalogue.packages.saleNow', { status: t(`admin.catalogue.saleStatuses.${saleStatus}`) })}</p>
-      <p>{t(`admin.catalogue.packages.saleHelp.${saleStatus}`)}</p>
+      {help ?? <p>{t(`admin.catalogue.packages.saleHelp.${saleStatus}`)}</p>}
       {readiness && saleStatus !== 'open' ? <MissingList readiness={readiness} id="open-missing" /> : null}
       <div className="actions">
         {SALE_STATUSES.filter((s) => s !== saleStatus).map((s) => (

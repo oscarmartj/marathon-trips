@@ -1,0 +1,188 @@
+// Task 19.5 (plan docs/plans/19.5.md): "What's left before this trip is on sale". Pure: it turns what
+// GET /admin/catalogue/editions/:id/go-live reports into the twelve lines of docs/research/admin-audit/B-flows.md, each with
+// its state and the one thing to do. Nothing about prices is worked out here: only the API's flags are read.
+import type { GoLivePackageView, GoLiveView, PackageSetupStep, SaleStatus } from '@mt/shared';
+
+export type LineKey =
+  | 'race' | 'package' | 'entries' | 'hotels' | 'extras' | 'prices' | 'deposit'
+  | 'racePublished' | 'editionShown' | 'payments' | 'open' | 'website';
+/** The twelve lines, in the order B-flows gives them. */
+export const LINE_ORDER: readonly LineKey[] = ['race', 'package', 'entries', 'hotels', 'extras', 'prices', 'deposit', 'racePublished', 'editionShown', 'payments', 'open', 'website'];
+/** Lines about the trip as a whole; the others are about one package. */
+export const TRIP_LINES: readonly LineKey[] = ['race', 'racePublished', 'editionShown', 'payments'];
+export const PACKAGE_LINES: readonly LineKey[] = LINE_ORDER.filter((k) => !TRIP_LINES.includes(k));
+
+/** `hidden`: the session may not read what this line needs, so it says so instead of a ✓ it cannot know. */
+export type LineState = 'done' | 'todo' | 'blocked' | 'hidden';
+/** A button that sends one of the existing requests (same classification as where it is sent today). */
+export type RequestAction = 'publishRace' | 'announceEdition' | 'openPackage';
+export type LineAction = { kind: 'link'; href: string; label: string } | { kind: 'request'; request: RequestAction; label: string };
+
+export interface GoLiveLine {
+  key: LineKey;
+  state: LineState;
+  /** Message key under admin.catalogue.goLive.text, with its values. */
+  text: string;
+  values?: Record<string, string | number>;
+  action?: LineAction;
+}
+
+/** Why a package is not on the website, first reason first; null when it is shown. */
+export type HiddenReason = 'demo' | 'raceArchived' | 'raceDraft' | 'editionDraft' | 'packageDraft';
+
+/** Sale statuses the website shows (catalogue/transitions.ts PUBLIC_SALE_STATUSES). */
+export const PUBLIC_SALE_STATUSES: readonly SaleStatus[] = ['coming_soon', 'open', 'waitlist', 'sold_out', 'closed'];
+/** Sale statuses in which a package is on sale (catalogue/transitions.ts LIVE_SALE_STATUSES). */
+export const LIVE_SALE_STATUSES: readonly SaleStatus[] = ['open', 'waitlist', 'sold_out'];
+
+/** The setup step anchors of the package page (package-setup.tsx `stepAnchor`), kept in step with it by a test. */
+export const packageStepHref = (packageId: string, step: PackageSetupStep) => `/admin/packages/${packageId}#${step === 'extras' ? 'package-extras-title' : `package-step-${step}-title`}`;
+export const raceHref = (view: Pick<GoLiveView, 'race'>, anchor?: string) => `/admin/races/${view.race.id}${anchor ? `#${anchor}` : ''}`;
+export const publicRaceHref = (view: Pick<GoLiveView, 'race'>) => `/races/${view.race.slug}`;
+export const TERMS_HREF = '/admin/content/pages';
+export const GATEWAYS_HREF = '/admin/gateways';
+export const NEW_PACKAGE_HREF = '#edition-packages-title';
+
+const L = (label: string) => `admin.catalogue.goLive.actions.${label}`;
+
+/** Why the race page does not show this package (or the race itself, with no package), or null. */
+export function hiddenReason(view: GoLiveView, pkg: Pick<GoLivePackageView, 'saleStatus'> | null): HiddenReason | null {
+  if (view.race.isDemo) return 'demo';
+  if (view.race.status === 'archived') return 'raceArchived';
+  if (view.race.status !== 'published') return 'raceDraft';
+  if (view.edition.status === 'draft') return 'editionDraft';
+  if (pkg && !PUBLIC_SALE_STATUSES.includes(pkg.saleStatus)) return 'packageDraft';
+  return null;
+}
+
+/** The action that removes a hidden reason, when this session may take it. */
+function reasonAction(view: GoLiveView, reason: HiddenReason, pkg: GoLivePackageView | null): LineAction | undefined {
+  if (reason === 'raceDraft') return view.can.publishRace ? { kind: 'request', request: 'publishRace', label: L('publishRace') } : { kind: 'link', href: raceHref(view, 'race-status-title'), label: L('openRace') };
+  if (reason === 'editionDraft') return view.can.announceEdition ? { kind: 'request', request: 'announceEdition', label: L('announceEdition') } : undefined;
+  if (reason === 'raceArchived') return { kind: 'link', href: raceHref(view, 'race-status-title'), label: L('openRace') };
+  if (reason === 'packageDraft' && pkg) return { kind: 'link', href: packageStepHref(pkg.id, 'publish'), label: L('openPublishStep') };
+  return undefined;
+}
+
+function raceLine(view: GoLiveView): GoLiveLine {
+  if (view.race.isDemo) return { key: 'race', state: 'blocked', text: 'raceDemo' };
+  if (view.race.status === 'archived') return { key: 'race', state: 'blocked', text: 'raceArchived', action: { kind: 'link', href: raceHref(view, 'race-status-title'), label: L('openRace') } };
+  if (view.race.distanceCount === 0) return { key: 'race', state: 'todo', text: 'raceNoDistance', action: { kind: 'link', href: raceHref(view, 'race-distances-title'), label: L('addDistance') } };
+  return { key: 'race', state: 'done', text: 'raceDone', values: { count: view.race.distanceCount } };
+}
+
+function racePublishedLine(view: GoLiveView): GoLiveLine {
+  if (view.race.isDemo) return { key: 'racePublished', state: 'blocked', text: 'raceDemo' };
+  if (view.race.status === 'published') return { key: 'racePublished', state: 'done', text: 'racePublished' };
+  if (view.race.status === 'archived') return { key: 'racePublished', state: 'blocked', text: 'raceArchived', action: reasonAction(view, 'raceArchived', null) };
+  return { key: 'racePublished', state: 'todo', text: 'raceDraft', action: reasonAction(view, 'raceDraft', null) };
+}
+
+function editionShownLine(view: GoLiveView): GoLiveLine {
+  const s = view.edition.status;
+  if (s === 'announced' || s === 'active') return { key: 'editionShown', state: 'done', text: 'editionShown' };
+  if (s === 'draft') return { key: 'editionShown', state: 'todo', text: 'editionDraft', action: reasonAction(view, 'editionDraft', null) };
+  return { key: 'editionShown', state: 'blocked', text: s === 'completed' ? 'editionCompleted' : 'editionCancelled' };
+}
+
+/** Booking terms (always known: it is public) and a way to pay in the currency (only with payments read). */
+function paymentsLine(view: GoLiveView, currencies: readonly string[]): GoLiveLine {
+  const terms: LineAction = { kind: 'link', href: TERMS_HREF, label: L('publishTerms') };
+  const pay: LineAction = { kind: 'link', href: GATEWAYS_HREF, label: L('setUpPayment') };
+  const coverage = view.paymentCoverage;
+  if (coverage === null) {
+    return view.termsPublished
+      ? { key: 'payments', state: 'hidden', text: 'paymentsHidden' }
+      : { key: 'payments', state: 'todo', text: 'termsMissingPaymentsHidden', action: terms };
+  }
+  const relevant = coverage.filter((c) => currencies.length === 0 || currencies.includes(c.currency));
+  const uncovered = [...new Set(relevant.flatMap((c) => c.uncoveredCountries))].sort();
+  if (!view.termsPublished && uncovered.length > 0) return { key: 'payments', state: 'todo', text: 'termsAndPaymentMissing', values: { countries: uncovered.join(', ') }, action: terms };
+  if (!view.termsPublished) return { key: 'payments', state: 'todo', text: 'termsMissing', action: terms };
+  if (uncovered.length > 0) return { key: 'payments', state: 'todo', text: 'paymentMissing', values: { countries: uncovered.join(', ') }, action: pay };
+  return { key: 'payments', state: 'done', text: 'paymentsDone' };
+}
+
+/** A line built from one step of the package's readiness (the API's own check). */
+function stepLine(key: LineKey, step: PackageSetupStep, pkg: GoLivePackageView): GoLiveLine {
+  const s = pkg.steps[step];
+  const go: LineAction = { kind: 'link', href: packageStepHref(pkg.id, step), label: L(`step.${step}`) };
+  if (s === 'todo') return { key, state: 'todo', text: `${key}Todo`, action: go };
+  if (s === 'not_needed') return { key, state: 'done', text: `${key}NotNeeded` };
+  return { key, state: 'done', text: `${key}Done` };
+}
+
+function pricesLine(pkg: GoLivePackageView): GoLiveLine {
+  const go: LineAction = { kind: 'link', href: packageStepHref(pkg.id, 'prices'), label: L('step.prices') };
+  if (pkg.steps.prices === 'todo') return { key: 'prices', state: 'todo', text: 'pricesTodo', action: go };
+  if (pkg.pricesDraftDiffers === true) return { key: 'prices', state: 'todo', text: 'pricesNotPublished', action: go };
+  return { key: 'prices', state: 'done', text: pkg.pricesDraftDiffers === null ? 'pricesDoneDraftHidden' : 'pricesDone' };
+}
+
+function openLine(view: GoLiveView, pkg: GoLivePackageView): GoLiveLine {
+  const reason = hiddenReason(view, pkg);
+  if (LIVE_SALE_STATUSES.includes(pkg.saleStatus)) {
+    if (reason === null) return { key: 'open', state: 'done', text: 'openVisible', values: { status: pkg.saleStatus } };
+    // On sale for the API, but nobody can see it: never say it is on the website.
+    return { key: 'open', state: 'blocked', text: `openHidden.${reason}`, action: reasonAction(view, reason, pkg) };
+  }
+  if (pkg.canOpenNow) {
+    return {
+      key: 'open', state: 'todo', text: 'openReady',
+      action: view.can.openPackage ? { kind: 'request', request: 'openPackage', label: L('openPackage') } : { kind: 'link', href: packageStepHref(pkg.id, 'publish'), label: L('openPublishStep') },
+    };
+  }
+  return { key: 'open', state: 'blocked', text: pkg.ready ? 'openNotFromStatus' : 'openNotReady', action: { kind: 'link', href: packageStepHref(pkg.id, 'publish'), label: L('openPublishStep') } };
+}
+
+function websiteLine(view: GoLiveView, pkg: GoLivePackageView): GoLiveLine {
+  const reason = hiddenReason(view, pkg);
+  if (reason === null) return { key: 'website', state: 'done', text: 'websiteVisible', action: { kind: 'link', href: publicRaceHref(view), label: L('seeWebsite') } };
+  return { key: 'website', state: 'blocked', text: `websiteHidden.${reason}` };
+}
+
+/** The lines about one package, or the "no package yet" lines when there is none (or the session cannot see them). */
+export function packageLines(view: GoLiveView, pkg: GoLivePackageView | null): GoLiveLine[] {
+  if (view.packages === null) return PACKAGE_LINES.map((key) => ({ key, state: 'hidden', text: 'packagesHidden' }));
+  if (!pkg) {
+    return PACKAGE_LINES.map((key) => key === 'package'
+      ? { key, state: 'todo', text: 'packageMissing', action: { kind: 'link', href: NEW_PACKAGE_HREF, label: L('addPackage') } }
+      : { key, state: 'blocked', text: 'needsPackage' });
+  }
+  return [
+    stepLine('package', 'details', pkg),
+    stepLine('entries', 'entries', pkg),
+    stepLine('hotels', 'hotels', pkg),
+    { key: 'extras', state: 'done', text: pkg.extrasCount === 0 ? 'extrasNone' : 'extrasSome', values: { count: pkg.extrasCount }, action: { kind: 'link', href: packageStepHref(pkg.id, 'extras'), label: L('step.extras') } },
+    pricesLine(pkg),
+    stepLine('deposit', 'deposit', pkg),
+    openLine(view, pkg),
+    websiteLine(view, pkg),
+  ];
+}
+
+/** The lines about the whole trip. With a package given, "Customers can pay" looks at that package's currency only. */
+export function tripLines(view: GoLiveView, pkg?: GoLivePackageView | null): GoLiveLine[] {
+  const currencies = pkg ? [pkg.currency] : (view.packages ?? []).map((p) => p.currency);
+  return [raceLine(view), racePublishedLine(view), editionShownLine(view), paymentsLine(view, currencies)];
+}
+
+/** All twelve lines for one package (or for "no package yet"), in B-flows order. */
+export function goLiveLines(view: GoLiveView, pkg: GoLivePackageView | null): GoLiveLine[] {
+  const all = [...tripLines(view, pkg), ...packageLines(view, pkg)];
+  return LINE_ORDER.map((k) => all.find((l) => l.key === k)!);
+}
+
+/** How many lines are not done yet (hidden lines are not counted either way). */
+export const remaining = (lines: readonly GoLiveLine[]) => lines.filter((l) => l.state === 'todo' || l.state === 'blocked').length;
+
+/**
+ * The truthful sentence for the package page's sale status (B-flows friction 2): null when the website shows the package
+ * as its status says, else why it is hidden and the button that fixes it.
+ */
+export function saleStatusTruth(view: GoLiveView, pkg: GoLivePackageView): { text: string; action?: LineAction } | null {
+  if (pkg.saleStatus === 'draft') return null; // the draft sentence already says "hidden"
+  const reason = hiddenReason(view, pkg);
+  if (reason === null) return null;
+  return { text: `admin.catalogue.goLive.text.saleHidden.${reason}`, action: reasonAction(view, reason, pkg) };
+}
