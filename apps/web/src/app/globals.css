@@ -301,3 +301,27 @@ progress { width: min(32rem, 100%); height: 1.25rem; }
 .global-search__option[aria-selected='true'] { outline: 3px solid var(--color-primary); outline-offset: -3px; background: var(--color-surface-muted); }
 .global-search__primary { font-weight: 600; }
 .global-search__secondary { font-size: 0.875rem; }
+
+/* Package editor (task 19.6): one sticky bar with the main action at the bottom of the screen. The bar sets the page's
+   scroll-padding-bottom to its own height, so a focused control is never scrolled under it (WCAG 2.4.11). */
+.sticky-bar { position: sticky; bottom: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); background: var(--color-surface); color: var(--color-ink); border: 1px solid var(--color-border); border-top: 3px solid var(--color-night); border-radius: var(--radius); padding: var(--space-3) var(--space-4); box-shadow: 0 -6px 18px rgb(0 0 0 / 0.12); }
+.sticky-bar__state { margin: 0; font-weight: 600; flex: 1 1 16rem; }
+.sticky-bar .actions { align-items: center; }
+.bar-menu { position: relative; }
+.bar-menu > summary { list-style: none; }
+.bar-menu > summary::-webkit-details-marker { display: none; }
+.bar-menu__list { position: absolute; inset-block-end: calc(100% + var(--space-1)); inset-inline-end: 0; z-index: 11; min-width: 16rem; list-style: none; margin: 0; padding: var(--space-2) var(--space-3); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
+.bar-menu__list a { display: inline-block; padding-block: var(--space-2); min-height: 2.75rem; line-height: 1.75rem; }
+.inline-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-4); }
+.inline-row .field { flex: 1 1 10rem; }
+.price-grid th, .price-grid td { vertical-align: top; }
+.price-grid__group { background: var(--color-surface-muted); text-align: start; }
+.price-grid-form, .form--wide { max-width: none; }
+.price-cell input { width: 7.5rem; max-width: 100%; font: inherit; padding: var(--space-2) var(--space-3); border: 2px solid var(--color-border); border-radius: var(--radius); min-height: 2.75rem; }
+.price-cell input:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
+.package-rules > summary { cursor: pointer; min-height: 2.75rem; line-height: 1.75rem; }
+.price-grid th[scope='row'], .price-grid th[scope='col'] { min-width: 12rem; overflow-wrap: normal; word-break: normal; text-align: start; }
+.price-grid td { min-width: 9rem; overflow-wrap: normal; }
+.price-grid th[scope='col']:not(:first-child) { min-width: 9rem; }
+.change-list { max-height: min(50vh, 24rem); overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius); padding: var(--space-2) var(--space-3); }
+.change-list:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }

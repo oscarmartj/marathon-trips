@@ -20,7 +20,7 @@
 | 19.fix-2 | Datos bancarios: notas menores del revisor de 19.4. | #161 | Medio | 19.4 | Hecha |
 | 19.fix-3 | Guardia de peticiones: notas menores del revisor de 19.1. | #162 | Medio | 19.1 | Hecha |
 | 19.5 | Lista "What's left before this trip is on sale" (`GET /admin/catalogue/editions/:id/go-live`, solo lectura) y texto veraz de "Open for booking". | #164 | Alto | 19.1 | Hecha |
-| 19.6 | Editor de paquete: una acción principal, extra y hotel creados en el sitio con su precio, precios con "cambios sin publicar", avanzado plegado. | | Alto | 19.1 | Pendiente |
+| 19.6 | Editor de paquete: una acción principal, extra y hotel creados en el sitio con su precio, precios con "cambios sin publicar", avanzado plegado. | #167 | Alto | 19.1 | Hecha |
 | 19.7 | Ficha de reserva que responde quién, qué y cuánto se debe; ficha de cliente. | #166 | Alto | 19.1 | Hecha |
 | 19.8 | Portada "Needs you", página de carrera con pestañas, listas con la acción principal arriba, glosario de textos. | | Medio | 19.1, 19.5 | Pendiente |
 | 19.9 | Asistente "New trip" de 6 pasos sobre los endpoints existentes. | | Alto | 19.5, 19.6 | Pendiente |

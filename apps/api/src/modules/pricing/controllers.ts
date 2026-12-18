@@ -3,6 +3,7 @@ import {
   adminQuoteRequestSchema, archiveSchema, createPriceRuleSchema, createPriceVersionSchema, createPromoCodeSchema, publishPriceVersionSchema,
   quoteRequestSchema, setRatesSchema, updatePriceRuleSchema, updatePromoCodeSchema, withdrawPriceVersionSchema,
   assignPackageCancellationPolicySchema, cancellationPolicyVersionSchema, createCancellationPolicySchema, setCancellationTiersSchema, updateCancellationPolicySchema,
+  discardPriceVersionQuerySchema,
 } from '@mt/shared';
 import { z } from 'zod';
 import { Public, RequirePermission } from '../../platform/access/access.decorators';
@@ -64,7 +65,9 @@ export class PricingAdminController {
   }
 
   @Delete('price-versions/:id') @HttpCode(204) @RequirePermission(P.versionManage)
-  async discard(@Param('id', uuid()) id: string, @Req() req: ApiRequest) { await this.versions.discard(actorOf(req), id); }
+  async discard(@Param('id', uuid()) id: string, @Query(new ZodPipe(discardPriceVersionQuerySchema)) q: In<typeof discardPriceVersionQuerySchema>, @Req() req: ApiRequest) {
+    await this.versions.discard(actorOf(req), id, q.version);
+  }
 
   @Post('quotes') @HttpCode(200) @RequirePermission(P.quotePreview)
   preview(@Body(new ZodPipe(adminQuoteRequestSchema)) b: In<typeof adminQuoteRequestSchema>, @Req() req: ApiRequest) {

@@ -1,21 +1,24 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PARTICIPATION_TYPES, ROOM_TYPES, type PackageReadinessView } from '@mt/shared';
 import { api } from '@/lib/api-client';
-import { extraCell, participationCell, roomCell } from '@/lib/pricing-panel';
 import { PricesNotCopiedFromUrl, duplicateRedirect } from './duplicate-notice';
 import { bpsToPercent, dollarsToMinor, duplicateDates, duplicateName, enAU, minorToDollars, percentToBps, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
-import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool, roomPoolLabel } from './stock-pools';
+import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool } from './stock-pools';
+import { occupancyFor, roomTypePoolLabel } from '@/lib/package-editor-panel';
 import { Status } from '../../auth/field';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
 import { ActionButton, type ApiCall, EntityForm, type Outcome, Section, catalogueError, outcome, useLoad } from './kit';
 import { InstantBookingSection } from './instant-booking-section';
 import { GoLiveChecklist, saleStatusHelp, useGoLive } from './go-live-checklist';
-import { InlinePrices, PricesStep, SaleStatusStep, SetupChecklist, stepSectionId, usePackagePrices } from './package-setup';
-import { StockChoice } from './pool-form';
+import { SaleStatusStep, SetupChecklist, stepSectionId, usePackagePrices } from './package-setup';
+import { PriceGrid, usePriceGrid } from './price-grid';
+import { PackageActionBar } from './package-action-bar';
+import { NewExtraRow, NewHotelForm, OccupancyField, PlacesField } from './package-editor-forms';
+import { SectionCard } from '../kit';
 import { PackageExtrasSection } from './package-extras-section';
 import type { OfferedExtra } from './race-extras';
 import { hotelChoices, type HotelRow } from './hotel-choices';
@@ -58,29 +61,44 @@ interface PackageView {
 }
 interface PoolView extends PoolRef {
   kind: string;
+  capacity?: number;
 }
 const pick = (keys: readonly string[], prefix: string) => keys.map((k) => ({ value: k, label: t(`${prefix}.${k}`) }));
+function poolsOfKind(pools: PoolView[] | null, kind: string): PoolView[] {
+  return (pools ?? []).filter((p) => p.kind === kind);
+}
 const poolOptions = (pools: PoolView[] | null, kind: string, none?: string) => [
   ...(none ? [{ value: '', label: none }] : []),
   ...(pools ?? []).filter((p) => p.kind === kind).map((p) => ({ value: p.id, label: p.label })),
 ];
 
 /**
- * A package, set up in steps (task 16.3): details and who can book, race entries, hotels and rooms, extras, prices, deposit
- * and publishing, each marked done or to do by the API's readiness check; prices are typed next to what they price. Then
- * copying it to another edition and deleting a draft.
+ * A package, set up in steps (task 16.3) and reshaped around one main action (task 19.6, plan docs/plans/19.6.md):
+ * details and who can book (booking rules folded under their values), race entries and rooms with "Places available"
+ * (one stock per distance and per room type by default), hotels made in place, extras made in place with their price,
+ * one grid of prices, the deposit and the sale status. A sticky bar at the bottom holds the main action ("Publish
+ * changes" or "Open for booking"), "Discard" and "More" (duplicate, preview, price history). Each step is marked done or
+ * to do by the API's readiness check, and nothing about a price is worked out here.
  */
 export function PackageDetail({ id }: { id: string }) {
   const { data: pkg, error, reload } = useLoad<PackageView>(`/admin/catalogue/packages/${id}`);
   const { data: race } = useLoad<RaceView>(pkg ? `/admin/catalogue/races/${pkg.edition.raceId}` : null);
   const { data: pools, reload: reloadPools } = useLoad<PoolView[]>(pkg ? `/admin/catalogue/editions/${pkg.editionId}/pools` : null);
-  const { data: hotels } = useLoad<HotelRow[]>(pkg ? '/admin/catalogue/hotels' : null);
+  const { data: hotels, reload: reloadHotels } = useLoad<HotelRow[]>(pkg ? '/admin/catalogue/hotels' : null);
   const { data: readiness, reload: reloadReadiness } = useLoad<PackageReadinessView>(`/admin/catalogue/packages/${id}/readiness`);
   const prices = usePackagePrices(id, pkg, reloadReadiness);
-  // Task 19.5: what is left before this package is on sale, and what the website really shows.
-  const goLive = useGoLive(pkg?.editionId);
+  const grid = usePriceGrid(prices, pkg);
+  // Task 19.5: what is left before this package is on sale, and what the website really shows (19.6: this package always).
+  const goLive = useGoLive(pkg?.editionId, id);
   const [showAllHotels, setShowAllHotels] = useState(false);
+  const [showDuplicate, setShowDuplicate] = useState(false);
   const cf = useCustomFieldForm('Package', pkg?.customFields, false, 'package-cf');
+  useEffect(() => {
+    if (!showDuplicate) return;
+    const first = document.getElementById('duplicate-targetEditionId');
+    first?.scrollIntoView({ block: 'center' });
+    first?.focus();
+  }, [showDuplicate]);
   if (!pkg) return error ? <Status message={error} /> : <p role="status">{t('admin.common.loading')}</p>;
 
   const hotelIds = pkg.hotels.map((x) => x.hotel.id);
@@ -93,6 +111,7 @@ export function PackageDetail({ id }: { id: string }) {
   const done = () => {
     void reload();
     void reloadPools();
+    void reloadHotels();
     void reloadReadiness();
     void prices.reload();
     void goLive.reload();
@@ -106,7 +125,7 @@ export function PackageDetail({ id }: { id: string }) {
     const existing = findPool(pools, kind, label);
     if (existing) return { ok: true, id: existing.id };
     const capacity = wholeNumber(capacityText);
-    if (capacity === undefined || capacity < 0 || capacity > 100000) return { ok: false, message: t('admin.catalogue.pools.newCapacityInvalid') };
+    if (capacity === undefined || capacity < 0 || capacity > 100000) return { ok: false, message: t('admin.catalogue.packages.editor.placesInvalid') };
     const r = await api<{ id: string }>(`/admin/catalogue/editions/${pkg.editionId}/pools`, { method: 'POST', body: { kind, label, capacity } });
     void reloadPools();
     if (r.status !== 201) return { ok: false, message: catalogueError(r) };
@@ -119,17 +138,18 @@ export function PackageDetail({ id }: { id: string }) {
   };
   const participation = new Set(pkg.participationOptions.filter((o) => o.enabled).map((o) => o.type));
   const offersNights = pkg.maxExtraNightsBefore + pkg.maxExtraNightsAfter > 0;
-  const occupancies = (r: { minOccupancy: number; maxOccupancy: number }) => Array.from({ length: r.maxOccupancy - r.minOccupancy + 1 }, (_v, i) => r.minOccupancy + i);
   // Task 16.4: the package can be copied into its own edition too.
   const editions = race?.editions?.length ? race.editions : [{ id: pkg.editionId, year: pkg.edition.year }];
+  const rules = [
+    t('admin.catalogue.packages.editor.rules.travellers', { min: pkg.minTravellers, max: pkg.maxTravellers }),
+    offersNights ? t('admin.catalogue.packages.editor.rules.nights', { before: pkg.maxExtraNightsBefore, after: pkg.maxExtraNightsAfter }) : t('admin.catalogue.packages.editor.rules.noNights'),
+    t(pkg.autoConfirmOnDeposit ? 'admin.catalogue.packages.editor.rules.autoConfirm' : 'admin.catalogue.packages.editor.rules.manualConfirm'),
+  ].join(' · ');
+  const roomPools = poolsOfKind(pools, 'room');
+  const entryPools = poolsOfKind(pools, 'entry');
 
   return (
-    <div className="stack">
-      <p>
-        <Link className="link-block" href={`/admin/packages/${id}/preview`}>{t('admin.catalogue.packages.previewLink')}</Link>
-        {' | '}
-        <Link className="link-block" href={`/admin/packages/${id}/prices`}>{t('admin.catalogue.packages.pricesLink')}</Link>
-      </p>
+    <div className="stack package-editor">
       <h2>{enAU(pkg.name) || pkg.slug}</h2>
       <PricesNotCopiedFromUrl />
       {pkg.edition.race.isDemo ? <p className="notice" role="note">{t('admin.catalogue.races.demoNotice')}</p> : null}
@@ -137,38 +157,6 @@ export function PackageDetail({ id }: { id: string }) {
       <GoLiveChecklist goLive={goLive} packageId={id} onChanged={done} />
 
       <SetupChecklist readiness={readiness} />
-
-      {/* Task 16.4 beside the step list (16.3): copy this package as a new draft. */}
-      <Section id="package-duplicate" title={t('admin.catalogue.packages.duplicateTitle')}>
-        <p>{t('admin.catalogue.packages.duplicateHelp')}</p>
-        <EntityForm
-          key={`dup-${editions.length}`}
-          id="duplicate"
-          fields={[
-            { key: 'targetEditionId', label: t('admin.catalogue.packages.duplicateTarget'), type: 'select', required: true, onChange: (v) => duplicateDates(v === pkg.editionId, pkg), options: editions.map((e) => ({ value: e.id, label: e.id === pkg.editionId ? t('admin.catalogue.packages.duplicateThisEdition', { year: e.year }) : String(e.year) })) },
-            { key: 'name', label: t('admin.catalogue.packages.fields.name'), type: 'text', required: true, maxLength: 150 },
-            { key: 'slug', label: t('admin.catalogue.packages.fields.slug'), type: 'text', maxLength: 80, hint: t('admin.catalogue.packages.duplicateSlugHint') },
-            { key: 'checkInDate', label: t('admin.catalogue.packages.fields.checkInDate'), type: 'date', required: true },
-            { key: 'checkOutDate', label: t('admin.catalogue.packages.fields.checkOutDate'), type: 'date', required: true },
-            { key: 'balanceDueDate', label: t('admin.catalogue.packages.fields.balanceDueDate'), type: 'date', required: true },
-          ]}
-          initial={{ targetEditionId: pkg.editionId, name: duplicateName(enAU(pkg.name) || pkg.slug), slug: '', ...duplicateDates(true, pkg) }}
-          submit={t('admin.catalogue.packages.duplicateButton')}
-          onSubmit={async (v) => {
-            const name = String(v.name).trim();
-            const slug = String(v.slug).trim();
-            const r = await api<{ id: string; pricesCopied?: boolean }>(`${base}/duplicate`, {
-              method: 'POST',
-              body: { targetEditionId: v.targetEditionId, name: withEnAU(pkg.name, name), ...(slug ? { slug } : {}), checkInDate: v.checkInDate, checkOutDate: v.checkOutDate, balanceDueDate: v.balanceDueDate },
-            });
-            if (r.status === 201) {
-              window.location.assign(duplicateRedirect(r.body.id, r.body.pricesCopied));
-              return { ok: true, message: t(r.body.pricesCopied === false ? 'admin.catalogue.packages.duplicatedNoPrices' : 'admin.catalogue.packages.duplicated') };
-            }
-            return { ok: false, message: catalogueError(r) };
-          }}
-        />
-      </Section>
 
       <Section id={stepSectionId('details')} title={t('admin.catalogue.packages.setup.stepTitles.details')}>
         <h3>{t('admin.catalogue.packages.detailsTitle')}</h3>
@@ -181,19 +169,10 @@ export function PackageDetail({ id }: { id: string }) {
             { key: 'checkInDate', label: t('admin.catalogue.packages.fields.checkInDate'), type: 'date', required: true },
             { key: 'checkOutDate', label: t('admin.catalogue.packages.fields.checkOutDate'), type: 'date', required: true },
             { key: 'balanceDueDate', label: t('admin.catalogue.packages.fields.balanceDueDate'), type: 'date', required: true },
-            { key: 'minTravellers', label: t('admin.catalogue.packages.fields.minTravellers'), type: 'number', required: true, min: 1, max: 50 },
-            { key: 'maxTravellers', label: t('admin.catalogue.packages.fields.maxTravellers'), type: 'number', required: true, min: 1, max: 50 },
-            { key: 'maxExtraNightsBefore', label: t('admin.catalogue.packages.fields.maxExtraNightsBefore'), type: 'number', required: true, min: 0, max: 30 },
-            { key: 'maxExtraNightsAfter', label: t('admin.catalogue.packages.fields.maxExtraNightsAfter'), type: 'number', required: true, min: 0, max: 30 },
-            { key: 'autoConfirmOnDeposit', label: t('admin.catalogue.packages.fields.autoConfirmOnDeposit'), type: 'checkbox' },
             { key: 'includes', label: t('admin.catalogue.packages.fields.includes'), type: 'textarea', maxLength: 5000 },
             { key: 'excludes', label: t('admin.catalogue.packages.fields.excludes'), type: 'textarea', maxLength: 5000 },
           ]}
-          initial={{
-            name: enAU(pkg.name), slug: pkg.slug, checkInDate: pkg.checkInDate, checkOutDate: pkg.checkOutDate, balanceDueDate: pkg.balanceDueDate,
-            minTravellers: String(pkg.minTravellers), maxTravellers: String(pkg.maxTravellers), maxExtraNightsBefore: String(pkg.maxExtraNightsBefore), maxExtraNightsAfter: String(pkg.maxExtraNightsAfter),
-            autoConfirmOnDeposit: pkg.autoConfirmOnDeposit, includes: enAU(pkg.includes), excludes: enAU(pkg.excludes),
-          }}
+          initial={{ name: enAU(pkg.name), slug: pkg.slug, checkInDate: pkg.checkInDate, checkOutDate: pkg.checkOutDate, balanceDueDate: pkg.balanceDueDate, includes: enAU(pkg.includes), excludes: enAU(pkg.excludes) }}
           submit={t('admin.catalogue.common.save')}
           extra={cf.extra}
           onSubmit={async (v) => {
@@ -205,9 +184,6 @@ export function PackageDetail({ id }: { id: string }) {
                 body: {
                   ...custom.body,
                   name: withEnAU(pkg.name, String(v.name)), slug: String(v.slug).trim(), checkInDate: v.checkInDate, checkOutDate: v.checkOutDate, balanceDueDate: v.balanceDueDate,
-                  minTravellers: wholeNumber(String(v.minTravellers)) ?? 0, maxTravellers: wholeNumber(String(v.maxTravellers)) ?? 0,
-                  maxExtraNightsBefore: wholeNumber(String(v.maxExtraNightsBefore)) ?? -1, maxExtraNightsAfter: wholeNumber(String(v.maxExtraNightsAfter)) ?? -1,
-                  autoConfirmOnDeposit: v.autoConfirmOnDeposit === true,
                   includes: withOptionalEnAU(pkg.includes, String(v.includes)), excludes: withOptionalEnAU(pkg.excludes, String(v.excludes)), version: pkg.version,
                 },
               }),
@@ -223,24 +199,42 @@ export function PackageDetail({ id }: { id: string }) {
           submit={t('admin.catalogue.common.save')}
           onSubmit={(v) => save(() => api(`${base}/participation`, { method: 'PUT', body: { types: PARTICIPATION_TYPES.filter((p) => v[p] === true) } }))}
         />
+        {/* Task 19.6: the booking rules keep their defaults out of the way; every one stays editable. */}
+        <details className="card stack package-rules">
+          <summary><strong>{t('admin.catalogue.packages.editor.rules.title')}</strong> <span>{rules}</span></summary>
+          <EntityForm
+            key={`rules-${pkg.version}`}
+            id="package-rules"
+            fields={[
+              { key: 'minTravellers', label: t('admin.catalogue.packages.fields.minTravellers'), type: 'number', required: true, min: 1, max: 50 },
+              { key: 'maxTravellers', label: t('admin.catalogue.packages.fields.maxTravellers'), type: 'number', required: true, min: 1, max: 50 },
+              { key: 'maxExtraNightsBefore', label: t('admin.catalogue.packages.fields.maxExtraNightsBefore'), type: 'number', required: true, min: 0, max: 30 },
+              { key: 'maxExtraNightsAfter', label: t('admin.catalogue.packages.fields.maxExtraNightsAfter'), type: 'number', required: true, min: 0, max: 30 },
+              { key: 'autoConfirmOnDeposit', label: t('admin.catalogue.packages.fields.autoConfirmOnDeposit'), type: 'checkbox' },
+            ]}
+            initial={{ minTravellers: String(pkg.minTravellers), maxTravellers: String(pkg.maxTravellers), maxExtraNightsBefore: String(pkg.maxExtraNightsBefore), maxExtraNightsAfter: String(pkg.maxExtraNightsAfter), autoConfirmOnDeposit: pkg.autoConfirmOnDeposit }}
+            submit={t('admin.catalogue.common.save')}
+            onSubmit={(v) => save(() => api(base, {
+              method: 'PATCH',
+              body: {
+                minTravellers: wholeNumber(String(v.minTravellers)) ?? 0, maxTravellers: wholeNumber(String(v.maxTravellers)) ?? 0,
+                maxExtraNightsBefore: wholeNumber(String(v.maxExtraNightsBefore)) ?? -1, maxExtraNightsAfter: wholeNumber(String(v.maxExtraNightsAfter)) ?? -1,
+                autoConfirmOnDeposit: v.autoConfirmOnDeposit === true, version: pkg.version,
+              },
+            }))}
+          />
+          <InstantBookingSection packageId={id} onChanged={done} />
+        </details>
       </Section>
 
       <Section id={stepSectionId('entries')} title={t('admin.catalogue.packages.setup.stepTitles.entries')}>
-        <p>{t('admin.catalogue.packages.entriesHelp')}</p>
+        <p>{t('admin.catalogue.packages.editor.entriesHelp')}</p>
         {!participation.has('runner_with_entry') ? <p className="field__hint">{t('admin.catalogue.packages.setup.entriesNotOffered')}</p> : null}
         <ul>
           {pkg.entryOptions.map((o) => (
-            <li key={o.id} className="stack">
-              <span>
-                {t('admin.catalogue.packages.entryLine', { distance: enAU(o.raceDistance.name), pool: o.entryPool.label })}{' '}
-                <ActionButton danger text={t('admin.catalogue.common.remove')} run={() => api(`${base}/entry-options/${o.id}`, { method: 'DELETE' })} onDone={done} />
-              </span>
-              {participation.has('runner_with_entry') && prices.access === 'ok' ? (
-                <InlinePrices
-                  id={`price-entry-${o.id}`} legend={t('admin.catalogue.participation.runner_with_entry') + ': ' + enAU(o.raceDistance.name)} prices={prices}
-                  fields={[{ cell: participationCell('runner_with_entry', o.raceDistance.id), label: t('admin.catalogue.packages.setup.prices.entryPrice', { currency: pkg.currency }) }]}
-                />
-              ) : null}
+            <li key={o.id}>
+              {t('admin.catalogue.packages.entryLine', { distance: enAU(o.raceDistance.name), pool: o.entryPool.label })}{' '}
+              <ActionButton danger text={t('admin.catalogue.common.remove')} run={() => api(`${base}/entry-options/${o.id}`, { method: 'DELETE' })} onDone={done} />
             </li>
           ))}
         </ul>
@@ -253,7 +247,7 @@ export function PackageDetail({ id }: { id: string }) {
             },
             {
               key: 'entryPoolId', label: t('admin.catalogue.packages.entryPool'), type: 'custom',
-              render: (ctx) => <StockChoice ctx={ctx} fieldKey="entryPoolId" label={t('admin.catalogue.packages.entryPool')} pools={(pools ?? []).filter((p) => p.kind === 'entry')} createLabel={entryPoolLabel(distanceName(String(ctx.values.raceDistanceId)))} />,
+              render: (ctx) => <PlacesField ctx={ctx} fieldKey="entryPoolId" stockLabel={t('admin.catalogue.packages.entryPool')} pools={entryPools} createLabel={entryPoolLabel(distanceName(String(ctx.values.raceDistanceId)))} />,
             },
           ]}
           initial={{ raceDistanceId: distances[0]?.id ?? '', entryPoolId: defaultPoolChoice(pools, 'entry', entryPoolLabel(distanceName(distances[0]?.id ?? ''))), newPoolCapacity: '' }}
@@ -276,20 +270,9 @@ export function PackageDetail({ id }: { id: string }) {
             {h.rooms.length > 0 ? (
               <ul>
                 {h.rooms.map((r) => (
-                  <li key={r.id} className="stack">
-                    <span>
-                      {t('admin.catalogue.packages.roomLine', { name: enAU(r.name), type: t(`admin.catalogue.roomTypes.${r.roomType}`), min: r.minOccupancy, max: r.maxOccupancy, pool: r.roomPool.label })}{' '}
-                      <ActionButton danger text={t('admin.catalogue.common.remove')} run={() => api(`${base}/rooms/${r.id}`, { method: 'DELETE' })} onDone={done} />
-                    </span>
-                    {prices.access === 'ok' ? (
-                      <InlinePrices
-                        id={`price-room-${r.id}`} legend={`${h.hotel.name}: ${enAU(r.name)}`} prices={prices}
-                        fields={occupancies(r).flatMap((n) => [
-                          { cell: roomCell(r.id, n, 'price'), label: t('admin.catalogue.packages.setup.prices.roomPrice', { count: n, currency: pkg.currency }) },
-                          ...(offersNights ? [{ cell: roomCell(r.id, n, 'night'), label: t('admin.catalogue.packages.setup.prices.nightPrice', { count: n, currency: pkg.currency }) }] : []),
-                        ])}
-                      />
-                    ) : null}
+                  <li key={r.id}>
+                    {t('admin.catalogue.packages.roomLine', { name: enAU(r.name), type: t(`admin.catalogue.roomTypes.${r.roomType}`), min: r.minOccupancy, max: r.maxOccupancy, pool: r.roomPool.label })}{' '}
+                    <ActionButton danger text={t('admin.catalogue.common.remove')} run={() => api(`${base}/rooms/${r.id}`, { method: 'DELETE' })} onDone={done} />
                   </li>
                 ))}
               </ul>
@@ -303,19 +286,25 @@ export function PackageDetail({ id }: { id: string }) {
                 id={`room-${h.id}`}
                 fields={[
                   { key: 'name', label: t('admin.catalogue.packages.roomName'), type: 'text', required: true, maxLength: 100 },
-                  { key: 'roomType', label: t('admin.catalogue.packages.roomType'), type: 'select', options: pick(ROOM_TYPES, 'admin.catalogue.roomTypes') },
-                  { key: 'minOccupancy', label: t('admin.catalogue.packages.minOccupancy'), type: 'number', required: true, min: 1, max: 4 },
-                  { key: 'maxOccupancy', label: t('admin.catalogue.packages.maxOccupancy'), type: 'number', required: true, min: 1, max: 4 },
+                  {
+                    key: 'roomType', label: t('admin.catalogue.packages.roomType'), type: 'select', options: pick(ROOM_TYPES, 'admin.catalogue.roomTypes'),
+                    // Task 19.6: the room type sets how many people it sleeps and which stock it uses; both stay editable.
+                    onChange: (type) => {
+                      const o = occupancyFor(String(type));
+                      return { minOccupancy: String(o.min), maxOccupancy: String(o.max), roomPoolId: defaultPoolChoice(pools, 'room', roomTypePoolLabel(h.hotel.name, String(type))) };
+                    },
+                  },
+                  { key: 'occupancy', label: t('admin.catalogue.packages.editor.occupancy'), type: 'custom', render: (ctx) => <OccupancyField ctx={ctx} /> },
                   {
                     key: 'roomPoolId', label: t('admin.catalogue.packages.roomPool'), type: 'custom',
-                    render: (ctx) => <StockChoice ctx={ctx} fieldKey="roomPoolId" label={t('admin.catalogue.packages.roomPool')} pools={(pools ?? []).filter((p) => p.kind === 'room')} createLabel={roomPoolLabel(h.hotel.name)} />,
+                    render: (ctx) => <PlacesField ctx={ctx} fieldKey="roomPoolId" stockLabel={t('admin.catalogue.packages.roomPool')} pools={roomPools} createLabel={roomTypePoolLabel(h.hotel.name, String(ctx.values.roomType))} />,
                   },
                 ]}
-                initial={{ name: '', roomType: 'double', minOccupancy: '1', maxOccupancy: '2', roomPoolId: defaultPoolChoice(pools, 'room', roomPoolLabel(h.hotel.name)), newPoolCapacity: '' }}
+                initial={{ name: '', roomType: 'double', minOccupancy: String(occupancyFor('double').min), maxOccupancy: String(occupancyFor('double').max), roomPoolId: defaultPoolChoice(pools, 'room', roomTypePoolLabel(h.hotel.name, 'double')), newPoolCapacity: '' }}
                 submit={t('admin.catalogue.packages.addRoomButton')}
                 resetOnSuccess
                 onSubmit={async (v) => {
-                  const stock = await stockFor('room', String(v.roomPoolId), roomPoolLabel(h.hotel.name), String(v.newPoolCapacity));
+                  const stock = await stockFor('room', String(v.roomPoolId), roomTypePoolLabel(h.hotel.name, String(v.roomType)), String(v.newPoolCapacity));
                   if (!stock.ok) return { ok: false, message: stock.message };
                   return save(() => api(`${base}/hotels/${h.id}/rooms`, { method: 'POST', body: { name: withEnAU(undefined, String(v.name)), roomType: v.roomType, minOccupancy: wholeNumber(String(v.minOccupancy)) ?? 0, maxOccupancy: wholeNumber(String(v.maxOccupancy)) ?? 0, roomPoolId: stock.id } }));
                 }}
@@ -326,48 +315,87 @@ export function PackageDetail({ id }: { id: string }) {
         ))}
         <h3>{t('admin.catalogue.packages.linkHotel')}</h3>
         <p>
-          {t('admin.catalogue.packages.linkHotelHelp')} <Link href="/admin/hotels">{t('admin.catalogue.packages.manageHotels')}</Link>
+          {t('admin.catalogue.packages.editor.linkHotelHelp')} <Link href="/admin/hotels">{t('admin.catalogue.packages.manageHotels')}</Link>
         </p>
-        <>
-              {race ? (
-                <>
-                  <div className="field field--check">
-                    <label htmlFor="show-all-hotels">
-                      <input id="show-all-hotels" type="checkbox" checked={showAllHotels} onChange={(e) => setShowAllHotels(e.target.checked)} /> {t('admin.catalogue.packages.showAllHotels')}
-                    </label>
-                  </div>
-                  <p className="field__hint" role="status">
-                    {choices.inCity === 0 ? t('admin.catalogue.packages.hotelsNoneInRaceCity', { city }) : choices.local === 0 ? t('admin.catalogue.packages.hotelsAllLinkedInRaceCity', { city }) : choices.narrowed ? t('admin.catalogue.packages.hotelsOnlyRaceCity', { city }) : t('admin.catalogue.packages.hotelsInRaceCity', { city })}
-                  </p>
-                </>
-              ) : null}
-              <EntityForm
-                key={`hotel-${hotels?.length}-${pkg.hotels.length}-${showAllHotels}-${race?.id ?? ''}`}
-                id="link-hotel"
-                fields={[{ key: 'hotelId', label: t('admin.catalogue.packages.hotel'), type: 'select', required: true, options: choices.options.map((h) => ({ value: h.id, label: `${h.name} (${h.city})` })) }]}
-                initial={{ hotelId: choices.options[0]?.id ?? '' }}
-                submit={t('admin.catalogue.packages.linkHotelButton')}
-                onSubmit={(v) => save(() => api(`${base}/hotels`, { method: 'POST', body: { hotelId: v.hotelId } }))}
-              />
-        </>
+        {race ? (
+          <>
+            <div className="field field--check">
+              <label htmlFor="show-all-hotels">
+                <input id="show-all-hotels" type="checkbox" checked={showAllHotels} onChange={(e) => setShowAllHotels(e.target.checked)} /> {t('admin.catalogue.packages.showAllHotels')}
+              </label>
+            </div>
+            <p className="field__hint" role="status">
+              {choices.inCity === 0 ? t('admin.catalogue.packages.hotelsNoneInRaceCity', { city }) : choices.local === 0 ? t('admin.catalogue.packages.hotelsAllLinkedInRaceCity', { city }) : choices.narrowed ? t('admin.catalogue.packages.hotelsOnlyRaceCity', { city }) : t('admin.catalogue.packages.hotelsInRaceCity', { city })}
+            </p>
+          </>
+        ) : null}
+        {choices.options.length > 0 ? (
+          <EntityForm
+            key={`hotel-${hotels?.length}-${pkg.hotels.length}-${showAllHotels}-${race?.id ?? ''}`}
+            id="link-hotel"
+            fields={[{ key: 'hotelId', label: t('admin.catalogue.packages.hotel'), type: 'select', required: true, options: choices.options.map((h) => ({ value: h.id, label: `${h.name} (${h.city})` })) }]}
+            initial={{ hotelId: choices.options[0]?.id ?? '' }}
+            submit={t('admin.catalogue.packages.linkHotelButton')}
+            onSubmit={(v) => save(() => api(`${base}/hotels`, { method: 'POST', body: { hotelId: v.hotelId } }))}
+          />
+        ) : null}
+        {race ? <NewHotelForm packageId={id} race={{ city: race.city, countryCode: race.countryCode }} hotels={hotels ?? []} onChanged={done} /> : null}
       </Section>
 
-      <PackageExtrasSection
-        packageId={id} raceId={pkg.edition.raceId} offered={pkg.extras} pools={poolOptions(pools, 'extra')} onChanged={done} title={t('admin.catalogue.packages.setup.stepTitles.extras')}
-        priceFor={(offer) => (
-          prices.access === 'ok' ? (
-            <InlinePrices id={`price-extra-${offer.id}`} legend={enAU(offer.name)} prices={prices} fields={[{ cell: extraCell(offer.id), label: t('admin.catalogue.packages.setup.prices.extraPrice', { currency: pkg.currency }) }]} />
-          ) : null
-        )}
-      />
+      <PackageExtrasSection packageId={id} raceId={pkg.edition.raceId} offered={pkg.extras} pools={poolOptions(pools, 'extra')} onChanged={done} title={t('admin.catalogue.packages.setup.stepTitles.extras')}>
+        <NewExtraRow raceId={pkg.edition.raceId} packageId={id} currency={pkg.currency} prices={prices} onChanged={done} />
+      </PackageExtrasSection>
 
-      <PricesStep packageId={id} currency={pkg.currency} prices={prices} kinds={participation} onPublished={done} />
+      <Section id={stepSectionId('prices')} title={t('admin.catalogue.packages.setup.stepTitles.prices')}>
+        <p>{t('admin.catalogue.packages.editor.grid.help')}</p>
+        <PriceGrid grid={grid} prices={prices} currency={pkg.currency} packageId={id} />
+      </Section>
 
       <DepositSection pkg={pkg} onSave={(deposit) => save(() => api(base, { method: 'PATCH', body: { deposit, version: pkg.version } }))} />
 
-      <SaleStatusStep saleStatus={pkg.saleStatus} version={pkg.version} base={base} readiness={readiness} onDone={done} help={saleStatusHelp(goLive, id, pkg.saleStatus, done)} />
+      <SaleStatusStep saleStatus={pkg.saleStatus} version={pkg.version} base={base} readiness={readiness} onDone={done} help={saleStatusHelp(goLive, id, pkg.saleStatus, done)} openInBar />
 
-      <InstantBookingSection packageId={id} onChanged={done} />
+      <SectionCard id="package-advanced" title={t('admin.catalogue.packages.editor.advanced.title')} collapsible defaultOpen={false}>
+        <p>{t('admin.catalogue.packages.editor.advanced.help')}</p>
+        <ul>
+          {prices.access === 'ok' ? <li><Link className="link-block" href={`/admin/packages/${id}/prices`}>{t('admin.catalogue.packages.editor.bar.history')}</Link></li> : null}
+          <li><Link className="link-block" href={`/admin/pricing?packageId=${id}`}>{t('admin.pricing.versions.rulesLink')}</Link></li>
+          <li><Link className="link-block" href={`/admin/editions/${pkg.editionId}#edition-pools-title`}>{t('admin.catalogue.packages.editor.advanced.stock')}</Link></li>
+        </ul>
+      </SectionCard>
+
+      {showDuplicate ? (
+        <Section id="package-duplicate" title={t('admin.catalogue.packages.duplicateTitle')}>
+          <p>{t('admin.catalogue.packages.duplicateHelp')}</p>
+          <EntityForm
+            key={`dup-${editions.length}`}
+            id="duplicate"
+            fields={[
+              { key: 'targetEditionId', label: t('admin.catalogue.packages.duplicateTarget'), type: 'select', required: true, onChange: (v) => duplicateDates(v === pkg.editionId, pkg), options: editions.map((e) => ({ value: e.id, label: e.id === pkg.editionId ? t('admin.catalogue.packages.duplicateThisEdition', { year: e.year }) : String(e.year) })) },
+              { key: 'name', label: t('admin.catalogue.packages.fields.name'), type: 'text', required: true, maxLength: 150 },
+              { key: 'slug', label: t('admin.catalogue.packages.fields.slug'), type: 'text', maxLength: 80, hint: t('admin.catalogue.packages.duplicateSlugHint') },
+              { key: 'checkInDate', label: t('admin.catalogue.packages.fields.checkInDate'), type: 'date', required: true },
+              { key: 'checkOutDate', label: t('admin.catalogue.packages.fields.checkOutDate'), type: 'date', required: true },
+              { key: 'balanceDueDate', label: t('admin.catalogue.packages.fields.balanceDueDate'), type: 'date', required: true },
+            ]}
+            initial={{ targetEditionId: pkg.editionId, name: duplicateName(enAU(pkg.name) || pkg.slug), slug: '', ...duplicateDates(true, pkg) }}
+            submit={t('admin.catalogue.packages.duplicateButton')}
+            onSubmit={async (v) => {
+              const name = String(v.name).trim();
+              const slug = String(v.slug).trim();
+              const r = await api<{ id: string; pricesCopied?: boolean }>(`${base}/duplicate`, {
+                method: 'POST',
+                body: { targetEditionId: v.targetEditionId, name: withEnAU(pkg.name, name), ...(slug ? { slug } : {}), checkInDate: v.checkInDate, checkOutDate: v.checkOutDate, balanceDueDate: v.balanceDueDate },
+              });
+              if (r.status === 201) {
+                window.location.assign(duplicateRedirect(r.body.id, r.body.pricesCopied));
+                return { ok: true, message: t(r.body.pricesCopied === false ? 'admin.catalogue.packages.duplicatedNoPrices' : 'admin.catalogue.packages.duplicated') };
+              }
+              return { ok: false, message: catalogueError(r) };
+            }}
+          />
+        </Section>
+      ) : null}
 
       {pkg.saleStatus === 'draft' ? (
         <Section id="package-delete" title={t('admin.catalogue.packages.deleteTitle')}>
@@ -375,6 +403,11 @@ export function PackageDetail({ id }: { id: string }) {
           <ActionButton danger text={t('admin.catalogue.packages.deleteButton')} run={() => api(base, { method: 'DELETE' })} onDone={() => window.location.assign(`/admin/editions/${pkg.editionId}`)} />
         </Section>
       ) : null}
+
+      <PackageActionBar
+        base={base} packageId={id} saleStatus={pkg.saleStatus} version={pkg.version} readiness={readiness} prices={prices} grid={grid}
+        offersExtraNights={offersNights} onDone={done} onDuplicate={() => setShowDuplicate(true)}
+      />
     </div>
   );
 }

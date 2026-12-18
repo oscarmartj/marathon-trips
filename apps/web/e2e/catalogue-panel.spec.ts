@@ -145,6 +145,8 @@ test('create_publish_and_view_race', async ({ page }) => {
   // The entry form starts again when the race's distances arrive (they are read after the package): a stock chosen before
   // that is lost and "Add entry option" then does nothing. Wait for the distance, as a person would see it (task 19.fix-5).
   await expect(f.getByLabel(label('Distance'))).toContainText('Marathon');
+  // Task 19.6: shared stock is chosen under "Use other stock (advanced)"; by default each distance gets its own.
+  await f.getByText('Use other stock (advanced)').click();
   await f.getByLabel('Entry stock').selectOption({ label: 'Entry stock' });
   await f.getByRole('button', { name: 'Add entry option' }).click();
   await expect(page.getByText('Marathon, from Entry stock')).toBeVisible();
@@ -156,6 +158,7 @@ test('create_publish_and_view_race', async ({ page }) => {
   await page.getByText(/Add a room to/).click();
   f = formWith(page, 'Add room');
   await f.getByLabel('Room name').fill('Double room');
+  await f.getByText('Use other stock (advanced)').click();
   await f.getByLabel('Room stock').selectOption({ label: 'Room stock' });
   await f.getByRole('button', { name: 'Add room', exact: true }).click();
   await expect(page.getByText(/Double room \(Double\), 1 to 2 people, from Room stock/)).toBeVisible();
@@ -178,7 +181,10 @@ test('create_publish_and_view_race', async ({ page }) => {
   await expect(page.getByText(/City tour \(Excursion, per person, Everyone\)/)).toBeVisible();
 
   // Preview: staff can see the draft; the public site cannot.
-  await page.getByRole('link', { name: 'Preview as a visitor' }).click();
+  // Task 19.6: "Preview as a visitor" is under "More" in the bar.
+  const more = page.getByRole('region', { name: 'Package actions' });
+  await more.getByText('More', { exact: true }).click();
+  await more.getByRole('link', { name: 'Preview as a visitor' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Package preview' })).toBeVisible();
   await expect(page.getByRole('note').filter({ hasText: 'not visible on the website yet' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Race weekend' })).toBeVisible();
@@ -230,6 +236,10 @@ test('create_publish_and_view_race', async ({ page }) => {
   await f.getByRole('button', { name: 'Add edition', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/editions\/[0-9a-f-]{36}$/);
   await page.goto(packageUrl);
+  // Task 19.6: "Duplicate package" is under "More" in the bar.
+  const bar = more;
+  await bar.getByText('More', { exact: true }).click();
+  await bar.getByRole('button', { name: 'Duplicate package' }).click();
   f = formWith(page, 'Duplicate package');
   await f.getByLabel('Copy into edition').selectOption({ label: '2028' });
   await f.getByLabel('Web address (slug)').fill('race-weekend-2028');

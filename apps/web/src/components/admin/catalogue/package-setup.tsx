@@ -14,6 +14,7 @@ import { Status } from '../../auth/field';
 import { PublishPanel } from '../pricing/publish-panel';
 import { ActionButton, Section, catalogueError, useLoad } from './kit';
 import { purgeAfterSaleStatus } from '@/lib/prices-refresh-client';
+import { draftLabelFor } from '@/lib/package-editor-panel';
 
 /** The id of a step's section heading on the package page (the checklist links to it). */
 export const stepAnchor = (step: PackageSetupStep) => (step === 'extras' ? 'package-extras-title' : `package-step-${step}-title`);
@@ -72,7 +73,7 @@ export function missingText(code: string, message: string): string {
  * Step 7: the sale status, a sentence for the status the package is in, and the moves the table allows. "Open for booking"
  * stays focusable but inactive (aria-disabled) while the API says something is missing; the list comes before it.
  */
-export function SaleStatusStep({ saleStatus, version, base, readiness, onDone, children, help }: {
+export function SaleStatusStep({ saleStatus, version, base, readiness, onDone, children, help, openInBar = false }: {
   saleStatus: string;
   version: number;
   base: string;
@@ -81,6 +82,8 @@ export function SaleStatusStep({ saleStatus, version, base, readiness, onDone, c
   children?: React.ReactNode;
   /** Task 19.5: replaces the status sentence when the caller knows what the website really shows. */
   help?: React.ReactNode;
+  /** Task 19.6: "Open for booking" is the page's sticky bar action; this step keeps the list and the other moves. */
+  openInBar?: boolean;
 }) {
   const [message, setMessage] = useState<string | null>(null);
   const canOpen = readiness?.canOpenNow === true;
@@ -89,8 +92,9 @@ export function SaleStatusStep({ saleStatus, version, base, readiness, onDone, c
       <p>{t('admin.catalogue.packages.saleNow', { status: t(`admin.catalogue.saleStatuses.${saleStatus}`) })}</p>
       {help ?? <p>{t(`admin.catalogue.packages.saleHelp.${saleStatus}`)}</p>}
       {readiness && saleStatus !== 'open' ? <MissingList readiness={readiness} id="open-missing" /> : null}
+      {openInBar && saleStatus !== 'open' ? <p>{t('admin.catalogue.packages.editor.openInBar')}</p> : null}
       <div className="actions">
-        {SALE_STATUSES.filter((s) => s !== saleStatus).map((s) => (
+        {SALE_STATUSES.filter((s) => s !== saleStatus && !(openInBar && s === 'open')).map((s) => (
           s === 'open' ? (
             <span className="action" key={s}>
               <button
@@ -211,7 +215,7 @@ export function usePackagePrices(packageId: string, pkg: RateShapeSource | null,
     setBusy(true);
     let out;
     try {
-      out = await saveItemPrices(api, { packageId, changes, base, droppedShown: dropped, draftLabel: t('admin.catalogue.packages.setup.prices.draftLabel') });
+      out = await saveItemPrices(api, { packageId, changes, base, droppedShown: dropped, draftLabel: draftLabelFor(new Date()) });
     } catch {
       setBusy(false);
       return { ok: false, message: t('admin.pricing.errors.network') };

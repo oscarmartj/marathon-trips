@@ -61,7 +61,7 @@ export function PoolForm({
  * so a missing pool is made in the same step. `custom` fields draw their own labelled controls.
  */
 export function StockChoice({
-  ctx, fieldKey, label, pools, createLabel, capacityKey = 'newPoolCapacity',
+  ctx, fieldKey, label, pools, createLabel, capacityKey = 'newPoolCapacity', capacity = true,
 }: {
   ctx: CustomFieldContext;
   fieldKey: string;
@@ -70,6 +70,8 @@ export function StockChoice({
   /** The name the new stock will get. */
   createLabel: string;
   capacityKey?: string;
+  /** Task 19.6: false when the page asks for "Places available" itself, outside this advanced choice. */
+  capacity?: boolean;
 }) {
   // "Create" for a name that now has stock (just made in an earlier step) shows that stock instead.
   const own = pools.find((p) => norm(p.label) === norm(createLabel))?.id;
@@ -93,7 +95,7 @@ export function StockChoice({
           <option value={CREATE_POOL}>{t('admin.catalogue.pools.createOption', { label: createLabel })}</option>
         </select>
       </div>
-      {creating ? (
+      {creating && capacity ? (
         <div className="field">
           <label htmlFor={capacityId}>
             {t('admin.catalogue.pools.newCapacity')}

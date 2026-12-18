@@ -119,6 +119,12 @@ export const publishPriceVersionSchema = z.strictObject({
   reason,
 });
 
+/**
+ * Task 19.6: DELETE /admin/pricing/price-versions/:id?version=N discards the draft only while it is still at version N
+ * (compare-and-set; 409 version_conflict otherwise). Without it the old behaviour holds. Other query fields are ignored.
+ */
+export const discardPriceVersionQuerySchema = z.object({ version: z.coerce.number().int().min(0).optional() });
+
 /** Withdraws a scheduled version that has not started (plan 2.2, section 5). */
 export const withdrawPriceVersionSchema = z.strictObject({ version: versionSchema, reason });
 

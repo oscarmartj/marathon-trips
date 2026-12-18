@@ -3,6 +3,7 @@ export interface HotelRow {
   name: string;
   city: string;
   countryCode?: string;
+  address?: string;
 }
 
 const same = (a: string | undefined, b: string): boolean => (a ?? '').trim().toLowerCase() === b.trim().toLowerCase();
