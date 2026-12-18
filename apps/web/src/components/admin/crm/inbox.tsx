@@ -18,8 +18,8 @@ import { RefundsPanel } from './refunds';
 import { ReceiptsPanel } from './receipts';
 import { AmendmentPanel, type AmendmentRow } from './amendments';
 import type { ConfigurationView } from '@/lib/amendments';
-import type { CancellationView } from '@mt/shared';
-import { CancellationPanel } from './cancellation';
+import type { CancellationQuoteView, CancellationView } from '@mt/shared';
+import { CANCELLABLE, CancellationPanel } from './cancellation';
 import { BookingSummary, type SummaryBooking, useRead } from './booking-summary';
 import { EmailsTable } from './emails-table';
 import type { BookingOverview } from '@mt/shared';
@@ -155,6 +155,8 @@ export function BookingDetail({ id }: { id: string }) {
   const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
   const [tick, setTick] = useState(0);
   const overview = useRead<BookingOverview>(`/admin/bookings/${id}/overview`, tick);
+  // Read once, for the summary's line and the Cancel section (review note 1); reloaded with everything else.
+  const quote = useRead<CancellationQuoteView>(b && CANCELLABLE.includes(b.status) ? `/admin/bookings/${id}/cancellation-quote` : null, tick);
   const stepUp = useStepUp();
   if (!b) return error ? <Status message={error} /> : <p role="status">{t('admin.common.loading')}</p>;
 
@@ -188,7 +190,7 @@ export function BookingDetail({ id }: { id: string }) {
   };
   return (
     <div className="stack">
-      <BookingSummary id={id} b={summary} tick={tick} overview={overview} />
+      <BookingSummary id={id} b={summary} tick={tick} overview={overview} quote={quote?.body ?? null} />
       {open ? (
         <Section id="booking-actions" title={t('admin.crm.booking.actions')}>
           <div className="field">
@@ -218,7 +220,7 @@ export function BookingDetail({ id }: { id: string }) {
         <p className="field__hint">{t('admin.crm.booking.moreActionsHint')}</p>
         <div className="stack">
           {/* Task 6.4: cancelling, with the penalty and refund the API works out, or the cancellation record. */}
-          <CancellationPanel bookingId={id} status={b.status} version={b.version} cancellation={b.cancellation ?? null} onChanged={refresh} />
+          <CancellationPanel bookingId={id} status={b.status} version={b.version} cancellation={b.cancellation ?? null} onChanged={refresh} shared={{ data: quote?.body ?? null, error: quote?.error ?? null, reload: async () => setTick((n) => n + 1) }} />
           <RefundsPanel bookingId={id} onChanged={refresh} />
           {b.snapshots ? (
             <AmendmentPanel

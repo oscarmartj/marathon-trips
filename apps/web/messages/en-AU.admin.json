@@ -3537,7 +3537,13 @@
         "moneyHeading": "Paid and owed",
         "paidLine": "Paid {paid} · Balance {balance} due {date}",
         "paidInFull": "Paid {paid} · Nothing left to pay",
-        "noPlan": "Paid {paid}. The payment plan is made when the request is approved.",
+        "noPlan": {
+          "requested": "Paid {paid}. The payment plan is made when the request is approved.",
+          "declined": "Paid {paid}. The request was declined, so it has no payment plan.",
+          "expired": "Paid {paid}. The request expired, so it has no payment plan.",
+          "cancelled": "Paid {paid}. It was cancelled before it had a payment plan.",
+          "other": "Paid {paid}. This booking has no payment plan."
+        },
         "nextDue": "Next: the {item}, {amount}, due {date}.",
         "dueItem": {
           "deposit": "deposit",
@@ -3620,7 +3626,8 @@
         "balanceDue": "{amount}, due {date}",
         "balancePaid": "Nothing",
         "balanceNoPlan": "No payment plan yet",
-        "balanceHidden": "Balances are hidden: you need permission to see payments."
+        "balanceHidden": "Balances are hidden: you need permission to see payments.",
+        "balanceError": "Balances could not be loaded: {reason}"
       },
       "quotes": {
         "title": "Quotes",

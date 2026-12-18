@@ -12,21 +12,29 @@ import { useStepUp } from '../step-up';
 import { ConfirmButton } from '../kit';
 import { crmError } from './crm-kit';
 
-const CANCELLABLE = ['requested', 'approved', 'deposit_paid', 'confirmed', 'balance_paid'];
+export const CANCELLABLE = ['requested', 'approved', 'deposit_paid', 'confirmed', 'balance_paid'];
+
+/** The quote the page already read (task 19.7 review: fetched once), for the policy case; "We called it off" reads its own. */
+export interface SharedQuote {
+  data: CancellationQuoteView | null;
+  error: string | null;
+  reload(): Promise<unknown>;
+}
 
 /**
  * Cancelling a booking in the panel (task 6.4). The API works out the tier, what is kept, what is never charged and what
  * may go back; this only shows its quote and sends back the quote's digest with a reason. "We cancelled it" (the race or
  * a supplier let us down) keeps nothing. Every cancellation asks for a step-up code.
  */
-export function CancellationPanel({ bookingId, status, version, cancellation, onChanged }: { bookingId: string; status: string; version: number; cancellation: CancellationView | null; onChanged: () => unknown }) {
+export function CancellationPanel({ bookingId, status, version, cancellation, onChanged, shared }: { bookingId: string; status: string; version: number; cancellation: CancellationView | null; onChanged: () => unknown; shared?: SharedQuote }) {
   const [operator, setOperator] = useState(false);
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
   const [busy, setBusy] = useState(false);
   const stepUp = useStepUp();
   const cancellable = CANCELLABLE.includes(status);
-  const quote = useLoad<CancellationQuoteView>(cancellable ? `/admin/bookings/${bookingId}/cancellation-quote${operator ? '?operatorCancelled=true' : ''}` : null);
+  const own = useLoad<CancellationQuoteView>(cancellable && (operator || !shared) ? `/admin/bookings/${bookingId}/cancellation-quote${operator ? '?operatorCancelled=true' : ''}` : null);
+  const quote = !operator && shared ? shared : own;
 
   if (cancellation) return <CancellationRecord c={cancellation} />;
   if (!cancellable) return null;

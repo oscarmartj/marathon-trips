@@ -143,12 +143,12 @@ export interface CustomerBooking {
 }
 
 /** GET /admin/payments/customers/:id/balances: paid and owed per booking, from the payment plan on the server. */
-export type Balances = { kind: 'loading' } | { kind: 'hidden' } | { kind: 'ready'; byBooking: Map<string, BookingMoneySummary> };
+export type Balances = { kind: 'loading' } | { kind: 'hidden' } | { kind: 'error'; message: string } | { kind: 'ready'; byBooking: Map<string, BookingMoneySummary> };
 
 /** The customer's bookings as a table (task 19.7): trip, departure, status and total; the balance when this session may read payments. */
 export function CustomerBookingsTable({ bookings, balances }: { bookings: CustomerBooking[]; balances: Balances }) {
   if (bookings.length === 0) return <p>{t('admin.crm.customer.noBookings')}</p>;
-  const showBalance = balances.kind !== 'hidden';
+  const showBalance = balances.kind === 'ready' || balances.kind === 'loading';
   return (
     <div className="table-wrap">
       <table className="table">
@@ -180,6 +180,8 @@ export function CustomerBookingsTable({ bookings, balances }: { bookings: Custom
         </tbody>
       </table>
       {balances.kind === 'hidden' ? <p className="field__hint">{t('admin.crm.customer.balanceHidden')}</p> : null}
+      {/* Any other failure (a 500, a 429) is said as such, not as a missing permission (review note 3). */}
+      {balances.kind === 'error' ? <Status message={t('admin.crm.customer.balanceError', { reason: balances.message })} /> : null}
     </div>
   );
 }
@@ -264,10 +266,11 @@ export function CustomerDetail({ id }: { id: string }) {
   );
 }
 
-/** The balances, or `hidden` when this session may not read payments or customers (403). */
+/** The balances; `hidden` only when this session may not read payments or customers (403); `error` for any other failure. */
 function useBalances(id: string): Balances {
   const r = useRead<{ items: Array<BookingMoneySummary & { bookingId: string }> }>(`/admin/payments/customers/${id}/balances`, 0);
   if (!r) return { kind: 'loading' };
-  if (r.status !== 200 || !r.body) return { kind: 'hidden' };
+  if (r.status === 403) return { kind: 'hidden' };
+  if (r.status !== 200 || !r.body) return { kind: 'error', message: r.error ?? '' };
   return { kind: 'ready', byBooking: new Map(r.body.items.map(({ bookingId, ...m }) => [bookingId, m])) };
 }
