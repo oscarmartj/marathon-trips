@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool, lockReason, referenceCount, roomPoolLabel, type PoolUsageView } from './stock-pools';
+import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool, lockReason, poolsErrorKey, referenceCount, roomPoolLabel, type PoolUsageView } from './stock-pools';
 
 const pools = [
   { id: 'r1', kind: 'room', label: 'Rooms - Hotel Arctic' },
@@ -65,5 +65,14 @@ describe('lockReason', () => {
   });
   it('counts references', () => {
     expect(referenceCount(usage({ references: { roomOptions: 2, extras: 1 } }))).toBe(3);
+  });
+});
+
+describe('poolsErrorKey', () => {
+  it('says the list may be out of date when an earlier list is still in use, and could not be read when there is none', () => {
+    expect(poolsErrorKey(false, null)).toBeNull();
+    expect(poolsErrorKey(true, null)).toBeNull();
+    expect(poolsErrorKey(false, 'Offline')).toBe('admin.catalogue.packages.editor.stockUnavailable');
+    expect(poolsErrorKey(true, 'Offline')).toBe('admin.catalogue.packages.editor.stockStale');
   });
 });

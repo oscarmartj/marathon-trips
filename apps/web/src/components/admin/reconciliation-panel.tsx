@@ -13,7 +13,7 @@ import { useStepUp } from './step-up';
 type Message = { text: string; tone: 'error' | 'info' } | null;
 
 /** The daily reconciliations (task 4.6): the latest runs, their differences on demand, and "run now" with step-up. */
-export function ReconciliationPanel() {
+export function ReconciliationPanel({ canOpenBookings = false }: { canOpenBookings?: boolean } = {}) {
   const { data, reload } = useLoad<{ runs: RunRow[] }>('/admin/payments/reconciliation/runs');
   const [open, setOpen] = useState<Record<string, { differences: DifferenceRow[]; records: RunRecords } | undefined>>({});
   const [message, setMessage] = useState<Message>(null);
@@ -62,13 +62,13 @@ export function ReconciliationPanel() {
                 open[r.id]!.differences.length === 0 ? <p>{t('admin.reconciliation.noDifferences')}</p> : (
                   <ul>
                     {open[r.id]!.differences.map((d, i) => {
-                      const record = differenceRecord(d, open[r.id]!.records);
+                      const record = differenceRecord(d, open[r.id]!.records, canOpenBookings);
                       const ours = sideText(d.ours);
                       const gateway = sideText(d.gateway);
                       return (
                         <li key={`${d.code}-${d.entityId}-${i}`}>
                           {t('admin.reconciliation.difference', { code: differenceLabel(d.code), entity: entityLabel(d.entityType) })}
-                          {record ? <> · {record.kind === 'booking' ? <Link href={record.href}>{t('admin.reconciliation.booking', { reference: record.reference })}</Link> : t('admin.reconciliation.gatewayRef', { reference: record.reference })}</> : null}
+                          {record ? <> · {record.kind === 'booking' ? (record.href ? <Link href={record.href}>{t('admin.reconciliation.booking', { reference: record.reference })}</Link> : t('admin.reconciliation.booking', { reference: record.reference })) : t('admin.reconciliation.gatewayRef', { reference: record.reference })}</> : null}
                           {ours ? <> · {t('admin.reconciliation.ours', { value: ours })}</> : null}
                           {gateway ? <> · {t('admin.reconciliation.gateway', { value: gateway })}</> : null}
                         </li>

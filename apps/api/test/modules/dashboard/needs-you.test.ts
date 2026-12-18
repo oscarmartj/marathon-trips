@@ -160,23 +160,45 @@ describe('what it counts', () => {
     expect([after.openOffers - before.openOffers, after.expiringSoon - before.expiringSoon]).toEqual([2, 1]);
   });
 
-  it('emails: only emails about a customer, queued ones older than 15 minutes and failures of the last three days, with the latest customer to open', async () => {
+  it('emails: only emails about a live customer, queued ones older than 15 minutes and failures of the last 14 days; a line clears when the email is no longer in trouble', async () => {
     const before = (await all()).parts.emails!;
     const customer = await t.prisma.customer.create({ data: { email: `em@${MARK}.example.test`, givenName: 'Em', familyName: 'Ail', countryOfResidence: 'AU', source: 'panel' } });
+    const gone = await t.prisma.customer.create({ data: { email: `gone@${MARK}.example.test`, givenName: 'Gone', familyName: 'Away', countryOfResidence: 'AU', source: 'panel', deletedAt: new Date() } });
     const mk = (n: string, status: 'queued' | 'failed' | 'sent', minutesAgo: number, customerId: string | null = customer.id) => t.prisma.outboundEmail.create({
       data: { to: `x@${MARK}.example.test`, templateKey: 'k', templateVersion: 1, locale: 'en-AU', dedupeKey: `${MARK}:${n}`, status, customerId, createdAt: new Date(Date.now() - minutesAgo * 60_000) },
     });
     await mk('stuck', 'queued', 60);
     await mk('fresh', 'queued', 1);
-    // Dated a little ahead so that, in a database other tests write emails to, this is the latest one.
-    await mk('failed', 'failed', -10);
-    await mk('old-failed', 'failed', 60 * 24 * 10);
+    const failed = await mk('failed', 'failed', 60 * 24 * 10);
+    await mk('old-failed', 'failed', 60 * 24 * 20);
     await mk('no-customer-failed', 'failed', 30, null);
-    await mk('no-customer-stuck', 'queued', 60, null);
+    await mk('deleted-customer-failed', 'failed', 30, gone.id);
     await mk('sent', 'sent', 60);
     const after = (await all()).parts.emails!;
     expect([after.stuckQueued - before.stuckQueued, after.failed - before.failed]).toEqual([1, 1]);
-    expect(after.latestCustomerId).toBe(customer.id);
+    // Not by age: once the email is no longer failed, the count drops.
+    await t.prisma.outboundEmail.update({ where: { id: failed.id }, data: { status: 'sent' } });
+    expect(((await all()).parts.emails!).failed - before.failed).toBe(0);
+  });
+
+  it('email_trouble_lists_the_customers_behind_the_line: by name, newest first, at most ten, only with the customer permission', async () => {
+    const mkCustomer = (n: number) => t.prisma.customer.create({ data: { email: `et${n}@${MARK}.example.test`, givenName: `Trouble${n}`, familyName: 'Case', countryOfResidence: 'AU', source: 'panel' } });
+    const customers = [];
+    for (let n = 0; n < 12; n++) customers.push(await mkCustomer(n));
+    for (const [n, c] of customers.entries()) {
+      await t.prisma.outboundEmail.create({ data: { to: `x@${MARK}.example.test`, templateKey: 'k', templateVersion: 1, locale: 'en-AU', dedupeKey: `${MARK}:trouble:${n}`, status: 'failed', customerId: c.id, createdAt: new Date(Date.now() + (n + 1) * 60_000) } });
+    }
+    const viewer = await staffClient(t, [ROUTE, 'bookings.customer.read']);
+    const res = await viewer.get('/admin/dashboard/needs-you/email-trouble');
+    expect(res.status).toBe(200);
+    expect(res.body.items).toHaveLength(10);
+    expect(res.body.more).toBe(true);
+    expect(res.body.items[0]).toEqual({ customerId: customers[11]!.id, name: 'Trouble11 Case', failed: 1, stuckQueued: 0 });
+    expect(res.body.items.map((i: { customerId: string }) => i.customerId)).not.toContain(customers[0]!.id);
+    await t.prisma.outboundEmail.updateMany({ where: { dedupeKey: { startsWith: `${MARK}:trouble:` } }, data: { status: 'sent' } });
+    expect((await viewer.get('/admin/dashboard/needs-you/email-trouble')).body.items.map((i: { name: string }) => i.name)).not.toContain('Trouble11 Case');
+    expect((await (await staffClient(t, [ROUTE])).get('/admin/dashboard/needs-you/email-trouble')).status).toBe(403);
+    expect((await t.http().get('/admin/dashboard/needs-you/email-trouble')).status).toBe(401);
   });
 
   it('go_live: a package open on a draft race is counted as hidden and points at its edition; no personal data anywhere', async () => {
@@ -189,6 +211,26 @@ describe('what it counts', () => {
     expect(after.firstHiddenEditionId).not.toBeNull();
     expect(typeof after.termsPublished).toBe('boolean');
     await t.prisma.package.update({ where: { id: pkg.id }, data: { saleStatus: 'draft' } });
+  });
+
+  it('go_live_is_bounded: past the number of packages read, the hidden count is still exact', async () => {
+    const service = new NeedsYouService(t.prisma, { effectiveFor: async () => ({ keys: new Set(ALL_KEYS) }) } as never, t.app.get(FeatureFlagService), t.app.get(TermsService), t.app.get(CollectionCoverageGuard), t.app.get(KeyDatesService));
+    const base = (await service.view({} as never, new Date(), { hiddenReadLimit: 1 })).parts.goLive!;
+    const made: string[] = [];
+    for (let n = 0; n < 2; n++) {
+      const pkg = (await admin.post(`/admin/catalogue/editions/${w.edition.id}/packages`, packageBody({ slug: `bounded-${n}-${MARK}`, name: { 'en-AU': `Bounded ${n}` } }))).body;
+      await makeOpenable(admin, pkg.id, w);
+      await driveTo(admin, pkg.id, 'open');
+      made.push(pkg.id);
+    }
+    try {
+      const small = (await service.view({} as never, new Date(), { hiddenReadLimit: 1 })).parts.goLive!;
+      const wide = (await service.view({} as never, new Date(), { hiddenReadLimit: 5000 })).parts.goLive!;
+      expect([small.openPackages - base.openPackages, small.openButHidden - base.openButHidden]).toEqual([2, 2]);
+      expect([small.openPackages, small.openButHidden]).toEqual([wide.openPackages, wide.openButHidden]);
+    } finally {
+      await t.prisma.package.updateMany({ where: { id: { in: made } }, data: { saleStatus: 'draft' } });
+    }
   });
 
   it('price_changes_ignore_old_drafts_and_say_when_there_are_more: a draft older than the last publication is not looked at; a low limit says truncated', async () => {

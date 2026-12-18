@@ -128,8 +128,25 @@ describe('the staff start page', () => {
     expect(everything).toContain('All clear: nothing needs you right now.');
   });
 
+  it('lists the customers behind the email lines, only when a line needs it, and says when the list could not be read', () => {
+    const base = { today: '2026-11-13', generatedAt: '2026-11-13T04:00:00.000Z' };
+    const none: DashboardView = { ...full, sections: {} };
+    const trouble = { ...base, items: [{ customerId: 'c1', name: 'Sam Runner', failed: 2, stuckQueued: 0 }, { customerId: 'c2', name: 'Alex Pacer', failed: 0, stuckQueued: 1 }], more: true };
+    const withMail = { ...base, parts: { emails: { failed: 2, stuckQueued: 1 } } };
+    const shown = renderToStaticMarkup(<DashboardSections view={none} extra={withMail} emailTrouble={trouble} />);
+    expect(shown).toContain('id="dash-emails"');
+    expect(shown).toContain('href="#dash-emails"');
+    for (const href of ['/admin/customers/c1', '/admin/customers/c2']) expect(shown).toContain(`href="${href}"`);
+    expect(text(shown)).toContain('Sam Runner');
+    expect(text(shown)).toContain('Only the 10 newest customers are listed');
+    const failed = text(renderToStaticMarkup(<DashboardSections view={none} extra={withMail} emailTroubleFailed />));
+    expect(failed).toContain('The list of affected customers could not be loaded');
+    const clear = renderToStaticMarkup(<DashboardSections view={none} extra={{ ...base, parts: { emails: { failed: 0, stuckQueued: 0 } } }} />);
+    expect(clear).not.toContain('id="dash-emails"');
+  });
+
   it('every message the page uses exists', () => {
     const cat = messageCatalogue() as { admin: { dashboard: Record<string, unknown> } };
-    expect(Object.keys(cat.admin.dashboard).sort()).toEqual(['intro', 'needs', 'nothingToShow', 'payments', 'requests', 'stock', 'subscribers', 'tasks', 'title']);
+    expect(Object.keys(cat.admin.dashboard).sort()).toEqual(['emailTrouble', 'intro', 'needs', 'nothingToShow', 'payments', 'requests', 'stock', 'subscribers', 'tasks', 'title']);
   });
 });

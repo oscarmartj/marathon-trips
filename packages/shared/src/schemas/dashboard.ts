@@ -113,8 +113,8 @@ export interface DashboardNeedsYou {
     supplierPayments?: { overdue: number; dueSoon: number; horizonDays: number };
     /** Waiting-list offers waiting for an answer, and the ones that lapse within two days. */
     waitlist?: { openOffers: number; expiringSoon: number };
-    /** Emails about a customer stuck in the queue (older than 15 minutes) or failed, both from the last 3 days, and the customer of the latest one. */
-    emails?: { stuckQueued: number; failed: number; latestCustomerId: string | null };
+    /** Emails about a customer that are failed or stuck in the queue (older than 15 minutes), from the last 14 days; who they are is `DashboardEmailTrouble`. */
+    emails?: { stuckQueued: number; failed: number };
     /** Packages open for booking, how many of them visitors cannot see, and whether booking terms are published. */
     goLive?: { openPackages: number; openButHidden: number; firstHiddenEditionId: string | null; termsPublished: boolean };
     /** Packages with price changes saved but not published (at most the 20 most recent drafts are checked; `truncated` says there were more). */
@@ -122,4 +122,12 @@ export interface DashboardNeedsYou {
     /** Sales countries where no way to pay is offered, for the main currency. */
     payment?: { uncoveredCountries: number };
   };
+}
+
+/** Task 19.fix-7: the customers behind the "emails" line, newest trouble first, at most 10. Names are staff-visible to `bookings.customer.read`. */
+export interface DashboardEmailTrouble {
+  generatedAt: string;
+  items: Array<{ customerId: string; name: string; failed: number; stuckQueued: number }>;
+  /** True when more customers than `items` have emails in trouble. */
+  more: boolean;
 }

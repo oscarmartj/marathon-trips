@@ -7,7 +7,7 @@ import { api } from '@/lib/api-client';
 import { PricesNotCopiedFromUrl, duplicateRedirect } from './duplicate-notice';
 import { bpsToPercent, dollarsToMinor, duplicateDates, duplicateName, enAU, minorToDollars, percentToBps, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
-import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool } from './stock-pools';
+import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool, poolsErrorKey } from './stock-pools';
 import { occupancyFor, roomTypePoolLabel } from '@/lib/package-editor-panel';
 import { Status } from '../../auth/field';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
@@ -247,7 +247,7 @@ export function PackageDetail({ id }: { id: string }) {
             that arrives later: a late answer used to mount it again with its defaults, dropping the stock chosen and the click.
             Without the stock list, "Create new stock" is still there; without the race, the distances are missing and it says why. */}
         {raceError ? <Status message={t('admin.catalogue.packages.editor.raceUnavailable', { reason: raceError })} /> : null}
-        {poolsError ? <Status message={t('admin.catalogue.packages.editor.stockUnavailable', { reason: poolsError })} /> : null}
+        {poolsError ? <Status message={t(poolsErrorKey(pools !== null, poolsError) ?? '', { reason: poolsError })} /> : null}
         {raceSettled && poolsSettled ? (
         <EntityForm
           id="entry"
