@@ -7,6 +7,7 @@ import { formatMoment } from '@/lib/business-time';
 import { moneyOrDash } from '@/lib/reconciliation-panel';
 import { Status } from '../../auth/field';
 import { Section, useLoad } from '../catalogue/kit';
+import { useColumns } from '../kit';
 
 interface Other { currency: string; committedMinor: string; paidMinor: string; unpaidMinor: string; explicitPaidMinor: string; explicitDebitedMinor: string; leftOutMinor: string }
 interface Result {
@@ -30,16 +31,20 @@ const outcome = (ok: boolean): string => (ok ? t('admin.tripResults.results.chec
 /** The result of each trip (task 6.6). Every figure is the API's; the page only formats them. */
 export function TripResultPanel() {
   const { data, error } = useLoad<Report>('/admin/payments/reports/trip-result');
+  // Twelve columns cannot be read: five say what each trip kept, earned and is expected to make. The rest is one click away.
+  const cols = useColumns(['trip', 'kept', 'earned', 'resultExpected', 'resultEarned'], COLUMNS);
   if (error) return <Status message={error} />;
   if (!data) return null;
   return (
     <Section id="trip-results" title={t('admin.tripResults.results.title')}>
       <p>{t('admin.tripResults.asOf', { when: formatMoment(data.asOf), today: data.today })}</p>
       {data.rows.length === 0 ? <p>{t('admin.tripResults.results.none')}</p> : (
+        <>
+        {cols.toggle}
         <div className="table-wrap">
           <table>
             <caption>{t('admin.tripResults.results.caption')}</caption>
-            <thead><tr>{COLUMNS.map((k) => <th key={k} scope="col">{t(`admin.tripResults.results.${k}`)}</th>)}</tr></thead>
+            <thead><tr>{COLUMNS.filter((k) => cols.visible(k)).map((k) => <th key={k} scope="col">{t(`admin.tripResults.results.${k}`)}</th>)}</tr></thead>
             <tbody>
               {data.rows.map((r) => (
                 <tr key={`${r.packageId}-${r.currency}`}>
@@ -54,22 +59,23 @@ export function TripResultPanel() {
                       </span>
                     ))}
                   </th>
-                  <td>{formatMoney(r.result.keptMinor, r.currency)}</td>
-                  <td>{formatMoney(r.result.earnedRevenueMinor, r.currency)}</td>
-                  <td>{formatMoney(r.result.notYetEarnedMinor, r.currency)}</td>
-                  <td>{formatMoney(r.result.penaltiesKeptMinor, r.currency)}</td>
-                  <td>{formatMoney(r.result.refundedMinor, r.currency)}</td>
-                  <td>{formatMoney(r.result.feesMinor, r.currency)}</td>
-                  <td>{formatMoney(r.result.costCommittedMinor, r.currency)}</td>
-                  <td>{formatMoney(r.result.costPaidMinor, r.currency)}</td>
-                  <td><strong>{formatMoney(r.result.resultCashMinor, r.currency)}</strong></td>
-                  <td><strong>{formatMoney(r.result.resultExpectedMinor, r.currency)}</strong></td>
-                  <td>{r.result.resultEarnedMinor === null ? t('admin.tripResults.results.notFinal') : <strong>{moneyOrDash(r.result.resultEarnedMinor, r.currency)}</strong>}</td>
+                  {cols.visible('kept') ? <td>{formatMoney(r.result.keptMinor, r.currency)}</td> : null}
+                  {cols.visible('earned') ? <td>{formatMoney(r.result.earnedRevenueMinor, r.currency)}</td> : null}
+                  {cols.visible('notEarned') ? <td>{formatMoney(r.result.notYetEarnedMinor, r.currency)}</td> : null}
+                  {cols.visible('penalties') ? <td>{formatMoney(r.result.penaltiesKeptMinor, r.currency)}</td> : null}
+                  {cols.visible('refunded') ? <td>{formatMoney(r.result.refundedMinor, r.currency)}</td> : null}
+                  {cols.visible('fees') ? <td>{formatMoney(r.result.feesMinor, r.currency)}</td> : null}
+                  {cols.visible('costRecorded') ? <td>{formatMoney(r.result.costCommittedMinor, r.currency)}</td> : null}
+                  {cols.visible('costPaid') ? <td>{formatMoney(r.result.costPaidMinor, r.currency)}</td> : null}
+                  {cols.visible('resultCash') ? <td><strong>{formatMoney(r.result.resultCashMinor, r.currency)}</strong></td> : null}
+                  {cols.visible('resultExpected') ? <td><strong>{formatMoney(r.result.resultExpectedMinor, r.currency)}</strong></td> : null}
+                  {cols.visible('resultEarned') ? <td>{r.result.resultEarnedMinor === null ? t('admin.tripResults.results.notFinal') : <strong>{moneyOrDash(r.result.resultEarnedMinor, r.currency)}</strong>}</td> : null}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        </>
       )}
       {data.totals.length > 0 ? (
         <>

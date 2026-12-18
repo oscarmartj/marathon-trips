@@ -79,7 +79,7 @@ test('owner_uploads_describes_confirms_rights_sets_focus_and_uses_the_image_as_m
   const name = `e2e${Date.now().toString(36)} Media Marathon`;
   await signIn(page, owner());
   const raceId = await newRace(page, name);
-  await page.goto(`/admin/races/${raceId}`);
+  await page.goto(`/admin/races/${raceId}?tab=page`);
   const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images and video', level: 2 }) });
   await expect(section.getByRole('button', { name: 'Choose image' })).toBeVisible();
 
@@ -164,7 +164,7 @@ test('a_change_made_elsewhere_gives_the_conflict_message_and_the_list_loads_agai
   test.setTimeout(120_000);
   await signIn(page, owner(43));
   const raceId = await newRace(page, `e2e${Date.now().toString(36)} Conflict Marathon`);
-  await page.goto(`/admin/races/${raceId}`);
+  await page.goto(`/admin/races/${raceId}?tab=page`);
   const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images and video', level: 2 }) });
   await section.locator('#media-upload-input').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png() });
   const card = section.locator('article.media-card');
@@ -184,7 +184,7 @@ test('uploads_that_cannot_work_say_why_in_plain_words', async ({ page }) => {
   test.setTimeout(120_000);
   await signIn(page, owner(44));
   const raceId = await newRace(page, `e2e${Date.now().toString(36)} Errors Marathon`);
-  await page.goto(`/admin/races/${raceId}`);
+  await page.goto(`/admin/races/${raceId}?tab=page`);
   const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images and video', level: 2 }) });
   const input = section.locator('#media-upload-input');
   const alert = section.getByRole('alert');
@@ -212,7 +212,7 @@ test('a_reader_without_the_media_permission_sees_the_images_but_cannot_change_th
   expect(up.status()).toBe(201);
   await page.context().clearCookies();
   await signIn(page, reader());
-  await page.goto(`/admin/races/${raceId}`);
+  await page.goto(`/admin/races/${raceId}?tab=page`);
   const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images and video', level: 2 }) });
   await expect(section.getByRole('note').filter({ hasText: 'You can look at this race\'s images but not change them.' })).toBeVisible();
   await expect(section.locator('article.media-card')).toHaveCount(1);
@@ -225,7 +225,7 @@ test('saving_the_story_then_using_an_image_as_main_gives_no_false_conflict_but_a
   test.setTimeout(180_000);
   await signIn(page, owner(192));
   const raceId = await newRace(page, `e2e${Date.now().toString(36)} Story Then Image Marathon`);
-  await page.goto(`/admin/races/${raceId}`);
+  await page.goto(`/admin/races/${raceId}?tab=page`);
   const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images and video', level: 2 }) });
   await section.locator('#media-upload-input').setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: png() });
   const card = section.locator('article.media-card');
@@ -261,7 +261,7 @@ test('confirmation_dialog_title_focus_escape_cancel_and_confirm_on_deleting_an_i
   test.setTimeout(180_000);
   await signIn(page, owner(1916));
   const raceId = await newRace(page, `e2e${Date.now().toString(36)} Confirm Dialog Marathon`);
-  await page.goto(`/admin/races/${raceId}`);
+  await page.goto(`/admin/races/${raceId}?tab=page`);
   const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images and video', level: 2 }) });
   await section.locator('#media-upload-input').setInputFiles({ name: 'c.png', mimeType: 'image/png', buffer: png() });
   const card = section.locator('article.media-card');

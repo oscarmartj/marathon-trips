@@ -1,13 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { DashboardView } from '@mt/shared';
+import type { DashboardNeedsYou, DashboardView } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { bookingPath, editionPath, formatInstant, presentSections, racePath, tripLine } from '@/lib/dashboard-panel';
+import { type NeedsLine, bookingPath, detailSections, editionPath, formatInstant, hasAnySource, needsYouLines, racePath, seesEverySource, tripLine } from '@/lib/dashboard-panel';
 import { formatMinor } from '@/lib/supplier-format';
 import { Status } from '../../auth/field';
 import { Section, catalogueError, formatDay } from '../catalogue/kit';
+import { StatusBadge } from '../kit';
+import type { FirstStep } from '@/lib/dashboard-first-steps';
 
 type Sections = DashboardView['sections'];
 
@@ -180,14 +182,64 @@ function Subscribers({ data }: { data: NonNullable<Sections['subscribers']> }) {
   );
 }
 
-/** The sections the API sent, in order. Nothing is worked out here: counts, amounts and dates are the API's. */
-export function DashboardSections({ view }: { view: DashboardView }) {
-  const keys = presentSections(view);
-  if (keys.length === 0) return <p className="notice" role="note">{t('admin.dashboard.nothingToShow')}</p>;
+/** One thing to do: how many, what, and where to go. The count comes first so a list of them can be scanned by number. */
+function NeedsLineItem({ line }: { line: NeedsLine }) {
+  return (
+    <li className="needs-you__item">
+      {line.count === null ? null : <StatusBadge tone={line.tone}>{line.count}</StatusBadge>}
+      <a href={line.href}>{t(`admin.dashboard.needs.lines.${line.textKey}`, line.params)}</a>
+    </li>
+  );
+}
+
+/** Where to go next when nothing is waiting: each step is a link the session's menu would show. */
+function FirstSteps({ steps }: { steps: readonly FirstStep[] }) {
+  if (steps.length === 0) return null;
+  return (
+    <div>
+      <h3>{t('admin.dashboard.needs.stepsTitle')}</h3>
+      <ol className="needs-you__steps">
+        {steps.map((step) => (
+          <li key={step.href}><a href={step.href}>{step.label}</a> <span className="field__hint">{step.hint}</span></li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/** "Needs you": one list, most urgent first. Nothing waiting: say so, and offer the first steps. */
+function NeedsYou({ lines, steps, failed, everything }: { lines: NeedsLine[]; steps: readonly FirstStep[]; failed: boolean; everything: boolean }) {
+  return (
+    <Section id="dash-needs" title={t('admin.dashboard.needs.title')}>
+      {failed ? <p className="notice" role="alert">{t('admin.dashboard.needs.unavailable')}</p> : null}
+      {lines.length === 0 ? (
+        // Never "all clear" when part of the list did not arrive.
+        failed ? null : (
+          <>
+            <p>{t(everything ? 'admin.dashboard.needs.allClear' : 'admin.dashboard.needs.allClearPartial')}</p>
+            <FirstSteps steps={steps} />
+          </>
+        )
+      ) : (
+        <ul className="needs-you">
+          {lines.map((l) => <NeedsLineItem key={l.key} line={l} />)}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+/**
+ * The start page: "Needs you" first, then the detail behind it for each source that has something to show. Nothing is
+ * worked out here: counts, amounts and dates are the API's, and a section the API left out (no permission) is not there.
+ */
+export function DashboardSections({ view, extra = null, steps = [], needsFailed = false }: { view: DashboardView; extra?: DashboardNeedsYou | null; steps?: readonly FirstStep[]; needsFailed?: boolean }) {
+  if (!needsFailed && !hasAnySource(view, extra)) return <p className="notice" role="note">{t('admin.dashboard.nothingToShow')}</p>;
   const s = view.sections;
   return (
     <div className="stack" data-testid="dashboard">
-      {keys.map((k) => {
+      <NeedsYou lines={needsYouLines(view, extra)} steps={steps} failed={needsFailed} everything={seesEverySource(view, extra)} />
+      {detailSections(view).map((k) => {
         switch (k) {
           case 'newRequests': return <NewRequests key={k} data={s.newRequests!} />;
           case 'pendingPayments': return <PendingPayments key={k} data={s.pendingPayments!} />;
@@ -200,21 +252,26 @@ export function DashboardSections({ view }: { view: DashboardView }) {
   );
 }
 
-/** The staff start page (task 5.6). Someone without the permission gets the friendly empty state, not an error. */
-export function DashboardPanel() {
+/** The staff start page (tasks 5.6 and 19.8). Someone without the permission gets the friendly empty state, not an error. */
+export function DashboardPanel({ steps = [] }: { steps?: readonly FirstStep[] }) {
   const [view, setView] = useState<DashboardView | null>(null);
+  const [extra, setExtra] = useState<DashboardNeedsYou | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [needsFailed, setNeedsFailed] = useState(false);
   useEffect(() => {
     let current = true;
-    void api<DashboardView>('/admin/dashboard').then((r) => {
+    void Promise.all([api<DashboardView>('/admin/dashboard'), api<DashboardNeedsYou>('/admin/dashboard/needs-you')]).then(([sections, needs]) => {
       if (!current) return;
-      if (r.status === 200) setView(r.body as unknown as DashboardView);
-      else if (r.status === 403) setView({ today: '', generatedAt: '', sections: {} });
-      else setError(catalogueError(r));
+      if (sections.status === 200) setView(sections.body as unknown as DashboardView);
+      else if (sections.status === 403) setView({ today: '', generatedAt: '', sections: {} });
+      else { setError(catalogueError(sections)); return; }
+      // The extra sources are an addition: if they cannot be read the page still shows everything else, and says so.
+      if (needs.status === 200) setExtra(needs.body as unknown as DashboardNeedsYou);
+      else if (needs.status !== 403) setNeedsFailed(true);
     });
     return () => { current = false; };
   }, []);
   if (error) return <Status message={error} />;
   if (!view) return <p role="status">{t('admin.common.loading')}</p>;
-  return <DashboardSections view={view} />;
+  return <DashboardSections view={view} extra={extra} steps={steps} needsFailed={needsFailed} />;
 }

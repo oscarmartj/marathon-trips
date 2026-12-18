@@ -16,6 +16,7 @@ import { LowStockNotice } from './low-stock-notice';
 import { FeaturedRacesPanel } from './featured-races-panel';
 import { RaceCollectionsPanel } from './race-collections-panel';
 import { Status } from '../../auth/field';
+import { SectionCard } from '../kit';
 
 interface RaceRow {
   id: string;
@@ -99,6 +100,34 @@ function useSubscriberCounts(): Map<string, number> | null {
   return counts;
 }
 
+/** "New race": a card at the top of the list that is open when there are no races yet and folded away otherwise. */
+function NewRace({ open, newCf }: { open: boolean; newCf: ReturnType<typeof useCustomFieldForm> }) {
+  return (
+    <SectionCard id="races-new" title={t('admin.catalogue.races.newTitle')} collapsible defaultOpen={open}>
+      <EntityForm
+        id="new-race"
+        fields={newRaceFields()}
+        initial={newRaceValues}
+        submit={t('admin.catalogue.races.create')}
+        extra={newCf.extra}
+        onSubmit={async (v) => {
+          const custom = newCf.body();
+          if (custom.problem) return { ok: false, message: problemMessage(custom.problem) };
+          if (!String(v.countryCode) || !String(v.timeZone)) return { ok: false, message: t('admin.catalogue.errors.geoIncomplete') };
+          const edition = firstEditionFrom(v);
+          if (!edition.ok) return { ok: false, message: t(`admin.catalogue.errors.${edition.problem}`) };
+          const r = await api<{ id: string }>('/admin/catalogue/races', { method: 'POST', body: { ...raceBody(v), ...(edition.firstEdition ? { firstEdition: edition.firstEdition } : {}), ...custom.body } });
+          if (r.status === 201) {
+            window.location.assign(`/admin/races/${r.body.id}`);
+            return { ok: true, message: t('admin.catalogue.races.created') };
+          }
+          return { ok: false, message: catalogueError(r) };
+        }}
+      />
+    </SectionCard>
+  );
+}
+
 /** Races list: search, filter by status, create, CSV and the low-stock warning. */
 export function RacesPanel() {
   const [q, setQ] = useState('');
@@ -115,9 +144,9 @@ export function RacesPanel() {
 
   return (
     <div className="stack">
+      {/* Task 19.8: adding a race comes first (it was at the very bottom); the list is next, featured races and collections below it. */}
+      <NewRace open={data?.items.length === 0} newCf={newCf} />
       <LowStockNotice />
-      <FeaturedRacesPanel />
-      <RaceCollectionsPanel />
       <Section id="races-list" title={t('admin.catalogue.races.listTitle')}>
         <form
           className="inline-form"
@@ -199,28 +228,8 @@ export function RacesPanel() {
         </nav>
       </Section>
 
-      <Section id="races-new" title={t('admin.catalogue.races.newTitle')}>
-        <EntityForm
-          id="new-race"
-          fields={newRaceFields()}
-          initial={newRaceValues}
-          submit={t('admin.catalogue.races.create')}
-          extra={newCf.extra}
-          onSubmit={async (v) => {
-            const custom = newCf.body();
-            if (custom.problem) return { ok: false, message: problemMessage(custom.problem) };
-            if (!String(v.countryCode) || !String(v.timeZone)) return { ok: false, message: t('admin.catalogue.errors.geoIncomplete') };
-            const edition = firstEditionFrom(v);
-            if (!edition.ok) return { ok: false, message: t(`admin.catalogue.errors.${edition.problem}`) };
-            const r = await api<{ id: string }>('/admin/catalogue/races', { method: 'POST', body: { ...raceBody(v), ...(edition.firstEdition ? { firstEdition: edition.firstEdition } : {}), ...custom.body } });
-            if (r.status === 201) {
-              window.location.assign(`/admin/races/${r.body.id}`);
-              return { ok: true, message: t('admin.catalogue.races.created') };
-            }
-            return { ok: false, message: catalogueError(r) };
-          }}
-        />
-      </Section>
+      <FeaturedRacesPanel />
+      <RaceCollectionsPanel />
 
       <Section id="races-csv" title={t('admin.catalogue.races.csvTitle')}>
         <p>{t('admin.catalogue.races.csvHelp')}</p>

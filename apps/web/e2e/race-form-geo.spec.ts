@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
+import { openNewRace } from './new-race';
 
 // Task 14.2: the create race form links country, city and time zone, and the race date creates the first edition.
 interface Staff {
@@ -26,6 +27,7 @@ test('race_form_links_country_city_zone_and_creates_the_first_edition', async ({
   const raceName = `${run} Brisbane Marathon`;
   await signIn(page, owner());
   await page.goto('/admin/races');
+  await openNewRace(page);
   const form = page.locator('form', { has: page.getByRole('button', { name: 'Add race', exact: true }) });
   const country = form.getByLabel(/^Country/);
   const city = form.getByLabel(/^City/);

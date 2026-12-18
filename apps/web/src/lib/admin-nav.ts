@@ -1,3 +1,5 @@
+import { MONEY_OVERVIEW_PERMISSIONS } from './money-overview';
+
 // Task 19.1: the one source of the admin menu. The sidebar, the "which group is open" rule and the route-map test all
 // read this file. Routes do not change: this only says how they are grouped and who is shown the link.
 //
@@ -54,8 +56,7 @@ export const adminNavGroups: readonly NavGroup[] = [
   },
   {
     key: 'money', labelKey: 'admin.nav.groups.money', items: [
-      item('/admin/customer-money', 'admin.nav.customerMoney', ['payments.report.clientMoney']),
-      item('/admin/trip-results', 'admin.nav.tripResults', ['payments.report.tripResult', 'payments.report.cashForecast', 'payments.export.accountant']),
+      item('/admin/money', 'admin.nav.money', MONEY_OVERVIEW_PERMISSIONS),
       item('/admin/suppliers/payments', 'admin.nav.supplierPayments', ['suppliers.cost.read'], 'suppliers'),
       item('/admin/gateways', 'admin.nav.gateways', ['payments.providerAccount.read', 'payments.method.read']),
       item('/admin/reconciliation', 'admin.nav.reconciliation', ['payments.reconciliation.read']),
@@ -108,6 +109,9 @@ export const linkedOnlyRoutes: Readonly<Record<string, string>> = {
   '/admin/settings/custom-fields': '/admin/settings',
   '/admin/settings/languages': '/admin/settings',
   '/admin/gateways/connect': '/admin/gateways',
+  // Task 19.8: the two reports are sections of Money › Overview and keep their own pages.
+  '/admin/customer-money': '/admin/money',
+  '/admin/trip-results': '/admin/money',
   '/admin/gateways/connect/[adapterKey]': '/admin/gateways',
 };
 
@@ -143,6 +147,9 @@ export const adminNavPaths: readonly string[] = adminNavGroups.flatMap((g) => g.
  */
 export function currentNavPath(path: string): string | null {
   if (adminNavPaths.includes(path)) return path;
+  // A page without an entry of its own whose path has no placeholder (the two money reports, languages).
+  const hung = linkedOnlyRoutes[path];
+  if (hung) return hung;
   const prefixes = adminNavPaths.filter((p) => p !== '/admin' && path.startsWith(`${p}/`)).sort((a, b) => b.length - a.length);
   return prefixes[0] ?? null;
 }

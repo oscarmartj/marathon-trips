@@ -54,13 +54,13 @@ test('owner_features_two_races_reorders_them_sees_them_on_the_home_page_and_remo
   const idB = await publishedRace(page, nameB);
 
   // Feature each from its own page. A draft cannot be featured, and the button says why.
-  await page.goto(`/admin/races/${idA}`);
+  await page.goto(`/admin/races/${idA}?tab=advanced`);
   const section = page.locator('section', { has: page.getByRole('heading', { name: 'Featured on home page' }) });
   await expect(section.getByText('This race is not featured on the home page.')).toBeVisible();
   await section.getByRole('button', { name: 'Feature on home page' }).click();
   await expect(section.getByText(/number 1 in the list/)).toBeVisible();
   await expect(section.getByText('The home page shows the change now.')).toBeVisible();
-  await page.goto(`/admin/races/${idB}`);
+  await page.goto(`/admin/races/${idB}?tab=advanced`);
   await section.getByRole('button', { name: 'Feature on home page' }).click();
   await expect(section.getByText(/number 2 in the list/)).toBeVisible();
 

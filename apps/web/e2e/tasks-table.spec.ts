@@ -29,7 +29,7 @@ test('tasks_table_uses_every_shared_capability', async ({ page }) => {
   expect(tag.status()).toBe(201);
 
   await page.goto('/admin/tasks');
-  await expect(page.getByRole('heading', { level: 1, name: 'Tasks' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'To do' })).toBeVisible();
 
   // Create three tasks.
   await page.getByText('New task', { exact: true }).click();

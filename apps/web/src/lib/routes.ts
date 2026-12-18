@@ -98,8 +98,10 @@ export const adminRoutes: readonly RouteDef[] = [
   { path: '/admin/gateways/connect', file: 'admin/(panel)/gateways/connect/page.tsx', labelKey: 'admin.nav.gatewaysConnect' },
   { path: '/admin/gateways/connect/[adapterKey]', file: 'admin/(panel)/gateways/connect/[adapterKey]/page.tsx', labelKey: 'admin.nav.gatewayConnect' },
   { path: '/admin/reconciliation', file: 'admin/(panel)/reconciliation/page.tsx', labelKey: 'admin.nav.reconciliation', nav: true },
-  { path: '/admin/customer-money', file: 'admin/(panel)/customer-money/page.tsx', labelKey: 'admin.nav.customerMoney', nav: true },
-  { path: '/admin/trip-results', file: 'admin/(panel)/trip-results/page.tsx', labelKey: 'admin.nav.tripResults', nav: true },
+  // Task 19.8: Money › Overview is the menu entry; the two reports keep their pages and are reached from it.
+  { path: '/admin/money', file: 'admin/(panel)/money/page.tsx', labelKey: 'admin.nav.money', nav: true },
+  { path: '/admin/customer-money', file: 'admin/(panel)/customer-money/page.tsx', labelKey: 'admin.nav.customerMoney' },
+  { path: '/admin/trip-results', file: 'admin/(panel)/trip-results/page.tsx', labelKey: 'admin.nav.tripResults' },
   { path: '/admin/staff', file: 'admin/(panel)/staff/page.tsx', labelKey: 'admin.nav.staff', nav: true },
   { path: '/admin/account', file: 'admin/(panel)/account/page.tsx', labelKey: 'admin.nav.account', nav: true },
   { path: '/admin/roles', file: 'admin/(panel)/roles/page.tsx', labelKey: 'admin.nav.roles', nav: true },

@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
+import { useEffect } from 'react';
 import { CLAIM_KINDS, DISTANCE_KINDS, RACE_STATUSES, type ClaimKind } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { enAU, withEnAU, wholeNumber } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
 import { requestPricesRefresh } from '@/lib/prices-refresh-client';
+import { type RaceTab, raceTabHref, tabOfFragment } from '@/lib/race-tabs';
 import { Status } from '../../auth/field';
 import { useStepUp } from '../step-up';
 import { ActionButton, type BodySubmit, EntityForm, Section, catalogueError, formatDay, outcome, useLoad } from './kit';
@@ -62,11 +64,20 @@ export interface RaceView {
 const pickOptions = (keys: readonly string[], prefix: string) => keys.map((k) => ({ value: k, label: t(`${prefix}.${k}`) }));
 const metres = (m: number) => t('admin.catalogue.common.km', { value: m % 1000 === 0 ? String(m / 1000) : (m / 1000).toFixed(3).replace(/0+$/, '') });
 
-/** A race: details, status, distances, claims and editions. */
-export function RaceDetail({ id }: { id: string }) {
+/**
+ * A race, one tab at a time (task 19.8): Overview (status, details, distances), Editions and packages (editions, extras), Race
+ * page (story, images, itinerary, guide, preview), Claims and Advanced. The page picks the tab from the address; the race is
+ * loaded once whichever tab is shown.
+ */
+export function RaceDetail({ id, tab = 'overview' }: { id: string; tab?: RaceTab }) {
   const { data: race, error, reload } = useLoad<RaceView>(`/admin/catalogue/races/${id}`);
   const stepUp = useStepUp();
   const cf = useCustomFieldForm('Race', race?.customFields, false, 'race-cf');
+  // A link to a section from before the tabs (`#race-extras-title`) lands on the tab the section is on now.
+  useEffect(() => {
+    const target = tabOfFragment(window.location.hash);
+    if (target && target !== tab) window.location.replace(`${raceTabHref(id, target)}${window.location.hash}`);
+  }, [id, tab]);
   if (!race) return error ? <Status message={error} /> : <p role="status">{t('admin.common.loading')}</p>;
 
   const details = {
@@ -80,6 +91,7 @@ export function RaceDetail({ id }: { id: string }) {
       <h2>{enAU(race.name) || race.slug}</h2>
       {race.isDemo ? <p className="notice" role="note">{t('admin.catalogue.races.demoNotice')}</p> : null}
 
+      {tab === 'overview' ? (<>
       <Section id="race-status" title={t('admin.catalogue.races.statusTitle')}>
         <p>{t('admin.catalogue.races.statusNow', { status: t(`admin.catalogue.raceStatuses.${race.status}`) })}</p>
         <p>{t('admin.catalogue.races.statusHelp')}</p>
@@ -89,8 +101,6 @@ export function RaceDetail({ id }: { id: string }) {
           ))}
         </div>
       </Section>
-
-      <FeaturedToggle race={race} onChange={() => void reload()} />
 
       <Section id="race-details" title={t('admin.catalogue.races.detailsTitle')}>
         <EntityForm
@@ -159,6 +169,9 @@ export function RaceDetail({ id }: { id: string }) {
         />
       </Section>
 
+      </>) : null}
+
+      {tab === 'claims' ? (
       <Section id="race-claims" title={t('admin.catalogue.races.claimsTitle')}>
         <p>{t('admin.catalogue.races.claimsHelp')}</p>
         {stepUp.prompt}
@@ -188,13 +201,29 @@ export function RaceDetail({ id }: { id: string }) {
           );
         })}
       </Section>
+      ) : null}
 
+      {tab === 'page' ? (<>
       <RaceStorySection raceId={id} race={race} onSaved={() => void reload()} />
-
-      <RaceExtrasSection raceId={id} />
 
       <RaceMediaSection raceId={id} raceName={enAU(race.name)} raceVersion={race.version} onRaceChanged={() => void reload()} />
 
+      <RacePageLinks race={race} />
+      </>) : null}
+
+      {tab === 'advanced' ? (<>
+      <FeaturedToggle race={race} onChange={() => void reload()} />
+
+      <Section id="race-more" title={t('admin.catalogue.raceTabs.moreTitle')}>
+        <p>{t('admin.catalogue.raceTabs.moreHelp')}</p>
+        <ul>
+          <li><Link href="/admin/races#race-collections-title">{t('admin.catalogue.raceTabs.collectionsLink')}</Link></li>
+          <li><Link href="/admin/races#races-csv-title">{t('admin.catalogue.raceTabs.csvLink')}</Link></li>
+        </ul>
+      </Section>
+      </>) : null}
+
+      {tab === 'editions' ? (<>
       <Section id="race-editions" title={t('admin.catalogue.races.editionsTitle')}>
         {race.editions.length === 0 ? (
           <p>{t('admin.catalogue.races.noEditions')}</p>
@@ -242,7 +271,35 @@ export function RaceDetail({ id }: { id: string }) {
           }}
         />
       </Section>
+
+      <RaceExtrasSection raceId={id} />
+      </>) : null}
     </div>
+  );
+}
+
+/**
+ * The public side of the race page, beside the story and the images: where the itinerary of each edition is edited, the
+ * guide, and a link to the page as a visitor sees it. A race that is still a draft is not on the website yet, and says so.
+ */
+function RacePageLinks({ race }: { race: RaceView }) {
+  return (
+    <Section id="race-page-links" title={t('admin.catalogue.raceTabs.pageLinksTitle')}>
+      <p>
+        <a className="btn" href={`/races/${race.slug}`} target="_blank" rel="noopener noreferrer">{t('admin.catalogue.raceTabs.preview')}<span className="visually-hidden"> {t('admin.catalogue.raceTabs.newTab')}</span></a>
+      </p>
+      {race.status === 'published' ? null : <p className="field__hint">{t('admin.catalogue.raceTabs.previewDraft')}</p>}
+      <h3>{t('admin.catalogue.raceTabs.itineraryTitle')}</h3>
+      {race.editions.length === 0 ? <p>{t('admin.catalogue.races.noEditions')}</p> : (
+        <ul>
+          {race.editions.map((e) => (
+            <li key={e.id}><Link href={`/admin/editions/${e.id}#edition-itinerary-title`}>{t('admin.catalogue.raceTabs.itineraryOf', { year: e.year })}</Link></li>
+          ))}
+        </ul>
+      )}
+      <h3>{t('admin.catalogue.raceTabs.guideTitle')}</h3>
+      <p><Link href="/admin/content/guides">{t('admin.catalogue.raceTabs.guideLink')}</Link></p>
+    </Section>
   );
 }
 

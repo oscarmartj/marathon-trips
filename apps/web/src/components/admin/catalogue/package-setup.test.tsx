@@ -90,7 +90,7 @@ describe('InlinePrices', () => {
   });
   it('shows the amount in force beside the input', () => {
     const html = renderToStaticMarkup(<InlinePrices id="p1" legend="Room" fields={fields} prices={prices({ inForce: { [fields[0]!.cell]: '12.50' } })} />);
-    expect(text(html)).toContain('In force: A$12.50');
+    expect(text(html)).toContain('Current: A$12.50');
   });
 });
 
@@ -119,7 +119,7 @@ describe('InlinePricesForm after a reload (code review round 3)', () => {
     const html = render(after);
     expect(html).toContain('value="450"');
     expect(text(html)).toContain('In the draft: A$400.00');
-    expect(text(html)).toContain('In force: A$380.00');
+    expect(text(html)).toContain('Current: A$380.00');
     expect(html).toMatch(/aria-describedby="[^"]*-draft[^"]*"/);
     expect(html).not.toContain('-changed');
     expect(html).toMatch(/<button class="btn" type="submit">/);
@@ -149,7 +149,7 @@ describe('PricesStep', () => {
     expect(text(html)).toContain('Publish these prices');
   });
   it('says when an old draft is left alone', () => {
-    expect(text(render(prices({ draft: null, choice: { kind: 'stale', draft: row() } })))).toContain('older than the prices in force');
+    expect(text(render(prices({ draft: null, choice: { kind: 'stale', draft: row() } })))).toContain('older than the current prices');
   });
   it('no permission to see prices: says so, no inputs', () => {
     const html = render(prices({ access: 'forbidden' }));

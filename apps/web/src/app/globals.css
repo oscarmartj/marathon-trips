@@ -127,6 +127,11 @@ img, svg { max-width: 100%; height: auto; }
 .more-actions[open] > .more-actions__summary { margin-block-end: var(--space-3); }
 .empty-state { border: 2px dashed var(--color-border); border-radius: var(--radius); padding: var(--space-4); }
 .empty-state p { margin-bottom: var(--space-3); }
+/* Task 19.8: the start page's "Needs you" list and the first steps under it. */
+.needs-you { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-1); }
+.needs-you__item { display: flex; align-items: center; gap: var(--space-3); min-height: 2.75rem; }
+.needs-you__item .badge { min-width: 3rem; justify-content: center; }
+.needs-you__steps { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-2); }
 .toast { min-height: 1px; }
 .field__optional { font-weight: 400; }
 .badge__shape { margin-inline-end: var(--space-1); }
@@ -325,6 +330,13 @@ progress { width: min(32rem, 100%); height: 1.25rem; }
 .price-grid th[scope='col']:not(:first-child) { min-width: 9rem; }
 .change-list { max-height: min(50vh, 24rem); overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius); padding: var(--space-2) var(--space-3); }
 .change-list:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.inline-links { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+
+/* Task 19.8: the tabs of a race page. Real links; the current one is marked by a heavy underline as well as by colour. */
+.race-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); border-bottom: 2px solid var(--color-border); }
+.race-tabs__tab { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-3); color: var(--color-ink); text-decoration: none; border-bottom: 4px solid transparent; margin-bottom: -2px; }
+.race-tabs__tab:hover { border-bottom-color: var(--color-border); }
+.race-tabs__tab--current { font-weight: 700; border-bottom-color: var(--color-ink); }
 
 /* Task 19.9: the New trip assistant. The step indicator wraps; links in it and in the error summary are at least 24px tall (2.5.8). */
 .wizard__steps { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }

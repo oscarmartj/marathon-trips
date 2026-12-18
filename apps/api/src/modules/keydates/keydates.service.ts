@@ -151,6 +151,15 @@ export class KeyDatesService {
   }
 
   /** The calendar for a window (default: the last 30 days and the next 90), each date with its open task if there is one. */
+  /**
+   * Task 19.8: how many dates the calendar lists from today through `days` days ahead, counted by the calendar's own
+   * collection, so the start page's number is the number a person finds after following its link.
+   */
+  async dueWithin(days: number, now: Date = new Date()): Promise<number> {
+    const today = todayInBusinessZone(now);
+    return this.prisma.$transaction(async (tx) => (await this.collect(tx, today, addDays(today, days), today)).length);
+  }
+
   async calendar(q: z.infer<typeof calendarQuerySchema>, now: Date = new Date()) {
     const today = todayInBusinessZone(now);
     const from = q.from ?? addDays(today, -KEY_DATE_LOOKBACK_DAYS);

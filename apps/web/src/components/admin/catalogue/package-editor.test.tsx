@@ -238,7 +238,7 @@ describe('New extra and stock', () => {
     const ctx = (v: string) => ({ id: 'f', values: { poolId: v }, update: () => undefined });
     const creating = text(renderToStaticMarkup(<PlacesField ctx={ctx(CREATE_POOL)} fieldKey="poolId" stockLabel="Room stock" pools={[]} createLabel="Twin rooms - Old Camp" />));
     expect(creating).toContain('Places available');
-    expect(creating).toContain('Use other stock (advanced)');
+    expect(creating).toContain('Use other places (advanced)');
     const existing = text(renderToStaticMarkup(<PlacesField ctx={ctx(CREATE_POOL)} fieldKey="poolId" stockLabel="Room stock" pools={[{ id: 'p1', label: 'Twin rooms - Old Camp', capacity: 8 }]} createLabel="Twin rooms - Old Camp" />));
     expect(existing).toContain('Uses the places of “Twin rooms - Old Camp” (8 in all).');
     expect(existing).not.toContain('Places available');

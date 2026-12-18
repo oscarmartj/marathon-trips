@@ -134,7 +134,7 @@ test('set_up_a_package_from_nothing_to_open_without_leaving_its_page', async ({ 
   const review = page.getByRole('dialog', { name: 'Publish 6 price changes?' });
   await expect(review.getByText(`${hotel}: Twin room, 2 people: no price → A$900.00`)).toBeVisible();
   await review.getByRole('button', { name: 'Publish now' }).click();
-  await expect(page.getByText('Published. These prices are in force now.')).toBeVisible();
+  await expect(page.getByText('Published. These prices are now current.')).toBeVisible();
   // Dollars typed in the grid are published as integer cents; the supporter's 0 was written only once kept.
   const published = await call('get', `/admin/pricing/price-versions/${draftId}`);
   expect(published.status).toBe('published');

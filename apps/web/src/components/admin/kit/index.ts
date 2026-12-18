@@ -6,3 +6,4 @@ export { StatusBadge, entityStatus, statusLabel, type Tone, type StatusKind } fr
 export { ConfirmDialog, ConfirmButton } from './confirm-dialog';
 export { Toast } from './toast';
 export { EmptyState } from './empty-state';
+export { useColumns } from './column-toggle';

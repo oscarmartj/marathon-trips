@@ -18,6 +18,19 @@ export interface RunRow {
 
 export interface DifferenceSide { status?: string; amountMinor?: string; currency?: string }
 export interface DifferenceRow { code: string; entityType: string; entityId: string; ours?: DifferenceSide; gateway?: DifferenceSide }
+/** Task 19.8: the booking behind each of our own objects named by a difference, by object id. */
+export type RunRecords = Record<string, { bookingId: string; bookingReference: string }>;
+
+/**
+ * What tells the user which record a difference is about, in words they know: the booking reference with a link to the booking
+ * for one of our payments, refunds or disputes; the gateway's own reference for an object only the gateway has. Never a bare internal id.
+ */
+export function differenceRecord(d: DifferenceRow, records: RunRecords): { kind: 'booking'; reference: string; href: string } | { kind: 'gateway'; reference: string } | null {
+  const ours = records[d.entityId];
+  if (ours) return { kind: 'booking', reference: ours.bookingReference, href: `/admin/bookings/${ours.bookingId}` };
+  if (/^[0-9a-f-]{36}$/.test(d.entityId)) return null;
+  return { kind: 'gateway', reference: d.entityId };
+}
 
 export const RUN_STATUSES = ['running', 'matched', 'mismatch', 'partial', 'failed', 'not_applicable'] as const;
 

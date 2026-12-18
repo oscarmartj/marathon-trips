@@ -40,7 +40,7 @@ async function prepare(page: Page, reason: string) {
   await page.goto('/admin/settings/languages');
   await expect(page.getByRole('heading', { level: 1, name: 'Languages' })).toBeVisible();
   await expect(page.getByText('Before you switch Spanish on')).toBeVisible();
-  await page.getByLabel('Reason (required, kept in the audit log)').fill(reason);
+  await page.getByLabel('Reason (required, kept in the change history)').fill(reason);
   staleStepUp(owner().email);
 }
 
