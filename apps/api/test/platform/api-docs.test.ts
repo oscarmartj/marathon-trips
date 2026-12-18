@@ -12,7 +12,7 @@ import { Public } from '../../src/platform/access/access.decorators';
 import { PERMISSIONS, PermissionRegistry } from '../../src/platform/access/permissions';
 import { ApiDocsModule } from '../../src/platform/api-docs/api-docs.module';
 import { ApiDocsService } from '../../src/platform/api-docs/api-docs.service';
-import { BODY_DOCS, DOC_EXCLUSIONS, PUBLIC_DOC_ROUTES, PUBLIC_NOT_FOR_THIRD_PARTIES, REQUEST_WITHOUT_BODY } from '../../src/platform/api-docs/classification';
+import { ALSO_REQUIRES, BODY_DOCS, DOC_EXCLUSIONS, PUBLIC_DOC_ROUTES, PUBLIC_NOT_FOR_THIRD_PARTIES, REQUEST_WITHOUT_BODY } from '../../src/platform/api-docs/classification';
 import { buildDocuments, type Json } from '../../src/platform/api-docs/openapi';
 import { collectRoutes } from '../../src/platform/api-docs/routes';
 import type { AppConfig } from '../../src/platform/config/config';
@@ -193,6 +193,22 @@ describe('stricter generator (task 18.fix-1)', () => {
 });
 
 describe('operations follow the code (criterion 1)', () => {
+  it('a second permission checked inside a route is documented (task 19.fix-5): x-mt-also-requires and the description', () => {
+    const ops = new Map(opsOf(full).map((o) => [o.key, o.op]));
+    expect(ALSO_REQUIRES['GET /admin/payments/customers/:id/balances']).toEqual(['bookings.customer.read']);
+    for (const [key, keys] of Object.entries(ALSO_REQUIRES)) {
+      const op = ops.get(key)!;
+      expect(op, key).toBeDefined();
+      expect(op['x-mt-also-requires'], key).toEqual(keys);
+      for (const k of keys) expect(op.description, key).toContain(`Also needs \`${k}\``);
+    }
+    for (const [key, op] of ops) if (!ALSO_REQUIRES[key]) expect(op['x-mt-also-requires'], key).toBeUndefined();
+    // The list says what the code checks: the balances route asserts customer read before it answers.
+    const src = readFileSync(join(__dirname, '../../src/modules/payments/controllers.ts'), 'utf8');
+    const handler = src.slice(src.indexOf("@Get('payments/customers/:id/balances')"), src.indexOf("@Get('payments/bookings/:id')"));
+    expect(handler).toContain('assertPermission(this.prisma, req.auth, BOOKINGS_CRM_PERMISSIONS.customerRead)');
+  });
+
   it('security, step-up, tag and body of every operation match the route marks and pipes', () => {
     const registry = t.app.get(PermissionRegistry);
     const ops = new Map(opsOf(full).map((o) => [o.key, o.op]));

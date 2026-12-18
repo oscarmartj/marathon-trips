@@ -168,7 +168,8 @@ describe('what it counts', () => {
     });
     await mk('stuck', 'queued', 60);
     await mk('fresh', 'queued', 1);
-    await mk('failed', 'failed', 30);
+    // Dated a little ahead so that, in a database other tests write emails to, this is the latest one.
+    await mk('failed', 'failed', -10);
     await mk('old-failed', 'failed', 60 * 24 * 10);
     await mk('no-customer-failed', 'failed', 30, null);
     await mk('no-customer-stuck', 'queued', 60, null);

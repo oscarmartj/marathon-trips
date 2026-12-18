@@ -82,9 +82,14 @@ const poolOptions = (pools: PoolView[] | null, kind: string, none?: string) => [
  */
 export function PackageDetail({ id }: { id: string }) {
   const { data: pkg, error, reload } = useLoad<PackageView>(`/admin/catalogue/packages/${id}`);
-  const { data: race } = useLoad<RaceView>(pkg ? `/admin/catalogue/races/${pkg.edition.raceId}` : null);
-  const { data: pools, reload: reloadPools } = useLoad<PoolView[]>(pkg ? `/admin/catalogue/editions/${pkg.editionId}/pools` : null);
-  const { data: hotels, reload: reloadHotels } = useLoad<HotelRow[]>(pkg ? '/admin/catalogue/hotels' : null);
+  const { data: race, error: raceError } = useLoad<RaceView>(pkg ? `/admin/catalogue/races/${pkg.edition.raceId}` : null);
+  const { data: pools, error: poolsError, reload: reloadPools } = useLoad<PoolView[]>(pkg ? `/admin/catalogue/editions/${pkg.editionId}/pools` : null);
+  const { data: hotels, error: hotelsError, reload: reloadHotels } = useLoad<HotelRow[]>(pkg ? '/admin/catalogue/hotels' : null);
+  // Task 19.fix-5 (review): a read has settled when it answered, either way. Forms mount once what they depend on has
+  // settled, so a late answer cannot mount them again; a refused or failed read is said, and the form works without it.
+  const raceSettled = race !== null || raceError !== null;
+  const poolsSettled = pools !== null || poolsError !== null;
+  const hotelsSettled = hotels !== null || hotelsError !== null;
   const { data: readiness, reload: reloadReadiness } = useLoad<PackageReadinessView>(`/admin/catalogue/packages/${id}/readiness`);
   const prices = usePackagePrices(id, pkg, reloadReadiness);
   const grid = usePriceGrid(prices, pkg);
@@ -238,6 +243,12 @@ export function PackageDetail({ id }: { id: string }) {
             </li>
           ))}
         </ul>
+        {/* Task 19.fix-5: the form is mounted once the race (its distances) and the stock have answered, and its key holds no data
+            that arrives later: a late answer used to mount it again with its defaults, dropping the stock chosen and the click.
+            Without the stock list, "Create new stock" is still there; without the race, the distances are missing and it says why. */}
+        {raceError ? <Status message={t('admin.catalogue.packages.editor.raceUnavailable', { reason: raceError })} /> : null}
+        {poolsError ? <Status message={t('admin.catalogue.packages.editor.stockUnavailable', { reason: poolsError })} /> : null}
+        {raceSettled && poolsSettled ? (
         <EntityForm
           id="entry"
           fields={[
@@ -251,7 +262,7 @@ export function PackageDetail({ id }: { id: string }) {
             },
           ]}
           initial={{ raceDistanceId: distances[0]?.id ?? '', entryPoolId: defaultPoolChoice(pools, 'entry', entryPoolLabel(distanceName(distances[0]?.id ?? ''))), newPoolCapacity: '' }}
-          key={`entry-${distances.length}-${pools === null ? 'loading' : 'ready'}`}
+          key="entry"
           submit={t('admin.catalogue.packages.entryAdd')}
           onSubmit={async (v) => {
             const stock = await stockFor('entry', String(v.entryPoolId), entryPoolLabel(distanceName(String(v.raceDistanceId))), String(v.newPoolCapacity));
@@ -259,6 +270,7 @@ export function PackageDetail({ id }: { id: string }) {
             return save(() => api(`${base}/entry-options`, { method: 'POST', body: { raceDistanceId: v.raceDistanceId, entryPoolId: stock.id } }));
           }}
         />
+        ) : <p role="status">{t('admin.common.loading')}</p>}
       </Section>
 
       <Section id={stepSectionId('hotels')} title={t('admin.catalogue.packages.setup.stepTitles.hotels')}>
@@ -281,8 +293,11 @@ export function PackageDetail({ id }: { id: string }) {
             )}
             <details>
               <summary>{t('admin.catalogue.packages.addRoom', { hotel: h.hotel.name })}</summary>
+              {/* Task 19.fix-5: mounted once the stock has answered (without it, "Create new stock" is still there); the key holds
+                  no data that arrives later. */}
+              {poolsSettled ? (
               <EntityForm
-                key={`room-${h.id}-${pools === null ? 'loading' : 'ready'}`}
+                key={`room-${h.id}`}
                 id={`room-${h.id}`}
                 fields={[
                   { key: 'name', label: t('admin.catalogue.packages.roomName'), type: 'text', required: true, maxLength: 100 },
@@ -309,6 +324,7 @@ export function PackageDetail({ id }: { id: string }) {
                   return save(() => api(`${base}/hotels/${h.id}/rooms`, { method: 'POST', body: { name: withEnAU(undefined, String(v.name)), roomType: v.roomType, minOccupancy: wholeNumber(String(v.minOccupancy)) ?? 0, maxOccupancy: wholeNumber(String(v.maxOccupancy)) ?? 0, roomPoolId: stock.id } }));
                 }}
               />
+              ) : <p role="status">{t('admin.common.loading')}</p>}
             </details>
             {h.rooms.length === 0 ? <ActionButton danger text={t('admin.catalogue.packages.unlinkHotel')} run={() => api(`${base}/hotels/${h.id}`, { method: 'DELETE' })} onDone={done} /> : null}
           </div>
@@ -329,9 +345,13 @@ export function PackageDetail({ id }: { id: string }) {
             </p>
           </>
         ) : null}
-        {choices.options.length > 0 ? (
+        {/* Task 19.fix-5: the choices depend on the race's city and the hotel list: mounted once both have arrived, and keyed only
+            on what the person does here (a hotel linked, "show all hotels"), never on an answer that comes later. Without the race,
+            every free hotel is offered, as before. */}
+        {hotelsError ? <Status message={t('admin.catalogue.packages.editor.hotelsUnavailable', { reason: hotelsError })} /> : null}
+        {raceSettled && hotelsSettled && choices.options.length > 0 ? (
           <EntityForm
-            key={`hotel-${hotels?.length}-${pkg.hotels.length}-${showAllHotels}-${race?.id ?? ''}`}
+            key={`hotel-${pkg.hotels.length}-${showAllHotels}`}
             id="link-hotel"
             fields={[{ key: 'hotelId', label: t('admin.catalogue.packages.hotel'), type: 'select', required: true, options: choices.options.map((h) => ({ value: h.id, label: `${h.name} (${h.city})` })) }]}
             initial={{ hotelId: choices.options[0]?.id ?? '' }}
@@ -367,8 +387,10 @@ export function PackageDetail({ id }: { id: string }) {
       {showDuplicate ? (
         <Section id="package-duplicate" title={t('admin.catalogue.packages.duplicateTitle')}>
           <p>{t('admin.catalogue.packages.duplicateHelp')}</p>
+          {/* Without the race, the package's own edition is the only target, as before. */}
+          {raceSettled ? (
           <EntityForm
-            key={`dup-${editions.length}`}
+            key="dup"
             id="duplicate"
             fields={[
               { key: 'targetEditionId', label: t('admin.catalogue.packages.duplicateTarget'), type: 'select', required: true, onChange: (v) => duplicateDates(v === pkg.editionId, pkg), options: editions.map((e) => ({ value: e.id, label: e.id === pkg.editionId ? t('admin.catalogue.packages.duplicateThisEdition', { year: e.year }) : String(e.year) })) },
@@ -394,6 +416,7 @@ export function PackageDetail({ id }: { id: string }) {
               return { ok: false, message: catalogueError(r) };
             }}
           />
+          ) : <p role="status">{t('admin.common.loading')}</p>}
         </Section>
       ) : null}
 

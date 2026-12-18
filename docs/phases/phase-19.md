@@ -25,6 +25,7 @@
 | 19.8 | Portada "Needs you", página de carrera con pestañas, listas con la acción principal arriba, glosario de textos. | | Medio | 19.1, 19.5 | Hecha (#169) |
 | 19.9 | Asistente "New trip" de 6 pasos sobre los endpoints existentes. | | Alto | 19.5, 19.6 | Pendiente |
 | 19.fix-1 | El reproductor de vídeo de la carrera conserva el foco del teclado (el e2e de `race-media` fallaba de forma intermitente en CI). | #160 | Medio | | Hecha |
+| 19.fix-5 | Reserva y cliente: notas menores del revisor de 19.7; restos del buscador; e2e de catálogo estable. | #168 | Alto | 19.7 | Hecha |
 | 19.fix-4 | Buscador: notas menores del revisor de 19.3. | #165 | Alto | 19.3 | Hecha |
 | 19.close | Cierre de fase 19. | | Bajo | todas | Pendiente |
 

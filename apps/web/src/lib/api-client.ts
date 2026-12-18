@@ -17,7 +17,9 @@ export async function api<T = Record<string, unknown>>(path: string, init: { met
   let body: unknown = {};
   try {
     body = await res.json();
-  } catch {
+  } catch (e) {
+    // Aborted while the body was read (task 19.fix-5): say so, as fetch does, rather than answer the status with an empty body.
+    if (init.signal?.aborted) throw e;
     body = {};
   }
   return { status: res.status, body: body as ApiResult<T>['body'] };

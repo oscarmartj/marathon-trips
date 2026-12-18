@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BookingMoneySummary, BookingOverview, CancellationQuoteView } from '@mt/shared';
 import { Status } from '../../auth/field';
 import { api } from '@/lib/api-client';
@@ -10,6 +10,7 @@ import { localisedText } from '@/lib/catalogue';
 import { t } from '@/lib/i18n-admin';
 import { formatDay } from '../catalogue/kit';
 import { SectionCard } from '../kit';
+import { CANCELLABLE } from './cancellation';
 import { crmError, formatMoment, fullName, statusLabel } from './crm-kit';
 
 /** The part of GET /admin/bookings/:id the summary shows beside the overview (as on the page before 19.7). */
@@ -30,7 +31,6 @@ export interface SummaryBooking {
 /** What the payment view gave: its summary, or that this session may not read payments (403). */
 export type MoneyState = { kind: 'loading' } | { kind: 'hidden' } | { kind: 'error'; message: string } | { kind: 'ready'; summary: BookingMoneySummary };
 
-const CANCELLABLE = ['requested', 'approved', 'deposit_paid', 'confirmed', 'balance_paid'];
 const tryT = (key: string, params?: Record<string, string>): string | null => {
   try {
     return t(key, params);
@@ -47,6 +47,8 @@ const NEXT_TARGET: Partial<Record<string, string>> = {
   check_refund: '#booking-more',
 };
 
+const PAYMENT_TARGETS = ['await_deposit', 'collect_balance'];
+
 /**
  * The top of the booking page (task 19.7): who, what and how much is owed. Every amount is the API's (the snapshot, the
  * payment plan's summary, the cancellation quote), only formatted here; nothing is added up in the browser.
@@ -61,7 +63,9 @@ export function BookingSummaryCard({ b, overview, overviewError, money, quote }:
   const cur = b.currency;
   const o = overview;
   const next = o ? nextLine(o) : null;
-  const target = o ? NEXT_TARGET[o.nextAction.kind] : undefined;
+  // The payment links section is only on the page for a session that may read payments (review note 8).
+  const kind = o?.nextAction.kind;
+  const target = kind && (PAYMENT_TARGETS.includes(kind) ? money.kind === 'ready' : true) ? NEXT_TARGET[kind] : undefined;
   return (
     <SectionCard id="booking-summary" title={t('admin.crm.booking.summary', { reference: b.reference })}>
       {next ? (
@@ -148,8 +152,9 @@ export function BookingSummaryCard({ b, overview, overviewError, money, quote }:
       ) : <Status message={overviewError ?? null} />}
       <div className="stack" data-testid="booking-money">
         <h3>{t('admin.crm.booking.moneyHeading')}</h3>
-        <MoneyLines money={money} currency={cur} />
-        {quote && CANCELLABLE.includes(b.status) ? (
+        <MoneyLines money={money} currency={cur} status={b.status} />
+        {/* What cancelling would keep and give back says what was collected: only for a session that may read payments. */}
+        {quote && money.kind === 'ready' && CANCELLABLE.includes(b.status) ? (
           <p data-testid="booking-if-cancelled">
             {quote.blockedReason
               ? t('admin.crm.booking.ifCancelledBlocked')
@@ -161,7 +166,10 @@ export function BookingSummaryCard({ b, overview, overviewError, money, quote }:
   );
 }
 
-function MoneyLines({ money, currency }: { money: MoneyState; currency: string }) {
+/** Why a booking has no payment plan, by its status (review note 2): only a request still waits for one. */
+const NO_PLAN: Record<string, string> = { requested: 'requested', declined: 'declined', expired: 'expired', cancelled: 'cancelled', refunded: 'cancelled' };
+
+function MoneyLines({ money, currency, status }: { money: MoneyState; currency: string; status: string }) {
   if (money.kind === 'loading') return <p role="status">{t('admin.common.loading')}</p>;
   if (money.kind === 'hidden') return <p>{t('admin.crm.booking.moneyHidden')}</p>;
   if (money.kind === 'error') return <Status message={money.message} />;
@@ -169,7 +177,7 @@ function MoneyLines({ money, currency }: { money: MoneyState; currency: string }
   function m(minor: string): string {
     return formatMoney(minor, currency);
   }
-  if (!s.planned) return <p data-testid="booking-paid">{t('admin.crm.booking.noPlan', { paid: m(s.paidMinor) })}</p>;
+  if (!s.planned) return <p data-testid="booking-paid">{t(`admin.crm.booking.noPlan.${NO_PLAN[status] ?? 'other'}`, { paid: m(s.paidMinor) })}</p>;
   return (
     <>
       <p data-testid="booking-paid">
@@ -215,31 +223,44 @@ export interface ReadState<T> { status: number; body: T | null; error: string | 
 
 /** Reads one admin path; `status` tells a refusal (403) from another failure. Reloads when `tick` changes. */
 export function useRead<T>(path: string | null, tick: number) {
+  return useReadable<T>(path, tick).state;
+}
+
+const readStateOf = <T,>(r: { status: number; body: unknown }): ReadState<T> =>
+  r.status === 200 ? { status: 200, body: r.body as T, error: null } : { status: r.status, body: null, error: crmError(r as { status: number; body: { code?: string } }) };
+
+/**
+ * useRead with `reload`: reads this one path again and resolves once its new answer is in the state (task 19.fix-5, review:
+ * the Cancel section shows the new quote, never the old one, after "the quote changed").
+ */
+export function useReadable<T>(path: string | null, tick: number) {
   const [state, setState] = useState<ReadState<T> | null>(null);
+  const sequence = useRef(0);
   useEffect(() => {
+    const mine = ++sequence.current;
     if (path === null) {
       setState(null);
       return;
     }
-    let live = true;
     void api<T>(path).then((r) => {
-      if (!live) return;
-      setState(r.status === 200 ? { status: 200, body: r.body as unknown as T, error: null } : { status: r.status, body: null, error: crmError(r as { status: number; body: { code?: string } }) });
+      if (mine === sequence.current) setState(readStateOf<T>(r));
     });
-    return () => {
-      live = false;
-    };
   }, [path, tick]);
-  return state;
+  const reload = useCallback(async () => {
+    if (path === null) return;
+    const mine = ++sequence.current;
+    const r = await api<T>(path);
+    if (mine === sequence.current) setState(readStateOf<T>(r));
+  }, [path]);
+  return { state, reload };
 }
 
-/** Shows the overview (read by the page) and loads the payment summary and (for a booking that can be cancelled) the cancellation quote. */
-export function BookingSummary({ id, b, tick, overview }: { id: string; b: SummaryBooking; tick: number; overview: ReadState<BookingOverview> | null }) {
+/** Shows the overview and the cancellation quote (read once by the page) and loads the payment summary. */
+export function BookingSummary({ id, b, tick, overview, quote }: { id: string; b: SummaryBooking; tick: number; overview: ReadState<BookingOverview> | null; quote: CancellationQuoteView | null }) {
   const payments = useRead<{ summary: BookingMoneySummary }>(`/admin/payments/bookings/${id}`, tick);
-  const quote = useRead<CancellationQuoteView>(CANCELLABLE.includes(b.status) ? `/admin/bookings/${id}/cancellation-quote` : null, tick);
   const money: MoneyState = !payments ? { kind: 'loading' }
     : payments.status === 403 ? { kind: 'hidden' }
       : payments.body?.summary ? { kind: 'ready', summary: payments.body.summary }
         : { kind: 'error', message: payments.error ?? '' };
-  return <BookingSummaryCard b={b} overview={overview?.body ?? null} overviewError={overview?.error ?? null} money={money} quote={quote?.body ?? null} />;
+  return <BookingSummaryCard b={b} overview={overview?.body ?? null} overviewError={overview?.error ?? null} money={money} quote={quote} />;
 }

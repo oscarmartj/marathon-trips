@@ -130,7 +130,7 @@ export function PackageExtrasSection({ packageId, raceId, offered, pools, onChan
                     <details>
                       <summary>{t('admin.catalogue.packages.offerSettings', { name: enAU(entry.name) })}</summary>
                       <EntityForm
-                        key={`${offer.id}-${pools.length}`}
+                        key={offer.id}
                         id={`offer-settings-${offer.id}`}
                         fields={offerFields(entry.kind, pools)}
                         initial={offerValues(offer)}
