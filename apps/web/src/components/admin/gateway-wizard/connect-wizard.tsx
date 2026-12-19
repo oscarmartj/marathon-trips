@@ -8,7 +8,7 @@ import type { AccountView, AdapterView } from '@/lib/gateways-panel';
 import {
   accountFromSearch, actionProblemText, credentialProblem, fieldLabel, fieldTerm, isVersionConflict, guideNotes, humanOnlyList, keyPermissionTexts, labelledFields, liveBlockerTexts,
   methodList, methodRows, notCreatableText, offerMethods, offerPoint, offerResultText, offeredWhenActivated, onlyCurrency, providerStepsView, sendsNotices, signedEventRows,
-  stepperView, webhookView, wizardHref,
+  stepperView, webhookView, wizardHref, changeRestartsChecks,
 } from '@/lib/gateway-wizard-panel';
 import type { AccountSetupView, CredentialProblem, SetupGuideItem } from '@/lib/gateway-wizard-panel';
 import { formatInstant } from '@/lib/panel-time';
@@ -77,6 +77,10 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
   const canActivate = !!account && account.allowedTransitions.includes('active');
   const webhook = webhookView(guide);
   const testStep = setup?.steps.find(function isTestPayment(x) { return x.id === 'test_payment_succeeded'; });
+  // Task 20.2 (plan, section 3; review of the code, point 5): warned before, not only after, that a change restarts the checks.
+  const restarts = changeRestartsChecks(setup);
+  const credentialsIntro = restarts ? `${t('admin.gatewaySetup.secrets.credentialsIntro')} ${t('admin.gatewaySetup.secrets.restartsChecks')}` : t('admin.gatewaySetup.secrets.credentialsIntro');
+  const secretIntro = restarts ? `${t('admin.gatewaySetup.secrets.webhookSecretIntro')} ${t('admin.gatewaySetup.secrets.restartsChecks')}` : t('admin.gatewaySetup.secrets.webhookSecretIntro');
   return (
     <div className="stack">
       <p><strong>{t('admin.gatewaySetup.gatewayLine', { gateway: item.displayName, status: t(`admin.gateways.adapterStatus.${['verified', 'experimental', 'planned'].includes(item.status) ? item.status : 'unknown'}`) })}</strong></p>
@@ -126,7 +130,7 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
         {setup ? (
           <div className="stack">
             {fields.length > 0 ? (
-              <SecretForm id="change-credentials" title={t('admin.gatewaySetup.secrets.credentialsTitle')} intro={t('admin.gatewaySetup.secrets.credentialsIntro')}
+              <SecretForm id="change-credentials" title={t('admin.gatewaySetup.secrets.credentialsTitle')} intro={credentialsIntro}
                 fields={fields} required={false} problem={problems.credentials} submitLabel={t('admin.gatewaySetup.secrets.credentialsSubmit')} onSubmit={actions.onCredentials} />
             ) : null}
 
@@ -149,7 +153,7 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
                 </>
               ) : null}
               {item.webhookSecret === 'entered' ? (
-                <SecretForm id="webhook-secret" title={t('admin.gatewaySetup.secrets.webhookSecretTitle')} intro={t('admin.gatewaySetup.secrets.webhookSecretIntro')}
+                <SecretForm id="webhook-secret" title={t('admin.gatewaySetup.secrets.webhookSecretTitle')} intro={secretIntro}
                   fields={[{ key: 'webhookSecret', label: secretLabel, term: secretTerm }]} required problem={problems.webhookSecret} submitLabel={t('admin.gatewaySetup.secrets.webhookSecretSubmit')} onSubmit={actions.onWebhookSecret} />
               ) : null}
               {setup.signedEvents ? (

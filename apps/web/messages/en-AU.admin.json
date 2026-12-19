@@ -2959,7 +2959,8 @@
         "webhookSecretIntro": "Paste the notification password the gateway gave you for this account's address.",
         "webhookSecretSubmit": "Save notification password",
         "webhookSecretSaved": "Notification password saved.",
-        "neverShown": "Saved values are never shown here."
+        "neverShown": "Saved values are never shown here.",
+        "restartsChecks": "This account already took a payment or a notification with its current details: changing them restarts two checks, the notification from the gateway and the test payment. Make one more test payment afterwards to show it still works."
       },
       "errors": {
         "summary": "Nothing was saved. Check these fields:",
@@ -3148,7 +3149,8 @@
         "done": "Customers are now offered {methods} through this account, in test mode.",
         "nothingAdded": "Nothing was added: this account already has its payment rules. Check them in the payment rules.",
         "noPermission": "Ask someone who can manage payment rules to offer this account to customers.",
-        "rulesLink": "Open the payment rules"
+        "rulesLink": "Open the payment rules",
+        "doneCount": "Customers are now offered more ways to pay through this account, in test mode (payment rules added: {count}). The payment rules list them."
       },
       "testPayment": {
         "title": "Test payment",

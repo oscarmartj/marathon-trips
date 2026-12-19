@@ -7,13 +7,14 @@ import { formatMoment } from '@/lib/business-time';
 import { actionsFor, capabilitiesText, creatableText, credentialsFrom, lostText, statusText, testResultText, warningText } from '@/lib/gateways-panel';
 import type { AccountStatus, AccountView, AdapterView, Warning } from '@/lib/gateways-panel';
 import { gatewaySetupGuide } from '@mt/shared';
+import { ACCOUNTS_CHANGED, RULES_CHANGED } from '@/lib/payment-setup-events';
 import { fieldLabel, fieldTerm, methodList, offerResultText, sendsNotices } from '@/lib/gateway-wizard-panel';
 import { Field, Status } from '../auth/field';
 import { errorMessage, useStepUp } from './step-up';
 import { ConfirmButton, ConfirmDialog } from './kit';
 
-/** Sent after the accounts were (re)loaded, so the routing rules section shows the same state. */
-export const ACCOUNTS_CHANGED = 'mt:payment-accounts-changed';
+/** Sent after the accounts were (re)loaded, so the routing rules section shows the same state (lib/payment-setup-events.ts). */
+export { ACCOUNTS_CHANGED } from '@/lib/payment-setup-events';
 
 const when = formatMoment;
 const items = <T,>(r: ApiResult): T[] => (r.status === 200 ? ((r.body as { items?: T[] }).items ?? []) : []);
@@ -66,8 +67,8 @@ function OnceOnly({ label, url }: { label: string; url: string | null }) {
  * decides what is allowed, what a change would cost and when an authenticator code is needed; this page shows and asks.
  * Credential inputs are password fields, never pre-filled, cleared after each request.
  */
-/** The account's rules, as the payment rules section lists them: only whether there are any, and whether one is on. */
-type RuleFacts = { any: boolean; on: boolean };
+/** The account's rules, as the payment rules section lists them: whether there are any, whether one is on, and their methods. */
+type RuleFacts = { any: boolean; on: boolean; methods: string[] };
 
 /**
  * Task 20.2 (plan 20.2, R2 and R3): a provider gateway with no payment rule is not offered to customers, so its row says
@@ -80,15 +81,18 @@ export function offerFacts(a: Pick<AccountView, 'adapterKey' | 'status'>, rules:
   return a.status === 'paused' && rules.on ? 'offeredWhenActivated' : null;
 }
 
-/** What "Offer" adds to an account with no rule: the adapter's methods, never pay later (it has no default rule). */
-const offerable = (adapter: AdapterView | undefined): string[] => (adapter?.methods ?? []).filter(notPayLater);
+/** What "Offer" adds: the adapter's methods the account has no rule for, never pay later (it has no default rule). */
+export function offerable(adapter: Pick<AdapterView, 'methods'> | undefined, have: readonly string[] = []): string[] {
+  return (adapter?.methods ?? []).filter(notPayLater).filter(function notYet(m) { return !have.includes(m); });
+}
 const notPayLater = (m: string): boolean => m !== 'bnpl';
 
 export function GatewaysPanel({ canManageRules = false }: { canManageRules?: boolean } = {}) {
   const [adapters, setAdapters] = useState<AdapterView[] | null>(null);
   const [accounts, setAccounts] = useState<AccountView[]>([]);
   const [warnings, setWarnings] = useState<Warning[]>([]);
-  const [rules, setRules] = useState<Record<string, RuleFacts>>({});
+  // Null until GET /routing-rules answers 200: without it the page cannot know who is offered, so it says nothing (review, point 4).
+  const [rules, setRules] = useState<Record<string, RuleFacts> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [url, setUrl] = useState<{ account: string; value: string } | null>(null);
@@ -97,8 +101,22 @@ export function GatewaysPanel({ canManageRules = false }: { canManageRules?: boo
   const [confirming, setConfirming] = useState<{ account: AccountView; to: AccountStatus; lost: Array<{ method: string; country: string }> } | null>(null);
   const { run, prompt } = useStepUp();
 
+  /** The rules per account (task 20.2), read again when the payment rules section changes one. */
+  async function loadRules() {
+    const r = await api('/admin/payments/routing-rules').catch(() => ({ status: 0, body: {} }) as ApiResult);
+    if (r.status !== 200) return setRules(null);
+    const byAccount: Record<string, RuleFacts> = {};
+    for (const x of items<{ providerAccountId: string; enabled: boolean; method: string }>(r)) {
+      const f = (byAccount[x.providerAccountId] ??= { any: false, on: false, methods: [] });
+      f.any = true;
+      f.on = f.on || x.enabled;
+      if (!f.methods.includes(x.method)) f.methods.push(x.method);
+    }
+    setRules(byAccount);
+  }
+
   async function load() {
-    const [a, b, w, r] = await Promise.all([api('/admin/payments/adapters'), api('/admin/payments/provider-accounts'), api('/admin/payments/provider-accounts/warnings'), api('/admin/payments/routing-rules')]);
+    const [a, b, w] = await Promise.all([api('/admin/payments/adapters'), api('/admin/payments/provider-accounts'), api('/admin/payments/provider-accounts/warnings'), loadRules()]);
     if (a.status !== 200) {
       setError(errorMessage(a));
       return;
@@ -107,19 +125,15 @@ export function GatewaysPanel({ canManageRules = false }: { canManageRules?: boo
     setAdapters(list);
     setAccounts(items<AccountView>(b));
     setWarnings(items<Warning>(w));
-    const byAccount: Record<string, RuleFacts> = {};
-    for (const x of items<{ providerAccountId: string; enabled: boolean }>(r)) {
-      const f = (byAccount[x.providerAccountId] ??= { any: false, on: false });
-      f.any = true;
-      f.on = f.on || x.enabled;
-    }
-    setRules(byAccount);
     setChosen((c) => c || list.find((x) => x.creatable)?.key || '');
     // The routing rules section (task 4.2) reloads too: a new account comes with its rules, a status changes routing.
     window.dispatchEvent(new Event(ACCOUNTS_CHANGED));
   }
   useEffect(() => {
     void load();
+    const reload = () => void loadRules();
+    window.addEventListener(RULES_CHANGED, reload);
+    return () => window.removeEventListener(RULES_CHANGED, reload);
   }, []);
 
   const adapterOf = (key: string) => adapters?.find((x) => (x.key === key));
@@ -258,8 +272,8 @@ export function GatewaysPanel({ canManageRules = false }: { canManageRules?: boo
             <tbody>
               {accounts.map((a) => {
                 const adapter = adapterOf(a.adapterKey);
-                const facts = offerFacts(a, rules[a.id]);
-                const toOffer = offerable(adapter);
+                const facts = rules ? offerFacts(a, rules[a.id]) : null;
+                const toOffer = offerable(adapter, rules?.[a.id]?.methods);
                 return (
                   <tr key={a.id} data-testid={`account-${a.id}`}>
                     <td>

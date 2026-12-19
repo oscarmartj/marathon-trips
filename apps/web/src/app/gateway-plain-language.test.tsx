@@ -5,6 +5,8 @@ import type { GatewaySetupGuide } from '@mt/shared';
 import { WizardView } from '@/components/admin/gateway-wizard/connect-wizard';
 import type { WizardState } from '@/components/admin/gateway-wizard/connect-wizard';
 import { ConnectIndexView } from '@/components/admin/gateway-wizard/connect-index';
+import { BankDetailsView, bankProblem } from '@/components/admin/gateway-wizard/bank-details';
+import type { ManualMethodView } from '@/components/admin/gateway-wizard/bank-details';
 import { OfferSection, TestPaymentSection } from '@/components/admin/gateway-wizard/wizard-parts';
 import { PayLineView } from '@/components/admin/pay-readiness-panel';
 import { fieldLabel, offerPoint } from '@/lib/gateway-wizard-panel';
@@ -134,7 +136,7 @@ describe('plain words on the gateway pages (task 20.2, criterion 4)', () => {
   });
 
   it('every message of the gateway pages outside "Technical details" and the providers\' names is free of developer words', () => {
-    const offenders = ['gateways', 'gatewaySetup', 'routing', 'payReadiness']
+    const offenders = ['gateways', 'gatewaySetup', 'routing', 'payReadiness', 'common']
       .flatMap((ns) => leaves(catalogue.admin[ns]!, `admin.${ns}`))
       .filter(([path]) => !/\.technical\.|\.providerTerms\.|\.stepTerms\.|\.fieldTerms\./.test(path))
       .filter(([, v]) => BANNED.test(v))
@@ -145,6 +147,23 @@ describe('plain words on the gateway pages (task 20.2, criterion 4)', () => {
   it('every credential field has the panel\'s own label; an unknown one reads as a generic label', () => {
     for (const [adapter, keys] of Object.entries(FIELDS)) for (const k of keys) expect(fieldLabel(adapter, k)).not.toBe(t('admin.gatewaySetup.fieldLabels.generic'));
     expect(fieldLabel('stripe', 'somethingNew')).toBe(t('admin.gatewaySetup.fieldLabels.generic'));
+  });
+
+  it('the bank details form is plain too, empty, saved and refused', () => {
+    const empty: ManualMethodView = { method: 'payid_transfer', version: 0, enabled: false, countries: [], displayOrder: 0, instructions: null, payeeName: null, payId: null, bank: null, problems: ['payee_name_missing', 'payee_account_missing', 'countries_missing'] };
+    const saved: ManualMethodView = { ...empty, version: 3, enabled: true, countries: ['AU'], payeeName: 'Tabiso Run Test', payId: { type: 'email', value: 'p•••@example.test' }, bank: { bsb: '•••-000', accountNumber: '•••••678' }, problems: [] };
+    const refused = bankProblem({ status: 422, body: { code: 'payment_method_invalid', problems: ['bsb_invalid'] } });
+    for (const html of [renderToStaticMarkup(<BankDetailsView method={empty} problem={null} />), renderToStaticMarkup(<BankDetailsView method={saved} problem={refused} />)]) {
+      expect(mainText(html).match(BANNED)?.[0] ?? null).toBeNull();
+      expect(text(html)).not.toMatch(/test account/i);
+    }
+  });
+
+  it('a change of credentials warns before it is made when it would restart a check that is done (plan 20.2, section 3)', () => {
+    const stripe = GATEWAY_SETUP_GUIDES.find((g) => g.adapterKey === 'stripe')!;
+    const at = (testDone: boolean) => text(renderToStaticMarkup(<WizardView state={{ guide: itemOf(stripe), adapter: adapterOf(stripe), accounts: [accountOf(stripe, 'active')], setup: setupOf(stripe, 'active', { offered: 'done', test: testDone ? 'done' : 'no_test_payment_yet' }), url: null, problems: { create: null, credentials: null, webhookSecret: null } }} />));
+    expect(at(true)).toContain(t('admin.gatewaySetup.secrets.restartsChecks'));
+    expect(at(false)).not.toContain(t('admin.gatewaySetup.secrets.restartsChecks'));
   });
 
   it('the index of gateways is plain too', () => {

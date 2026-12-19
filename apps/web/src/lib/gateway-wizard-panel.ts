@@ -214,8 +214,18 @@ export function offerPoint(setup: Pick<AccountSetupView, 'adapterKey' | 'status'
 }
 
 /** The words after "Offer": what was added, or that nothing was (the API's `added`), never a claim the API did not make. */
-export const offerResultText = (added: number, methods: readonly string[]): string =>
-  added > 0 ? t('admin.gatewaySetup.offer.done', { methods: methodList(methods) }) : t('admin.gatewaySetup.offer.nothingAdded');
+export function offerResultText(added: number, methods: readonly string[]): string {
+  if (added <= 0) return t('admin.gatewaySetup.offer.nothingAdded');
+  // The methods are named only when the API added exactly as many as the page expected (review, point 4).
+  return added === methods.length ? t('admin.gatewaySetup.offer.done', { methods: methodList(methods) }) : t('admin.gatewaySetup.offer.doneCount', { count: added });
+}
+
+/**
+ * Task 20.2: whether changing the credentials or the notification password would send a check that is done back to
+ * waiting (both count only since `credentialsChangedAt`), so the forms warn before the change.
+ */
+export const changeRestartsChecks = (setup: Pick<AccountSetupView, 'steps'> | null | undefined): boolean =>
+  !!setup && setup.steps.some((s) => (s.id === 'test_payment_succeeded' || s.id === 'signed_event_received') && s.state === 'done');
 
 /** A paused account whose rule is on is offered the moment it is activated (review of the plan, R3). */
 export const offeredWhenActivated = (setup: Pick<AccountSetupView, 'steps'>): boolean =>
