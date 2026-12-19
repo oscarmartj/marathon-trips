@@ -130,10 +130,19 @@ export class PaymentRouting {
    * optionally as if some accounts were not active: `route` with no amount and health ignored (plan 4.2, 15.1).
    */
   async coverage(db: Db, q: { countries: readonly string[]; currency: string; instantOnly?: boolean }, excludeAccountIds: readonly string[] = []): Promise<Array<{ method: PaymentMethod; country: string }>> {
-    const out: Array<{ method: PaymentMethod; country: string }> = [];
+    return (await this.coverageAccounts(db, q, excludeAccountIds)).map(({ method, country }) => ({ method, country }));
+  }
+
+  /**
+   * Task 20.2: `coverage` with the accounts `route` would choose for each pair, best first (health ignored, no amount).
+   * `coverage` is this without the accounts, so "Can customers pay?" and the coverage guard read one answer.
+   */
+  async coverageAccounts(db: Db, q: { countries: readonly string[]; currency: string; instantOnly?: boolean }, excludeAccountIds: readonly string[] = []): Promise<Array<{ method: PaymentMethod; country: string; accountIds: string[] }>> {
+    const out: Array<{ method: PaymentMethod; country: string; accountIds: string[] }> = [];
     for (const country of [...q.countries].sort()) {
       const { rules, ctx } = await this.load(db, { currency: q.currency, country, instantOnly: q.instantOnly }, { ignoreHealth: true, excludeAccountIds });
-      for (const method of routableMethods(rules, ctx, { country, currency: q.currency, amountMinor: null })) out.push({ method, country });
+      const query = { country, currency: q.currency, amountMinor: null };
+      for (const method of routableMethods(rules, ctx, query)) out.push({ method, country, accountIds: route(rules, ctx, { ...query, method }).map((c) => c.accountId) });
     }
     return out;
   }

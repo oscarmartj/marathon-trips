@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { DASHBOARD_NEEDS_DAYS, DASHBOARD_NEEDS_PERMISSIONS } from '@mt/shared';
+import { DASHBOARD_NEEDS_DAYS, DASHBOARD_NEEDS_PERMISSIONS, payReadinessWithoutNames } from '@mt/shared';
 import type { DashboardEmailTrouble, DashboardNeedsPart, DashboardNeedsYou } from '@mt/shared';
 import type { AuthContext } from '../../platform/access/auth-context';
 import { AccessService } from '../../platform/access/access.service';
@@ -9,7 +9,7 @@ import { FeatureFlagService } from '../../platform/flags/flags.service';
 import { todayInBrisbane } from '../bookings';
 import { packageVisibility } from '../catalogue';
 import { KeyDatesService } from '../keydates';
-import { CollectionCoverageGuard, TermsService } from '../payments';
+import { PayReadinessService, TermsService } from '../payments';
 import { pricesDraftDiffers } from '../pricing';
 
 /** The currency the "nobody can pay" warning watches, as the payment warnings and the go-live checklist do. */
@@ -42,7 +42,7 @@ export class NeedsYouService {
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(FeatureFlagService) private readonly flags: FeatureFlagService,
     @Inject(TermsService) private readonly terms: TermsService,
-    @Inject(CollectionCoverageGuard) private readonly coverage: CollectionCoverageGuard,
+    @Inject(PayReadinessService) private readonly readiness: PayReadinessService,
     @Inject(KeyDatesService) private readonly keyDates: KeyDatesService,
   ) {}
 
@@ -159,7 +159,8 @@ export class NeedsYouService {
       parts.priceChanges = { packages: differing.length, firstPackageId: differing[0] ?? null, truncated: rows.length > priceLimit };
     }
     if (await allowed('payment')) {
-      parts.payment = { uncoveredCountries: (await this.coverage.countriesWithoutMethod(db, COVERAGE_CURRENCY)).length };
+      // Task 20.2: "Can customers pay?", the same read as the go-live checklist and the gateways page.
+      parts.payment = { readiness: payReadinessWithoutNames(await this.readiness.view(db, COVERAGE_CURRENCY)) };
     }
     return { today, generatedAt: now.toISOString(), parts };
   }

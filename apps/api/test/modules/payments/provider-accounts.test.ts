@@ -68,9 +68,17 @@ async function view(who: Client, id: string) {
   return (list.body.items as Array<Record<string, unknown> & { id: string; version: number; status: string }>).find((a) => a.id === id)!;
 }
 
-async function panelSim(who: Client = admin) {
+/**
+ * A simulator account made in the panel, then offered to customers by the explicit step (task 20.2: a provider gateway
+ * made in the panel is born with no routing rule; "Offer" adds the defaults, here card, Apple Pay and Google Pay).
+ */
+async function panelSim(who: Client = admin, opts: { offer: boolean } = { offer: true }) {
   const r = await who.post(ACCOUNTS, { adapterKey: 'simulator', displayName: name('Sim'), mode: 'test' });
   expect([r.status, r.body.connectionTest]).toEqual([201, 'ok']);
+  expect(await t.prisma.routingRule.count({ where: { providerAccountId: r.body.id } })).toBe(0);
+  if (!opts.offer) return r.body as { id: string; webhookUrl: string; connectionTest: string };
+  const offered = await who.post(`${ACCOUNTS}/${r.body.id}/routing-rules/defaults`, {});
+  expect([offered.status, offered.body.added]).toEqual([200, 3]);
   return r.body as { id: string; webhookUrl: string; connectionTest: string };
 }
 
@@ -643,7 +651,8 @@ describe('review of the code (PR #73)', () => {
     await isLocked;
     const list = await admin.get('/admin/payments/methods');
     const version = (list.body.items as Array<{ method: string; version: number }>).find((m) => m.method === 'manual_other')!.version;
-    const made = await panelSim();
+    // Not offered: "Offer" takes the coverage lock this test holds, and the account's rules play no part here.
+    const made = await panelSim(admin, { offer: false });
     const finished: string[] = [];
     const put = admin.put('/admin/payments/methods/manual_other', { version, enabled: false, countries: [], displayOrder: 0, instructions: null, payeeName: null, payId: null, bank: null }).then((r) => (finished.push('method'), r));
     const pause = admin.post(`${ACCOUNTS}/${made.id}/status`, { version: 0, status: 'retired' }).then((r) => (finished.push('account'), r));

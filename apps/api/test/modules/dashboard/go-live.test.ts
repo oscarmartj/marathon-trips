@@ -74,7 +74,7 @@ describe('who can read it', () => {
     expect(v.visibility).toEqual(parts);
     expect(v.packages === null).toBe(!parts.packages);
     if (v.packages) for (const p of v.packages) expect(p.pricesDraftDiffers === null).toBe(!parts.pricing);
-    expect(v.paymentCoverage === null).toBe(!parts.payments);
+    expect(v.payReadiness === null).toBe(!parts.payments);
     // The race, the edition and the public terms fact are always there.
     expect(v.race.id).toBe(w.race.id);
     expect(v.edition.id).toBe(w.edition.id);
@@ -142,9 +142,11 @@ describe('what it reports', () => {
     try {
       await onlyAccount(t, null);
       await t.prisma.paymentMethodConfig.updateMany({ data: { enabled: false } });
-      expect((await view()).paymentCoverage).toEqual([{ currency: 'AUD', uncoveredCountries: ['AU'] }]);
+      const none = (await view()).payReadiness!;
+      expect(none.map((r) => [r.currency, r.uncoveredCountries, r.verdict])).toEqual([['AUD', ['AU'], 'nobody']]);
       await onlyAccount(t, (await simulatorAccount(t)).id);
-      expect((await view()).paymentCoverage).toEqual([{ currency: 'AUD', uncoveredCountries: [] }]);
+      const one = (await view()).payReadiness!;
+      expect(one.map((r) => [r.currency, r.uncoveredCountries, r.verdict])).toEqual([['AUD', [], 'test_only']]);
     } finally {
       await t.prisma.providerAccount.updateMany({ where: { id: { in: active.map((a) => a.id) } }, data: { status: 'active' } });
       await t.prisma.paymentMethodConfig.updateMany({ where: { id: { in: methods.map((m) => m.id) } }, data: { enabled: true } });
@@ -156,7 +158,7 @@ describe('what it reports', () => {
     await ok(admin.delete(`/admin/catalogue/packages/${other.pkg.id}`), 'delete package');
     const v = await viewAs([P.raceRead, P.packageRead, PAYMENTS_PERMISSIONS.accountRead], other.edition.id);
     expect(v.packages).toEqual([]);
-    expect(v.paymentCoverage!.map((c) => c.currency)).toEqual(['AUD']);
+    expect(v.payReadiness!.map((c) => c.currency)).toEqual(['AUD']);
   });
 });
 
@@ -322,7 +324,7 @@ describe('review round 1', () => {
     expect(v.packages!.map((p) => p.id)).toContain(last.id);
     expect(v.packages).toHaveLength(GO_LIVE_PACKAGE_LIMIT + 1);
     expect(v.packagesTotal).toBe(GO_LIVE_PACKAGE_LIMIT + 2);
-    expect(v.paymentCoverage!.map((c) => c.currency)).toEqual(['AUD', 'NZD']);
+    expect(v.payReadiness!.map((c) => c.currency)).toEqual(['AUD', 'NZD']);
     // One already among the first is not added twice.
     const first = plain.packages![0]!.id;
     const again = (await client.get(`${path(other.edition.id)}?packageId=${first}`)).body as GoLiveView;
@@ -371,13 +373,13 @@ describe('review round 1', () => {
       { effectiveFor: async () => ({ isOwner: false, keys: new Set(keys) }) } as never,
       { edition: async () => facts, packages: async () => { packagesRead += 1; return { items: [nzd], total: 1 }; } } as never,
       { current: async () => null } as never,
-      { countriesWithoutMethod: async (_db: unknown, currency: string) => { asked.push(currency); return []; } } as never,
+      { view: async (_db: unknown, currency: string) => { asked.push(currency); return { currency, uncoveredCountries: [] }; } } as never,
     );
     const auth = { userId: 'u', via: 'session' } as never;
     const without = await service([P.raceRead, PAYMENTS_PERMISSIONS.accountRead]).view(auth, 'e');
-    expect([without.paymentCoverage, packagesRead, asked]).toEqual([[{ currency: 'AUD', uncoveredCountries: [] }], 0, ['AUD']]);
+    expect([without.payReadiness, packagesRead, asked]).toEqual([[{ currency: 'AUD', uncoveredCountries: [] }], 0, ['AUD']]);
     asked.length = 0;
     const withRead = await service([P.raceRead, P.packageRead, PAYMENTS_PERMISSIONS.accountRead]).view(auth, 'e');
-    expect([withRead.paymentCoverage, asked]).toEqual([[{ currency: 'NZD', uncoveredCountries: [] }], ['NZD']]);
+    expect([withRead.payReadiness, asked]).toEqual([[{ currency: 'NZD', uncoveredCountries: [] }], ['NZD']]);
   });
 });

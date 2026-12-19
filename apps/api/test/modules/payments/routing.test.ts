@@ -644,10 +644,22 @@ describe('routing rules, more (review B1)', () => {
     expect([p1!.amountMinor.toString(), p2!.amountMinor.toString()]).toEqual([due, due]);
   });
 
-  it('default_rules_created_with_account: the panel and the Stripe console paths too', async () => {
+  it('default_rules_created_with_account: the Stripe console path; a gateway made in the panel gets them only from the explicit "Offer" step (task 20.2)', async () => {
     await onlyAccount(t, null);
     const made = await admin.post('/admin/payments/provider-accounts', { adapterKey: 'simulator', displayName: `Sim ${randomUUID().slice(0, 6)}`, mode: 'test' });
+    expect(made.status).toBe(201);
+    // Task 20.2 (plan 20.2, D1): born with no rule, so activating it offers nothing to customers.
+    expect(await rulesOf(made.body.id)).toEqual([]);
+    await t.prisma.providerAccount.update({ where: { id: made.body.id }, data: { status: 'active', pauseReasonCode: null } });
+    const offeredBy = async () => (await t.prisma.$transaction((tx) => t.app.get(PaymentRouting).coverageAccounts(tx, { countries: ['AU'], currency: 'AUD' }))).filter((c) => c.accountIds.includes(made.body.id)).map((c) => c.method).sort();
+    expect(await offeredBy()).toEqual([]);
+    const offered = await admin.post(`/admin/payments/provider-accounts/${made.body.id}/routing-rules/defaults`, {});
+    expect([offered.status, offered.body.added]).toEqual([200, 3]);
     expect((await rulesOf(made.body.id)).map((r) => r.method).sort()).toEqual(['apple_pay', 'card', 'google_pay']);
+    expect(await offeredBy()).toEqual(['apple_pay', 'card', 'google_pay']);
+    const audit = await t.prisma.auditLog.findFirst({ where: { action: 'payments.routingRule.defaultsRestored', entityId: made.body.id }, orderBy: { occurredAt: 'desc' } });
+    expect(audit).not.toBeNull();
+    await t.prisma.providerAccount.update({ where: { id: made.body.id }, data: { status: 'paused', pauseReasonCode: 'staff' } });
     const stripe = await t.app.get(ProviderAccountsService).createStripeTestAccount({ secretKey: `sk_test_${'a'.repeat(24)}`, webhookSecret: `whsec_${'b'.repeat(24)}`, displayName: 'Stripe (routing test)' });
     try {
       const rules = await rulesOf(stripe.id);
