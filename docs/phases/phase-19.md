@@ -30,8 +30,8 @@
 | 19.fix-8 | Correos con problemas: notas menores del revisor de 19.fix-7. | #173 | Medio | 19.fix-7 | Hecha |
 | 19.fix-4 | Buscador: notas menores del revisor de 19.3. | #165 | Alto | 19.3 | Hecha |
 | 19.fix-6 | Asistente "New trip": notas menores del revisor de 19.9. | #171 | Alto | 19.9 | Hecha |
-| 19.fix-9 | Trampa del precio de acompañante (`D-after.md`, grave 1): lo que muestra la casilla es lo que se guarda, el aviso dice qué precio falta y "Go live" lleva a ese precio. | | Alto | 19.close | Pendiente |
-| 19.fix-10 | "Add a distance" en la carrera: nombre y longitud siguen al tipo (`D-after.md`, grave 2). | | Medio | 19.close | Pendiente |
+| 19.fix-9 | Trampa del precio de acompañante (`D-after.md`, grave 1): lo que muestra la casilla es lo que se guarda, el aviso dice qué precio falta y "Go live" lleva a ese precio. | #177 | Alto | 19.close | Hecha |
+| 19.fix-10 | "Add a distance" en la carrera: nombre y longitud siguen al tipo (`D-after.md`, grave 2). | #176 | Medio | 19.close | Hecha |
 | 19.close | Cierre de fase 19: medición repetida de los siete flujos (`docs/research/admin-audit/D-after.md`) y documentos de cierre. | #174 | Bajo | todas | Hecha |
 
 **Plan de la fase:** #156.
