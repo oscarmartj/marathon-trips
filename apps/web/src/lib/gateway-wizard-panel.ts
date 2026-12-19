@@ -196,7 +196,7 @@ export const offerMethods = (methods: readonly MethodStatusView[]): string[] =>
 
 /** "Card, Apple Pay and Google Pay": the real method names, joined. */
 export const methodList = (methods: readonly string[]): string =>
-  new Intl.ListFormat('en-AU', { style: 'long', type: 'conjunction' }).format(methods.map((m) => t(`admin.gateways.method.${m}`)));
+  new Intl.ListFormat('en-AU', { style: 'long', type: 'conjunction' }).format(methods.map((m) => methodName(m)));
 
 export type OfferPoint = 'activate_first' | 'offer' | 'rules_page' | 'offered' | 'not_applicable';
 

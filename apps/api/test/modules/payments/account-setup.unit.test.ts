@@ -310,6 +310,20 @@ describe('task 20.2: activate, offer, then a test payment (plan 20.2, sections 3
   });
 });
 
+describe('task 20.2 (plan 20.2, R5): the panel labels every credential field in its own words', () => {
+  it('every field of every manifest, and every typed notification password, has a label in en-AU.admin.json (the manifest\'s own label and hash stay as they are)', () => {
+    const messages = JSON.parse(readFileSync(join(__dirname, '../../../../web/messages/en-AU.admin.json'), 'utf8')) as { admin: { gatewaySetup: { fieldLabels: Record<string, Record<string, string> | string> } } };
+    const labels = messages.admin.gatewaySetup.fieldLabels;
+    const missing: string[] = [];
+    for (const m of manifests) {
+      const mine = labels[m.key];
+      for (const f of m.account.fields) if (typeof mine !== 'object' || typeof mine[f.key] !== 'string') missing.push(`${m.key}.${f.key}`);
+      if (m.account.webhookSecret.source === 'entered' && (typeof mine !== 'object' || typeof mine.webhookSecret !== 'string')) missing.push(`${m.key}.webhookSecret`);
+    }
+    expect(missing).toEqual([]);
+  });
+});
+
 describe('method_status_table (plan 13.1, section 3; review B3)', () => {
   it('declared, routing rule none / enabled / disabled, manual switch and provider state, from our data only', () => {
     const s = (k: string, rules: Array<{ method: string; enabled: boolean }> | undefined, manualConfigs?: Array<{ method: string; enabled: boolean }>) =>

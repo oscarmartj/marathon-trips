@@ -2845,7 +2845,7 @@
         "title": "Why this account can't take real payments yet",
         "intro": "All of these apply. There is no way to switch an account to real money in this panel: a real-money account would be a different account, after a separate task that you approve.",
         "blockers": {
-          "live_mode_not_built": "Real-money mode is not built yet: the database only accepts test accounts.",
+          "live_mode_not_built": "Real-money mode is not built yet: every account here can only take test payments.",
           "environment_not_production": "This is not the live environment.",
           "adapter_not_verified": "The gateway connection has not been checked against the gateway's real test system.",
           "adapter_test_only": "This gateway is for testing only.",
