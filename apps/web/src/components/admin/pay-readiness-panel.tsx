@@ -18,7 +18,7 @@ export function PayLineView({ line }: { line: PayLine }) {
       {line.items.length > 0 ? (
         <ul data-testid="pay-line-items">
           {line.items.map((i) => (
-            <li key={`${i.code}-${i.href}`} data-code={i.code}><a href={i.href}>{t(i.key, i.values)}</a></li>
+            <li key={`${i.code}-${i.href}`} data-code={i.code}><a className="link-block" href={i.href}>{t(i.key, i.values)}</a></li>
           ))}
         </ul>
       ) : null}

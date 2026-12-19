@@ -96,15 +96,18 @@ test('admin_creates_pauses_retires_and_archives_a_gateway_account', async ({ pag
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await settle(page, row, 'Archived');
   await expect(row.getByRole('button', { name: 'Archive' })).toHaveCount(0);
+
+  // Task 20.2: "Can customers pay?" on this page, with no gateway account (replayed) and with this database's answer.
+  await canCustomersPayWithNoAccount(page);
 });
 
 /**
  * Task 20.2 (criterion 9): "Can customers pay?" with no gateway account. The shared e2e database always holds the
  * simulator accounts of other suites, so this one case replays the API's answer, checked against the shared schema; the
- * real states are covered by apps/api/test/modules/payments/pay-readiness.test.ts and the other suites here.
+ * real states are covered by apps/api/test/modules/payments/pay-readiness.test.ts and the other suites. Called from the
+ * signed-in test above: one sign-in per authenticator code.
  */
-test('can_customers_pay_says_what_is_missing_with_no_gateway_account', async ({ page }) => {
-  await signIn(page, owner());
+async function canCustomersPayWithNoAccount(page: Page) {
   const none = payReadinessViewSchema.parse({
     currency: 'AUD', environmentMode: 'test', allAccountsTest: true, salesCountries: ['AU'], uncoveredCountries: ['AU'], ways: [],
     missing: [{ code: 'no_gateway_account' }], verdict: 'nobody',
@@ -125,4 +128,4 @@ test('can_customers_pay_says_what_is_missing_with_no_gateway_account', async ({ 
   expect(view.verdict).not.toBe('real');
   await page.reload();
   if (view.verdict === 'test_only') await expect(pay).toContainText('in test mode only: no real money is taken');
-});
+}

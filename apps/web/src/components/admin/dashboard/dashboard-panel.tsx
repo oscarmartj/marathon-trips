@@ -189,7 +189,7 @@ function NeedsLineItem({ line }: { line: NeedsLine }) {
       {line.count === null ? null : <StatusBadge tone={line.tone}>{line.count}</StatusBadge>}
       <a href={line.href}>{t(line.fullKey ?? `admin.dashboard.needs.lines.${line.textKey}`, line.params)}</a>
       {line.sub && line.sub.length > 0 ? (
-        <ul data-testid="needs-sub">{line.sub.map((i) => <li key={`${i.code}-${i.href}`} data-code={i.code}><a href={i.href}>{t(i.key, i.values)}</a></li>)}</ul>
+        <ul data-testid="needs-sub">{line.sub.map((i) => <li key={`${i.code}-${i.href}`} data-code={i.code}><a className="link-block" href={i.href}>{t(i.key, i.values)}</a></li>)}</ul>
       ) : null}
     </li>
   );

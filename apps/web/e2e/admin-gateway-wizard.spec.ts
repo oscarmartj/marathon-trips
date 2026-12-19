@@ -189,7 +189,7 @@ test('a_live_looking_stripe_key_is_refused_on_its_field_and_never_shown', async 
   // link are plain text.
   const notices = page.locator('section', { has: page.getByRole('heading', { level: 2, name: 'Payment notifications' }) });
   await expect(notices.getByTestId('webhook-events')).toBeHidden();
-  await notices.getByText('Technical details').click();
+  await notices.locator('summary', { hasText: 'Technical details' }).click();
   await expect(notices.getByTestId('webhook-events')).toBeVisible();
   await expect(notices.getByTestId('webhook-events')).toContainText('charge.dispute.');
   // The view with no account chosen.
