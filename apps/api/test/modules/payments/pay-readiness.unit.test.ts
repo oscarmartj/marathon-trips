@@ -36,6 +36,10 @@ describe('payReadiness (task 20.2)', () => {
       { name: 'test env, account paused, nothing offered', f: facts({ accounts: [{ ...sim, status: 'paused' }] }), verdict: 'nobody', missing: ['account_paused'] },
       { name: 'test env, account active but no rule on', f: facts({ accounts: [{ ...sim, hasEnabledRule: false }] }), verdict: 'nobody', missing: ['methods_off'] },
       { name: 'test env, a paused spare beside a working one is not advice', f: facts({ coverage: pairs('card', [SIM]), accounts: [{ ...sim, testPaymentSucceeded: true }, account(STRIPE, 'stripe', { status: 'paused' })] }), verdict: 'test_only', missing: [] },
+      // Review of the code, point 2: the only account is a paused bank transfer: activate it, not "connect a gateway".
+      { name: 'test env, paused bank transfer only, details saved and on', f: facts({ accounts: [account(MANUAL, 'manual', { status: 'paused' })], manual: { detailsReady: true, switchedOn: true } }), verdict: 'nobody', missing: ['account_paused'] },
+      { name: 'test env, paused bank transfer only, no details', f: facts({ accounts: [account(MANUAL, 'manual', { status: 'paused' })] }), verdict: 'nobody', missing: ['account_paused', 'bank_details_missing'] },
+      { name: 'test env, paused bank transfer beside a working card account is not advice', f: facts({ coverage: pairs('card', [SIM]), accounts: [{ ...sim, testPaymentSucceeded: true }, account(MANUAL, 'manual', { status: 'paused' })], manual: { detailsReady: true, switchedOn: true } }), verdict: 'test_only', missing: [] },
       { name: 'test env, retired account only', f: facts({ accounts: [{ ...sim, status: 'retired' }] }), verdict: 'nobody', missing: ['no_gateway_account'] },
       // In production `route` offers no test account (the CHECK keeps every account in test mode): nothing counts, not
       // even the bank transfer, and no account-level advice that production could not act on.
@@ -79,6 +83,11 @@ describe('payReadiness (task 20.2)', () => {
     expect(codes(facts({ accounts: [], manual: { detailsReady: false, switchedOn: false } }))).not.toContain('bank_details_missing');
     // A transfer account is not a gateway: with only a transfer offered, no card gateway is asked for.
     expect(codes(facts({ coverage: pairs('payid_transfer', [MANUAL]), accounts: [manual], manual: { detailsReady: true, switchedOn: true } }))).toEqual([]);
+  });
+
+  it('the paused bank transfer is named with its own account, so the panel links to its page', () => {
+    const v = payReadiness(facts({ accounts: [account(MANUAL, 'manual', { status: 'paused' })], manual: { detailsReady: true, switchedOn: true } }));
+    expect(v.missing).toEqual([{ code: 'account_paused', accountId: MANUAL, adapterKey: 'manual', displayName: 'manual account' }]);
   });
 
   it('every code is in the closed list; the Today copy drops every name', () => {

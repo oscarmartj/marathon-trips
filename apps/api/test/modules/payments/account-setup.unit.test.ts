@@ -310,6 +310,13 @@ describe('task 20.2: activate, offer, then a test payment (plan 20.2, sections 3
   });
 });
 
+describe('task 20.2 (review of the code, point 6): words the panel shows that come from the API are plain', () => {
+  it('no gateway name (registered or planned) uses a developer word', () => {
+    const names = [...manifests.map((m) => m.displayName), ...PLANNED_ADAPTERS.map((p) => p.displayName)];
+    expect(names.filter((n) => /webhook|idempoten|adapter|endpoint|sandbox|api key|payload|hmac/i.test(n))).toEqual([]);
+  });
+});
+
 describe('task 20.2 (plan 20.2, R5): the panel labels every credential field in its own words', () => {
   it('every field of every manifest, and every typed notification password, has a label in en-AU.admin.json (the manifest\'s own label and hash stay as they are)', () => {
     const messages = JSON.parse(readFileSync(join(__dirname, '../../../../web/messages/en-AU.admin.json'), 'utf8')) as { admin: { gatewaySetup: { fieldLabels: Record<string, Record<string, string> | string> } } };

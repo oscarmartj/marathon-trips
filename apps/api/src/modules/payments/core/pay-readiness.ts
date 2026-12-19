@@ -65,8 +65,12 @@ export function payReadiness(f: ReadinessFacts): PayReadinessView {
   const gateways = f.accounts.filter((a) => a.adapterKey !== f.manualKey && inUse(a));
   const ref = (a: ReadinessAccount) => ({ accountId: a.id, adapterKey: a.adapterKey, displayName: a.displayName });
   // Account-level advice only where the environment can charge these accounts: in production `route` offers none of them.
+  const transfers = f.accounts.filter((a) => a.adapterKey === f.manualKey && inUse(a));
   if (f.environmentMode === 'test') {
-    if (verdict === 'nobody' && gateways.length === 0) missing.push({ code: 'no_gateway_account' });
+    // "Connect a gateway" only when there is no account to work with at all: a paused bank transfer account is activated,
+    // not replaced (review of the code, point 2).
+    if (verdict === 'nobody' && gateways.length === 0 && transfers.length === 0) missing.push({ code: 'no_gateway_account' });
+    if (verdict === 'nobody') for (const a of transfers) if (a.status === 'paused') missing.push({ code: 'account_paused', ...ref(a) });
     for (const a of gateways) {
       // A paused account is advice only when nobody can pay: one kept paused beside a working one is a choice.
       if (a.status === 'paused' && verdict === 'nobody') missing.push({ code: 'account_paused', ...ref(a) });
@@ -74,7 +78,7 @@ export function payReadiness(f: ReadinessFacts): PayReadinessView {
       if (offeredIds.has(a.id) && !a.testPaymentSucceeded) missing.push({ code: 'no_test_payment', ...ref(a) });
     }
   }
-  if (f.accounts.some((a) => a.adapterKey === f.manualKey && inUse(a))) {
+  if (transfers.length > 0) {
     if (!f.manual.detailsReady) missing.push({ code: 'bank_details_missing' });
     else if (!f.manual.switchedOn) missing.push({ code: 'transfer_switched_off' });
   }

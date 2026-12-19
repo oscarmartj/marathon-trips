@@ -138,6 +138,6 @@ describe('production (task 20.2, criterion 2; plan D2)', () => {
     const v = await service.view();
     expect([v.environmentMode, v.verdict, v.ways, v.uncoveredCountries]).toEqual(['live', 'nobody', [], ['AU']]);
     expect(v.missing.map((m) => m.code)).toContain('live_not_available');
-    expect(v.missing.map((m) => m.code)).not.toEqual(expect.arrayContaining(['no_test_payment', 'methods_off', 'account_paused']));
+    for (const code of ['no_test_payment', 'methods_off', 'account_paused']) expect(v.missing.map((m) => m.code)).not.toContain(code);
   });
 });
