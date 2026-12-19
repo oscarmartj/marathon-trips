@@ -230,12 +230,14 @@ export interface PricePlanInput {
   missing: number;
   /** Typed in the grid and not saved yet. */
   typed: number;
+  /** Task 19.fix-9: shown in the grid without being typed (the supporter's free price) and not saved yet. */
+  shown?: number;
   draft: { id: string; version: number } | null;
   replacesVersionId: string | null;
 }
 
 /** Codes of the readiness check that publishing prices settles. */
-const PRICE_CODES = new Set(['no_current_price_version', 'price_version_incomplete', 'price_terms_changed']);
+export const PRICE_CODES: ReadonlySet<string> = new Set(['no_current_price_version', 'price_version_incomplete', 'price_terms_changed']);
 
 export type GoLiveBlock =
   | { reason: 'demo' | 'raceArchived' | 'editionClosed' | 'noPackage' | 'pricesTyped' | 'pricesMissing' | 'pricesForbidden' | 'pricesNotRead' }
@@ -259,7 +261,7 @@ export function goLivePlan(view: GoLiveView, pkg: GoLivePackageView | null, pric
   if (view.race.status === 'archived') return { steps: [], block: { reason: 'raceArchived' }, live: false };
   if (view.edition.status === 'completed' || view.edition.status === 'cancelled') return { steps: [], block: { reason: 'editionClosed' }, live: false };
   const steps: GoLiveStep[] = [];
-  if (prices.typed > 0) return { steps: [], block: { reason: 'pricesTyped' }, live: false };
+  if (prices.typed + (prices.shown ?? 0) > 0) return { steps: [], block: { reason: 'pricesTyped' }, live: false };
   // The API says the draft differs from the prices in force but this page counted no change: it has not read them yet.
   if (pkg.pricesDraftDiffers === true && prices.changes === 0) return { steps: [], block: { reason: 'pricesNotRead' }, live: false };
   if (prices.changes > 0) {

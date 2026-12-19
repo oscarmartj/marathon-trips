@@ -1,7 +1,7 @@
 import type { ApiResult } from './api-client';
 import {
-  cellsDiffer, cellsToBody, droppedRateCount, rateShapeOf, ratesToCells, roomCell,
-  type CellFailure, type Cells, type RateShapeSource, type RatesJson, type VersionDetail, type VersionList, type VersionRow,
+  cellsDiffer, cellsToBody, droppedRateCount, extraCell, participationCell, rateShapeOf, ratesToCells, roomCell,
+  type CellFailure, type Cells, type RateShapeSource, type RatesJson, type SetRatesBody, type VersionDetail, type VersionList, type VersionRow,
 } from './pricing-panel';
 
 /**
@@ -77,7 +77,7 @@ export interface Caller {
 /** An API answer, as far as these functions read it. */
 export interface Answer {
   status: number;
-  body: { code?: string; message?: string };
+  body: { code?: string; message?: string; fields?: unknown };
 }
 
 export type SaveOutcome =
@@ -134,10 +134,43 @@ export async function saveItemPrices(call: Caller, args: { packageId: string; ch
   const put = await call(`/admin/pricing/price-versions/${draftId}/rates`, { method: 'PUT', body: body.body });
   if (put.status === 200) return { ok: true, draftId };
   const code = put.body?.code;
+  if (put.status === 422 && code === 'validation_failed') {
+    const rejected = rejectedCells(body.body, (put.body as Answer['body']).fields, rateShapeOf(fresh.body).offersExtraNights);
+    if (rejected.length > 0) return { ok: false, reason: 'cells', errors: rejected.map((cell) => ({ cell, reason: 'rejected' as const })), draftId };
+  }
   if (put.status === 404 || code === 'price_version_not_draft') return { ok: false, reason: 'draft_gone', draftId: null, result: put };
   if (put.status === 409 && code === 'version_conflict') return { ok: false, reason: 'conflict', draftId, result: put };
   if (put.status === 403) return { ok: false, reason: 'forbidden', draftId, result: put };
   return { ok: false, reason: 'failed', draftId, result: put };
+}
+
+/**
+ * Task 19.fix-9: the cells a 422 `validation_failed` names, from the fields of the body that was sent
+ * (`participationRates.1.amountPerPersonMinor`). A night price of a package without extra nights is not drawn, so it is
+ * marked on that room's price. Empty (a general error) when any field names no cell: an error is never left unshown.
+ */
+export function rejectedCells(sent: SetRatesBody, fields: unknown, offersExtraNights: boolean): string[] {
+  if (!Array.isArray(fields) || fields.length === 0) return [];
+  const out: string[] = [];
+  for (const f of fields) {
+    const m = typeof f === 'string' ? /^(roomRates|participationRates|extraRates)\.(\d+)(?:\.(\w+))?$/.exec(f) : null;
+    if (!m) return [];
+    const i = Number(m[2]);
+    let cell: string | null = null;
+    if (m[1] === 'roomRates') {
+      const r = sent.roomRates[i];
+      if (r) cell = roomCell(r.roomOptionId, r.occupancy, m[3] === 'extraNightPerPersonMinor' && offersExtraNights ? 'night' : 'price');
+    } else if (m[1] === 'participationRates') {
+      const r = sent.participationRates[i];
+      if (r) cell = participationCell(r.participationType, r.raceDistanceId);
+    } else {
+      const r = sent.extraRates[i];
+      if (r) cell = extraCell(r.extraId);
+    }
+    if (!cell) return [];
+    if (!out.includes(cell)) out.push(cell);
+  }
+  return out;
 }
 
 /** What blocks publishing the draft from the package page (plan review, point 3). */

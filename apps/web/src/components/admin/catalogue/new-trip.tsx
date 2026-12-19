@@ -162,6 +162,8 @@ export interface StepProps {
   /** Go on to the next step (after a successful save). */
   next: () => void;
   back: () => void;
+  /** Task 19.fix-9: go to a step and put focus on one of its controls (by id) instead of its heading, when it is there. */
+  goTo: (step: WizardStep, focusId?: string) => void;
 }
 
 /** The step's footer: "Back" and the button that saves and goes on. */
@@ -186,6 +188,7 @@ export function NewTripWizard({ start }: { start: { race?: string; edition?: str
   const [announce, setAnnounce] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
+  const focusAfter = useRef<string | null>(null);
   const shownStep = useRef<WizardStep | null>(null);
   useEffect(() => {
     let live = true;
@@ -221,14 +224,21 @@ export function NewTripWizard({ start }: { start: { race?: string; edition?: str
   useEffect(() => {
     if (!step) return;
     setAnnounce(t('admin.newTrip.stepAnnounce', { number: stepNumber(step), name: t(`admin.newTrip.steps.${step}`) }));
-    if (moved.current) heading.current?.focus();
+    if (!moved.current) return;
+    const target = focusAfter.current ? document.getElementById(focusAfter.current) : null;
+    focusAfter.current = null;
+    if (target) {
+      target.scrollIntoView({ block: 'center' });
+      target.focus();
+    } else heading.current?.focus();
   }, [step]);
 
   if (startError) return <Status message={startError} />;
   if (!ids || !step || (!trip.loaded && (ids.raceId || ids.packageId))) return <p role="status">{t('admin.common.loading')}</p>;
 
-  const go = (s: WizardStep) => {
+  const go = (s: WizardStep, focusId?: string) => {
     moved.current = true;
+    focusAfter.current = focusId ?? null;
     setStep(s);
   };
   const index = WIZARD_STEPS.indexOf(step);
@@ -238,6 +248,7 @@ export function NewTripWizard({ start }: { start: { race?: string; edition?: str
     setIds,
     next: () => go(WIZARD_STEPS[Math.min(index + 1, WIZARD_STEPS.length - 1)]!),
     back: () => go(WIZARD_STEPS[Math.max(index - 1, 0)]!),
+    goTo: go,
   };
   function can(s: WizardStep) { return reachable(s, ids!); }
   // Until the records named by the address have been read again, the steps wait (their forms start from them).

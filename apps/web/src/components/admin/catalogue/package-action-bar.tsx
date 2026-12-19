@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PackageReadinessView } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { barState, unpublishedChanges, type PriceChange } from '@/lib/package-editor-panel';
+import { barState, namesOf, unpublishedChanges, type NamedPrice, type PriceChange } from '@/lib/package-editor-panel';
 import { formatMinor, parseMoney, ratesToCells } from '@/lib/pricing-panel';
 import { purgeAfterSaleStatus, requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
@@ -13,7 +13,7 @@ import { ConfirmButton, ConfirmDialog } from '../kit';
 import { useRunner } from '../pricing/pricing-kit';
 import { catalogueError } from './kit';
 import type { PackagePrices } from './package-setup';
-import type { PriceGridState } from './price-grid';
+import { focusPriceCell, type PriceGridState } from './price-grid';
 
 const B = 'admin.catalogue.packages.editor.bar';
 /** The DELETE of a draft, only at the version the page counted (compare-and-set in the API, task 19.6). */
@@ -78,7 +78,16 @@ export function PackageActionBar({ base, saleStatus, version, readiness, prices,
   const state = barState({
     saleStatus, canOpenNow: readiness?.canOpenNow === true, missingCount: readiness?.missing.length ?? 0,
     canEditPrices: prices.access === 'ok' && prices.canEdit, typed: grid.typed, unpublished: changes.length,
+    shown: grid.shown.length, shownNames: namesOf(grid.shown),
   });
+  // Task 19.fix-9: "Fill in …" in the publish question closes it, then (after the dialog's own effect has closed it) moves
+  // focus to the price that is missing.
+  const [focusCell, setFocusCell] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusCell) return;
+    setFocusCell(null);
+    focusPriceCell(focusCell);
+  }, [focusCell]);
   const canOpen = readiness?.canOpenNow === true;
 
   // WCAG 2.4.11: the bar never covers what has focus. The page scrolls focused controls clear of its height.
@@ -144,7 +153,10 @@ export function PackageActionBar({ base, saleStatus, version, readiness, prices,
 
   return (
     <div ref={bar} className="sticky-bar" role="region" aria-label={t(`${B}.region`)}>
-      <p className="sticky-bar__state" role="status" id="package-bar-state">{t(`${B}.states.${state.message}`, state.values ?? {})}</p>
+      <p className="sticky-bar__state" role="status" id="package-bar-state">
+        {t(`${B}.states.${state.message}`, state.values ?? {})}
+        {state.notice ? <> {t(`${B}.states.${state.notice.key}`, state.notice.values)}</> : null}
+      </p>
       <div className="actions">
         {state.primary === 'publish' ? (
           <button type="button" className="btn" disabled={busy || runner.busy || prices.busy} onClick={() => void startPublish()}>{t(`${B}.publish`)}</button>
@@ -212,8 +224,28 @@ export function PackageActionBar({ base, saleStatus, version, readiness, prices,
         onConfirm={() => void publishNow()}
       >
         {changes.length === 0 ? <p>{t(`${B}.nothingToPublish`)}</p> : <ChangeList changes={changes} labels={grid.labels} order={grid.cells} />}
-        {missing > 0 ? <p className="notice" role="note">{t(`${B}.missing`, { count: missing })}</p> : <p>{t(`${B}.reviewHelp`)}</p>}
+        {missing > 0 ? (
+          <MissingPrices
+            count={missing} names={grid.missing ?? []}
+            onGo={(cell) => { setReviewing(false); setFocusCell(cell); }}
+          />
+        ) : <p>{t(`${B}.reviewHelp`)}</p>}
       </ConfirmDialog>
+    </div>
+  );
+}
+
+/**
+ * Task 19.fix-9: in the publish question, which prices are still missing, by name, and a real button that closes the
+ * question and takes you to the first of them (publishing would be refused until they are filled in).
+ */
+export function MissingPrices({ count, names, onGo }: { count: number; names: readonly NamedPrice[]; onGo: (cell: string) => void }) {
+  const first = names[0];
+  return (
+    <div className="notice stack" role="note" data-testid="missing-prices">
+      <p>{count === 1 ? t(`${B}.missingOne`) : t(`${B}.missing`, { count })}{names.length > 0 ? <> {t('admin.catalogue.packages.editor.grid.stillToPrice')}</> : null}</p>
+      {names.length > 0 ? <ul>{names.map((n) => <li key={n.cell}>{n.label}</li>)}</ul> : null}
+      {first ? <p><button type="button" className="btn" onClick={() => onGo(first.cell)}>{t(`${B}.fillIn`, { name: first.label })}</button></p> : null}
     </div>
   );
 }

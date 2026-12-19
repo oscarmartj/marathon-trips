@@ -1,21 +1,21 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PARTICIPATION_TYPES, ROOM_TYPES, type PackageReadinessView } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { PricesNotCopiedFromUrl, duplicateRedirect } from './duplicate-notice';
 import { bpsToPercent, dollarsToMinor, duplicateDates, duplicateName, enAU, minorToDollars, percentToBps, wholeNumber, withEnAU, withOptionalEnAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
 import { CREATE_POOL, defaultPoolChoice, entryPoolLabel, findPool, poolsErrorKey } from './stock-pools';
-import { occupancyFor, roomTypePoolLabel } from '@/lib/package-editor-panel';
+import { MISSING_PRICE_FRAGMENT, occupancyFor, roomTypePoolLabel } from '@/lib/package-editor-panel';
 import { Status } from '../../auth/field';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
 import { ActionButton, type ApiCall, EntityForm, type Outcome, Section, catalogueError, outcome, useLoad } from './kit';
 import { InstantBookingSection } from './instant-booking-section';
 import { GoLiveChecklist, saleStatusHelp, useGoLive } from './go-live-checklist';
 import { SaleStatusStep, SetupChecklist, stepSectionId, usePackagePrices } from './package-setup';
-import { PriceGrid, usePriceGrid } from './price-grid';
+import { PriceGrid, focusPriceCell, usePriceGrid } from './price-grid';
 import { PackageActionBar } from './package-action-bar';
 import { NewExtraRow, NewHotelForm, OccupancyField, PlacesField } from './package-editor-forms';
 import { SectionCard } from '../kit';
@@ -95,6 +95,35 @@ export function PackageDetail({ id }: { id: string }) {
   const grid = usePriceGrid(prices, pkg);
   // Task 19.5: what is left before this package is on sale, and what the website really shows (19.6: this package always).
   const goLive = useGoLive(pkg?.editionId, id);
+  // Task 19.fix-9: the go-live list and an address ending in "#grid-missing" or "#grid-<price>" put focus on a price: the
+  // one named, else the first the API says is missing, else the heading of the prices step (read-only, nothing missing).
+  const missingNow = grid.missing;
+  const focusPrice = useCallback((cell: string | null) => {
+    const target = cell ?? missingNow?.[0]?.cell ?? null;
+    if (target && focusPriceCell(target)) return;
+    focusHeading(`${stepSectionId('prices')}-title`);
+  }, [missingNow]);
+  const fragmentDone = useRef(false);
+  useEffect(() => {
+    if (fragmentDone.current) return;
+    const fragment = window.location.hash.slice(1);
+    if (!fragment.startsWith('grid-')) {
+      fragmentDone.current = true;
+      return;
+    }
+    // Once, after the package and its prices were read (the grid's inputs and the API's report of what is missing).
+    if (!pkg || prices.access === 'loading' || (prices.access === 'ok' && !prices.list)) return;
+    fragmentDone.current = true;
+    if (fragment === MISSING_PRICE_FRAGMENT) {
+      focusPrice(null);
+      return;
+    }
+    const el = document.getElementById(fragment);
+    if (el instanceof HTMLInputElement) {
+      el.scrollIntoView({ block: 'center' });
+      el.focus();
+    } else focusHeading(`${stepSectionId('prices')}-title`);
+  }, [pkg, prices.access, prices.list, focusPrice]);
   const [showAllHotels, setShowAllHotels] = useState(false);
   const [showDuplicate, setShowDuplicate] = useState(false);
   const cf = useCustomFieldForm('Package', pkg?.customFields, false, 'package-cf');
@@ -159,7 +188,7 @@ export function PackageDetail({ id }: { id: string }) {
       <PricesNotCopiedFromUrl />
       {pkg.edition.race.isDemo ? <p className="notice" role="note">{t('admin.catalogue.races.demoNotice')}</p> : null}
 
-      <GoLiveChecklist goLive={goLive} packageId={id} onChanged={done} />
+      <GoLiveChecklist goLive={goLive} packageId={id} onChanged={done} prices={prices.access === 'ok' ? { missing: grid.missing, onGo: focusPrice } : undefined} />
 
       <SetupChecklist readiness={readiness} />
 
@@ -474,4 +503,13 @@ function DepositSection({ pkg, onSave }: { pkg: PackageView; onSave: SaveDeposit
       />
     </Section>
   );
+}
+
+/** Moves focus to a heading (made focusable for this, without entering the tab order), scrolled into view. */
+function focusHeading(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+  el.scrollIntoView({ block: 'start' });
+  el.focus();
 }

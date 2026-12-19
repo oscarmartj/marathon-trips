@@ -1,16 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { api } from '@/lib/api-client';
-import { goLiveLines, packageLines, packageStepHref, remaining, saleStatusTruth, summaryOf, tripLines, type GoLiveLine, type LineAction, type LineState, type RequestAction } from '@/lib/go-live';
+import {
+  goLiveLines, packageLines, packageStepHref, pricesTodo, remaining, saleStatusTruth, summaryOf, tripLines, type GoLiveLine, type LineAction, type LineState, type PriceNames, type RequestAction,
+} from '@/lib/go-live';
+import { cellLabels, mapBounded, missingPrices, readMissingReport, type NamedPrice } from '@/lib/package-editor-panel';
 import { t } from '@/lib/i18n-admin';
 import { newTripHref } from '@/lib/new-trip-panel';
 import { purgeAfterSaleStatus, requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
 import { SectionCard, StatusBadge, type Tone } from '../kit';
 import { catalogueError, useLoad } from './kit';
+import { gridGroups, type GridPackage } from './price-grid';
 
 /**
  * Task 19.5: the go-live read of an edition, for the checklist and the package page's sale-status sentence. Task 19.6: a
@@ -47,14 +51,17 @@ async function openPackage(pkg: GoLivePackageView) {
   return r;
 }
 
-/** One line's button: a link, or one of the three requests above. */
-export function GoLiveActionControl({ action, view, pkg, onDone }: { action: LineAction; view: GoLiveView; pkg: GoLivePackageView | null; onDone: () => void }) {
+/** One line's button: a link, one of the three requests above, or (task 19.fix-9) a price on this page. */
+export function GoLiveActionControl({ action, view, pkg, onDone, onPrice }: { action: LineAction; view: GoLiveView; pkg: GoLivePackageView | null; onDone: () => void; onPrice?: (cell: string | null) => void }) {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (action.kind === 'link') {
     return action.href.startsWith('/races/')
       ? <a className="btn btn--secondary" href={action.href} target="_blank" rel="noopener">{t(action.label)}<span className="visually-hidden"> {t('admin.catalogue.goLive.newTab')}</span></a>
-      : <Link className="btn btn--secondary" href={action.href}>{t(action.label)}</Link>;
+      : <Link className="btn btn--secondary" href={action.href}>{t(action.label, action.labelValues)}</Link>;
+  }
+  if (action.kind === 'price') {
+    return <button type="button" className="btn btn--secondary" onClick={() => onPrice?.(action.cell)}>{t(action.label, action.labelValues)}</button>;
   }
   const run = async (request: RequestAction) => {
     setBusy(true);
@@ -71,13 +78,13 @@ export function GoLiveActionControl({ action, view, pkg, onDone }: { action: Lin
   );
 }
 
-function LineItem({ line, view, pkg, onDone }: { line: GoLiveLine; view: GoLiveView; pkg: GoLivePackageView | null; onDone: () => void }) {
+function LineItem({ line, view, pkg, onDone, onPrice }: { line: GoLiveLine; view: GoLiveView; pkg: GoLivePackageView | null; onDone: () => void; onPrice?: (cell: string | null) => void }) {
   return (
     <li className="go-live__line" data-line={line.key} data-state={line.state}>
       <span className="go-live__name">{t(`admin.catalogue.goLive.lines.${line.key}`)}</span>{' '}
       <StatusBadge tone={TONE[line.state]} label={t(`admin.catalogue.goLive.states.${line.state}`)} />{' '}
       <span>{t(`admin.catalogue.goLive.text.${line.text}`, line.values)}</span>
-      {line.action && line.state !== 'done' ? <> <GoLiveActionControl action={line.action} view={view} pkg={pkg} onDone={onDone} /></> : null}
+      {line.action && line.state !== 'done' ? <> <GoLiveActionControl action={line.action} view={view} pkg={pkg} onDone={onDone} onPrice={onPrice} /></> : null}
       {line.action && line.state === 'done' && line.key === 'website' ? <> <GoLiveActionControl action={line.action} view={view} pkg={pkg} onDone={onDone} /></> : null}
       {line.key === 'website' && line.state === 'done' ? <p className="hint">{t('admin.catalogue.goLive.websiteDelay')}</p> : null}
     </li>
@@ -89,8 +96,19 @@ function LineItem({ line, view, pkg, onDone }: { line: GoLiveLine; view: GoLiveV
  * then the lines of each package. On a package page: the twelve lines for that package. Each line is ✓, "To do", "Blocked"
  * or "Not visible to you", with one button that does it or takes you to where it is done.
  */
-export function GoLiveChecklist({ goLive, packageId, onChanged, wizardLink = true }: { goLive: GoLiveData; packageId?: string; onChanged?: () => void; wizardLink?: boolean }) {
+export function GoLiveChecklist({ goLive, packageId, onChanged, wizardLink = true, prices }: {
+  goLive: GoLiveData;
+  packageId?: string;
+  onChanged?: () => void;
+  wizardLink?: boolean;
+  /**
+   * Task 19.fix-9: on a page that holds the package's prices (package page, assistant), the prices the API says are
+   * missing, by name, and where its button takes you (focus on that price; null: the grid).
+   */
+  prices?: { missing: readonly NamedPrice[] | null; onGo: (cell: string | null) => void };
+}) {
   const { data: view, error, reload } = goLive;
+  const editionNames = useEditionPriceNames(packageId ? null : view);
   const done = () => {
     void reload();
     onChanged?.();
@@ -118,12 +136,13 @@ export function GoLiveChecklist({ goLive, packageId, onChanged, wizardLink = tru
     }
     // On the package page, step 7 below already has the "Open for booking" button (with its list of what is missing):
     // the line takes you there instead of showing a second button with the same name.
-    const lines = goLiveLines(view, pkg).map((l) => {
+    const names: PriceNames | undefined = prices ? { missing: prices.missing, inPlace: true } : undefined;
+    const lines = goLiveLines(view, pkg, names).map((l) => {
       return l.action?.kind === 'request' && l.action.request === 'openPackage' && pkg ? { ...l, action: { kind: 'link' as const, href: packageStepHref(pkg.id, 'publish'), label: 'admin.catalogue.goLive.actions.openPublishStep' } } : l;
     });
     return (
       <SectionCard id="go-live" title={title} help={summary(lines)}>
-        <ol className="go-live stack">{lines.map((l) => <LineItem key={l.key} line={l} view={view} pkg={pkg} onDone={done} />)}</ol>
+        <ol className="go-live stack">{lines.map((l) => <LineItem key={l.key} line={l} view={view} pkg={pkg} onDone={done} onPrice={prices?.onGo} />)}</ol>
         {wizardLink && pkg && remaining(lines) > 0 ? <ResumeLink href={newTripHref({ package: pkg.id })} /> : null}
       </SectionCard>
     );
@@ -131,7 +150,8 @@ export function GoLiveChecklist({ goLive, packageId, onChanged, wizardLink = tru
   const packages = view.packages ?? [];
   const trip = tripLines(view);
   const groups = view.packages !== null && packages.length === 0 ? [null] : view.packages === null ? [null] : packages;
-  const all = [...trip, ...groups.flatMap((p) => { return packageLines(view, p); })];
+  const namesFor = (p: GoLivePackageView | null): PriceNames | undefined => (p ? { missing: editionNames[p.id] ?? null, inPlace: false } : undefined);
+  const all = [...trip, ...groups.flatMap((p) => { return packageLines(view, p, namesFor(p)); })];
   return (
     <SectionCard id="go-live" title={title} help={summary(all, view)}>
       {packagesCut(view) ? (
@@ -145,13 +165,36 @@ export function GoLiveChecklist({ goLive, packageId, onChanged, wizardLink = tru
             {p ? <Link className="link-block" href={`/admin/packages/${p.id}`}>{p.name || p.slug}</Link> : t(view.packages === null ? 'admin.catalogue.goLive.packagesHeading' : 'admin.catalogue.goLive.noPackageHeading')}
           </h3>
           <ul aria-labelledby={`go-live-pkg-${p?.id ?? 'none'}`} className="go-live stack">
-            {packageLines(view, p).map((l) => <LineItem key={l.key} line={l} view={view} pkg={p} onDone={done} />)}
+            {packageLines(view, p, namesFor(p)).map((l) => <LineItem key={l.key} line={l} view={view} pkg={p} onDone={done} />)}
           </ul>
         </div>
       ))}
       {wizardLink && view.packages !== null && packages.length <= 1 && remaining(all) > 0 ? <ResumeLink href={newTripHref(packages[0] ? { package: packages[0].id } : { edition: view.edition.id })} /> : null}
     </SectionCard>
   );
+}
+
+/**
+ * Task 19.fix-9: on the edition page, which prices each package still lacks, by name. Only for packages whose "Prices"
+ * line is not done (the list shows at most 20), at most 4 packages read at a time, with the package page's own reads
+ * (only GETs). A package whose prices this session cannot read, or whose reads fail, keeps the general wording.
+ */
+function useEditionPriceNames(view: GoLiveView | null | undefined): Readonly<Record<string, readonly NamedPrice[] | null>> {
+  const [names, setNames] = useState<Readonly<Record<string, readonly NamedPrice[] | null>>>({});
+  useEffect(() => {
+    const todo = (view?.packages ?? []).filter(pricesTodo);
+    if (todo.length === 0) return;
+    let live = true;
+    void mapBounded(todo, 4, (p) => readMissingReport<GridPackage>(api, p.id)).then((reports) => {
+      if (!live) return;
+      setNames(Object.fromEntries(todo.map((p, i) => {
+        const r = reports[i];
+        return [p.id, r ? missingPrices(r.missing, cellLabels(r.pkg), gridGroups(r.pkg).cells) : null];
+      })));
+    });
+    return () => { live = false; };
+  }, [view]);
+  return names;
 }
 
 /** Task 19.9: the same trip in the "New trip" assistant, which walks through what is left step by step. */

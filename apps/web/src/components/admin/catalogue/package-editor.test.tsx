@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { PackageReadinessView } from '@mt/shared';
-import { cellLabels } from '@/lib/package-editor-panel';
-import { initPriceForm, reconcilePriceForm, typeInto } from '@/lib/package-setup';
+import { cellLabels, gridPending, shownNotSaved } from '@/lib/package-editor-panel';
+import { cellEdited, initPriceForm, reconcilePriceForm, typeInto } from '@/lib/package-setup';
 import { extraCell, participationCell, roomCell, type VersionDetail, type VersionRow } from '@/lib/pricing-panel';
 import { ChangeList, PackageActionBar, discardPath } from './package-action-bar';
 import { ExistingExtraChoice, NewExtraRow, PlacesField, extraFailure, extraTerms } from './package-editor-forms';
@@ -28,11 +28,19 @@ const prices = (over: Partial<PackagePrices> = {}): PackagePrices => ({
   saved: {}, inForce: null, dropped: 0, canEdit: true, busy: false, unsaved: new Set(), markDirty: () => undefined, save: async () => ({ ok: true, message: '' }), reload: async () => undefined,
   ...over,
 } as PackagePrices);
-/** The grid's state as usePriceGrid builds it, for a given form. */
+/**
+ * The grid's state as usePriceGrid builds it, for a given form, with the same pure functions (task 19.fix-9: `dirty` is
+ * anything a save would send, typed or suggested; `shown` the suggested prices not saved yet). The hook itself is tested
+ * in price-grid.test.tsx.
+ */
 function gridState(p: GridPackage, form: ReturnType<typeof initPriceForm>, over: Partial<PriceGridState> = {}): PriceGridState {
   const shape = gridGroups(p);
+  const labels = cellLabels(p);
+  const suggested = over.suggested ?? new Set<string>();
+  const pending = gridPending(form, suggested);
   return {
-    ...shape, labels: cellLabels(p), form, typed: Object.keys(form.values).filter((c) => form.touched.has(c)).length, dirty: form.touched.size > 0, suggested: new Set<string>(),
+    ...shape, labels, form, typed: shape.cells.filter((c) => cellEdited(form, c)).length, dirty: Object.keys(pending.changes).length > 0, suggested,
+    pending: pending.changes, shown: shownNotSaved(form, suggested).map((cell) => ({ cell, label: labels[cell] ?? cell })), missing: null,
     errors: new Map(), message: null, save: async () => true, reset: () => undefined, type: () => undefined, setMessage: () => undefined, ...over,
   } as PriceGridState;
 }
