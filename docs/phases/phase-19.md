@@ -30,6 +30,8 @@
 | 19.fix-8 | Correos con problemas: notas menores del revisor de 19.fix-7. | #173 | Medio | 19.fix-7 | Hecha |
 | 19.fix-4 | Buscador: notas menores del revisor de 19.3. | #165 | Alto | 19.3 | Hecha |
 | 19.fix-6 | Asistente "New trip": notas menores del revisor de 19.9. | #171 | Alto | 19.9 | Hecha |
+| 19.fix-9 | Trampa del precio de acompañante (`D-after.md`, grave 1): lo que muestra la casilla es lo que se guarda, el aviso dice qué precio falta y "Go live" lleva a ese precio. | | Alto | 19.close | Pendiente |
+| 19.fix-10 | "Add a distance" en la carrera: nombre y longitud siguen al tipo (`D-after.md`, grave 2). | | Medio | 19.close | Pendiente |
 | 19.close | Cierre de fase 19: medición repetida de los siete flujos (`docs/research/admin-audit/D-after.md`) y documentos de cierre. | #174 | Bajo | todas | Hecha |
 
 **Plan de la fase:** #156.
@@ -96,14 +98,29 @@
 - "Go live" ejecuta en orden publicar precios, publicar carrera, anunciar edición y abrir paquete, informa de cada resultado y se detiene en la primera negativa con el mensaje de la API. Reintentar no duplica nada.
 - e2e: de cero a página pública visible con menos de la mitad de clics que la medición de la auditoría (36).
 
+### 19.fix-9 Trampa del precio de acompañante (D-after: grave 1; F1-13 a F1-17, F1m-14 a F1m-16)
+Riesgo alto: toca la entrada de precios. Plan en `docs/plans/` revisado por un Opus independiente antes del código; revisor antes de fusionar. No cambia la API de precios, ningún cálculo ni ninguna validación: la web sigue enviando importes enteros en unidades menores y mostrando lo que devuelve la API.
+- **Lo que muestra la casilla es lo que se guarda.** El precio de acompañante (supporter, no corre) ya no enseña "0.00" sin estar guardado. Opción preferida: la casilla viene rellena con el 0 sugerido, con el texto visible "Free for supporters unless you change it", y se guarda junto con el resto del paso del asistente y de la rejilla del paquete al guardar. Alternativa si el plan demuestra que algo exige confirmación explícita: casilla vacía con el 0 como sugerencia y un botón de verdad ("Use A$0.00"), nunca un texto que parece botón. Ningún precio se guarda sin que el dueño lo haya visto y pueda cambiarlo. El plan elige y lo justifica; el revisor decide.
+- El resumen dice **cuáles** faltan ("Still to price: Supporter (not racing)"), y singular y plural correctos ("1 price is still missing", no "1 prices are").
+- El diálogo de "Go live" y la lista de comprobación, si falta algún precio, nombran los que faltan y su botón lleva a esa fila de la rejilla (con el foco puesto), en vez de quedar solo desactivado.
+- Pruebas: el recorrido del asistente tecleando solo los precios reales llega a "Go live" sin clics extra (el e2e de 19.9 sigue en 12 clics o menos); lo mostrado es lo guardado (prueba de componente y comprobación contra la API tras guardar); camino de fallo: si la API rechaza un precio, se ve el error en su fila y el paso no avanza; ocupación 1 a 4 con y sin acompañante.
+- Textos nuevos solo en `en-AU.admin.json`. Importes siempre enteros en unidades menores con su moneda; nada se calcula en el navegador.
+
+### 19.fix-10 "Add a distance" en la carrera (D-after: grave 2; F1m-05)
+- El formulario de la página de la carrera usa los mismos `distanceDefaults` que el asistente: al elegir el tipo (maratón, media maratón, 10 K, 5 K, otro) el nombre y la longitud en metros se rellenan solos y siguen al tipo mientras el dueño no los haya editado a mano.
+- Para un tipo sin longitud fija ("Other"), la longitud no tiene valor por defecto y es obligatoria; ya no se queda en 42195.
+- Aviso sin bloqueo cuando la longitud se aparta de la habitual del tipo ("A half marathon is usually about 21.1 km"); el dueño puede guardar igualmente.
+- Pruebas: tabla por tipo (nombre y metros esperados), edición manual que deja de seguir al tipo, "Other" sin longitud no se guarda, aviso presente y ausente; e2e: una media maratón añadida desde la carrera se guarda con 21.097 km.
+- Sin cambios en la API ni en el esquema. Texto solo en `en-AU.admin.json`.
+
 ### 19.close
 - `docs/STATE.md`, `docs/decisions.md`, `docs/FINAL-REVIEW.md` y `docs/BLOCKED.md` al día; medición repetida de los siete flujos de la auditoría, con la tabla de antes y después.
 
 ## Huecos conocidos (cierre, 2026-12-19)
 
 Medido de nuevo sobre la aplicación en marcha (`docs/research/admin-audit/D-after.md`): de los 12 puntos de fricción, 8 resueltos y 4 a medias (precios, hoteles, contenido de la carrera, forma de página); los 10 fallos, resueltos. Queda:
-- **Trampa del precio de acompañante** (nueva): la casilla muestra "0.00" sin estar guardada, "Keep A$0.00" parece texto, "N to fill in" no dice cuál falta y "Go live now" queda desactivado. Le pasa a todo dueño nuevo, en el asistente y en el paquete.
-- **"Add a distance" en la carrera** deja 42195 m para cualquier tipo: una media maratón quedó guardada con 42,195 km.
+- **Trampa del precio de acompañante** (nueva): la casilla muestra "0.00" sin estar guardada, "Keep A$0.00" parece texto, "N to fill in" no dice cuál falta y "Go live now" queda desactivado. Le pasa a todo dueño nuevo, en el asistente y en el paquete. *(En curso: 19.fix-9.)*
+- **"Add a distance" en la carrera** deja 42195 m para cualquier tipo: una media maratón quedó guardada con 42,195 km. *(En curso: 19.fix-10.)*
 - Páginas de pasarela con texto de desarrollador (dirección de webhook "regístrala en el proveedor" también en la transferencia manual); "customers cannot book" en Today frente a "Travellers can book it" en la lista.
 - La guía de la carrera sigue en otra pantalla y su selector muestra direcciones web; dos versiones de precio con el mismo nombre en un día; página del paquete de 6.605 px y reglas de precio con 52 campos.
 - Límites anotados por los hilos: dos pestañas pueden crear dos cupos con la misma etiqueta; sin índice trigram para la búsqueda; la comprobación de cambios de precio de la portada mira los 20 paquetes más recientes; tablas con columnas generadas siguen anchas; correos fallidos sin reintentar ni descartar.
