@@ -105,6 +105,23 @@ export function distanceDefaults(kind: string): { name: string; metres: string }
   return { name: t(`admin.catalogue.distanceKinds.${kind}`), metres: m === null ? '' : String(m) };
 }
 
+/** What a distance form fills in when its kind changes: only the fields the owner has not edited by hand. */
+export function followKind(kind: string, edited: { name: boolean; metres: boolean }): { name?: string; distanceMetres?: string } {
+  const d = distanceDefaults(kind);
+  return { ...(edited.name ? {} : { name: d.name }), ...(edited.metres ? {} : { distanceMetres: d.metres }) };
+}
+
+/** A length this far (as a share) from the usual one for its kind gets a warning. It never blocks saving. */
+export const DISTANCE_WARNING_SHARE = 0.05;
+
+/** The copy key of the warning for a length that departs from the usual one for its kind, or null (no usual length, empty or not a number, close enough). */
+export function distanceWarningKey(kind: string, metres: string): string | null {
+  const usual = DISTANCE_METRES[kind] ?? null;
+  const text = metres.trim();
+  if (usual === null || !/^\d+$/.test(text)) return null;
+  return Math.abs(Number(text) - usual) > usual * DISTANCE_WARNING_SHARE ? kind : null;
+}
+
 export interface RaceDraft {
   name: string;
   countryCode: string;

@@ -91,6 +91,25 @@ test('create_publish_and_view_race', async ({ page }) => {
   await f.getByRole('button', { name: 'Add distance', exact: true }).click();
   await expect(page.getByRole('table', { name: 'Distances' }).getByRole('cell', { name: '42.195 km' })).toBeVisible();
 
+  // Task 19.fix-10: the form follows the kind. A half marathon is named and measured by itself; a kind with no usual length
+  // leaves the length empty; an unusual length is warned about and can still be saved.
+  f = formWith(page, 'Add distance');
+  await f.getByLabel('Kind').selectOption('half');
+  await expect(f.getByLabel(label('Name'))).toHaveValue('Half marathon');
+  await expect(f.getByLabel('Length in metres')).toHaveValue('21097');
+  await f.getByLabel('Kind').selectOption('other');
+  await expect(f.getByLabel('Length in metres')).toHaveValue('');
+  await f.getByLabel('Length in metres').fill('12345');
+  await f.getByLabel('Kind').selectOption('half');
+  await expect(f.getByLabel('Length in metres')).toHaveValue('12345');
+  await expect(f.getByRole('status').filter({ hasText: 'A half marathon is usually about 21.1 km' })).toBeVisible();
+  await f.getByLabel('Length in metres').fill('21097');
+  await expect(f.getByText('is usually about')).toHaveCount(0);
+  await f.getByRole('button', { name: 'Add distance', exact: true }).click();
+  const distances = page.getByRole('table', { name: 'Distances' });
+  await expect(distances.getByRole('cell', { name: '21.097 km' })).toBeVisible();
+  await expect(distances.getByRole('cell', { name: 'Half marathon', exact: true }).first()).toBeVisible();
+
   // Task 19.8: the editions are on their own tab, a real link whose address says so.
   await page.getByRole('tab', { name: 'Editions & packages' }).click();
   await expect(page).toHaveURL(/\/admin\/races\/[0-9a-f-]{36}\?tab=editions$/);
