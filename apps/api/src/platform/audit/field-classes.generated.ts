@@ -1771,7 +1771,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     disputeId: 'nopii',
     type: 'nopii',
     rawBody: 'pii',
-    rawBodySha256: 'nopii',
+    rawBodySha256: 'secret',
     headers: 'nopii',
     receivedAt: 'nopii',
     status: 'nopii',

@@ -278,7 +278,12 @@ export class PaymentAttemptsService {
     return asked === 'embedded' && embedsMethod(this.gateway.registry.get(adapterKey)?.manifest, method) ? 'embedded' : 'redirect';
   }
 
-  /** Task 20.1: the component of a live attempt that is paid inside the site, or null (the plan view's routing hint). */
+  /**
+   * Task 20.1: the component of a live attempt that asked to be paid inside the site, or null (the plan view's routing
+   * hint). It does not read the account's switch on purpose: what an attempt uses is decided by its gateway object, never
+   * by the switch now (20.3 C3). An attempt that asked `embedded` on an account whose switch was off gets the page, and
+   * the read answers 409 `payment_not_embedded` (no URL, no secret).
+   */
   private embeddedComponentOf(live: { adapterKey: string; method: string; presentation: PaymentPresentation; paymentLinkId: string | null }): EmbeddedComponent | null {
     if (live.paymentLinkId !== null || this.effectivePresentation(live.adapterKey, live.method, live.presentation) !== 'embedded') return null;
     return this.gateway.registry.get(live.adapterKey)?.manifest.capabilities.embeddedCheckout?.component ?? null;
@@ -558,7 +563,16 @@ export class PaymentAttemptsService {
 
   /** Task 20.1: what a component mounts. The simulator's frame is ours, served through the web origin's /api proxy. */
   private mountOf(action: Extract<DriveAction, { type: 'embedded' }>): NonNullable<EmbeddedPaymentView['mount']> {
-    return { component: 'simulator', frameUrl: `${new URL(this.config.WEB_ORIGIN).origin}${SIMULATOR_EMBEDDED_FRAME_PATH}${action.clientSecret}` };
+    // Exhaustive by component (code review, point 3): a new component fails to compile here until it says how it is
+    // mounted, so a gateway's client secret can never end up in a URL under /api by default.
+    switch (action.component) {
+      case 'simulator':
+        return { component: 'simulator', frameUrl: `${new URL(this.config.WEB_ORIGIN).origin}${SIMULATOR_EMBEDDED_FRAME_PATH}${action.clientSecret}` };
+      default: {
+        const unknown: never = action.component;
+        throw new Error(`no mount for embedded component ${String(unknown)}`);
+      }
+    }
   }
 
   /**

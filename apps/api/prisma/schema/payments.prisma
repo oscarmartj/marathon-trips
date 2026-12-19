@@ -336,7 +336,7 @@ model WebhookEvent {
   type              String
   /// @pii the body as received (can carry the payer's details); task 20.1: without browser secrets (client_secret)
   rawBody           Bytes?
-  /// @nopii task 20.1: SHA-256 of the body as received, set only when a browser secret was removed before storing; never changes
+  /// @secret task 20.1: SHA-256 of the body as received (a @pii body), set only when a browser secret was removed before storing; never changes
   rawBodySha256     String?                    @db.Char(64)
   /// @nopii allow-listed headers, signature values removed
   headers           Json

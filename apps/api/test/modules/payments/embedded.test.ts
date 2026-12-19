@@ -9,6 +9,7 @@ import { SimulatorProvider } from '../../../src/modules/payments/adapters/simula
 import type { PaymentProvider } from '../../../src/modules/payments/core/provider';
 import { PaymentAdapterRegistry } from '../../../src/modules/payments/core/registry';
 import { PaymentCustomerController, NoStoreGuard } from '../../../src/modules/payments/controllers';
+import { EmbeddedPaymentRateLimitGuard } from '../../../src/modules/payments/rate-limit.guard';
 import { ReceiptsService } from '../../../src/modules/payments/core/receipts.service';
 import { PaymentWebhooksService } from '../../../src/modules/payments/core/webhooks.service';
 import { EMBEDDED_FRAME_CSP } from '../../../src/modules/payments/simulator-checkout/checkout.page';
@@ -234,6 +235,33 @@ describe('the read for the browser (C3)', () => {
     expect([(await read(paid.reference)).status, (await read(paid.reference)).body.code]).toEqual([409, 'payment_not_open']);
   });
 
+  it('rate_limited_per_customer_and_booking: the 31st read in 10 minutes is a 429 with Retry-After (code review, point 1)', async () => {
+    const guards = new Reflector().get<unknown[]>('__guards__', PaymentCustomerController.prototype.embedded) ?? [];
+    expect(guards).toContain(EmbeddedPaymentRateLimitGuard);
+    const b = await booking();
+    for (let i = 0; i < 30; i++) expect((await read(b.reference)).status, `read ${i + 1}`).toBe(409);
+    const limited = await read(b.reference);
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+    // Per booking: another booking of the same customer still reads.
+    expect((await read((await booking()).reference)).status).toBe(409);
+  });
+
+  it('a_pending_attempt_reached_the_embedded_way (T8.1): 200 without a mount and no create; the return path says processing, never paid', async () => {
+    const s = await embedded();
+    sim.settle(acc.id, s.ref, 'pending');
+    const before = sim.createCalls(acc.id);
+    const r = await read(s.reference);
+    expect(r.status).toBe(200);
+    expect(r.body.status).toBe('pending');
+    expect(r.body.mount).toBeUndefined();
+    expect(sim.createCalls(acc.id)).toBe(before);
+    const refresh = await t.http().post(`/booking-requests/${s.reference}/payments/refresh`).set(STATE_HEADERS).set('Cookie', c.cookie).send({});
+    expect(refresh.status).toBe(200);
+    expect(refresh.body.attempt.status).toBe('pending');
+    expect((await t.prisma.booking.findUniqueOrThrow({ where: { id: s.bookingId } })).status).toBe('approved');
+  });
+
   it('a_hosted_attempt_is_404_on_the_read and its plan hint is null', async () => {
     const b = await booking();
     expect((await c.pay(b.reference, { method: 'card' })).status).toBe(201);
@@ -337,6 +365,16 @@ describe('the account switch (C7)', () => {
     const { staffClient } = await import('../../support/catalogue');
     const reader = await staffClient(t, ['payments.providerAccount.read']);
     expect((await reader.put(`/admin/payments/provider-accounts/${acc.id}/embedded-checkout`, { enabled: true, version: after.version })).status).toBe(403);
+    // A retired or archived account is refused (code review, point 2).
+    for (const status of ['retired', 'archived'] as const) {
+      const other = await simulatorAccount(t);
+      await t.prisma.providerAccount.update({ where: { id: other.id }, data: { status: 'retired' } });
+      if (status === 'archived') await t.prisma.providerAccount.update({ where: { id: other.id }, data: { status: 'archived' } });
+      const row = await t.prisma.providerAccount.findUniqueOrThrow({ where: { id: other.id } });
+      const refused = await admin.put(`/admin/payments/provider-accounts/${other.id}/embedded-checkout`, { enabled: true, version: row.version });
+      expect([status, refused.status, refused.body.code]).toEqual([status, 409, 'provider_account_retired']);
+      expect((await t.prisma.providerAccount.findUniqueOrThrow({ where: { id: other.id } })).embeddedCheckout).toBe(false);
+    }
     // An adapter that cannot embed (the manual one) cannot have it on.
     const manual = await t.prisma.providerAccount.findFirst({ where: { adapterKey: 'manual' } });
     if (manual) {

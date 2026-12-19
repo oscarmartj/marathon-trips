@@ -453,6 +453,8 @@ describe('secrets never leave (plan 0.1, 4.7; plan 4.1, 7)', () => {
       stale.post(`${ACCOUNTS}/${made.id}/status`, { version: v, status: 'active' }),
       stale.post(`${ACCOUNTS}/${made.id}/connection-test`),
       stale.patch(`${ACCOUNTS}/${made.id}`, { version: v, displayName: 'x' }),
+      // Task 20.1: the "pay inside the site" switch needs the same step-up as any account change.
+      stale.put(`${ACCOUNTS}/${made.id}/embedded-checkout`, { version: v, enabled: true }),
     ];
     for (const r of await Promise.all(attempts)) expect([r.status, r.body.code]).toEqual([403, 'step_up_required']);
     const reader = await staffClient(t, ['payments.providerAccount.read']);
