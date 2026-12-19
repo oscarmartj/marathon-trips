@@ -2,6 +2,18 @@
 
 Todo lo que en modo autónomo se decidió, se dejó sin verificar o necesita tus ojos. Lo actualiza el hilo de cierre de cada fase. Nada de esta lista detuvo el trabajo, pero **nada se abre al público ni cobra dinero real hasta haberla repasado.**
 
+## Prioridad al cerrar la fase 19 (2026-12-19)
+
+Fase 19 = panel de administración para una sola persona, tras la auditoría de `docs/research/admin-audit/` (A, B, C) y su medición repetida (`D-after.md`). Tareas 19.1 a 19.9 y 19.fix-1 a 19.fix-8 (#157–#173), plan #156. Detalle en `docs/done/19.*.md`.
+
+1. **Redesplegar staging desde `main`** con migraciones hasta la 0052 (`0052_search_unaccent`: extensión `unaccent` y función `mt_fold`; `prisma migrate deploy` la aplica). Después, recorrer "New trip" de cero, registrar una transferencia en una reserva y buscar un nombre sin tilde.
+2. **Arreglar antes de enseñarlo a nadie (D-after, 1 y 2):** la casilla de acompañante muestra "0.00" sin estar guardada y "Go live now" queda desactivado sin decir qué precio falta; "Add a distance" en la página de la carrera guarda 42195 m para cualquier tipo. Tareas propuestas en `D-after.md`.
+3. **Decide:** (a) si aprobar una solicitud debe seguir pidiendo confirmación (hoy sí, porque envía un correo al cliente); (b) si los datos bancarios se cifran en reposo (hoy se muestran enmascarados y se guardan sin cifrar, como antes de la fase); (c) si quieres reintentar o descartar correos fallidos (hoy se listan 14 días en Today y nada los quita).
+4. **Valores por defecto elegidos sin ti** (`docs/decisions.md`, 2026-12-19): menú de 7 grupos y etiquetas renombradas (se mantiene "Supporter"); extra nuevo por persona y para todos; "Other" para 1–2 personas; asistente con fecha provisional, sin depósito sugerido, 1–4 viajeros, sin noches extra, y "Go live" que no publica las condiciones ni activa pagos.
+5. **Límites conocidos:** dos pestañas pueden crear dos cupos con la misma etiqueta; sin índice trigram para la búsqueda (hacerlo si crece el volumen); la portada mira los cambios de precio de los 20 paquetes más recientes; tablas con columnas generadas (previsión por meses, tarifas por ocupación) siguen anchas; la lista de salida a la venta lee como máximo 20 paquetes por edición.
+6. **Lo que la medición encontró y queda (D-after):** páginas de pasarela con texto de desarrollador, también en la transferencia manual ("Copy it now and register it with the provider"); "customers cannot book" en Today frente a "Travellers can book it" en la lista; la guía sigue en otra pantalla y su selector muestra direcciones web; dos versiones de precio con el mismo nombre el mismo día; página del paquete de 6.605 px y "Discounts, extra charges and promo codes" con 52 campos; el hotel de otra ciudad preseleccionado; el viajero principal sin nombre en la reserva y solo el recibo como documento.
+7. **Sin verificar:** lector de pantalla y móvil a mano; las e2e de la fase solo se vieron pasar en CI. El puerto 4190 no sirve para la API en local (lista de puertos prohibidos de `fetch`).
+
 ## Prioridad al cerrar la fase 13 (2026-12-04)
 
 Fase 13 = asistente de conexión de pasarelas en el panel: 13.1a API (#117) y 13.1b web (#118), con plan y código revisados por Opus (dos rondas cada uno) y verificador Haiku; 13.1c bloqueada. Detalle en `docs/done/13.1a.md`, `docs/done/13.1b.md` y `docs/plans/13.1-gateway-connect-wizard.md`.
