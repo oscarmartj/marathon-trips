@@ -110,6 +110,14 @@ describe('usePriceGrid: what shows is what is saved', () => {
     expect(sent).toEqual([]);
   });
 
+  it('the prices customers see could not be read: no 0.00, no "Customers see no price now", and it says so', () => {
+    const draft: VersionDetail = { ...row(), rates: { roomRates: [], participationRates: [], extraRates: [] }, missing: [] };
+    const { html } = run(pricesWith({ draft, choice: { kind: 'draft', draft: row() }, current: null, inForce: null, list: { currentId: 'pub', lastId: 'pub', items: [row()] } }, []), pkgOf(2, true, false));
+    expect(inputs(html)[idOf(S)]).toBe('');
+    expect(html).not.toContain('Customers see no price now');
+    expect(html).toContain('The prices customers see now could not be read.');
+  });
+
   it('the summary names what the API says is missing, with "(not saved yet)" for a box waiting to be saved', () => {
     const draft: VersionDetail = { ...row(), rates: { roomRates: [], participationRates: [], extraRates: [] }, missing: [{ kind: 'room', roomOptionId: 'r1', occupancy: 2 }, { kind: 'participation', participationType: 'supporter', raceDistanceId: null }] };
     const { html } = run(pricesWith({ draft, choice: { kind: 'draft', draft: row() }, list: { currentId: null, lastId: null, items: [row()] } }, []), pkgOf(2, true, false));

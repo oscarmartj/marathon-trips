@@ -178,8 +178,8 @@ export function GoLiveChecklist({ goLive, packageId, onChanged, wizardLink = tru
 /**
  * Task 19.fix-9: on the edition page, which prices each package still lacks, by name. Only when the API says this session
  * may read prices, only for packages whose "Prices" line is not done (the list shows at most 20), at most 4 packages read
- * at a time, with the package page's own reads (only GETs). Read again only when that set of packages or their price
- * state changes, not on every reload of the list; after a refusal (403) nothing more is read. A package whose reads fail
+ * at a time, with the package page's own reads (only GETs). Read again after every reload of the list (a price completed
+ * in another tab is seen then), still only for those; after a refusal (403) nothing more is read. A package whose reads fail
  * keeps the general wording. `canFill`: the session may change prices (else the line has no "Fill in").
  */
 function useEditionPriceNames(view: GoLiveView | null | undefined): { names: Readonly<Record<string, readonly NamedPrice[] | null>>; canFill: boolean } {
@@ -209,7 +209,8 @@ function useEditionPriceNames(view: GoLiveView | null | undefined): { names: Rea
       })));
     });
     return () => { live = false; };
-  }, [key]);
+    // `view` changes only when the list is read again: the names are read again with it (review 19.fix-9, round 2).
+  }, [key, view]);
   return { names, canFill };
 }
 

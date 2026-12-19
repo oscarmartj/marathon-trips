@@ -240,16 +240,17 @@ export function ReviewBody({ review, labels, order, payments, missing = null, no
   if (plan.block) {
     const reason = plan.block.reason;
     const aboutPrices = reason === 'pricesMissing' || (reason === 'packageMissing' && plan.block.items.some(isPriceItem));
-    const names = reason === 'pricesTyped' ? notSaved : aboutPrices ? missing ?? [] : [];
+    const unsaved = reason === 'pricesTyped' || reason === 'pricesShown';
+    const names = unsaved ? notSaved : aboutPrices ? missing ?? [] : [];
     const first = names[0];
-    const offerGo = onGo && (reason === 'pricesTyped' || aboutPrices);
+    const offerGo = onGo && (unsaved || aboutPrices);
     return (
       <div className="stack" data-testid="go-live-blocked">
         <p>{t(`${G}.blocked.${reason}`)}</p>
         {plan.block.reason === 'packageMissing' ? <ul>{plan.block.items.map((m) => <li key={m.code}>{m.message}</li>)}</ul> : null}
         {names.length > 0 ? (
           <div className="stack" data-testid="go-live-prices">
-            <p>{reason === 'pricesTyped' ? t(`${G}.notSavedYet`) : names.length === 1 ? t('admin.catalogue.packages.editor.grid.missingOne') : t('admin.catalogue.packages.editor.grid.missing', { count: names.length })}{reason === 'pricesTyped' ? null : <> {t('admin.catalogue.packages.editor.grid.stillToPrice')}</>}</p>
+            <p>{unsaved ? t(`${G}.notSavedYet`) : names.length === 1 ? t('admin.catalogue.packages.editor.grid.missingOne') : t('admin.catalogue.packages.editor.grid.missing', { count: names.length })}{unsaved ? null : <> {t('admin.catalogue.packages.editor.grid.stillToPrice')}</>}</p>
             <ul>{names.map((n) => <li key={n.cell}>{nameOf(n)}</li>)}</ul>
           </div>
         ) : null}
@@ -285,7 +286,7 @@ export function ReviewBody({ review, labels, order, payments, missing = null, no
 
 /** The cells typed into the grid and not saved yet, by name, in the grid's order. */
 function typedNames(grid: Grid): NamedPrice[] {
-  return grid.cells.filter((c) => c in grid.pending && !grid.shown.some((x) => x.cell === c)).map((cell) => ({ cell, label: grid.labels[cell] ?? cell }));
+  return grid.cells.filter((c) => c in grid.pending && !grid.shown.some((x) => x.cell === c)).map((cell) => ({ cell, label: grid.labels[cell] ?? t('admin.catalogue.packages.editor.bar.gone') }));
 }
 
 /** A readiness item that publishing prices settles. */

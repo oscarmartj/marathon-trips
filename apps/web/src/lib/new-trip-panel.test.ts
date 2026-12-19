@@ -208,7 +208,10 @@ describe('what "Go live" still has to do', () => {
     expect(goLivePlan(goLiveView(), null, priced()).block).toEqual({ reason: 'noPackage' });
     expect(goLivePlan(goLiveView(), pkgView(), priced({ typed: 1 })).block).toEqual({ reason: 'pricesTyped' });
     // Task 19.fix-9: a price shown and not saved (the supporter's free price) holds it back the same way.
-    expect(goLivePlan(goLiveView(), pkgView(), priced({ shown: 1 })).block).toEqual({ reason: 'pricesTyped' });
+    // Review 19.fix-9 (code, round 2): said as shown, not as typed; typed wins when both.
+    expect(goLivePlan(goLiveView(), pkgView(), priced({ shown: 1 })).block).toEqual({ reason: 'pricesShown' });
+    expect(goLivePlan(goLiveView(), pkgView(), priced({ shown: 1, typed: 1 })).block).toEqual({ reason: 'pricesTyped' });
+    expect(goLivePlan(goLiveView(), pkgView(), priced({ shown: 0 })).block).not.toEqual({ reason: 'pricesShown' });
     expect(goLivePlan(goLiveView(), pkgView(), priced({ shown: 0 })).block).not.toEqual({ reason: 'pricesTyped' });
     expect(goLivePlan(goLiveView(), pkgView(), priced({ missing: 2 })).block).toEqual({ reason: 'pricesMissing' });
     expect(goLivePlan(goLiveView(), pkgView(), priced({ canPublish: false })).block).toEqual({ reason: 'pricesForbidden' });

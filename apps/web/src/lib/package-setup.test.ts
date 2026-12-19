@@ -215,13 +215,14 @@ describe('saveItemPrices', () => {
   });
 
   it.each([
-    ['a participation amount', 'participationRates.1.amountPerPersonMinor', participationCell('supporter', null)],
-    ['a room price', 'roomRates.0.pricePerPersonMinor', roomCell('r1', 1, 'price')],
-    ['a hidden night (no extra nights): marked on the room price', 'roomRates.0.extraNightPerPersonMinor', roomCell('r1', 1, 'price')],
-  ] as const)('the API refuses %s (422 with its field): the error is on that row, one PUT', async (_n, field, cell) => {
+    ['a participation amount', 'participationRates.1.amountPerPersonMinor', participationCell('supporter', null), 'rejected'],
+    ['a room price', 'roomRates.0.pricePerPersonMinor', roomCell('r1', 1, 'price'), 'rejected'],
+    // Review 19.fix-9 (code, round 2): shown on the room's price, but said to be the extra night's.
+    ['a hidden night (no extra nights): marked on the room price, as the night', 'roomRates.0.extraNightPerPersonMinor', roomCell('r1', 1, 'price'), 'rejected_night'],
+  ] as const)('the API refuses %s (422 with its field): the error is on that row, one PUT', async (_n, field, cell, reason) => {
     const f = draftFlow({ status: 422, body: { code: 'validation_failed', message: 'Some fields are not valid', fields: [field] } });
     const out = await saveItemPrices(f.call, args({ [participationCell('supporter', null)]: '0.00' }));
-    expect(out).toEqual({ ok: false, reason: 'cells', errors: [{ cell, reason: 'rejected' }], draftId: 'd' });
+    expect(out).toEqual({ ok: false, reason: 'cells', errors: [{ cell, reason }], draftId: 'd' });
     expect(f.calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
   });
 
@@ -520,12 +521,12 @@ describe('rejectedCells (task 19.fix-9)', () => {
     extraRates: [{ extraId: 'x1', amountMinor: '8950' }],
   };
   it.each([
-    [['roomRates.0.pricePerPersonMinor'], true, [roomCell('r1', 2, 'price')]],
-    [['roomRates.0.extraNightPerPersonMinor'], true, [roomCell('r1', 2, 'night')]],
-    [['roomRates.0.extraNightPerPersonMinor'], false, [roomCell('r1', 2, 'price')]],
-    [['participationRates.0.amountPerPersonMinor'], false, [participationCell('runner_with_entry', 'd1')]],
-    [['participationRates.1.amountPerPersonMinor', 'participationRates.1'], false, [participationCell('supporter', null)]],
-    [['extraRates.0.amountMinor'], false, [extraCell('x1')]],
+    [['roomRates.0.pricePerPersonMinor'], true, [{ cell: roomCell('r1', 2, 'price'), reason: 'rejected' }]],
+    [['roomRates.0.extraNightPerPersonMinor'], true, [{ cell: roomCell('r1', 2, 'night'), reason: 'rejected' }]],
+    [['roomRates.0.extraNightPerPersonMinor'], false, [{ cell: roomCell('r1', 2, 'price'), reason: 'rejected_night' }]],
+    [['participationRates.0.amountPerPersonMinor'], false, [{ cell: participationCell('runner_with_entry', 'd1'), reason: 'rejected' }]],
+    [['participationRates.1.amountPerPersonMinor', 'participationRates.1'], false, [{ cell: participationCell('supporter', null), reason: 'rejected' }]],
+    [['extraRates.0.amountMinor'], false, [{ cell: extraCell('x1'), reason: 'rejected' }]],
     [['extraRates.3.amountMinor'], false, []],
     [['version'], false, []],
     [['extraRates.0.amountMinor', 'reason'], false, []],

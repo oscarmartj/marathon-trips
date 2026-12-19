@@ -256,6 +256,8 @@ describe('the supporter\'s free price (task 19.fix-9)', () => {
     ['a fresh draft whose read failed', view({ choice: 'draft', draftRead: false }), false],
     ['no fresh draft, the prices in force read', view({ currentId: 'pub', currentRead: true }), true],
     ['no fresh draft, the read of the prices in force failed (review 19.fix-9, round 2)', view({ currentId: 'pub', currentRead: false }), false],
+    ['a fresh draft read, the read of the prices in force failed (review 19.fix-9 of the code, round 2)', view({ choice: 'draft', draftRead: true, currentId: 'pub', currentRead: false }), false],
+    ['a fresh draft read, the prices in force read', view({ choice: 'draft', draftRead: true, currentId: 'pub', currentRead: true }), true],
     ['a stale draft, the prices in force read', view({ choice: 'stale', currentId: 'pub', currentRead: true }), true],
     ['a stale draft, the prices in force not read', view({ choice: 'stale', currentId: 'pub', currentRead: false }), false],
     ['no leave to change prices (or still loading)', view({ canEdit: false }), false],

@@ -136,7 +136,7 @@ export async function saveItemPrices(call: Caller, args: { packageId: string; ch
   const code = put.body?.code;
   if (put.status === 422 && code === 'validation_failed') {
     const rejected = rejectedCells(body.body, (put.body as Answer['body']).fields, rateShapeOf(fresh.body).offersExtraNights);
-    if (rejected.length > 0) return { ok: false, reason: 'cells', errors: rejected.map((cell) => ({ cell, reason: 'rejected' as const })), draftId };
+    if (rejected.length > 0) return { ok: false, reason: 'cells', errors: rejected, draftId };
   }
   if (put.status === 404 || code === 'price_version_not_draft') return { ok: false, reason: 'draft_gone', draftId: null, result: put };
   if (put.status === 409 && code === 'version_conflict') return { ok: false, reason: 'conflict', draftId, result: put };
@@ -149,17 +149,21 @@ export async function saveItemPrices(call: Caller, args: { packageId: string; ch
  * (`participationRates.1.amountPerPersonMinor`). A night price of a package without extra nights is not drawn, so it is
  * marked on that room's price. Empty (a general error) when any field names no cell: an error is never left unshown.
  */
-export function rejectedCells(sent: SetRatesBody, fields: unknown, offersExtraNights: boolean): string[] {
+export function rejectedCells(sent: SetRatesBody, fields: unknown, offersExtraNights: boolean): Array<{ cell: string; reason: 'rejected' | 'rejected_night' }> {
   if (!Array.isArray(fields) || fields.length === 0) return [];
-  const out: string[] = [];
+  const out: Array<{ cell: string; reason: 'rejected' | 'rejected_night' }> = [];
   for (const f of fields) {
     const m = typeof f === 'string' ? /^(roomRates|participationRates|extraRates)\.(\d+)(?:\.(\w+))?$/.exec(f) : null;
     if (!m) return [];
     const i = Number(m[2]);
     let cell: string | null = null;
+    let reason: 'rejected' | 'rejected_night' = 'rejected';
     if (m[1] === 'roomRates') {
       const r = sent.roomRates[i];
-      if (r) cell = roomCell(r.roomOptionId, r.occupancy, m[3] === 'extraNightPerPersonMinor' && offersExtraNights ? 'night' : 'price');
+      const night = m[3] === 'extraNightPerPersonMinor';
+      // A night price the grid does not draw (no extra nights) is said on the room's price, as the night's refusal.
+      if (night && !offersExtraNights) reason = 'rejected_night';
+      if (r) cell = roomCell(r.roomOptionId, r.occupancy, night && offersExtraNights ? 'night' : 'price');
     } else if (m[1] === 'participationRates') {
       const r = sent.participationRates[i];
       if (r) cell = participationCell(r.participationType, r.raceDistanceId);
@@ -168,7 +172,7 @@ export function rejectedCells(sent: SetRatesBody, fields: unknown, offersExtraNi
       if (r) cell = extraCell(r.extraId);
     }
     if (!cell) return [];
-    if (!out.includes(cell)) out.push(cell);
+    if (!out.some((x) => x.cell === cell)) out.push({ cell, reason });
   }
   return out;
 }

@@ -1348,7 +1348,8 @@
             "missingOne": "1 price is still missing.",
             "missing": "{count} prices are still missing.",
             "stillToPrice": "Still to price:",
-            "pendingName": "{name} (not saved yet)"
+            "pendingName": "{name} (not saved yet)",
+            "liveUnread": "The prices customers see now could not be read. Reload the page before changing prices."
           },
           "places": "Places available",
           "placesHint": "How many you can sell. They are kept as “{label}”. You can change the number later.",
@@ -3241,7 +3242,8 @@
         "decimals": "Use at most two decimal places.",
         "too_large": "This amount is above the limit of A$1,000,000.",
         "price_needed": "Enter the price per person for this row too.",
-        "rejected": "The price list refused this amount. Check it and save again."
+        "rejected": "The price list refused this amount. Check it and save again.",
+        "rejected_night": "The price list refused the extra-night price of this room. Check it and save again."
       },
       "completeness": {
         "title": "What is missing",
@@ -5545,7 +5547,8 @@
           "pricesMissing": "Some prices are still missing. Go back to Prices and deposit and fill them in.",
           "pricesForbidden": "There are price changes to publish, but you cannot publish prices. Ask someone who can.",
           "packageMissing": "The trip cannot open yet. Still to do:",
-          "pricesNotRead": "The prices on this page are not up to date. Reload the page and try again."
+          "pricesNotRead": "The prices on this page are not up to date. Reload the page and try again.",
+          "pricesShown": "A price shown under Prices and deposit is not saved yet. Go back and save it first."
         },
         "steps": {
           "prices": "Publish prices",

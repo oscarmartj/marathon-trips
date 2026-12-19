@@ -162,8 +162,11 @@ export interface SuggestionView {
  */
 export function suggestionAllowed(v: SuggestionView): boolean {
   if (!v.canEdit) return false;
+  // Review 19.fix-9 (code, round 2): whatever the draft, the prices customers see now must have been read; otherwise a
+  // supporter price in force could look like "no price" and be lowered to 0.
+  if (v.currentId !== null && !v.currentRead) return false;
   if (v.choice === 'draft') return v.draftRead;
-  return v.currentId === null || v.currentRead;
+  return true;
 }
 
 /**

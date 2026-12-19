@@ -146,6 +146,11 @@ describe('the "Prices" line names what is missing (task 19.fix-9)', () => {
     expect(text(html)).toContain('1 price is still missing: Supporter (not racing).');
     expect(html).toMatch(/<button type="button" class="btn btn--secondary">Fill in Supporter \(not racing\)<\/button>/);
   });
+  it('on the package page while its prices are loading or failed: "Go to Prices" is a button on the page, never a dead link (review 19.fix-9 of the code, round 2)', () => {
+    const html = renderToStaticMarkup(<GoLiveChecklist goLive={data(view({}, [todo]))} packageId="p1" prices={{ missing: null, onGo: () => undefined, canFill: false }} />);
+    expect(html).toMatch(/<button type="button" class="btn btn--secondary">Go to Prices<\/button>/);
+    expect(html).not.toContain('#grid-missing');
+  });
   it('without leave to change prices: the names as text and no "Fill in" button', () => {
     const html = renderToStaticMarkup(<GoLiveChecklist goLive={data(view({}, [todo]))} packageId="p1" prices={{ missing: [{ cell: 'part|supporter|-', label: 'Supporter (not racing)' }], onGo: () => undefined, canFill: false }} />);
     expect(text(html)).toContain('1 price is still missing: Supporter (not racing).');

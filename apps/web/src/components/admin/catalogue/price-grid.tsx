@@ -119,7 +119,7 @@ export function usePriceGrid(prices: PackagePrices, pkg: GridPackage | null) {
   const dirty = Object.keys(pending.changes).length > 0;
   const typed = cells.filter((c) => cellEdited(form, c)).length;
   const shown = useMemo(function shownOf(): NamedPrice[] {
-    return shownNotSaved(form, suggested).map((cell) => ({ cell, label: labels[cell] ?? cell }));
+    return shownNotSaved(form, suggested).map((cell) => ({ cell, label: labels[cell] ?? t('admin.catalogue.packages.editor.bar.gone') }));
   }, [form, suggested, labels]);
   const report = missingReport(prices);
   const missing = useMemo(function missingOf(): NamedPrice[] | null {
@@ -167,12 +167,14 @@ export function PriceGrid({ grid, prices, currency, packageId }: { grid: PriceGr
   const draft = prices.choice.kind === 'draft' ? prices.choice.draft : null;
   const hintId = priceCellId;
   const live = prices.inForce;
+  // Review 19.fix-9 (code, round 2): when the prices customers see could not be read, never say "Customers see no price now".
+  const liveUnread = prices.list?.currentId != null && prices.current === null;
 
   const input = (cell: string, unit: 'person' | 'booking' | 'night' | 'runner', what: string) => {
     const fid = hintId(cell);
     const value = form.values[cell] ?? '';
     const liveText = live ? moneyText(live[cell]) : '';
-    const differsFromLive = cellsDiffer({ c: value }, { c: live?.[cell] ?? '' });
+    const differsFromLive = !liveUnread && cellsDiffer({ c: value }, { c: live?.[cell] ?? '' });
     const failure = errors.get(cell);
     const changed = form.changed[cell];
     const isSuggested = suggested.has(cell) && !form.touched.has(cell);
@@ -199,6 +201,7 @@ export function PriceGrid({ grid, prices, currency, packageId }: { grid: PriceGr
   return (
     <form className="form stack price-grid-form" aria-labelledby="price-grid-caption" onSubmit={(e) => { e.preventDefault(); void grid.save(); }}>
       {!prices.canEdit ? <p className="notice" role="note">{t('admin.catalogue.packages.setup.prices.readOnly')}</p> : null}
+      {liveUnread ? <p className="notice" role="note">{t(`${G}.liveUnread`)}</p> : null}
       {prices.dropped > 0 ? <p className="notice" role="note">{t('admin.catalogue.packages.setup.prices.dropped', { count: prices.dropped })}</p> : null}
       <div className="table-wrap">
         <table className="table price-grid">

@@ -189,7 +189,7 @@ export function PackageDetail({ id }: { id: string }) {
       <PricesNotCopiedFromUrl />
       {pkg.edition.race.isDemo ? <p className="notice" role="note">{t('admin.catalogue.races.demoNotice')}</p> : null}
 
-      <GoLiveChecklist goLive={goLive} packageId={id} onChanged={done} prices={prices.access === 'ok' ? { missing: grid.missing, onGo: focusPrice, canFill: prices.canEdit } : undefined} />
+      <GoLiveChecklist goLive={goLive} packageId={id} onChanged={done} prices={{ missing: prices.access === 'ok' ? grid.missing : null, onGo: focusPrice, canFill: prices.canEdit }} />
 
       <SetupChecklist readiness={readiness} />
 

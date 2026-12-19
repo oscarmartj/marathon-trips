@@ -91,6 +91,13 @@ describe('the "Go live" question names the prices in the way, with a button back
     expect(words(html)).toContain('Supporter (not racing) (not saved yet)');
     expect(html).not.toContain('go-live-fill-in');
   });
+  it('only shown and not saved (nobody typed it): its own words, the name, and the button', () => {
+    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesShown' })} labels={labels} order={[]} payments="done" notSaved={[supporter]} onGo={() => undefined} />);
+    expect(words(html)).toContain('A price shown under Prices and deposit is not saved yet.');
+    expect(words(html)).not.toContain('typed');
+    expect(words(html)).toContain('Not saved yet: Supporter (not racing)');
+    expect(html).toContain('Fill in Supporter (not racing)');
+  });
   it('no names known: "Go to Prices and deposit" (it stays in the assistant)', () => {
     const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesMissing' })} labels={labels} order={[]} payments="done" missing={null} onGo={() => undefined} />);
     expect(html).toContain('>Go to Prices and deposit</button>');
