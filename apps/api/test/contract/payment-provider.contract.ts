@@ -267,7 +267,7 @@ export class Harness {
     if (q.nextAction) {
       expect(q.status, 'a redirect only while the customer must act').toBe('requires_action');
       expect(q.nextAction.type).toBe('redirect');
-      expect(q.nextAction.url.startsWith(`${this.p.manifest.checkoutOrigin}/`), 'redirect under the manifest checkout origin').toBe(true);
+      expect(q.nextAction.type === 'redirect' && q.nextAction.url.startsWith(`${this.p.manifest.checkoutOrigin}/`), 'redirect under the manifest checkout origin').toBe(true);
     }
     return q;
   }
@@ -356,7 +356,9 @@ export const CLAUSE_IMPLS: { readonly [K in ContractClause]: (h: Harness) => Pro
 
   async create_input_has_no_card_fields() {
     // Compile-time: no card field can be added to what an adapter receives (pnpm typecheck runs this file).
-    expectTypeOf<keyof CreatePaymentInput>().toEqualTypeOf<'amount' | 'method' | 'idempotencyKey' | 'metadata' | 'returnUrl' | 'customerCountry' | 'createdAt'>();
+    expectTypeOf<keyof CreatePaymentInput>().toEqualTypeOf<'amount' | 'method' | 'idempotencyKey' | 'metadata' | 'returnUrl' | 'customerCountry' | 'createdAt' | 'presentation'>();
+    // Task 20.1: the presentation is one of two words, never a URL or a field.
+    expectTypeOf<CreatePaymentInput['presentation']>().toEqualTypeOf<'embedded' | 'redirect' | undefined>();
     expectTypeOf<keyof CreatePaymentInput['metadata']>().toEqualTypeOf<'paymentId' | 'bookingId'>();
     expectTypeOf<keyof CreatePaymentInput['amount']>().toEqualTypeOf<'amountMinor' | 'currency'>();
   },

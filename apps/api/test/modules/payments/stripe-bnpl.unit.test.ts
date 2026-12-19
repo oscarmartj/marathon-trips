@@ -108,7 +108,7 @@ describe('create (plan 9.3, 6.2)', () => {
     const p = await provider.createPayment(ctx, i);
     await provider.createPayment(ctx, i);
     expect(p.status).toBe('requires_action');
-    expect(p.nextAction?.url.startsWith('https://checkout.stripe.com/')).toBe(true);
+    expect(p.nextAction?.url?.startsWith('https://checkout.stripe.com/')).toBe(true);
     const posts = seen.filter((r) => r.method === 'POST' && r.path === '/v1/checkout/sessions');
     expect(posts).toHaveLength(2);
     expect(posts[1]!.form).toEqual(posts[0]!.form);

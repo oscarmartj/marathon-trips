@@ -12,6 +12,7 @@ import { JobsService } from '../../../platform/jobs/jobs.service';
 import { QUEUES } from '../../../platform/jobs/queues';
 import { readBookingForPayments } from '../../bookings';
 import { PaymentStateMachine, lockPayment } from './attempt-state';
+import { redactBrowserSecrets } from './browser-secrets';
 import { CoverageFailedError } from './coverage.service';
 import { PAYMENT_TX_OPTIONS, PaymentAttemptsService } from './attempts.service';
 import { ACCOUNT_PUBLIC_SELECT, ProviderGateway } from './gateway';
@@ -105,13 +106,28 @@ export class PaymentWebhooksService {
       throw new ApiError(400, 'webhook_rejected', 'The webhook was rejected');
     }
     const event = verdict.event;
+    // Task 20.1 (plan 20.1, section 9): an adapter that embeds payments in our site may send the browser's secret in its
+    // events; the stored copy goes without it, with the hash of the body as received. Others are stored byte for byte.
+    const redaction = this.gateway.registry.get(account.adapterKey)?.manifest.capabilities.embeddedCheckout ? redactBrowserSecrets(rawBody) : { kind: 'none' as const };
+    const stored = redaction.kind === 'redacted' ? redaction.body : rawBody;
     return this.prisma.$transaction(async (tx) => {
       const inserted = await tx.webhookEvent.createMany({
-        data: [{ providerAccountId: account.id, providerEventId: event.providerEventId, type: event.type, rawBody: new Uint8Array(rawBody), headers: this.sanitiseHeaders(headers, signatureHeaders) }],
+        data: [{
+          providerAccountId: account.id, providerEventId: event.providerEventId, type: event.type, rawBody: new Uint8Array(stored), headers: this.sanitiseHeaders(headers, signatureHeaders),
+          ...(redaction.kind === 'redacted' ? { rawBodySha256: sha256Hex(rawBody) } : {}),
+        }],
         skipDuplicates: true,
       });
       if (inserted.count === 0) return { received: true as const, duplicate: true };
       const row = await tx.webhookEvent.findUniqueOrThrow({ where: { providerAccountId_providerEventId: { providerAccountId: account.id, providerEventId: event.providerEventId } }, select: { id: true } });
+      if (redaction.kind === 'unsafe') {
+        // Never an event lost: it is stored as received and staff are told to look at it.
+        await this.tasks.createSystemIn(tx, {
+          title: 'A payment gateway event could not be stored without its browser secret',
+          description: 'The event was stored as received because its body could not be read safely. Check it and empty its body if it holds a client secret.',
+          entityType: 'WebhookEvent', entityId: row.id, sourceRef: `payments:webhook-secret:${row.id}`,
+        });
+      }
       await this.jobs.send(QUEUES.paymentsWebhooks, { webhookEventId: row.id }, { db: bossDb(tx), singletonKey: `webhook:${row.id}` });
       return { received: true as const, duplicate: false };
     });

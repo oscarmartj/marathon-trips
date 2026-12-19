@@ -1,6 +1,6 @@
 // The contract every payment adapter implements (plan docs/plans/3.1-payment-provider-core.md, section 2.2).
 // An adapter only talks to its gateway: no Prisma, no settings, no environment variables, no logging, no bookings.
-import type { PaymentMethod } from '@mt/shared';
+import type { EmbeddedComponent, PaymentMethod } from '@mt/shared';
 
 /** The only way card data is handled: on the gateway's hosted page or fields. There is no type for card numbers here. */
 export type CardDataHandling = 'hosted_only';
@@ -88,6 +88,13 @@ export interface AdapterManifest {
      * the registry). In live mode it counts only for a verified adapter. Today only the simulator declares it.
      */
     instantConfirmation?: readonly PaymentMethod[];
+    /**
+     * Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, sections 1 and 7): the methods the customer can pay
+     * inside our site, on the page of `component`. For any other method, and whenever the core does not ask for it, the
+     * adapter answers exactly as before. Checked by the registry (closed component list; wallets never; the simulator's
+     * same-origin component only for a test-only adapter) and by the contract suite, per method, in both directions.
+     */
+    embeddedCheckout?: { component: EmbeddedComponent; methods: readonly PaymentMethod[] };
   };
 }
 
@@ -168,6 +175,11 @@ export interface CreatePaymentInput {
    * a bounded window.
    */
   createdAt: Date;
+  /**
+   * Task 20.1: absent means `redirect`. The core sends `embedded` only for a method in the manifest's
+   * `capabilities.embeddedCheckout.methods`, when the attempt asked for it and the account's switch is on.
+   */
+  presentation?: 'embedded' | 'redirect';
 }
 
 /** How a payment is looked up: by the gateway's reference, or by our idempotency key and the attempt row's createdAt. */
@@ -186,7 +198,12 @@ export interface ProviderPayment {
   amount: Money;
   /** Our payment id from the metadata, when the gateway returns it. */
   ourPaymentId?: string;
-  nextAction?: { type: 'redirect'; url: string };
+  /**
+   * Task 20.1: `embedded` carries what the browser needs to mount the gateway's component (a session's client secret).
+   * It is never stored, audited or logged by the core, and reaches only the read route of the booking's owner. It has no
+   * `url` (typed `undefined`, so code that reads a redirect's url sees none).
+   */
+  nextAction?: { type: 'redirect'; url: string } | { type: 'embedded'; component: EmbeddedComponent; clientSecret: string; url?: undefined };
   failureCode?: string;
 }
 

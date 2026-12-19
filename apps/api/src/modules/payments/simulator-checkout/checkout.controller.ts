@@ -13,14 +13,19 @@ import { CsrfExempt } from '../../../platform/http/csrf.guard';
 import { notFound } from '../../../platform/http/api-error';
 import { ZodPipe } from '../../../platform/http/zod.pipe';
 import { SimulatorProvider } from '../adapters/simulator/simulator';
-import type { CheckoutResult } from '../adapters/simulator/simulator';
+import type { CheckoutResult, EmbeddedOutcome } from '../adapters/simulator/simulator';
+import { EMBEDDED_OUTCOMES } from '../adapters/simulator/simulator';
 import { ProviderGateway, TEST_ADAPTER_ENVS } from '../core/gateway';
 import { ProviderError } from '../core/provider';
 import { PaymentWebhooksService } from '../core/webhooks.service';
-import { checkoutPage } from './checkout.page';
+import { EMBEDDED_FRAME_CSP, checkoutPage, embeddedFramePage } from './checkout.page';
+import type { EmbeddedFrameState } from './checkout.page';
 
 /** Only `outcome`: no amount, reference or card field can be sent (422 otherwise). */
 export const checkoutSubmitSchema = z.object({ outcome: z.enum(['pay', 'decline']) }).strict();
+
+/** Task 20.1: the embedded frame's form; only `outcome`, from a closed list. */
+export const embeddedSubmitSchema = z.object({ outcome: z.enum(EMBEDDED_OUTCOMES) }).strict();
 
 const isTestEnv = (env: string | undefined): boolean => !!env && (TEST_ADAPTER_ENVS as readonly string[]).includes(env);
 
@@ -34,6 +39,11 @@ export class SimulatorCheckoutService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
+  /** Task 20.1: the same check, for the embedded frame's service. */
+  simulatorAdapter(): SimulatorProvider {
+    return this.simulator();
+  }
+
   /** The simulator adapter, only in development, test and ci; otherwise the same 404 as a route that does not exist. */
   private simulator(): SimulatorProvider {
     const sim = this.gateway.registry.get('simulator');
@@ -43,14 +53,15 @@ export class SimulatorCheckoutService {
 
   page(token: string): string {
     const view = this.simulator().checkoutView(token);
-    if (!view) throw notFound();
+    // Task 20.1: an embedded object opens only in its frame.
+    if (!view || view.embedded) throw notFound();
     return checkoutPage(view.status === 'requires_action' ? 'open' : 'finished', view.amount, view.returnUrl);
   }
 
   async submit(token: string, outcome: 'pay' | 'decline'): Promise<string> {
     const sim = this.simulator();
     const view = sim.checkoutView(token);
-    if (!view) throw notFound();
+    if (!view || view.embedded) throw notFound();
     // Through the gateway wrapper: it applies the environment rule again before decrypting the account's secret.
     let result: CheckoutResult;
     try {
@@ -70,6 +81,86 @@ export class SimulatorCheckoutService {
       this.logger.warn(`simulator checkout: webhook delivery failed (${(err as { code?: string }).code ?? 'unexpected_error'})`);
     }
     return checkoutPage(result.payment.status === 'succeeded' ? 'paid' : 'declined', view.amount, view.returnUrl);
+  }
+}
+
+/** Task 20.1: the frame of an embedded object (a hosted one is 404 here). */
+function frameStateOf(status: string, challenge: boolean): EmbeddedFrameState {
+  if (status === 'requires_action') return challenge ? 'challenge' : 'open';
+  return 'finished';
+}
+
+/** Task 20.1 (plan 20.1, section 8): the simulator's embedded frame, served through the web origin's /api proxy. */
+@Injectable()
+export class SimulatorEmbeddedService {
+  private readonly logger = new Logger('SimulatorEmbedded');
+
+  constructor(
+    @Inject(SimulatorCheckoutService) private readonly checkout: SimulatorCheckoutService,
+    @Inject(ProviderGateway) private readonly gateway: ProviderGateway,
+    @Inject(PaymentWebhooksService) private readonly webhooks: PaymentWebhooksService,
+  ) {}
+
+  page(token: string): string {
+    const view = this.checkout.simulatorAdapter().checkoutView(token);
+    if (!view || !view.embedded) throw notFound();
+    return embeddedFramePage(frameStateOf(view.status, view.challenge), view.amount, view.returnUrl);
+  }
+
+  async submit(token: string, outcome: EmbeddedOutcome): Promise<string> {
+    const view = this.checkout.simulatorAdapter().checkoutView(token);
+    if (!view || !view.embedded) throw notFound();
+    let result: CheckoutResult;
+    try {
+      result = await this.gateway.call(view.accountId, 'webhook', async (provider, ctx) => {
+        if (!(provider instanceof SimulatorProvider)) throw new ProviderError('provider_not_found', false);
+        return provider.completeEmbedded(ctx, token, outcome);
+      });
+    } catch (err) {
+      if (err instanceof ProviderError) throw notFound();
+      throw err;
+    }
+    if (!result.changed) {
+      const now = this.checkout.simulatorAdapter().checkoutView(token);
+      return embeddedFramePage(now ? frameStateOf(now.status, now.challenge) : 'finished', view.amount, view.returnUrl);
+    }
+    try {
+      await this.webhooks.receiveForAccountId(view.accountId, result.webhook.body, result.webhook.headers);
+    } catch (err) {
+      this.logger.warn(`simulator embedded: webhook delivery failed (${(err as { code?: string }).code ?? 'unexpected_error'})`);
+    }
+    const p = result.payment;
+    const state: EmbeddedFrameState = p.status === 'succeeded' ? 'paid' : p.status === 'cancelled' ? 'expired' : p.failureCode === 'card_not_authenticated' ? 'not_authenticated' : 'declined';
+    return embeddedFramePage(state, view.amount, view.returnUrl);
+  }
+}
+
+/** Task 20.1: the frame's headers, set only on a page that was built (a 404 keeps the API's DENY and its policy). */
+function asFrame(res: Response, page: string): string {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Content-Security-Policy', EMBEDDED_FRAME_CSP);
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  return page;
+}
+
+@Controller('payments/simulator/embedded')
+export class SimulatorEmbeddedController {
+  constructor(@Inject(SimulatorEmbeddedService) private readonly embedded: SimulatorEmbeddedService) {}
+
+  @Get(':token')
+  @Public('simulator embedded frame, development, test and ci only: the checkout token in the path is the credential')
+  show(@Param('token') token: string, @Res({ passthrough: true }) res: Response): string {
+    return asFrame(res, this.embedded.page(token));
+  }
+
+  @Post(':token')
+  @HttpCode(200)
+  @Public('simulator embedded frame, development, test and ci only: the checkout token in the path is the credential')
+  @CsrfExempt('simulator embedded frame: a form in a gateway frame, protected by the unguessable checkout token')
+  async submit(@Param('token') token: string, @Body(new ZodPipe(embeddedSubmitSchema)) body: z.infer<typeof embeddedSubmitSchema>, @Res({ passthrough: true }) res: Response): Promise<string> {
+    return asFrame(res, await this.embedded.submit(token, body.outcome));
   }
 }
 
@@ -102,5 +193,5 @@ export class SimulatorCheckoutController {
 
 /** The checkout's controllers for an environment: none outside development, test and ci (plan 3.6, 10.6). */
 export function simulatorCheckoutControllers(env: AppEnv | string | undefined): Type<unknown>[] {
-  return isTestEnv(env) ? [SimulatorCheckoutController] : [];
+  return isTestEnv(env) ? [SimulatorCheckoutController, SimulatorEmbeddedController] : [];
 }

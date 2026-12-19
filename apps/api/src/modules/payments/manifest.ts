@@ -42,7 +42,7 @@ export const paymentsManifest = {
     def(PAYMENTS_PERMISSIONS.accountRead, 'See payment gateway accounts and their adapter status (never credentials)'),
     // Task 4.1: what an account offers and to whom, and its secrets; step-up on both.
     // fix-owner-step-up: both always need a fresh authenticator code, even for an owner (critical).
-    { ...def(PAYMENTS_PERMISSIONS.accountManage, 'Rename a payment gateway account, pause, activate, retire or archive it, and run its connection test', true), alwaysFreshStepUp: true },
+    { ...def(PAYMENTS_PERMISSIONS.accountManage, 'Rename a payment gateway account, pause, activate, retire or archive it, run its connection test, and switch paying inside the site on or off', true), alwaysFreshStepUp: true },
     { ...def(PAYMENTS_PERMISSIONS.accountManageCredentials, "Create a payment gateway account and change its credentials, webhook secret or webhook address (never shown again once saved)", true), alwaysFreshStepUp: true },
     // Task 4.2: which account takes which payments, and its backups; step-up.
     def(PAYMENTS_PERMISSIONS.routingRuleManage, 'Create, change and remove payment routing rules: which gateway account takes each method, country, currency and amount, in what order, and which account backs up which', true),
