@@ -376,8 +376,11 @@ test('a_shown_supporter_price_is_named_and_missing_prices_take_you_to_their_inpu
   const draft = await call(page, 'post', `/admin/pricing/packages/${t.pkg.id}/price-versions`, { label: 'Runners only', copyCurrent: true });
   const runners = await call(page, 'get', `/admin/pricing/price-versions/${draft.id}`);
   const set = await call(page, 'put', `/admin/pricing/price-versions/${draft.id}/rates`, {
-    version: runners.version, roomRates: runners.rates.roomRates,
-    participationRates: (runners.rates.participationRates as Array<{ participationType: string }>).filter((r) => r.participationType !== 'supporter'), extraRates: [],
+    version: runners.version,
+    roomRates: (runners.rates.roomRates as Array<{ roomOptionId: string; occupancy: number; pricePerPersonMinor: string; extraNightPerPersonMinor: string }>).map((r) => ({ roomOptionId: r.roomOptionId, occupancy: r.occupancy, pricePerPersonMinor: r.pricePerPersonMinor, extraNightPerPersonMinor: r.extraNightPerPersonMinor })),
+    participationRates: (runners.rates.participationRates as Array<{ participationType: string; raceDistanceId: string | null; amountPerPersonMinor: string }>)
+      .filter((r) => r.participationType !== 'supporter').map((r) => ({ participationType: r.participationType, raceDistanceId: r.raceDistanceId, amountPerPersonMinor: r.amountPerPersonMinor })),
+    extraRates: [],
   });
   await call(page, 'post', `/admin/pricing/price-versions/${draft.id}/publish`, { version: set.version, replacesVersionId: t.launchId });
   await openPackage(page, t.pkg.id);

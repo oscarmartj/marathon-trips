@@ -674,7 +674,8 @@ test('missing_prices_are_named_and_each_button_takes_you_back_to_its_input', asy
   // night's own input, not the room's.
   await page.getByTestId('go-live').click();
   const blocked = dialog(page).getByTestId('go-live-blocked');
-  await expect(blocked).toContainText(`1 price is still missing. Still to price: ${night1Label}`);
+  await expect(blocked).toContainText('1 price is still missing. Still to price:');
+  await expect(blocked.getByRole('listitem')).toHaveText([night1Label]);
   await expect(confirmGoLive(page)).toBeDisabled();
   await dialog(page).getByTestId('go-live-fill-in').click();
   await expect(step(page)).toHaveAttribute('data-step', 'prices');
