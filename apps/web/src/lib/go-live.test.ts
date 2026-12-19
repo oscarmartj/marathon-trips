@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { stepAnchor } from '@/components/admin/catalogue/package-setup';
 import { t } from '@/lib/i18n-admin';
-import { LINE_ORDER, summaryOf, goLiveLines, hiddenReason, packageLines, packageStepHref, remaining, saleStatusTruth, tripLines, type GoLiveLine, type LineKey, type LineState } from './go-live';
+import { LINE_ORDER, summaryOf, goLiveLines, hiddenReason, namesForPackage, packageLines, packagePriceHref, packageStepHref, priceReadKey, pricesLine, pricesTodo, remaining, saleStatusTruth, tripLines, type GoLiveLine, type LineKey, type LineState } from './go-live';
 
 // Task 19.5 (plan docs/plans/19.5.md): every line of the go-live checklist in each state it can take, from what the API
 // reports. The browser only reads flags; it never works out a price.
@@ -215,5 +215,75 @@ describe('summaryOf', () => {
   ] as const)('%#', (lines, key) => expect(summaryOf(lines).key).toBe(key));
   it('a cut list of packages is never "all done"', () => {
     expect(summaryOf([l('done')], { packages: [pkg()], packagesTotal: 21 }).key).toBe('admin.catalogue.goLive.noneLeftInShown');
+  });
+});
+
+// ---- Task 19.fix-9: the "Prices" line names the missing prices and takes you to the first ----
+
+describe('the "Prices" line with the names of what is missing', () => {
+  const supporter = { cell: 'part|supporter|-', label: 'Supporter (not racing)' };
+  const room = { cell: 'room|r1|2|price', label: 'Old Camp: Twin room, 2 people' };
+  const todo = pkg({ steps: steps({ prices: 'todo' }), pricesDraftDiffers: true });
+  const say = (l: GoLiveLine) => t(`admin.catalogue.goLive.text.${l.text}`, l.values);
+  it.each([
+    ['API "to do", one named, in this page', todo, [supporter], true, 'todo', '1 price is still missing: Supporter (not racing).', { kind: 'price', cell: supporter.cell }],
+    ['API "to do", two named, from the edition page', todo, [room, supporter], false, 'todo', '2 prices are still missing: Old Camp: Twin room, 2 people; Supporter (not racing).', { kind: 'link', href: '/admin/packages/p1#grid-room_r1_2_price' }],
+    // Review 19.fix-9 round 2, M2 (b): the prices in force are complete but the draft lacks one: named, still to do.
+    ['API "complete", draft lacks one', pkg({ pricesDraftDiffers: true }), [supporter], true, 'todo', '1 price is still missing: Supporter (not racing).', { kind: 'price', cell: supporter.cell }],
+    ['API "complete and published", a name known anyway', pkg(), [supporter], false, 'todo', '1 price is still missing: Supporter (not racing).', { kind: 'link', href: '/admin/packages/p1#grid-part_supporter_-' }],
+    // M2 (a): no names (an empty list: the draft is complete, or nothing known): the general wording and its way there.
+    ['API "to do", empty list, in the assistant', todo, [], true, 'todo', t('admin.catalogue.goLive.text.pricesTodo'), { kind: 'price', cell: null }],
+    ['API "to do", names unknown, from the edition page', todo, null, false, 'todo', t('admin.catalogue.goLive.text.pricesTodo'), { kind: 'link', href: '/admin/packages/p1#grid-missing' }],
+    ['not published, empty list', pkg({ pricesDraftDiffers: true }), [], false, 'todo', t('admin.catalogue.goLive.text.pricesNotPublished'), { kind: 'link', href: '/admin/packages/p1#grid-missing' }],
+    ['done, empty list', pkg(), [], true, 'done', t('admin.catalogue.goLive.text.pricesDone'), undefined],
+  ] as const)('%s', (_n, p, missing, inPlace, state, text, action) => {
+    const l = pricesLine(p, { missing: missing as never, inPlace, canFill: true });
+    expect(l.state).toBe(state);
+    expect(say(l)).toBe(text);
+    expect(say(l)).not.toMatch(/^0 prices|: \.$/);
+    if (action) expect(l.action).toMatchObject(action);
+    else expect(l.action).toBeUndefined();
+  });
+  it('the button says which price', () => {
+    const l = pricesLine(todo, { missing: [supporter], inPlace: true, canFill: true });
+    expect(t(l.action!.label, (l.action as { labelValues?: Record<string, string> }).labelValues)).toBe('Fill in Supporter (not racing)');
+  });
+  it('without names given at all, the line is as it was, with a link to the first missing price', () => {
+    expect(pricesLine(todo)).toMatchObject({ state: 'todo', text: 'pricesTodo', action: { kind: 'link', href: '/admin/packages/p1#grid-missing' } });
+    expect(packagePriceHref('p1', null)).toBe('/admin/packages/p1#grid-missing');
+  });
+  it('a name waiting to be saved says so, as the grid does', () => {
+    const l = pricesLine(todo, { missing: [{ ...supporter, pending: true }], inPlace: true, canFill: true });
+    expect(say(l)).toBe('1 price is still missing: Supporter (not racing) (not saved yet).');
+  });
+  it('without leave to change prices: the names as text, no "Fill in" (review 19.fix-9 of the code, minor 4)', () => {
+    const here = pricesLine(todo, { missing: [supporter], inPlace: true, canFill: false });
+    expect(say(here)).toBe('1 price is still missing: Supporter (not racing).');
+    expect(here.action).toBeUndefined();
+    const away = pricesLine(todo, { missing: [supporter], inPlace: false, canFill: false });
+    expect(away.action).toEqual({ kind: 'link', href: '/admin/packages/p1#grid-missing', label: 'admin.catalogue.goLive.actions.step.prices' });
+  });
+  it('the edition page keeps no name the API no longer backs (review 19.fix-9 of the code, minor 1)', () => {
+    const names = { p1: [supporter] };
+    expect(namesForPackage(todo, names, true).missing).toEqual([supporter]);
+    // Completed in another tab: the API says the line is done, so the old name is dropped and the line is done.
+    const done = pkg();
+    expect(namesForPackage(done, names, true).missing).toBeNull();
+    expect(pricesLine(done, namesForPackage(done, names, true)).state).toBe('done');
+  });
+  it('the edition page reads again only when the packages to read or their price state change, and never without leave to read prices (minor 3)', () => {
+    const v = view({}, [todo, pkg({ id: 'p2' })]);
+    const again = view({}, [todo, pkg({ id: 'p2' })]);
+    expect(priceReadKey(v)).toEqual({ key: 'p1:todo:true', ids: ['p1'] });
+    expect(priceReadKey(again).key).toBe(priceReadKey(v).key);
+    expect(priceReadKey(view({}, [pkg({ ...todo, pricesDraftDiffers: false })])).key).not.toBe(priceReadKey(v).key);
+    expect(priceReadKey(view({ visibility: { packages: true, pricing: false, payments: true } }, [todo]))).toEqual({ key: '', ids: [] });
+    expect(priceReadKey(null)).toEqual({ key: '', ids: [] });
+  });
+  it('the edition page reads names only for packages whose line is not done', () => {
+    expect(pricesTodo(todo)).toBe(true);
+    expect(pricesTodo(pkg({ pricesDraftDiffers: true }))).toBe(true);
+    expect(pricesTodo(pkg())).toBe(false);
+    expect(pricesTodo(pkg({ pricesDraftDiffers: null }))).toBe(false);
   });
 });

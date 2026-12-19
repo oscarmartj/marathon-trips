@@ -147,7 +147,8 @@ export function droppedRateCount(rates: RatesJson, shape: RateShape): number {
   );
 }
 
-export type CellFailure = MoneyFailure | 'price_needed';
+/** `rejected` (task 19.fix-9): the API refused the amount of this cell (a 422 naming its field). */
+export type CellFailure = MoneyFailure | 'price_needed' | 'rejected' | 'rejected_night';
 export type SetRatesBody = {
   version: number;
   roomRates: Array<{ roomOptionId: string; occupancy: number; pricePerPersonMinor: string; extraNightPerPersonMinor: string }>;

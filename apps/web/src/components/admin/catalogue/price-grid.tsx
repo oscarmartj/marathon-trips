@@ -4,9 +4,11 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { enAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
-import { cellLabels, type PricedPackage } from '@/lib/package-editor-panel';
-import { cellEdited, formDirty, initPriceForm, priceFormSaved, priceFormSubmission, reconcilePriceForm, typeInto, type PriceForm } from '@/lib/package-setup';
-import { cellsDiffer, extraCell, formatMinor, parseMoney, participationCell, roomCell, type CellFailure, type Cells } from '@/lib/pricing-panel';
+import {
+  SUPPORTER_CELL, cellLabels, gridPending, scheduledAhead, missingPrices, nameOf, priceCellId, shownNotSaved, startCells, suggestedCells, suggestionAllowed, type NamedPrice, type PricedPackage,
+} from '@/lib/package-editor-panel';
+import { cellEdited, initPriceForm, priceFormSaved, reconcilePriceForm, typeInto, type PriceForm } from '@/lib/package-setup';
+import { cellsDiffer, extraCell, formatMinor, parseMoney, participationCell, roomCell, type CellFailure, type Cells, type MissingJson } from '@/lib/pricing-panel';
 import { Status } from '../../auth/field';
 import type { PackagePrices } from './package-setup';
 
@@ -26,8 +28,6 @@ export interface GridGroup {
   key: 'rooms' | 'nights' | 'travellers' | 'extras';
   rows: Row[];
 }
-
-const SUPPORTER = participationCell('supporter', null);
 
 /** The rows of the grid, in groups: rooms by number of people, their extra nights, travellers, extras. */
 export function gridGroups(pkg: GridPackage): { groups: GridGroup[]; columns: number; cells: string[] } {
@@ -63,11 +63,22 @@ const NO_MESSAGE = null as { text: string; tone: 'error' | 'info' } | null;
 function savedCells(cells: readonly string[], saved: Cells): Cells {
   return Object.fromEntries(cells.map((c) => [c, saved[c] ?? '']));
 }
-function suggestedCells(cells: readonly string[], saved: Cells): ReadonlySet<string> {
-  return new Set(cells.filter((c) => c === SUPPORTER && (saved[c] ?? '') === ''));
+
+export { priceCellId };
+
+/** Moves focus to a cell's input, scrolled to the middle of the screen. False when the page has no input for it. */
+export function focusPriceCell(cell: string): boolean {
+  const el = document.getElementById(priceCellId(cell));
+  if (!(el instanceof HTMLInputElement)) return false;
+  el.scrollIntoView({ block: 'center' });
+  el.focus();
+  return true;
 }
-function startCells(cells: readonly string[], saved: Cells, suggested: ReadonlySet<string>): Cells {
-  return Object.fromEntries(cells.map((c) => [c, suggested.has(c) ? '0.00' : saved[c] ?? '']));
+
+/** What the API says the prices the grid starts from still lack: the fresh draft's report, or else the version in force's. */
+export function missingReport(prices: Pick<PackagePrices, 'choice' | 'draft' | 'current'>): readonly MissingJson[] | null {
+  if (prices.choice.kind === 'draft') return prices.draft?.missing ?? null;
+  return prices.current?.missing ?? null;
 }
 
 const moneyText = (text: string | undefined): string => {
@@ -86,8 +97,15 @@ export function usePriceGrid(prices: PackagePrices, pkg: GridPackage | null) {
   const { cells } = shape;
   const labels = useMemo(function labelsOf() { return pkg ? cellLabels(pkg) : {}; }, [pkg]);
   const savedHere = useMemo(function savedOf() { return savedCells(cells, prices.saved); }, [cells, prices.saved]);
-  // The supporter's suggested 0 shows in an empty cell; it is written only when the person keeps it (16.3).
-  const suggested = useMemo(function suggestedOf() { return suggestedCells(cells, savedHere); }, [cells, savedHere]);
+  // Task 19.fix-9: the supporter's free price shows in an empty cell only when the page read the prices it starts from,
+  // and it is sent with every save of the grid, exactly as shown (no separate "Keep").
+  const allowed = suggestionAllowed({
+    canEdit: prices.canEdit, choice: prices.choice.kind, draftRead: prices.draft !== null, currentId: prices.list?.currentId ?? null, currentRead: prices.current !== null, lastId: prices.list?.lastId ?? null,
+  });
+  // Review 19.fix-9 (code, rounds 1 and 2): only at the first entry of prices (judged on everything the grid starts from)
+  // and never when customers see a supporter price now. Nothing is remembered: the rule reads the API's prices only.
+  const inForce = prices.inForce;
+  const suggested = useMemo(function suggestedOf() { return suggestedCells(cells, prices.saved, allowed, inForce); }, [cells, prices.saved, allowed, inForce]);
   const start = useMemo(function startOf() { return startCells(cells, savedHere, suggested); }, [cells, savedHere, suggested]);
   const [form, setForm] = useState(function first(): PriceForm { return initPriceForm(savedHere, start); });
   const [errors, setErrors] = useState(NO_ERRORS);
@@ -95,30 +113,38 @@ export function usePriceGrid(prices: PackagePrices, pkg: GridPackage | null) {
   useEffect(() => {
     setForm((prev) => reconcilePriceForm(prev, cells, savedHere, start));
   }, [savedHere, start, cells]);
-  const dirty = formDirty(form);
+  const pending = useMemo(function pendingOf() { return gridPending(form, suggested); }, [form, suggested]);
+  const dirty = Object.keys(pending.changes).length > 0;
   const typed = cells.filter((c) => cellEdited(form, c)).length;
+  const shown = useMemo(function shownOf(): NamedPrice[] {
+    return shownNotSaved(form, suggested).map((cell) => ({ cell, label: labels[cell] ?? t('admin.catalogue.packages.editor.bar.gone') }));
+  }, [form, suggested, labels]);
+  const report = missingReport(prices);
+  const missing = useMemo(function missingOf(): NamedPrice[] | null {
+    return report ? missingPrices(report, labels, cells).map((m) => ({ ...m, pending: (pending.changes[m.cell] ?? '').trim() !== '' })) : null;
+  }, [report, labels, cells, pending]);
   const { markDirty } = prices;
   useEffect(() => markDirty('price-grid', dirty), [dirty, markDirty]);
   useEffect(() => () => markDirty('price-grid', false), [markDirty]);
 
-  /** Saves the typed cells into the draft. True when there was nothing to save or it was saved. */
+  /** Saves what the grid shows and is not saved (typed, or the suggestion) into the draft. True when nothing was left to save or it was saved. */
   const save = useCallback(async function saveGrid() {
     setMessage(null);
-    const { changes, base } = priceFormSubmission(form, new Set());
+    const { changes, base } = pending;
     if (Object.keys(changes).length === 0) return true;
     const r = await prices.save(changes, base);
     setErrors(new Map((r.errors ?? []).map((x) => [x.cell, x.reason])));
     setMessage({ text: r.ok ? t('admin.catalogue.packages.editor.grid.saved') : r.message, tone: r.ok ? 'info' : 'error' });
     if (r.ok) setForm((prev) => priceFormSaved(prev, changes));
     return r.ok;
-  }, [form, prices]);
+  }, [pending, prices]);
   const reset = useCallback(() => {
     setErrors(new Map());
     setMessage(null);
     setForm(initPriceForm(savedHere, start));
   }, [savedHere, start]);
   const type = useCallback((cell: string, text: string) => setForm((prev) => typeInto(prev, cell, text)), []);
-  return { ...shape, labels, form, typed, dirty, suggested, errors, message, save, reset, type, setMessage };
+  return { ...shape, labels, form, typed, dirty, pending: pending.changes, shown, missing, suggested, offerFree: allowed, errors, message, save, reset, type, setMessage };
 }
 export type PriceGridState = ReturnType<typeof usePriceGrid>;
 
@@ -135,14 +161,18 @@ export function PriceGrid({ grid, prices, currency, packageId }: { grid: PriceGr
   if (prices.access !== 'ok') return prices.access === 'failed' ? <Status message={t('admin.pricing.errors.network')} /> : <p role="status">{t('admin.common.loading')}</p>;
   if (groups.length === 0) return <p>{t(`${G}.noRows`)}</p>;
   const draft = prices.choice.kind === 'draft' ? prices.choice.draft : null;
-  const hintId = (cell: string) => `grid-${cell.replace(/[^a-zA-Z0-9-]/g, '_')}`;
+  const hintId = priceCellId;
   const live = prices.inForce;
+  // Review 19.fix-9 (code, round 2): when the prices customers see could not be read, never say "Customers see no price now".
+  const liveUnread = prices.list?.currentId != null && prices.current === null;
+  // Review 19.fix-9 (code, round 3): "Customers see …" is about the prices in force now; a later scheduled list is said.
+  const scheduled = prices.list ? scheduledAhead({ currentId: prices.list.currentId, lastId: prices.list.lastId }) : false;
 
   const input = (cell: string, unit: 'person' | 'booking' | 'night' | 'runner', what: string) => {
     const fid = hintId(cell);
     const value = form.values[cell] ?? '';
     const liveText = live ? moneyText(live[cell]) : '';
-    const differsFromLive = cellsDiffer({ c: value }, { c: live?.[cell] ?? '' });
+    const differsFromLive = !liveUnread && cellsDiffer({ c: value }, { c: live?.[cell] ?? '' });
     const failure = errors.get(cell);
     const changed = form.changed[cell];
     const isSuggested = suggested.has(cell) && !form.touched.has(cell);
@@ -159,11 +189,10 @@ export function PriceGrid({ grid, prices, currency, packageId }: { grid: PriceGr
             {t('admin.catalogue.packages.setup.prices.changedElsewhere', { from: moneyText(changed.was) || t('admin.catalogue.common.notSet'), to: moneyText(changed.now) || t('admin.catalogue.common.notSet') })}
           </p>
         ) : null}
-        {isSuggested ? (
-          <>
-            <p id={`${fid}-suggested`} className="field__hint">{t('admin.catalogue.packages.setup.prices.suggested')}</p>
-            <button type="button" className="link-button" onClick={() => grid.type(cell, '0.00')}>{t(`${G}.keep`, { what })}</button>
-          </>
+        {isSuggested ? <p id={`${fid}-suggested`} className="field__hint">{t(`${G}.supporterFree`)}</p> : null}
+        {grid.offerFree && cell === SUPPORTER_CELL && !isSuggested && value.trim() === '' ? (
+          // Task 19.fix-9: a real button that only fills the box; the price is saved with the next save, like one typed.
+          <button type="button" className="btn btn--plain" data-testid="use-free-supporter" onClick={() => { grid.type(cell, '0.00'); focusPriceCell(cell); }}>{t(`${G}.useFree`, { amount: formatMinor('0', currency) })}</button>
         ) : null}
         {failure ? <p id={`${fid}-error`} className="form-error">{t(`admin.pricing.cellErrors.${failure}`)}</p> : null}
       </div>
@@ -174,6 +203,8 @@ export function PriceGrid({ grid, prices, currency, packageId }: { grid: PriceGr
   return (
     <form className="form stack price-grid-form" aria-labelledby="price-grid-caption" onSubmit={(e) => { e.preventDefault(); void grid.save(); }}>
       {!prices.canEdit ? <p className="notice" role="note">{t('admin.catalogue.packages.setup.prices.readOnly')}</p> : null}
+      {liveUnread ? <p className="notice" role="note">{t(`${G}.liveUnread`)}</p> : null}
+      {scheduled ? <p className="notice" role="note">{t(`${G}.liveScheduled`)}</p> : null}
       {prices.dropped > 0 ? <p className="notice" role="note">{t('admin.catalogue.packages.setup.prices.dropped', { count: prices.dropped })}</p> : null}
       <div className="table-wrap">
         <table className="table price-grid">
@@ -214,9 +245,26 @@ export function PriceGrid({ grid, prices, currency, packageId }: { grid: PriceGr
       <p className="field__hint">{prices.current ? t(`${G}.liveList`, { label: prices.current.label }) : t(`${G}.liveListNone`)}</p>
       <p className="field__hint">
         {draft ? t(`${G}.draftNamed`, { label: draft.label }) : prices.choice.kind === 'stale' ? t(`${G}.staleDraft`, { label: prices.choice.draft.label }) : t(`${G}.noDraft`)}
-        {prices.draft ? <> {prices.draft.missing.length === 0 ? t('admin.catalogue.packages.setup.prices.draftComplete') : t('admin.catalogue.packages.setup.prices.draftLacks', { count: prices.draft.missing.length })}</> : null}
+        {prices.draft && grid.missing && grid.missing.length === 0 ? <> {t('admin.catalogue.packages.setup.prices.draftComplete')}</> : null}
       </p>
+      {grid.missing && grid.missing.length > 0 ? <MissingSummary missing={grid.missing} /> : null}
       {prices.draft ? <p><Link className="link-block" href={`/admin/packages/${packageId}/prices/${prices.draft.id}`}>{t(`${G}.preview`)}</Link></p> : null}
     </form>
+  );
+}
+
+/**
+ * Task 19.fix-9: which prices the API says are still missing, by name ("1 price is still missing. Still to price:
+ * Supporter (not racing)"). A name whose cell holds a price waiting to be saved says so.
+ */
+export function MissingSummary({ missing }: { missing: readonly NamedPrice[] }) {
+  const G = 'admin.catalogue.packages.editor.grid';
+  return (
+    <div className="stack" data-testid="price-grid-missing">
+      <p>{missing.length === 1 ? t(`${G}.missingOne`) : t(`${G}.missing`, { count: missing.length })} {t(`${G}.stillToPrice`)}</p>
+      <ul>
+        {missing.map((m) => <li key={m.cell}>{nameOf(m)}</li>)}
+      </ul>
+    </div>
   );
 }

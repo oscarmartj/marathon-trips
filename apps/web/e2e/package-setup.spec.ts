@@ -84,9 +84,19 @@ test('set_up_a_package_from_nothing_to_open_without_leaving_its_page', async ({ 
   await entryForm.getByRole('button', { name: 'Add entry option', exact: true }).click();
   await expect(page.getByText('Marathon, from Marathon entries')).toBeVisible();
   const grid = page.getByRole('form', { name: 'Prices per person (AUD)' });
+  // Task 19.fix-9: the supporter's free price shows in its box with its words; nothing is saved yet.
+  const supporter = grid.getByLabel('Supporter (not racing): price per person (AUD)');
+  await expect(supporter).toHaveValue('0.00');
+  await expect(grid.getByText('Free for supporters unless you change it.')).toBeVisible();
+  expect((await call('get', `/admin/pricing/packages/${pkg.id}/price-versions`)).items).toEqual([]);
   await grid.getByLabel('Race entry: Marathon: price per runner (AUD)').fill('450');
   await grid.getByRole('button', { name: 'Save prices' }).click();
   await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
+  // Saved with the first save, as shown: the draft has the supporter at 0, and the words go (it is a saved price now).
+  const firstDraftId = (await call('get', `/admin/pricing/packages/${pkg.id}/price-versions`)).items[0].id as string;
+  expect((await call('get', `/admin/pricing/price-versions/${firstDraftId}`)).rates.participationRates).toContainEqual(expect.objectContaining({ participationType: 'supporter', amountPerPersonMinor: '0' }));
+  await expect(grid.getByText('Free for supporters unless you change it.')).toHaveCount(0);
+  await expect(supporter).toHaveValue('0.00');
   // Task 19.6: the draft is named by its date and starts from the prices in force.
   await expect(grid.getByText(/Your changes are kept in “Changes of \d{1,2} [A-Z][a-z]{2} \d{4}” until you publish them\./)).toBeVisible();
 
@@ -116,17 +126,19 @@ test('set_up_a_package_from_nothing_to_open_without_leaving_its_page', async ({ 
   await grid.getByRole('button', { name: 'Save prices' }).click();
   await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
 
-  // Step 5: the travel-only runner, and the supporter's suggested 0, written only when kept.
+  // Step 5: the travel-only runner. The supporter's 0 was saved with the first save (task 19.fix-9: no "Keep" any more).
   await grid.getByLabel('Runner, travel only (has own entry): price per person (AUD)').fill('300');
   await grid.getByRole('button', { name: 'Save prices' }).click();
   await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
-  const supporter = grid.getByLabel('Supporter (not racing): price per person (AUD)');
   await expect(supporter).toHaveValue('0.00');
-  await expect(grid.getByText('Suggested: supporters usually pay nothing extra.', { exact: false })).toBeVisible();
+  await expect(grid.getByText('Free for supporters unless you change it.')).toHaveCount(0);
   const draftId = (await call('get', `/admin/pricing/packages/${pkg.id}/price-versions`)).items[0].id as string;
-  expect((await call('get', `/admin/pricing/price-versions/${draftId}`)).rates.participationRates.map((r: { participationType: string }) => r.participationType).sort()).toEqual(['runner_own_entry', 'runner_with_entry']);
-  await grid.getByRole('button', { name: 'Keep A$0.00 for Supporter (not racing)' }).click();
-  await grid.getByRole('button', { name: 'Save prices' }).click();
+  const saved = (await call('get', `/admin/pricing/price-versions/${draftId}`)).rates.participationRates as Array<{ participationType: string; amountPerPersonMinor: string }>;
+  expect(saved.map((r) => r.participationType).sort()).toEqual(['runner_own_entry', 'runner_with_entry', 'supporter']);
+  expect(saved.find((r) => r.participationType === 'supporter')!.amountPerPersonMinor).toBe('0');
+  await expect(grid.getByRole('button', { name: /^Keep A\$/ })).toHaveCount(0);
+  await expect(bar.getByText(/shown but not saved yet/)).toHaveCount(0);
+  await expect(grid.getByRole('button', { name: 'Save prices' })).toBeDisabled();
   await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
   await expect(page.getByText('The draft has a price for everything the package offers.')).toBeVisible();
   // Publishing is the bar's main action, after a question that lists every price that changes.
@@ -182,6 +194,10 @@ test('without permission to manage prices the amounts are shown, not editable', 
   await expect(page.getByRole('table', { name: 'Prices per person (AUD)' })).toBeVisible();
   await expect(page.getByLabel('Supporter (not racing): price per person (AUD)')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Keep A\$/ })).toHaveCount(0);
+  // Task 19.fix-9: with nothing saved, the supporter's price reads "No price", never a free price nobody saved.
+  const readOnly = page.getByRole('table', { name: 'Prices per person (AUD)' }).getByRole('row', { name: /Supporter \(not racing\)/ });
+  await expect(readOnly).toContainText('No price');
+  await expect(readOnly).not.toContainText('A$0.00');
   await expect(page.getByRole('button', { name: 'Save prices' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Package actions' }).getByRole('button', { name: 'Publish changes' })).toHaveCount(0);
 });

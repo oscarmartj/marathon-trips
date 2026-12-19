@@ -2,6 +2,7 @@
 // GET /admin/catalogue/editions/:id/go-live reports into the twelve lines of docs/research/admin-audit/B-flows.md, each with
 // its state and the one thing to do. Nothing about prices is worked out here: only the API's flags are read.
 import type { GoLiveHiddenReason, GoLivePackageView, GoLiveView, PackageSetupStep } from '@mt/shared';
+import { MISSING_PRICE_FRAGMENT, namesOf, priceCellId, type NamedPrice } from './package-editor-panel';
 
 export type LineKey =
   | 'race' | 'package' | 'entries' | 'hotels' | 'extras' | 'prices' | 'deposit'
@@ -16,7 +17,26 @@ export const PACKAGE_LINES: readonly LineKey[] = LINE_ORDER.filter((k) => !TRIP_
 export type LineState = 'done' | 'todo' | 'blocked' | 'hidden';
 /** A button that sends one of the existing requests (same classification as where it is sent today). */
 export type RequestAction = 'publishRace' | 'announceEdition' | 'openPackage';
-export type LineAction = { kind: 'link'; href: string; label: string } | { kind: 'request'; request: RequestAction; label: string };
+export type LineAction =
+  | { kind: 'link'; href: string; label: string; labelValues?: Record<string, string> }
+  | { kind: 'request'; request: RequestAction; label: string }
+  /** Task 19.fix-9: a price on this same page (package page, or step 5 of the assistant); `cell` null: the grid itself. */
+  | { kind: 'price'; cell: string | null; label: string; labelValues?: Record<string, string> };
+
+/**
+ * Task 19.fix-9: what the page knows about the prices that are missing. `missing`: by name, from the API's report (null
+ * when it was not read or could not be). `inPlace`: the grid is on this page or in this assistant, so the line's button
+ * moves focus there instead of linking away.
+ */
+export interface PriceNames {
+  missing: readonly NamedPrice[] | null;
+  inPlace: boolean;
+  /**
+   * The session may change prices. Without it the names are said as text, with no "Fill in": on the page itself nothing
+   * to press, from elsewhere a plain link to the package's prices (review 19.fix-9 of the code, minor 4).
+   */
+  canFill: boolean;
+}
 
 export interface GoLiveLine {
   key: LineKey;
@@ -100,11 +120,49 @@ function stepLine(key: LineKey, step: PackageSetupStep, pkg: GoLivePackageView):
   return { key, state: 'done', text: `${key}Done` };
 }
 
-function pricesLine(pkg: GoLivePackageView): GoLiveLine {
-  const go: LineAction = { kind: 'link', href: packageStepHref(pkg.id, 'prices'), label: L('step.prices') };
+/** The package page with focus on one price (`#grid-…`), or on the first missing one (`#grid-missing`). */
+export const packagePriceHref = (packageId: string, cell: string | null): string => `/admin/packages/${packageId}#${cell ? priceCellId(cell) : MISSING_PRICE_FRAGMENT}`;
+
+/**
+ * The "Prices" line. Its state comes from the API (`steps.prices`, `pricesDraftDiffers`). Task 19.fix-9: when the page knows
+ * which prices are missing (the API's report on the draft or the prices in force), the line names them and its button
+ * takes you to the first one, whatever the API's step says, because publishing would be refused until they are filled in.
+ * With no names known, the texts are as before; the button stays in the assistant (`inPlace`) or opens the package page
+ * on the first missing price.
+ */
+export function pricesLine(pkg: GoLivePackageView, names?: PriceNames): GoLiveLine {
+  const named = names?.missing ?? [];
+  const first = named[0];
+  if (first) {
+    const label = L('fillIn');
+    const labelValues = { name: first.label };
+    const fill: LineAction | undefined = names?.canFill
+      ? (names.inPlace ? { kind: 'price', cell: first.cell, label, labelValues } : { kind: 'link', href: packagePriceHref(pkg.id, first.cell), label, labelValues })
+      : (names?.inPlace ? undefined : { kind: 'link', href: packagePriceHref(pkg.id, null), label: L('step.prices') });
+    return { key: 'prices', state: 'todo', text: named.length === 1 ? 'pricesMissingNamedOne' : 'pricesMissingNamed', values: { count: named.length, names: namesOf(named) }, ...(fill ? { action: fill } : {}) };
+  }
+  const go: LineAction = names?.inPlace ? { kind: 'price', cell: null, label: L('step.prices') } : { kind: 'link', href: packagePriceHref(pkg.id, null), label: L('step.prices') };
   if (pkg.steps.prices === 'todo') return { key: 'prices', state: 'todo', text: 'pricesTodo', action: go };
   if (pkg.pricesDraftDiffers === true) return { key: 'prices', state: 'todo', text: 'pricesNotPublished', action: go };
   return { key: 'prices', state: 'done', text: pkg.pricesDraftDiffers === null ? 'pricesDoneDraftHidden' : 'pricesDone' };
+}
+
+/** True when the "Prices" line is not done by the API's own facts (the edition page reads names only for these). */
+export const pricesTodo = (pkg: GoLivePackageView): boolean => pkg.steps.prices === 'todo' || pkg.pricesDraftDiffers === true;
+
+/**
+ * The packages whose missing prices the edition page reads, as a key that changes only when that set or their price state
+ * changes (not on every reload of the same facts). Empty when the API says this session cannot read prices.
+ */
+export function priceReadKey(view: Pick<GoLiveView, 'packages' | 'visibility'> | null | undefined): { key: string; ids: string[] } {
+  if (!view || view.visibility.pricing === false) return { key: '', ids: [] };
+  const todo = (view.packages ?? []).filter(pricesTodo);
+  return { key: todo.map((p) => `${p.id}:${p.steps.prices}:${String(p.pricesDraftDiffers)}`).join('|'), ids: todo.map((p) => p.id) };
+}
+
+/** The names the edition page gives a package's "Prices" line: only while the API still says that line is to do. */
+export function namesForPackage(pkg: GoLivePackageView, names: Readonly<Record<string, readonly NamedPrice[] | null>>, canFill: boolean): PriceNames {
+  return { missing: pricesTodo(pkg) ? names[pkg.id] ?? null : null, inPlace: false, canFill };
 }
 
 function openLine(view: GoLiveView, pkg: GoLivePackageView): GoLiveLine {
@@ -131,7 +189,7 @@ function websiteLine(view: GoLiveView, pkg: GoLivePackageView): GoLiveLine {
 }
 
 /** The lines about one package, or the "no package yet" lines when there is none (or the session cannot see them). */
-export function packageLines(view: GoLiveView, pkg: GoLivePackageView | null): GoLiveLine[] {
+export function packageLines(view: GoLiveView, pkg: GoLivePackageView | null, names?: PriceNames): GoLiveLine[] {
   if (view.packages === null) return PACKAGE_LINES.map((key) => ({ key, state: 'hidden', text: 'packagesHidden' }));
   if (!pkg) {
     return PACKAGE_LINES.map((key) => key === 'package'
@@ -143,7 +201,7 @@ export function packageLines(view: GoLiveView, pkg: GoLivePackageView | null): G
     stepLine('entries', 'entries', pkg),
     stepLine('hotels', 'hotels', pkg),
     { key: 'extras', state: 'done', text: pkg.extrasCount === 0 ? 'extrasNone' : 'extrasSome', values: { count: pkg.extrasCount }, action: { kind: 'link', href: packageStepHref(pkg.id, 'extras'), label: L('step.extras') } },
-    pricesLine(pkg),
+    pricesLine(pkg, names),
     stepLine('deposit', 'deposit', pkg),
     openLine(view, pkg),
     websiteLine(view, pkg),
@@ -157,8 +215,8 @@ export function tripLines(view: GoLiveView, pkg?: GoLivePackageView | null): GoL
 }
 
 /** All twelve lines for one package (or for "no package yet"), in B-flows order. */
-export function goLiveLines(view: GoLiveView, pkg: GoLivePackageView | null): GoLiveLine[] {
-  const all = [...tripLines(view, pkg), ...packageLines(view, pkg)];
+export function goLiveLines(view: GoLiveView, pkg: GoLivePackageView | null, names?: PriceNames): GoLiveLine[] {
+  const all = [...tripLines(view, pkg), ...packageLines(view, pkg, names)];
   return LINE_ORDER.map((k) => all.find((l) => l.key === k)!);
 }
 

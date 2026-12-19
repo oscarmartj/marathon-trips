@@ -6,8 +6,8 @@
 import { BUSINESS_TIME_ZONE } from './business-time';
 import { enAU } from './catalogue-panel';
 import { t } from './i18n-admin';
-import { saveItemPrices, type Answer, type Caller, type SaveOutcome } from './package-setup';
-import { cellsDiffer, extraCell, parseMoney, participationCell, roomCell, type Cells } from './pricing-panel';
+import { chooseDraft, priceFormSubmission, saveItemPrices, type Answer, type Caller, type PriceForm, type SaveOutcome } from './package-setup';
+import { cellsDiffer, extraCell, missingCell, parseMoney, participationCell, roomCell, type Cells, type MissingJson, type VersionList } from './pricing-panel';
 
 // ---- Defaults ----
 
@@ -92,34 +92,154 @@ export interface BarInput {
   typed: number;
   /** Saved in the fresh draft and not published (`unpublishedChanges`). */
   unpublished: number;
+  /**
+   * Task 19.fix-9: prices the grid shows that nobody typed and that are not saved yet (the supporter's free price), and
+   * their names. The next save writes them, so the bar says so by name.
+   */
+  shown?: number;
+  shownNames?: string;
 }
 /** `none`: on sale and the session may not change prices, so there is nothing for it to publish (no button). */
 export type BarPrimary = 'publish' | 'open' | 'publishIdle' | 'none';
 export interface BarState {
   /** Message key under admin.catalogue.packages.editor.bar, with its values. */
   message: string;
-  values?: Record<string, number>;
+  values?: Record<string, number | string>;
+  /** A second sentence (key under the same bar keys), with its values: prices shown and not saved yet. */
+  notice?: { key: string; values: Record<string, number | string> };
   primary: BarPrimary;
   /** Shown beside the main action. */
   secondary: Array<'discard' | 'open'>;
 }
 
 /**
- * One main action, always visible: "Publish changes" while there are price changes (typed or saved in the draft),
- * otherwise "Open for booking" until the package is open, otherwise "Publish changes" held back with its reason. Opening
- * stays reachable beside a pending publish, so it is never hidden. Without the right to change prices there is no
- * "Publish changes" at all (review 19.6, round 1): an open package then shows only its state.
+ * One main action, always visible: "Publish changes" while there are price changes (typed, shown and not saved, or saved
+ * in the draft), otherwise "Open for booking" until the package is open, otherwise "Publish changes" held back with its
+ * reason. Opening stays reachable beside a pending publish, so it is never hidden. Without the right to change prices
+ * there is no "Publish changes" at all (review 19.6, round 1): an open package then shows only its state.
+ *
+ * Task 19.fix-9: a price the grid shows without anyone typing it (the supporter's free price) is named until it is saved,
+ * and makes "Publish changes" the main action (which saves it first, then lists it). "Discard" is offered only when there
+ * is something typed or saved to discard: discarding a shown price would only show it again.
  */
 export function barState(i: BarInput): BarState {
-  const changes = i.canEditPrices && (i.typed > 0 || i.unpublished > 0);
-  if (changes) {
+  const shown = i.shown ?? 0;
+  const shownNotice = shown > 0 ? { key: shown === 1 ? 'shownOne' : 'shown', values: { count: shown, names: i.shownNames ?? '' } } : undefined;
+  const discardable = i.typed > 0 || i.unpublished > 0;
+  // Review 19.fix-9 (code, round 3): a shown price alone does not change the usual state or main action; it is named as
+  // a second sentence. It is saved by the grid's own save, or by "Publish changes" once there is something to publish.
+  const notice = i.canEditPrices && shownNotice ? { notice: shownNotice } : {};
+  if (i.canEditPrices && discardable) {
+    const secondary: Array<'discard' | 'open'> = ['discard', ...(i.saleStatus === 'open' ? [] : (['open'] as const))];
     const one = i.unpublished === 1 ? 'One' : '';
     const message = i.typed > 0 ? (i.unpublished > 0 ? `typedAndUnpublished${one}` : 'typed') : `unpublished${one}`;
-    return { message, values: { count: i.unpublished, typed: i.typed }, primary: 'publish', secondary: i.saleStatus === 'open' ? ['discard'] : ['discard', 'open'] };
+    return { message, values: { count: i.unpublished, typed: i.typed }, ...notice, primary: 'publish', secondary };
   }
-  if (i.saleStatus !== 'open') return i.canOpenNow ? { message: 'ready', primary: 'open', secondary: [] } : { message: i.missingCount === 1 ? 'notReadyOne' : 'notReady', values: { count: i.missingCount }, primary: 'open', secondary: [] };
-  return i.canEditPrices ? { message: 'upToDate', primary: 'publishIdle', secondary: [] } : { message: 'onSale', primary: 'none', secondary: [] };
+  if (i.saleStatus !== 'open') return i.canOpenNow ? { message: 'ready', ...notice, primary: 'open', secondary: [] } : { message: i.missingCount === 1 ? 'notReadyOne' : 'notReady', values: { count: i.missingCount }, ...notice, primary: 'open', secondary: [] };
+  return i.canEditPrices ? { message: 'upToDate', ...notice, primary: 'publishIdle', secondary: [] } : { message: 'onSale', primary: 'none', secondary: [] };
 }
+
+// ---- The supporter's free price: what the grid shows is what a save writes (task 19.fix-9) ----
+
+export const SUPPORTER_CELL = participationCell('supporter', null);
+
+/** What the page has read of the prices, as far as the suggestion depends on it. */
+export interface SuggestionView {
+  /** `prices.canEdit`: the session may change prices and the version list was read. */
+  canEdit: boolean;
+  /** `chooseDraft`'s answer: the page writes into a fresh draft, or a save will start one from the prices in force. */
+  choice: 'draft' | 'stale' | 'none';
+  /** The fresh draft's detail was read (only meaningful with `choice: 'draft'`). */
+  draftRead: boolean;
+  /** The version in force, from the list, and whether its detail was read. */
+  currentId: string | null;
+  currentRead: boolean;
+  /** The newest version published, in force or scheduled to start later (the list's `lastId`). */
+  lastId?: string | null;
+}
+
+/**
+ * True when the page's view of the saved prices is complete enough to suggest a price in an empty cell: the person may
+ * change prices, and the prices the grid starts from were read (the fresh draft, or else the version in force, which a
+ * new draft copies). A failed read must never make an empty cell look like "no price yet" (review 19.fix-9, rounds 1–2).
+ */
+export function suggestionAllowed(v: SuggestionView): boolean {
+  if (!v.canEdit) return false;
+  // Review 19.fix-9 (code, round 2): whatever the draft, the prices customers see now must have been read; otherwise a
+  // supporter price in force could look like "no price" and be lowered to 0.
+  if (v.currentId !== null && !v.currentRead) return false;
+  // Review 19.fix-9 (code, round 3): a version scheduled to start later may price the supporter; this page does not read
+  // it, so it never offers a free price over it.
+  if (scheduledAhead(v)) return false;
+  if (v.choice === 'draft') return v.draftRead;
+  return true;
+}
+
+/** True when a version is published to start later than the one in force (or with none in force yet). */
+export const scheduledAhead = (v: Pick<SuggestionView, 'currentId' | 'lastId'>): boolean => (v.lastId ?? null) !== null && v.lastId !== v.currentId;
+
+/** True when the prices the grid starts from hold no room or traveller price yet (extras may be priced): the first entry. */
+export const firstPriceEntry = (saved: Cells): boolean => !Object.entries(saved).some(([c, v]) => (c.startsWith('room|') || c.startsWith('part|')) && (v ?? '').trim() !== '');
+
+/**
+ * The cells that show a suggestion, saved with the next save as shown: only the supporter's price, and only at the first
+ * entry of prices (the draft, or the prices it starts from, holds no room or traveller price; extras may be priced), when
+ * the supporter has no price in force and the page read what is in force (`allowed`). Everywhere else a missing supporter
+ * price is shown empty, named as missing, with a real "Use A$0.00" button. Nothing is stored: the rule reads the API's
+ * prices only (review 19.fix-9 of the code, rounds 1 and 2). Known limit: if the owner deletes every room and traveller
+ * price of a draft with nothing in force, that is a first entry again and the free price shows again, visible and named.
+ */
+export function suggestedCells(cells: readonly string[], saved: Cells, allowed: boolean, inForce: Cells | null = null): ReadonlySet<string> {
+  if (!allowed || !firstPriceEntry(saved)) return new Set();
+  return new Set(cells.filter((c) => c === SUPPORTER_CELL && (saved[c] ?? '') === '' && (inForce?.[c] ?? '') === ''));
+}
+
+/** What each cell of the grid shows before anything is typed: the saved price, or the suggestion (free: 0.00). */
+export function startCells(cells: readonly string[], saved: Cells, suggested: ReadonlySet<string>): Cells {
+  return Object.fromEntries(cells.map((c) => [c, suggested.has(c) ? '0.00' : saved[c] ?? '']));
+}
+
+/**
+ * What a save of the grid sends: every edited cell, and every suggested cell the person has not typed into, exactly as
+ * the grid shows it, with the saved prices the person saw as the comparison base (`saveItemPrices` writes nothing when
+ * they changed elsewhere).
+ */
+export function gridPending(form: PriceForm, suggested: ReadonlySet<string>): { changes: Cells; base: Cells } {
+  return priceFormSubmission(form, suggested);
+}
+
+/** The suggested cells shown and not saved: nobody typed into them, and the next save writes them. */
+export function shownNotSaved(form: PriceForm, suggested: ReadonlySet<string>): string[] {
+  return Object.keys(form.values).filter((c) => suggested.has(c) && !form.touched.has(c));
+}
+
+export interface NamedPrice {
+  cell: string;
+  label: string;
+  /** The grid holds a price for it that is not saved yet (it shows; the next save writes it). */
+  pending?: boolean;
+}
+
+/**
+ * The prices the API says are missing (`missing` of the fresh draft, or of the prices in force), as the grid names them,
+ * in the grid's order (anything the grid does not show last). Nothing is worked out: the API's report is translated.
+ */
+export function missingPrices(missing: readonly MissingJson[], labels: Readonly<Record<string, string>>, order: readonly string[]): NamedPrice[] {
+  const at = (cell: string) => (order.includes(cell) ? order.indexOf(cell) : order.length);
+  const cells = [...new Set(missing.map(missingCell))].sort((a, b) => at(a) - at(b));
+  return cells.map((cell) => ({ cell, label: labels[cell] ?? t('admin.catalogue.packages.editor.bar.gone') }));
+}
+
+/** The id of a price's input in the grid (`#grid-…` addresses, focus from the dialogs and the go-live list). */
+export const priceCellId = (cell: string): string => `grid-${cell.replace(/[^a-zA-Z0-9-]/g, '_')}`;
+/** The address-bar fragment the package page reads to put focus on the first price that is missing. */
+export const MISSING_PRICE_FRAGMENT = 'grid-missing';
+
+/** The names of a list, for one sentence. Labels may hold commas ("Old Camp: Twin room, 2 people"), so a semicolon. */
+export const namesOf = (prices: readonly NamedPrice[]): string => prices.map(nameOf).join('; ');
+
+/** A price's name as every list says it: with "(not saved yet)" when the grid holds a price for it waiting to be saved. */
+export const nameOf = (p: NamedPrice): string => (p.pending ? t('admin.catalogue.packages.editor.grid.pendingName', { name: p.label }) : p.label);
 
 // ---- New extra with its price, in place ----
 
@@ -314,4 +434,59 @@ export async function addHotelInCity(call: Caller, args: {
   const linked = await call(`/admin/catalogue/packages/${args.packageId}/hotels`, { method: 'POST', body: { hotelId: progress.hotelId } });
   if (ok(linked.status) || (linked.status === 409 && linked.body?.code === 'hotel_already_linked')) return { ok: true, progress, source };
   return { ok: false, step: 'link', progress, result: linked };
+}
+
+// ---- The missing prices of a package, for a page that does not hold its prices (task 19.fix-9, edition page) ----
+
+/**
+ * The API's report of the prices a package still lacks, read the way the package page reads it: the version list, then the
+ * fresh draft (`chooseDraft`) or else the version in force, and the package itself (to name the prices). Null when any
+ * read fails, or when there is no version at all: the caller then keeps its general wording. `forbidden` when the session
+ * may not read prices (the caller stops reading for every other package). Only GETs.
+ */
+export async function readMissingReport(call: Caller, packageId: string): Promise<{ missing: MissingJson[]; pkg: Record<string, unknown> } | 'forbidden' | null> {
+  const list = await call<VersionList>(`/admin/pricing/packages/${packageId}/price-versions`);
+  if (list.status === 403) return 'forbidden';
+  if (list.status !== 200) return null;
+  const choice = chooseDraft(list.body);
+  const versionId = choice.kind === 'draft' ? choice.draft.id : list.body.currentId;
+  if (!versionId) return null;
+  const [detail, pkg] = await Promise.all([
+    call<{ missing: MissingJson[] }>(`/admin/pricing/price-versions/${versionId}`),
+    call<Record<string, unknown>>(`/admin/catalogue/packages/${packageId}`),
+  ]);
+  if (detail.status !== 200 || pkg.status !== 200 || !Array.isArray(detail.body.missing)) return null;
+  return { missing: detail.body.missing, pkg: pkg.body };
+}
+
+/**
+ * The missing-price reports of several packages, at most `limit` read at a time. A refusal (403) stops every read not yet
+ * started, at once (review 19.fix-9 of the code, round 3), and `stop` (the reader of the page left, or a later read took
+ * over) stops them too. `stopped.forbidden` stays true for the caller, so the page reads nothing more afterwards.
+ */
+export async function readMissingReports(call: Caller, ids: readonly string[], limit: number, stopped: { forbidden: boolean }, stop: () => boolean) {
+  return mapBounded(ids, limit, async (id) => {
+    if (stopped.forbidden || stop()) return null;
+    const r = await readMissingReport(call, id);
+    if (r === 'forbidden') stopped.forbidden = true;
+    return r === 'forbidden' ? null : r;
+  });
+}
+
+/** Runs `work` on every item, at most `limit` at a time, keeping the order; a thrown error becomes null. */
+export async function mapBounded<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<Array<R | null>> {
+  const out: Array<R | null> = new Array(items.length).fill(null);
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const i = next++;
+      try {
+        out[i] = await work(items[i]!);
+      } catch {
+        out[i] = null;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+  return out;
 }

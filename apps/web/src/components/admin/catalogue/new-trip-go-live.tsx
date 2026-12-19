@@ -5,8 +5,8 @@ import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { api, type ApiResult } from '@/lib/api-client';
 import { goLiveLines } from '@/lib/go-live';
 import { t } from '@/lib/i18n-admin';
-import { goLivePlan, reportOf, unusedStock, type GoLivePlan, type StepResult } from '@/lib/new-trip-panel';
-import type { PriceChange } from '@/lib/package-editor-panel';
+import { PRICE_CODES, goLivePlan, reportOf, unusedStock, type GoLivePlan, type StepResult } from '@/lib/new-trip-panel';
+import { nameOf, type NamedPrice, type PriceChange } from '@/lib/package-editor-panel';
 import { requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
 import { ConfirmDialog } from '../kit';
@@ -17,7 +17,7 @@ import { catalogueError, useLoad } from './kit';
 import { UnusedStockNotice, type UnusedPool } from './new-trip-stock';
 import { ChangeList, pendingChanges } from './package-action-bar';
 import type { usePackagePrices } from './package-setup';
-import type { usePriceGrid } from './price-grid';
+import { priceCellId, type usePriceGrid } from './price-grid';
 import type { StepProps } from './new-trip';
 
 const G = 'admin.newTrip.goLive';
@@ -48,7 +48,7 @@ function anyFailed(report: readonly StepResult[]): boolean {
  * the API wants one), and refresh the public pages. It stops at the first refusal with the API's message; pressing "Go
  * live" again reads everything afresh and only does what is still left, so nothing is done twice.
  */
-export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: Prices; grid: Grid }) {
+export function GoLiveStep({ trip, back, goTo, prices, grid }: StepProps & { prices: Prices; grid: Grid }) {
   const pkg = trip.pkg!;
   const goLive = useGoLive(pkg.editionId, pkg.id);
   const { data: pools, reload: reloadPools } = useLoad<UnusedPool[]>(`/admin/catalogue/editions/${pkg.editionId}/pools`);
@@ -111,10 +111,10 @@ export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: P
     const changes = prices.access === 'ok' ? pendingChanges(prices, offersNights) : [];
     const draft = prices.choice.kind === 'draft' && prices.draft ? { id: prices.draft.id, version: prices.draft.version } : null;
     const plan = goLivePlan(view, here, {
-      access: prices.access === 'ok', canPublish: prices.canEdit, changes: changes.length, missing: prices.draft?.missing.length ?? 0, typed: grid.typed, draft, replacesVersionId: prices.list?.lastId ?? null,
+      access: prices.access === 'ok', canPublish: prices.canEdit, changes: changes.length, missing: prices.draft?.missing.length ?? 0, typed: grid.typed, shown: grid.shown.length, draft, replacesVersionId: prices.list?.lastId ?? null,
     });
     setReview({ view, pkg: here, plan, changes, draft, replacesVersionId: prices.list?.lastId ?? null });
-  }, [pending, goLive.data, goLive.error, prices, grid.typed, pkg.id, offersNights]);
+  }, [pending, goLive.data, goLive.error, prices, grid.typed, grid.shown.length, pkg.id, offersNights]);
 
   async function goLiveNow() {
     const rv = review;
@@ -158,6 +158,12 @@ export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: P
     }
   }
 
+  /** Task 19.fix-9: back to step 5, with focus on a price (or on the grid's first price when none is named). */
+  function toPrices(cell: string | null) {
+    setReview(null);
+    goTo('prices', priceCellId(cell ?? grid.cells[0] ?? ''));
+  }
+
   const view = goLive.data;
   const here = view?.packages?.find((p) => p.id === pkg.id) ?? null;
   const visible = here?.publiclyVisible === true;
@@ -168,7 +174,10 @@ export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: P
     <div className="stack">
       <UnusedStockNotice pools={unusedStock(pools ?? [])} editionId={pkg.editionId} busy={busy} onRemove={removeStock} />
       <Status message={stockDone} tone="info" />
-      <GoLiveChecklist goLive={goLive} packageId={pkg.id} wizardLink={false} onChanged={() => { void trip.reload(); void prices.reload(); }} />
+      <GoLiveChecklist
+        goLive={goLive} packageId={pkg.id} wizardLink={false} onChanged={() => { void trip.reload(); void prices.reload(); }}
+        prices={{ missing: grid.missing, onGo: toPrices, canFill: prices.canEdit }}
+      />
       {stepUp.prompt}
       {visible ? (
         <div className="notice stack" role="status" data-testid="go-live-live">
@@ -207,20 +216,47 @@ export function GoLiveStep({ trip, back, prices, grid }: StepProps & { prices: P
         onCancel={() => setReview(null)}
         onConfirm={() => void goLiveNow()}
       >
-        {rv ? <ReviewBody review={rv} labels={grid.labels} order={grid.cells} payments={payments?.state ?? null} /> : null}
+        {rv ? <ReviewBody review={rv} labels={grid.labels} order={grid.cells} payments={payments?.state ?? null} missing={grid.missing} notSaved={[...grid.shown, ...typedNames(grid)]} onGo={prices.canEdit ? toPrices : undefined} /> : null}
       </ConfirmDialog>
     </div>
   );
 }
 
 /** The question's body: every step that will run, in order, with the list of prices; or why it cannot run. */
-export function ReviewBody({ review, labels, order, payments }: { review: Review; labels: Readonly<Record<string, string>>; order: readonly string[]; /** The state of the 19.5 line "Customers can pay". */ payments: string | null }) {
+export function ReviewBody({ review, labels, order, payments, missing = null, notSaved = [], onGo }: {
+  review: Review;
+  labels: Readonly<Record<string, string>>;
+  order: readonly string[];
+  /** The state of the 19.5 line "Customers can pay". */
+  payments: string | null;
+  /** Task 19.fix-9: the prices the API says are missing, by name (null when it did not say). */
+  missing?: readonly NamedPrice[] | null;
+  /** Task 19.fix-9: prices typed or shown in the grid and not saved yet, by name. */
+  notSaved?: readonly NamedPrice[];
+  /** Back to step 5, with focus on that price (null: the grid's first price). */
+  onGo?: (cell: string | null) => void;
+}) {
   const { plan } = review;
   if (plan.block) {
+    const reason = plan.block.reason;
+    const aboutPrices = reason === 'pricesMissing' || (reason === 'packageMissing' && plan.block.items.some(isPriceItem));
+    const unsaved = reason === 'pricesTyped' || reason === 'pricesShown';
+    const names = unsaved ? notSaved : aboutPrices ? missing ?? [] : [];
+    const first = names[0];
+    const offerGo = onGo && (unsaved || aboutPrices);
     return (
       <div className="stack" data-testid="go-live-blocked">
-        <p>{t(`${G}.blocked.${plan.block.reason}`)}</p>
+        <p>{t(`${G}.blocked.${reason}`)}</p>
         {plan.block.reason === 'packageMissing' ? <ul>{plan.block.items.map((m) => <li key={m.code}>{m.message}</li>)}</ul> : null}
+        {names.length > 0 ? (
+          <div className="stack" data-testid="go-live-prices">
+            <p>{unsaved ? t(`${G}.notSavedYet`) : names.length === 1 ? t('admin.catalogue.packages.editor.grid.missingOne') : t('admin.catalogue.packages.editor.grid.missing', { count: names.length })}{unsaved ? null : <> {t('admin.catalogue.packages.editor.grid.stillToPrice')}</>}</p>
+            <ul>{names.map((n) => <li key={n.cell}>{nameOf(n)}</li>)}</ul>
+          </div>
+        ) : null}
+        {offerGo ? (
+          <p><button type="button" className="btn" data-testid="go-live-fill-in" onClick={() => onGo(first?.cell ?? null)}>{first ? t(`${G}.fillIn`, { name: first.label }) : t(`${G}.goToPrices`)}</button></p>
+        ) : null}
       </div>
     );
   }
@@ -246,4 +282,14 @@ export function ReviewBody({ review, labels, order, payments }: { review: Review
       <p>{t(`${G}.stopsAtRefusal`)}</p>
     </div>
   );
+}
+
+/** The cells typed into the grid and not saved yet, by name, in the grid's order. */
+function typedNames(grid: Grid): NamedPrice[] {
+  return grid.cells.filter((c) => c in grid.pending && !grid.shown.some((x) => x.cell === c)).map((cell) => ({ cell, label: grid.labels[cell] ?? t('admin.catalogue.packages.editor.bar.gone') }));
+}
+
+/** A readiness item that publishing prices settles. */
+function isPriceItem(item: { code: string }): boolean {
+  return PRICE_CODES.has(item.code);
 }
