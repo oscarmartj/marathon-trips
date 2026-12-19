@@ -92,6 +92,28 @@ export const OWNED_ROUTE_FIXTURES: Record<string, OwnedRouteFixture> = {
       return { asOwner: () => send(a), asOther: () => send(b) };
     },
   },
+  // Task 20.1: POST /booking-requests/:reference/payments/embedded. A starts an embedded payment on the simulator (every
+  // active simulator account has the switch on only while A starts it, so routing cannot pick one without it); B reads A's.
+  'booking-payment-embedded': {
+    async create(t, a, b) {
+      const { acceptCurrentTerms, simulatorAccount } = await import('./payments');
+      await simulatorAccount(t);
+      const ref = await approvedRequestOf(t, a);
+      await acceptCurrentTerms(t, a, ref);
+      const off = await t.prisma.providerAccount.findMany({ where: { adapterKey: 'simulator', status: 'active', embeddedCheckout: false }, select: { id: true } });
+      const ids = off.map((x) => x.id);
+      await t.prisma.providerAccount.updateMany({ where: { id: { in: ids } }, data: { embeddedCheckout: true } });
+      try {
+        const started = await t.http().post(`/booking-requests/${ref}/payments`).set(STATE_HEADERS).set('Cookie', a.cookie).set('Idempotency-Key', randomUUID()).send({ method: 'card', presentation: 'embedded' });
+        if (started.status !== 201 || started.body.nextAction?.type !== 'embedded') throw new Error(`embedded fixture: start gave ${started.status}`);
+      } finally {
+        await t.prisma.providerAccount.updateMany({ where: { id: { in: ids } }, data: { embeddedCheckout: false } });
+      }
+      const path = `/booking-requests/${ref}/payments/embedded`;
+      const send = (s: CustomerSession) => t.http().post(path).set(STATE_HEADERS).set('Cookie', s.cookie).send({ component: 'simulator' });
+      return { asOwner: () => send(a), asOther: () => send(b) };
+    },
+  },
   // Task 5.1: the customer area. A's booking (approved, so it has a plan) and a document of A's confirmed booking.
   'account-booking': {
     async create(t, a, b) {

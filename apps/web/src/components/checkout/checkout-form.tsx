@@ -8,7 +8,7 @@ import { Status } from '@/components/auth/field';
 import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/builder';
 import { formatDate } from '@/lib/catalogue-format';
-import { acceptTermsBody, checkoutErrorKey, formatInstant, newIdempotencyKey, safeRedirect, startPaymentBody } from '@/lib/checkout';
+import { acceptTermsBody, checkoutErrorKey, checkoutPaymentBody, formatInstant, newIdempotencyKey, safeEmbeddedPage, safeRedirect } from '@/lib/checkout';
 import { t, lp } from '@/lib/i18n';
 import { TransferInstructions } from './transfer-instructions';
 
@@ -59,7 +59,7 @@ export function CheckoutForm({ plan, initialTerms }: { plan: PaymentPlanView; in
       }
       if (!keys.current.has(method)) keys.current.set(method, newIdempotencyKey());
       const r = await api<{ status: string; nextAction?: { type: string; url: string }; manual?: ManualInstructionsView }>(`/booking-requests/${encodeURIComponent(plan.reference)}/payments`, {
-        method: 'POST', body: startPaymentBody(method), headers: { 'Idempotency-Key': keys.current.get(method)! },
+        method: 'POST', body: checkoutPaymentBody(method), headers: { 'Idempotency-Key': keys.current.get(method)! },
       });
       if (r.status === 201) {
         // A transfer has no page to go to: show where to send the money and stay here.
@@ -67,7 +67,18 @@ export function CheckoutForm({ plan, initialTerms }: { plan: PaymentPlanView; in
           setManual(r.body.manual);
           return;
         }
-        const target = safeRedirect(r.body.nextAction?.url);
+        // Task 20.1: inside the site, on our page for the gateway's component. A full page load, never a client-side
+        // navigation: that page's Content-Security-Policy is its own (it may frame the gateway), set per document.
+        if (r.body.nextAction?.type === 'embedded') {
+          const page = safeEmbeddedPage(r.body.nextAction.url, plan.reference);
+          if (page) {
+            window.location.assign(lp(page));
+            return;
+          }
+          fail('badRedirect');
+          return;
+        }
+        const target = r.body.nextAction?.type === 'redirect' ? safeRedirect(r.body.nextAction.url) : null;
         if (target) {
           window.location.assign(target);
           return;

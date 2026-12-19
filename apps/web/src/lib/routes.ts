@@ -46,6 +46,8 @@ export const publicRoutes: readonly RouteDef[] = [
   { path: '/pay/return', file: '[locale]/pay/return/page.tsx', labelKey: 'nav.payLinkReturn' },
   { path: '/pay/card/[ref]', file: '[locale]/pay/card/[ref]/page.tsx', labelKey: 'nav.payCard' },
   { path: '/pay/secure-fields/[ref]', file: '[locale]/pay/secure-fields/[ref]/page.tsx', labelKey: 'nav.payCard' },
+  // Task 20.1: paying inside the site with the payment simulator (development, test and ci only).
+  { path: '/pay/embedded/simulator/[ref]', file: '[locale]/pay/embedded/simulator/[ref]/page.tsx', labelKey: 'nav.payCard' },
   { path: '/account/sign-in', file: '[locale]/account/sign-in/page.tsx', labelKey: 'nav.signIn' },
   { path: '/account/sign-in/verify', file: '[locale]/account/sign-in/verify/page.tsx', labelKey: 'nav.verifySignIn' },
   // Task 18.1: behind docs.public_api; the footer links to it only while the flag is on.

@@ -239,7 +239,7 @@ describe('one session per ref, and searches checked item by item (plan 6.3, 19.2
     expect((await providerError(() => provider.createPayment(ctx, i))).retryable).toBe(true);
     const p = await provider.createPayment(ctx, i);
     expect(p.status).toBe('requires_action');
-    expect(p.nextAction?.url.startsWith(`${AIRWALLEX_CHECKOUT_ORIGIN}/`)).toBe(true);
+    expect(p.nextAction?.url?.startsWith(`${AIRWALLEX_CHECKOUT_ORIGIN}/`)).toBe(true);
     expect(fake.sessionPosts(id, p.ref)).toBe(1);
   });
 
@@ -546,9 +546,13 @@ describe('code review of 9.2 (points 1 to 5)', () => {
 function withoutInstantConfirmation(manifest: AdapterManifest): AdapterManifest {
   if (manifest.key !== 'simulator') {
     expect(manifest.capabilities.instantConfirmation).toBeUndefined();
+    // Task 20.1: no other adapter declares the embedded capability either.
+    expect(manifest.capabilities.embeddedCheckout).toBeUndefined();
     return manifest;
   }
   expect(manifest.capabilities.instantConfirmation).toEqual(['card', 'apple_pay', 'google_pay']);
-  const { instantConfirmation: _added, ...capabilities } = manifest.capabilities;
+  // Task 20.1 added `embeddedCheckout` to the simulator only; taken out like 10.4's field, the hash literal is unchanged.
+  expect(manifest.capabilities.embeddedCheckout).toEqual({ component: 'simulator', methods: ['card'] });
+  const { instantConfirmation: _added, embeddedCheckout: _added20, ...capabilities } = manifest.capabilities;
   return { ...manifest, capabilities };
 }

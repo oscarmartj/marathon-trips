@@ -1,4 +1,4 @@
-import { CARD_PAGE_FRAME_ORIGINS, SECURE_FIELDS_PAGE_ORIGINS } from '@mt/shared';
+import { CARD_PAGE_FRAME_ORIGINS, EMBEDDED_PAGE_ORIGINS, SECURE_FIELDS_PAGE_ORIGINS } from '@mt/shared';
 import { VIDEO_FRAME_ORIGINS } from './race-media';
 
 /**
@@ -15,15 +15,34 @@ import { VIDEO_FRAME_ORIGINS } from './race-media';
  * Task 9.1: eWAY's Secure Fields page (`/pay/secure-fields/…`) has its own list, eWAY's origins only, so neither card
  * page allows the other gateway (plan docs/plans/9.1-eway.md, section 10.3; the bank's own 3-D Secure frame may need
  * more: plan 20 m11, left for a reviewed change after the sandbox run).
+ * Task 20.1: the simulator's embedded payment page (`/pay/embedded/simulator/…`) frames our own origin only
+ * (`frame-src 'self'`): the simulator's frame is served by the API through /api, has no script, and exists only in
+ * development, test and ci. It is the written exception to "a payment script is always loaded from the provider's origin"
+ * (plan docs/plans/20.1-embedded-payment-common.md, section 8): it loads no script at all. Task 20.3 adds Stripe's page.
  * Task 15.2c: a race page (`/races/<slug>`, nothing below it) may frame the two video players, YouTube's no-cookie host and
  * Vimeo's player, and nothing else; a player is only put in the page after the person presses play. The allowance does not
  * depend on catalogue.video_embeds (the proxy reads no flags): with the flag off the API returns no video, so it is unused.
  */
-export function contentSecurityPolicy(opts: { nonce?: string; dev: boolean; cardFields?: boolean; secureFields?: boolean; raceVideos?: boolean }): string {
+/**
+ * Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, section 4): the payment pages, one kind per route, each
+ * with its own origins and nothing of the others'. Chosen by path only (`paymentPage`), never from data.
+ */
+export type PaymentPageKind = 'card' | 'secure_fields' | 'embedded_simulator';
+
+/** The origins of each payment page's policy, by directive. Card and Secure Fields keep exactly their task 4.4/9.1 lists. */
+export const PAYMENT_PAGE_ORIGINS: Readonly<Record<PaymentPageKind, { script: readonly string[]; frame: readonly string[]; connect: readonly string[] }>> = {
+  card: { script: CARD_PAGE_FRAME_ORIGINS, frame: CARD_PAGE_FRAME_ORIGINS, connect: [] },
+  secure_fields: { script: SECURE_FIELDS_PAGE_ORIGINS, frame: SECURE_FIELDS_PAGE_ORIGINS, connect: SECURE_FIELDS_PAGE_ORIGINS },
+  embedded_simulator: EMBEDDED_PAGE_ORIGINS.simulator,
+};
+
+export function contentSecurityPolicy(opts: { nonce?: string; dev: boolean; cardFields?: boolean; secureFields?: boolean; raceVideos?: boolean; paymentPage?: PaymentPageKind | null }): string {
   const script = opts.nonce ? [`'self'`, `'nonce-${opts.nonce}'`, `'strict-dynamic'`] : [`'self'`, `'unsafe-inline'`];
-  const origins = opts.secureFields === true ? SECURE_FIELDS_PAGE_ORIGINS : CARD_PAGE_FRAME_ORIGINS;
-  const card = (opts.cardFields === true || opts.secureFields === true) && !!opts.nonce;
-  if (card) script.push(...origins);
+  // `cardFields` and `secureFields` are the task 4.4/9.1 options, kept as the same as their payment page.
+  const kind: PaymentPageKind | null = opts.paymentPage ?? (opts.secureFields === true ? 'secure_fields' : opts.cardFields === true ? 'card' : null);
+  // A payment page's origins only with a nonce: without one it is never a payment page (`frame-src 'none'`).
+  const page = kind && opts.nonce ? PAYMENT_PAGE_ORIGINS[kind] : null;
+  if (page) script.push(...page.script);
   // The development server evaluates code and talks to its hot-reload socket; a production build needs neither.
   if (opts.dev) script.push(`'unsafe-eval'`);
   return [
@@ -34,8 +53,8 @@ export function contentSecurityPolicy(opts: { nonce?: string; dev: boolean; card
     `img-src 'self' https: data: blob:`,
     `font-src 'self'`,
     // Task 9.1 (plan 9.1, section 10.3): eWAY's page may call eWAY's origins from its own scripts; no other page does.
-    `connect-src 'self'${opts.secureFields === true && card ? ` ${origins.join(' ')}` : ''}${opts.dev ? ' ws: wss:' : ''}`,
-    card ? `frame-src ${origins.join(' ')}` : opts.raceVideos === true ? `frame-src ${VIDEO_FRAME_ORIGINS.join(' ')}` : `frame-src 'none'`,
+    `connect-src 'self'${page && page.connect.length > 0 ? ` ${page.connect.join(' ')}` : ''}${opts.dev ? ' ws: wss:' : ''}`,
+    page ? `frame-src ${page.frame.join(' ')}` : opts.raceVideos === true ? `frame-src ${VIDEO_FRAME_ORIGINS.join(' ')}` : `frame-src 'none'`,
     `frame-ancestors 'none'`,
     `object-src 'none'`,
     `base-uri 'self'`,
@@ -46,7 +65,7 @@ export function contentSecurityPolicy(opts: { nonce?: string; dev: boolean; card
 }
 
 /** Paths (without a language prefix) rendered on every request: they get the nonce policy. */
-const DYNAMIC_PAGES = [/^\/admin(\/.*)?$/, /^\/account$/, /^\/account\/bookings\/.+$/, /^\/trips\/requests\/.+$/, /^\/quotes\/.+$/, /^\/waitlist\/.+$/, /^\/checkout\/.+$/, /^\/pay\/card\/[^/]+$/, /^\/pay\/secure-fields\/[^/]+$/];
+const DYNAMIC_PAGES = [/^\/admin(\/.*)?$/, /^\/account$/, /^\/account\/bookings\/.+$/, /^\/trips\/requests\/.+$/, /^\/quotes\/.+$/, /^\/waitlist\/.+$/, /^\/checkout\/.+$/, /^\/pay\/card\/[^/]+$/, /^\/pay\/secure-fields\/[^/]+$/, /^\/pay\/embedded\/simulator\/[^/]+$/];
 /** Task 4.4: the card page, whose policy also allows the gateway's hosted fields. */
 const CARD_PAGE = /^\/pay\/card\/[^/]+$/;
 
@@ -62,6 +81,22 @@ export function usesSecureFields(pathWithoutLocale: string): boolean {
   const p = pathWithoutLocale.length > 1 ? pathWithoutLocale.replace(/\/$/, '') : pathWithoutLocale;
   return SECURE_FIELDS_PAGE.test(p);
 }
+/** Task 20.1: the simulator's embedded payment page, whose policy frames our own origin only (`frame-src 'self'`). */
+const EMBEDDED_SIMULATOR_PAGE = /^\/pay\/embedded\/simulator\/[^/]+$/;
+
+export function usesEmbeddedSimulator(pathWithoutLocale: string): boolean {
+  const p = pathWithoutLocale.length > 1 ? pathWithoutLocale.replace(/\/$/, '') : pathWithoutLocale;
+  return EMBEDDED_SIMULATOR_PAGE.test(p);
+}
+
+/** Task 20.1: which payment page a path is, if any (one kind per route; the proxy reads no data). */
+export function paymentPage(pathWithoutLocale: string): PaymentPageKind | null {
+  if (usesCardFields(pathWithoutLocale)) return 'card';
+  if (usesSecureFields(pathWithoutLocale)) return 'secure_fields';
+  if (usesEmbeddedSimulator(pathWithoutLocale)) return 'embedded_simulator';
+  return null;
+}
+
 /** Task 15.2c: a race page, the only page that may frame a video player. Not `/races`, nor `/races/<slug>/build|request`. */
 const RACE_PAGE = /^\/races\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 

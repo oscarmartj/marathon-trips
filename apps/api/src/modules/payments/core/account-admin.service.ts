@@ -8,7 +8,7 @@ import type { AppConfig } from '../../../platform/config/config';
 import { APP_CONFIG, PrismaService } from '../../../platform/database/prisma.service';
 import { runTransaction } from '../../../platform/database/transaction';
 import { SettingsService } from '../../../platform/flags/flags.service';
-import { conflict, notFound } from '../../../platform/http/api-error';
+import { conflict, notFound, unprocessable } from '../../../platform/http/api-error';
 import { MANUAL_KEY } from '../adapters/manual/manual';
 import { PLANNED_ADAPTERS } from '../adapters/planned';
 import { ACCOUNT_VIEW_SELECT } from './accounts.service';
@@ -182,6 +182,30 @@ export class ProviderAccountsAdminService {
         before: { status: row.status }, after: { status: to }, context: { lostCount: lost.length },
       });
       return { version: row.version + 1, status: to, lost };
+    });
+  }
+
+  /**
+   * Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, section 8): the account's "pay inside the site" switch.
+   * Only for an adapter that can embed a method; never for a retired or archived account. A column of its own, outside
+   * the credentials, so the connection test and `credentialsChangedAt` are untouched. Audited. Task 20.3 adds Stripe's
+   * own precondition (its publishable key) here.
+   */
+  async setEmbeddedCheckout(id: string, input: { version: number; enabled: boolean }, actor: AuditActor) {
+    return runTransaction(this.prisma, async (tx) => {
+      const row = await this.lockAccount(tx, id, input.version);
+      const current = await tx.providerAccount.findUniqueOrThrow({ where: { id }, select: { embeddedCheckout: true } });
+      if (input.enabled && !this.gateway.registry.get(row.adapterKey)?.manifest.capabilities.embeddedCheckout) {
+        throw unprocessable('embedded_checkout_unsupported', 'Customers cannot pay inside the site with this payment gateway');
+      }
+      if (row.status === 'retired' || row.status === 'archived') throw conflict('provider_account_retired', 'This account no longer takes payments');
+      if (current.embeddedCheckout === input.enabled) return { version: row.version, embeddedCheckout: input.enabled };
+      await tx.providerAccount.update({ where: { id }, data: { embeddedCheckout: input.enabled, version: { increment: 1 } } });
+      await this.audit.record(tx, {
+        actor, action: 'payments.providerAccount.embeddedCheckoutChanged', entityType: 'ProviderAccount', entityId: id, model: 'ProviderAccount',
+        before: { embeddedCheckout: current.embeddedCheckout }, after: { embeddedCheckout: input.enabled },
+      });
+      return { version: row.version + 1, embeddedCheckout: input.enabled };
     });
   }
 

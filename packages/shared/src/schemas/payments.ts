@@ -17,6 +17,33 @@ export type ManualPaymentMethod = (typeof MANUAL_PAYMENT_METHODS)[number];
 export const PAYMENT_STATUSES = ['created', 'pending', 'requires_action', 'succeeded', 'failed', 'cancelled', 'expired', 'voided'] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
+/**
+ * Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md): how the customer asks to pay. `redirect`: on the gateway's
+ * own page (as before); `embedded`: inside our site, on the page of the gateway's component. The server decides what is
+ * used (the account's switch and the adapter's capability for the method); the answer's `nextAction.type` says it.
+ */
+export const PAYMENT_PRESENTATIONS = ['redirect', 'embedded'] as const;
+export type PaymentPresentation = (typeof PAYMENT_PRESENTATIONS)[number];
+
+/**
+ * Task 20.1: the components a payment can be embedded with, one page each (`/pay/embedded/<component>/<reference>`),
+ * each with its own Content-Security-Policy. A closed list: task 20.3 adds `stripe`.
+ */
+export const EMBEDDED_COMPONENTS = ['simulator'] as const;
+export type EmbeddedComponent = (typeof EMBEDDED_COMPONENTS)[number];
+
+/**
+ * Task 20.1 (plan 20.1, section 4): the origins each embedded page's policy allows, by directive. The simulator's frame
+ * is ours (same origin, served through /api) and it loads no script: the written exception to "a payment script is
+ * always loaded from the provider's origin", for a test-only adapter (plan 20.1, section 8).
+ */
+export const EMBEDDED_PAGE_ORIGINS: Readonly<Record<EmbeddedComponent, { script: readonly string[]; frame: readonly string[]; connect: readonly string[] }>> = {
+  simulator: { script: [], frame: ["'self'"], connect: [] },
+};
+
+/** Task 20.1: the path of the simulator's embedded frame on the web origin (the API's, behind the /api proxy). */
+export const SIMULATOR_EMBEDDED_FRAME_PATH = '/api/payments/simulator/embedded/';
+
 /** Body of POST /booking-requests/:reference/payments. Any other key, nested or not, is a 422. */
 export const startPaymentSchema = z.strictObject({
   method: z.enum(PAYMENT_METHODS),
@@ -24,6 +51,8 @@ export const startPaymentSchema = z.strictObject({
   upToSequence: z.number().int().min(1).max(50).optional(),
   /** Replace the live attempt (another method, say) once the gateway confirms it is cancelled (plan 3.2, section 4). */
   replaceLiveAttempt: z.literal(true).optional(),
+  /** Task 20.1: absent means `redirect`. Never an amount, a URL or a component: the server chooses those. */
+  presentation: z.enum(PAYMENT_PRESENTATIONS).optional(),
 });
 export type StartPayment = z.infer<typeof startPaymentSchema>;
 
@@ -64,10 +93,38 @@ export const paymentAttemptViewSchema = z.object({
   method: z.enum(PAYMENT_METHODS),
   amountMinor: minor,
   currency: z.string().length(3),
-  nextAction: z.object({ type: z.literal('redirect'), url: z.string().url() }).optional(),
+  /**
+   * Where the customer goes next. Task 20.1: `embedded` names our own page for the component (`url`), never a secret; the
+   * page asks POST …/payments/embedded for what it mounts. What was used is this `type`, decided by the gateway's object.
+   */
+  nextAction: z.discriminatedUnion('type', [
+    z.strictObject({ type: z.literal('redirect'), url: z.string().url() }),
+    z.strictObject({ type: z.literal('embedded'), component: z.enum(EMBEDDED_COMPONENTS), url: z.string().url() }),
+  ]).optional(),
   manual: manualInstructionsViewSchema.optional(),
 });
 export type PaymentAttemptView = z.infer<typeof paymentAttemptViewSchema>;
+export type PaymentNextAction = NonNullable<PaymentAttemptView['nextAction']>;
+
+/** Task 20.1: body of POST /booking-requests/:reference/payments/embedded: the component of the page that asks. */
+export const embeddedPaymentRequestSchema = z.strictObject({ component: z.enum(EMBEDDED_COMPONENTS) });
+export type EmbeddedPaymentRequest = z.infer<typeof embeddedPaymentRequestSchema>;
+
+/**
+ * Task 20.1: answer of POST /booking-requests/:reference/payments/embedded. `mount` (what the component needs) only while
+ * the attempt waits for the customer on an active account of a payable booking. Never an account credential or a
+ * webhook secret; the browser secret it may carry is served with Cache-Control: no-store. Task 20.3 adds Stripe's branch.
+ */
+export const embeddedPaymentViewSchema = z.strictObject({
+  status: z.enum(PAYMENT_STATUSES),
+  amountMinor: z.string().regex(/^\d+$/),
+  currency: z.string().length(3),
+  component: z.enum(EMBEDDED_COMPONENTS),
+  mount: z.discriminatedUnion('component', [
+    z.strictObject({ component: z.literal('simulator'), frameUrl: z.string().url() }),
+  ]).optional(),
+});
+export type EmbeddedPaymentView = z.infer<typeof embeddedPaymentViewSchema>;
 
 export const paymentPlanViewSchema = z.object({
   reference: z.string(),
@@ -83,7 +140,13 @@ export const paymentPlanViewSchema = z.object({
   depositDueBy: z.string().nullable(),
   nextPayable: z.object({ sequence: z.number().int(), amountMinor: minor }).nullable(),
   methods: z.array(z.enum(PAYMENT_METHODS)),
-  liveAttempt: paymentAttemptViewSchema.omit({ nextAction: true, manual: true }).nullable(),
+  liveAttempt: paymentAttemptViewSchema.omit({ nextAction: true, manual: true }).extend({
+    /**
+     * Task 20.1 (plan 20.1, section 4): the component of our page that pays this attempt inside the site, or null when it
+     * is paid on the gateway's page. A routing hint for the embedded page (its 404), never a secret.
+     */
+    embeddedComponent: z.enum(EMBEDDED_COMPONENTS).nullable().optional(),
+  }).nullable(),
   /** The open request to pay by bank transfer, if any (task 3.4). */
   manualIntent: manualInstructionsViewSchema.nullable(),
   /**
@@ -236,6 +299,10 @@ export const providerAccountStatusSchema = z.strictObject({
 export const providerAccountCredentialsSchema = z.strictObject({ version: z.number().int().min(0), credentials: z.unknown() });
 export const providerAccountWebhookSecretSchema = z.strictObject({ version: z.number().int().min(0), webhookSecret: z.unknown() });
 export const providerAccountVersionSchema = z.strictObject({ version: z.number().int().min(0) });
+
+/** Task 20.1: body of PUT /admin/payments/provider-accounts/:id/embedded-checkout (the account's "pay inside the site" switch). */
+export const providerAccountEmbeddedCheckoutSchema = z.strictObject({ enabled: z.boolean(), version: z.number().int().min(0) });
+export type ProviderAccountEmbeddedCheckout = z.infer<typeof providerAccountEmbeddedCheckoutSchema>;
 
 // ---- Refunds from the app and disputes (task 4.5, plan docs/plans/4.5-refunds-disputes.md) ----
 

@@ -79,7 +79,10 @@ describe('no_surcharge_by_payment_method', () => {
     expect(new Set(amounts)).toEqual(new Set([12345n]));
     // The request body names a method and nothing that could carry a price difference.
     // Task 3.2 adds the replacement flag, a literal `true`: still nothing that could carry an amount.
-    expect(Object.keys(startPaymentSchema.shape).sort()).toEqual(['method', 'replaceLiveAttempt', 'upToSequence']);
+    // Task 20.1 adds the presentation, one of two words: still nothing that could carry an amount.
+    expect(Object.keys(startPaymentSchema.shape).sort()).toEqual(['method', 'presentation', 'replaceLiveAttempt', 'upToSequence']);
+    expect(startPaymentSchema.safeParse({ method: 'card', presentation: 'embedded' }).success).toBe(true);
+    for (const presentation of ['hosted', 1000, { amountMinor: '1' }]) expect(startPaymentSchema.safeParse({ method: 'card', presentation }).success).toBe(false);
     expect(startPaymentSchema.safeParse({ method: 'card', replaceLiveAttempt: 1000 }).success).toBe(false);
   });
 });

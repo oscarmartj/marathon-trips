@@ -1255,6 +1255,36 @@
     },
     "secureFieldsNote": "The card fields are run by our card payment provider. Your bank will ask you to confirm the payment before anything is charged."
   },
+  "embeddedPage": {
+    "title": "Pay by card",
+    "intro": "Your payment is shown below, on this page. Card details stay with our payment provider, never with us.",
+    "loading": "Getting your payment ready…",
+    "noscript": "This page needs JavaScript to show the payment. If you cannot turn it on, contact us before paying: {contact}.",
+    "amount": "Amount to pay: {amount}",
+    "simulatorNote": "Test payments only: no real money moves and no card details are asked for.",
+    "frameTitle": "Card payment",
+    "afterNote": "When you finish, you will be taken to a page that checks the result with us.",
+    "pending": "We are checking your payment. This can take a few minutes.",
+    "notWaiting": "This payment is not waiting for you right now.",
+    "checkResult": "Check the result",
+    "backToCheckout": "Back to checkout",
+    "viewBooking": "View your booking",
+    "signIn": "Sign in",
+    "signedOutBody": "Sign in with the account you booked with to pay.",
+    "errors": {
+      "signedOut": "Your session has ended. Sign in to pay.",
+      "notFound": "We could not find this payment. Start again from your booking.",
+      "notOpen": "This payment is no longer open. Check your booking to see where it stands.",
+      "notEmbedded": "This payment continues on the payment provider's page. Go back to checkout.",
+      "notPayable": "This booking cannot take a payment right now. Check your booking.",
+      "underReview": "This booking is being reviewed. Contact us before paying.",
+      "notAvailable": "This payment cannot continue right now. Try again later.",
+      "tooMany": "Too many attempts. Wait a few minutes and try again.",
+      "unavailable": "The payment service is not answering. Try again in a moment.",
+      "network": "We could not reach the server. Check your connection and try again.",
+      "generic": "Something went wrong. Start again from your booking."
+    }
+  },
   "apiDocs": {
     "title": "{brand} API",
     "intro": "Read our published race catalogue and content from your own software, or manage it with an API key. This page describes every operation you can call.",

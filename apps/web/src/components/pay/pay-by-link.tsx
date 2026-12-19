@@ -65,7 +65,8 @@ export function PayByLink() {
       if (!keys.current.has(method)) keys.current.set(method, newIdempotencyKey());
       const r = await api<{ nextAction?: { type: string; url: string } }>('/payment-links/payments', { method: 'POST', body: payByLinkBody(token, method), headers: { 'Idempotency-Key': keys.current.get(method)! } });
       if (r.status === 201) {
-        const target = safeRedirect(r.body.nextAction?.url);
+        // Task 20.1: a link always pays on the provider's page; an `embedded` action (never sent to a link) is not followed.
+        const target = r.body.nextAction?.type === 'redirect' ? safeRedirect(r.body.nextAction.url) : null;
         if (target) return window.location.assign(target);
         if (!r.body.nextAction) return window.location.assign(lp('/pay/return'));
         return setError(t('payLink.errors.generic'));

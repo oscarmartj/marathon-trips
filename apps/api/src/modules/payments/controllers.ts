@@ -1,6 +1,6 @@
 import { Body, CanActivate, Controller, ExecutionContext, Get, Headers, HttpCode, Inject, Injectable, Param, ParseUUIDPipe, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import {
-  acceptTermsSchema, confirmTransferSchema, createProviderAccountSchema, manualMethodConfigSchema, paymentLinkPaySchema, paymentLinkTokenSchema, providerAccountCredentialsSchema,
+  acceptTermsSchema, confirmTransferSchema, embeddedPaymentRequestSchema, providerAccountEmbeddedCheckoutSchema, createProviderAccountSchema, manualMethodConfigSchema, paymentLinkPaySchema, paymentLinkTokenSchema, providerAccountCredentialsSchema,
   providerAccountStatusSchema, providerAccountVersionSchema, providerAccountWebhookSecretSchema, renameProviderAccountSchema, sendPaymentLinkSchema, startPaymentSchema, voidTransferSchema,
 } from '@mt/shared';
 import type { Response } from 'express';
@@ -19,7 +19,7 @@ import { PaymentAttemptsService } from './core/attempts.service';
 import { TermsService } from './core/terms.service';
 import { PaymentWebhooksService } from './core/webhooks.service';
 import { PAYMENTS_PERMISSIONS as P } from './manifest';
-import { CheckoutRateLimitGuard, PaymentAttemptRateLimitGuard, PaymentLinkRateLimitGuard, PaymentLinkStartRateLimitGuard, ProviderAccountRateLimitGuard } from './rate-limit.guard';
+import { CheckoutRateLimitGuard, EmbeddedPaymentRateLimitGuard, PaymentAttemptRateLimitGuard, PaymentLinkRateLimitGuard, PaymentLinkStartRateLimitGuard, ProviderAccountRateLimitGuard } from './rate-limit.guard';
 import { PaymentLinksService } from './core/payment-links.service';
 import { ManualMethodsService } from './core/manual-methods.service';
 import { ManualTransfersService } from './core/manual-transfers.service';
@@ -32,6 +32,16 @@ import { CollectionCoverageGuard } from './core/coverage-guard';
 const uuid = () => new ParseUUIDPipe();
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{16,64}$/;
 type In<S extends z.ZodType> = z.infer<S>;
+
+/** Responses about gateway accounts are never cached, errors included (task 4.1, plan 15.7): one carries a webhook URL once.
+ * Task 20.1: also the embedded payment read (it carries a browser secret); declared before its first use. */
+@Injectable()
+export class NoStoreGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    context.switchToHttp().getResponse<Response>().setHeader('Cache-Control', 'no-store');
+    return true;
+  }
+}
 
 /** The customer's payment routes, under their booking's reference (plan 3.1, section 7). Another customer gets 404. */
 @Controller('booking-requests/:reference')
@@ -79,6 +89,19 @@ export class PaymentCustomerController {
     if (!key || !IDEMPOTENCY_KEY.test(key)) throw unprocessable('idempotency_key_required', 'Send an Idempotency-Key header (16 to 64 letters, digits or hyphens)');
     const actor = actorOf(req);
     return this.attempts.start({ id: actor.id }, reference, b, key, actor);
+  }
+
+  /**
+   * Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, section 3): what the booking's embedded payment page needs
+   * to mount the gateway's component. It may create the gateway object with the attempt's own key (idempotent). Never
+   * cached (NoStoreGuard, errors included); the browser secret is given only while the attempt can be paid.
+   */
+  @Post('payments/embedded')
+  @HttpCode(200)
+  @OwnedBy({ kind: 'customer', resource: 'booking', fixture: 'booking-payment-embedded', owns: (ctx) => ownsBookingReference(ctx) })
+  @UseGuards(NoStoreGuard, EmbeddedPaymentRateLimitGuard)
+  embedded(@Param('reference') reference: string, @Body(new ZodPipe(embeddedPaymentRequestSchema)) b: In<typeof embeddedPaymentRequestSchema>) {
+    return this.attempts.embedded(reference, b.component);
   }
 }
 
@@ -197,15 +220,6 @@ export class PaymentsAdminController {
 
 }
 
-/** Responses about gateway accounts are never cached, errors included (task 4.1, plan 15.7): one carries a webhook URL once. */
-@Injectable()
-export class NoStoreGuard implements CanActivate {
-  canActivate(context: ExecutionContext): boolean {
-    context.switchToHttp().getResponse<Response>().setHeader('Cache-Control', 'no-store');
-    return true;
-  }
-}
-
 /**
  * Gateway accounts in the panel (task 4.1, plan docs/plans/4.1-provider-accounts-panel.md, section 3). Test mode only;
  * no route deletes an account; no response holds a credential, and the webhook URL is returned only when it is made.
@@ -269,6 +283,12 @@ export class ProviderAccountsAdminController {
   @Put('provider-accounts/:id/credentials') @RequirePermission(P.accountManageCredentials) @UseGuards(ProviderAccountRateLimitGuard)
   credentials(@Param('id', uuid()) id: string, @Body(new ZodPipe(providerAccountCredentialsSchema)) b: In<typeof providerAccountCredentialsSchema>, @Req() req: ApiRequest) {
     return this.accounts.changeCredentials(id, b, actorOf(req));
+  }
+
+  /** Task 20.1: the account's "pay inside the site" switch (never in the credentials); step-up like any account change. */
+  @Put('provider-accounts/:id/embedded-checkout') @RequirePermission(P.accountManage)
+  embeddedCheckout(@Param('id', uuid()) id: string, @Body(new ZodPipe(providerAccountEmbeddedCheckoutSchema)) b: In<typeof providerAccountEmbeddedCheckoutSchema>, @Req() req: ApiRequest) {
+    return this.admin.setEmbeddedCheckout(id, b, actorOf(req));
   }
 
   @Put('provider-accounts/:id/webhook-secret') @RequirePermission(P.accountManageCredentials) @UseGuards(ProviderAccountRateLimitGuard)

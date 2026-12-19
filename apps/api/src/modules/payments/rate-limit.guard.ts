@@ -43,6 +43,25 @@ export class CheckoutRateLimitGuard implements CanActivate {
 }
 
 /**
+ * Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, section 3): the embedded page's read, which may create the
+ * gateway object and reads the gateway each time. Per customer and booking (10 minutes) and per IP, apart from the
+ * return page's polling so neither starves the other. In memory, like the other limits.
+ */
+@Injectable()
+export class EmbeddedPaymentRateLimitGuard implements CanActivate {
+  private readonly perBooking = new WindowLimiter(30, 600_000);
+  private readonly perIp = new WindowLimiter(600, 3_600_000);
+
+  canActivate(context: ExecutionContext): boolean {
+    const req = context.switchToHttp().getRequest<ApiRequest>();
+    if (!this.perIp.allow(`embedded:ip:${req.ip ?? 'unknown'}`)) throw tooManyRequests(3600);
+    const reference = typeof req.params?.reference === 'string' ? req.params.reference.slice(0, 40) : 'none';
+    if (!this.perBooking.allow(`embedded:user:${req.auth?.userId ?? 'none'}:${reference}`)) throw tooManyRequests(600);
+    return true;
+  }
+}
+
+/**
  * Payment link calls (task 5.1): per IP, and per token so one leaked link cannot be hammered from many addresses. The
  * token is only hashed here, never kept or logged. In memory, like the other limits.
  */

@@ -164,7 +164,12 @@ describe('contract registry and static checks (plan 3.6, 2.3)', () => {
     mkdirSync(join(root, 'docs/done'), { recursive: true });
     writeFileSync(join(root, 'docs/done/good.md'), `# 9.1\n- ${line}\n`);
     writeFileSync(join(root, 'docs/done/vague.md'), '# 9.1\nRan test:sandbox, all good.\n');
-    const real = (evidence: string) => ({ ...fakeAdapter({ key: 'real', status: 'verified', testOnly: false, evidence }).manifest, checkoutOrigin: 'https://checkout.example.com' });
+    // Task 20.1: built from the simulator's manifest, minus its embedded component, which only a test-only adapter may declare.
+    const real = (evidence: string) => {
+      const m = fakeAdapter({ key: 'real', status: 'verified', testOnly: false, evidence }).manifest;
+      const { embeddedCheckout: _test_only, ...capabilities } = m.capabilities;
+      return { ...m, capabilities, checkoutOrigin: 'https://checkout.example.com' };
+    };
     expect(manifestProblems([real('docs/done/good.md')], root)).toEqual([]);
     expect(manifestProblems([real('docs/done/vague.md')], root)).toContain('real: evidence file does not record a test:sandbox run');
   });

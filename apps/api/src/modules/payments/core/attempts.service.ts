@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { AccountPaymentRecord, PaymentAttemptView, PaymentMethod, PaymentPlanView, StartPayment } from '@mt/shared';
+import { SIMULATOR_EMBEDDED_FRAME_PATH } from '@mt/shared';
+import type { AccountPaymentRecord, EmbeddedComponent, EmbeddedPaymentView, PaymentAttemptView, PaymentMethod, PaymentNextAction, PaymentPlanView, PaymentPresentation, StartPayment } from '@mt/shared';
 import type { Prisma } from '../../../generated/prisma/client';
 import { AuditService } from '../../../platform/audit/audit.service';
 import type { AuditActor } from '../../../platform/audit/audit.service';
@@ -24,6 +25,7 @@ import type { ProviderPayment } from './provider';
 import { ProviderError } from './provider';
 import { CoverageFailedError } from './coverage.service';
 import { PaymentRouting } from './routing';
+import { embedsMethod } from './registry';
 import { TermsService } from './terms.service';
 import { MANUAL_KEY } from '../adapters/manual/manual';
 import { ManualMethodsService, isManualMethod } from './manual-methods.service';
@@ -51,6 +53,9 @@ class ReplacementNeeded extends Error {
 /** The idempotency record's answer when a replacement revealed money already in. */
 const ALREADY_RECORDED = 'PaymentAlreadyRecorded';
 
+/** Task 20.1: the booking has no live attempt to mount (none, ended or past its expiry); nothing secret is said. */
+const notOpen = () => conflict('payment_not_open', 'This payment is no longer open. Check your booking for where it stands.');
+
 const alreadyRecorded = () => conflict('payment_already_recorded', 'A payment for this booking has just been recorded. Check the booking before paying again.');
 
 const busy = () => conflict('busy_try_again', 'Many people are doing this at once. Try again.');
@@ -58,6 +63,25 @@ const busy = () => conflict('busy_try_again', 'Many people are doing this at onc
 function mapLoadError(err: unknown): unknown {
   if (err instanceof Error && !(err instanceof ApiError) && /P2024|P2028|Transaction already closed|Unable to start a transaction in the given time/.test(err.message)) return busy();
   return err;
+}
+
+/**
+ * Task 20.1: what drive() found the customer must do next. `embedded` carries the gateway's browser secret: it goes only to
+ * the read route of the booking's owner (mounted there), never into the start answer, a record, an audit row or a log.
+ */
+export type DriveAction = { type: 'redirect'; url: string } | { type: 'embedded'; component: EmbeddedComponent; clientSecret: string };
+
+/** Task 20.1: the shape of a browser secret we pass on (a gateway's client secret, the simulator's checkout token). */
+const CLIENT_SECRET = /^[A-Za-z0-9_-]{16,512}$/;
+
+/**
+ * Task 20.1 (plan 20.1, section 2, review change 4): the canonical idempotency body of a checkout start. `presentation`
+ * is written only when it is not the default, so a request without it and one with `redirect` are the same request, and
+ * records made before task 20.1 still match a retry.
+ */
+export function canonicalStartBody(body: StartPayment): StartPayment {
+  const { presentation, ...rest } = body;
+  return presentation === 'embedded' ? { ...rest, presentation } : rest;
 }
 
 const providerUnavailable = () => new ApiError(503, 'provider_unavailable', 'The payment service is not answering. Try again in a moment.', { 'Retry-After': '30' });
@@ -102,7 +126,7 @@ export class PaymentAttemptsService {
     const paid = new Map(split.items.map((i) => [i.sequence, i.paidMinor]));
     // At the amount of the next item (plan 4.2, 2.1): a larger `upToSequence` may still find no method (limits).
     const methods = await this.routing.methods(this.prisma, { currency: b.currency, country: b.residenceCountry, amountMinor: p.next?.amountMinor ?? null });
-    const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: { status: true, method: true, amountMinor: true, currency: true } });
+    const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: { status: true, method: true, amountMinor: true, currency: true, adapterKey: true, presentation: true, paymentLinkId: true } });
     const intent = await this.prisma.payment.findFirst({ where: { bookingId: b.id, origin: 'manual_intent', status: 'created' }, select: { method: true, amountMinor: true, currency: true, pendingExpiresAt: true } });
     const manualIntent = intent ? await this.manual.instructionsFor(this.prisma, { method: intent.method, amountMinor: intent.amountMinor, currency: intent.currency, reference: b.reference, expiresAt: intent.pendingExpiresAt }) : null;
     const reason = b.status === 'balance_paid' ? 'nothing_to_pay' : !PAYABLE_STATES.includes(b.status) ? 'booking_not_payable'
@@ -117,7 +141,7 @@ export class PaymentAttemptsService {
       depositDueBy: b.status === 'approved' && b.approvalExpiresAt ? b.approvalExpiresAt.toISOString() : null,
       nextPayable: p.next ? { sequence: p.next.sequence, amountMinor: p.next.amountMinor.toString() } : null,
       methods,
-      liveAttempt: live ? { status: live.status, method: live.method, amountMinor: live.amountMinor.toString(), currency: live.currency } : null,
+      liveAttempt: live ? { status: live.status, method: live.method, amountMinor: live.amountMinor.toString(), currency: live.currency, embeddedComponent: this.embeddedComponentOf(live) } : null,
       manualIntent,
     };
   }
@@ -130,7 +154,7 @@ export class PaymentAttemptsService {
   private async instantPlanView(b: BookingForPayments): Promise<PaymentPlanView | null> {
     const db = this.prisma as unknown as Tx;
     const minutes = await this.settings.get(PAYMENT_SETTINGS.attemptExpiryMinutes.key, PAYMENT_SETTINGS.attemptExpiryMinutes.fallback);
-    const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: { status: true, method: true, amountMinor: true, currency: true } });
+    const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: { status: true, method: true, amountMinor: true, currency: true, adapterKey: true, presentation: true, paymentLinkId: true } });
     // With an attempt live, the plan stays visible (it may be resumed) whatever time is left.
     const preview = await this.instantItems(db, b, false, live ? 0 : minutes);
     if (!preview) return null;
@@ -146,7 +170,7 @@ export class PaymentAttemptsService {
       items: items.map((i) => ({ kind: i.kind, sequence: i.sequence, amountMinor: i.amountMinor.toString(), dueDate: i.dueDate, paidMinor: (paid.get(i.sequence) ?? 0n).toString() })),
       collectedMinor: p.collectedMinor.toString(), outstandingMinor: p.outstandingMinor.toString(), overpaidMinor: split.overpaidMinor.toString(),
       depositDueBy: null, nextPayable: { sequence: p.next.sequence, amountMinor: p.next.amountMinor.toString() }, methods,
-      liveAttempt: live ? { status: live.status, method: live.method as PaymentMethod, amountMinor: live.amountMinor.toString(), currency: live.currency } : null,
+      liveAttempt: live ? { status: live.status, method: live.method as PaymentMethod, amountMinor: live.amountMinor.toString(), currency: live.currency, embeddedComponent: this.embeddedComponentOf(live) } : null,
       manualIntent: null,
     };
   }
@@ -187,7 +211,10 @@ export class PaymentAttemptsService {
     const booking = await readBookingForPayments(this.prisma, { reference });
     if (!booking) throw notFound();
     // The route of the record carries the booking id, so one key on two bookings is two records (plan 3.1, 14.4).
-    return this.startWith(booking, { actorType: 'customer', actorId: user.id, route: `POST /booking-requests/${booking.id}/payments` }, body, body, key, actor, null);
+    // Task 20.1: the record keeps the canonical body; a transfer never reaches a gateway, so it never asks to be embedded.
+    const { presentation, ...rest } = body;
+    const asked: StartPayment = isManualMethod(body.method) || presentation !== 'embedded' ? rest : body;
+    return this.startWith(booking, { actorType: 'customer', actorId: user.id, route: `POST /booking-requests/${booking.id}/payments` }, canonicalStartBody(body), asked, key, actor, null);
   }
 
   /**
@@ -229,8 +256,37 @@ export class PaymentAttemptsService {
     if (outcome.result.resourceType === ALREADY_RECORDED) throw alreadyRecorded();
     const payment = await this.prisma.payment.findUnique({ where: { id: outcome.result.resourceId! }, select: { id: true, bookingId: true } });
     if (!payment || payment.bookingId !== booking.id) throw unprocessable('idempotency_key_reused', 'This Idempotency-Key was used with a different request');
-    const nextAction = await this.drive(payment.id);
+    const action = await this.drive(payment.id);
+    // Task 20.1: an embedded payment goes to our own page for its component; the secret stays out of this answer.
+    const nextAction: PaymentNextAction | undefined = action?.type === 'embedded'
+      ? { type: 'embedded', component: action.component, url: this.embeddedPageUrl(action.component, booking.reference) }
+      : action;
     return this.attemptView(payment.id, nextAction);
+  }
+
+  /** Task 20.1: our page that mounts a component for a booking's attempt (built from WEB_ORIGIN and a fixed path). */
+  embeddedPageUrl(component: EmbeddedComponent, reference: string): string {
+    return `${this.config.WEB_ORIGIN}/pay/embedded/${component}/${encodeURIComponent(reference)}`;
+  }
+
+  /**
+   * Task 20.1 (plan 20.1, section 2, review change 4): the presentation that counts for an adapter and method: what was
+   * asked when the adapter embeds that method, `redirect` otherwise (for such an adapter both give the same object).
+   * Resume compares this, so an adapter that cannot embed a method never refuses a request over the presentation.
+   */
+  effectivePresentation(adapterKey: string, method: string, asked: PaymentPresentation): PaymentPresentation {
+    return asked === 'embedded' && embedsMethod(this.gateway.registry.get(adapterKey)?.manifest, method) ? 'embedded' : 'redirect';
+  }
+
+  /**
+   * Task 20.1: the component of a live attempt that asked to be paid inside the site, or null (the plan view's routing
+   * hint). It does not read the account's switch on purpose: what an attempt uses is decided by its gateway object, never
+   * by the switch now (20.3 C3). An attempt that asked `embedded` on an account whose switch was off gets the page, and
+   * the read answers 409 `payment_not_embedded` (no URL, no secret).
+   */
+  private embeddedComponentOf(live: { adapterKey: string; method: string; presentation: PaymentPresentation; paymentLinkId: string | null }): EmbeddedComponent | null {
+    if (live.paymentLinkId !== null || this.effectivePresentation(live.adapterKey, live.method, live.presentation) !== 'embedded') return null;
+    return this.gateway.registry.get(live.adapterKey)?.manifest.capabilities.embeddedCheckout?.component ?? null;
   }
 
   /** The sync service's replacement of a live attempt (registered by it: the two services need each other). */
@@ -265,6 +321,8 @@ export class PaymentAttemptsService {
 
   /** Transaction A (plan 3.1, section 5.1). Returns the id of a new or resumed live attempt. */
   async createOrResume(bookingId: string, body: StartPayment, actor: AuditActor, again?: { expectCollected: bigint }, viaLink: string | null = null): Promise<string> {
+    // Task 20.1: what the customer asked for; a link always pays on the gateway's page (5.1 G2 is not reopened).
+    const asked: PaymentPresentation = viaLink === null && body.presentation === 'embedded' ? 'embedded' : 'redirect';
     const expiryMinutes = await this.settings.get(PAYMENT_SETTINGS.attemptExpiryMinutes.key, PAYMENT_SETTINGS.attemptExpiryMinutes.fallback);
     let result: string | { expiredLive: string };
     try {
@@ -298,9 +356,9 @@ export class PaymentAttemptsService {
         const due = payable(items, collected, body.upToSequence).next;
         if (!due) throw conflict('nothing_to_pay', 'There is nothing to pay on this booking right now');
 
-        const live = await tx.$queryRaw<Array<{ id: string; status: string; method: string; amountMinor: bigint; pendingExpiresAt: Date; providerAccountId: string; paymentLinkId: string | null }>>`
+        const live = await tx.$queryRaw<Array<{ id: string; status: string; method: string; amountMinor: bigint; pendingExpiresAt: Date; providerAccountId: string; paymentLinkId: string | null; adapterKey: string; presentation: PaymentPresentation }>>`
           SELECT id::text AS id, status::text AS status, method::text AS method, "amountMinor", "pendingExpiresAt", "providerAccountId"::text AS "providerAccountId",
-                 "paymentLinkId"::text AS "paymentLinkId"
+                 "paymentLinkId"::text AS "paymentLinkId", "adapterKey", presentation::text AS presentation
           FROM payments WHERE "liveBookingId" = ${b.id}::uuid FOR UPDATE`;
         const current = live[0];
         if (current) {
@@ -313,7 +371,10 @@ export class PaymentAttemptsService {
           // Never across paths (task 5.1, review G2): checkout resumes only its own attempts and a link only the attempts it
           // started, so the return address and the holder always match the attempt.
           const samePath = (current.paymentLinkId ?? null) === viaLink;
-          if (samePath && current.status !== 'pending' && sameAccount && current.method === body.method && current.amountMinor === due.amountMinor) return current.id;
+          // Task 20.1 (review change 4): the same effective presentation, so an adapter that cannot embed this method
+          // resumes whatever was asked, and an attempt stored before 20.1 (`redirect`) is resumed by an `embedded` request.
+          const samePresentation = this.effectivePresentation(current.adapterKey, current.method, current.presentation) === this.effectivePresentation(current.adapterKey, body.method, asked);
+          if (samePath && samePresentation && current.status !== 'pending' && sameAccount && current.method === body.method && current.amountMinor === due.amountMinor) return current.id;
           // P2: replaced only on request, never a pending debit, and once only (plan 3.2, section 4).
           if (body.replaceLiveAttempt && !again && current.status !== 'pending') throw new ReplacementNeeded(current.id, collected);
           throw conflict('payment_attempt_in_progress', 'A payment for this booking is already in progress');
@@ -365,13 +426,13 @@ export class PaymentAttemptsService {
             bookingId: b.id, currency: b.currency, origin: 'collection', attemptNumber: n, targetScheduleItemId: target.id, instantRequest: instant !== null, payerCustomerId: b.customerId,
             providerAccountId: account.id, mode: account.mode, adapterKey: account.adapterKey, method: body.method, amountMinor: due.amountMinor,
             status: 'created', liveBookingId: b.id, idempotencyKey: `booking:${b.id}:attempt:${n}`, paymentLinkId: viaLink,
-            pendingExpiresAt: new Date(at.getTime() + expiryMinutes * 60_000),
+            pendingExpiresAt: new Date(at.getTime() + expiryMinutes * 60_000), presentation: asked,
           },
           select: { id: true },
         });
         await this.audit.record(tx, {
           actor, action: 'payments.payment.created', entityType: 'Payment', entityId: created.id, model: 'Payment',
-          after: { status: 'created', method: body.method, amountMinor: due.amountMinor.toString(), currency: b.currency, attemptNumber: n },
+          after: { status: 'created', method: body.method, amountMinor: due.amountMinor.toString(), currency: b.currency, attemptNumber: n, presentation: asked },
           context: { bookingId: b.id, upToSequence: due.sequence, ...routed, ...(instant ? { instantRequest: true } : {}) },
         });
         await this.outbox.publish(tx, { type: PAYMENT_EVENTS.created, aggregateType: 'Payment', aggregateId: created.id, aggregateVersion: 0, payload: { paymentId: created.id, bookingId: b.id }, actorType: actor.type, actorId: actor.id ?? undefined });
@@ -404,10 +465,10 @@ export class PaymentAttemptsService {
    * records the answer in transaction B. Returns the redirect only if the booking can still pay and the attempt is
    * still waiting for the customer (plan 3.1, 14.10).
    */
-  async drive(paymentId: string): Promise<{ type: 'redirect'; url: string } | undefined> {
+  async drive(paymentId: string): Promise<DriveAction | undefined> {
     const p = await this.prisma.payment.findUniqueOrThrow({
       where: { id: paymentId },
-      select: { id: true, bookingId: true, origin: true, paymentLinkId: true, booking: { select: { reference: true } }, status: true, adapterKey: true, providerAccountId: true, providerPaymentRef: true, idempotencyKey: true, amountMinor: true, currency: true, method: true, createdAt: true, payerCustomer: { select: { countryOfResidence: true } } },
+      select: { id: true, bookingId: true, origin: true, paymentLinkId: true, booking: { select: { reference: true } }, status: true, adapterKey: true, providerAccountId: true, providerPaymentRef: true, idempotencyKey: true, amountMinor: true, currency: true, method: true, createdAt: true, presentation: true, payerCustomer: { select: { countryOfResidence: true } } },
     });
     if (!LIVE_STATUSES.includes(p.status) || p.origin === 'manual_intent') return undefined;
     let remote: ProviderPayment | null;
@@ -419,12 +480,16 @@ export class PaymentAttemptsService {
         throw this.forCustomer(err);
       }
     } else {
+      // Task 20.1: embedded only when asked, for a method the adapter embeds, on an account whose switch is on. The switch
+      // is read now; what was used comes back in the object (a retry under the same key finds the first object).
+      const account = await this.prisma.providerAccount.findUnique({ where: { id: p.providerAccountId }, select: { embeddedCheckout: true } });
+      const presentation: PaymentPresentation = p.paymentLinkId === null && account?.embeddedCheckout === true ? this.effectivePresentation(p.adapterKey, p.method, p.presentation) : 'redirect';
       try {
         remote = await this.gateway.call(p.providerAccountId, 'create', (provider, ctx) => provider.createPayment(ctx, {
           amount: { amountMinor: p.amountMinor, currency: p.currency }, method: p.method, idempotencyKey: p.idempotencyKey,
           metadata: { paymentId: p.id, bookingId: p.bookingId }, returnUrl: this.returnUrlOf(p), customerCountry: p.payerCustomer.countryOfResidence,
           // Always the row's (plan 3.3, 12.5): every retry under this key sends the same parameters.
-          createdAt: p.createdAt,
+          createdAt: p.createdAt, presentation,
         }));
       } catch (err) {
         if (!(err instanceof ProviderError)) throw this.forCustomer(err);
@@ -447,10 +512,67 @@ export class PaymentAttemptsService {
       }
     }
     const ok = await this.record(p.id, remote, 'api');
-    const url = remote.nextAction?.url;
-    const origin = this.gateway.registry.get(p.adapterKey)?.manifest.checkoutOrigin;
-    if (!ok || !url || !origin || !url.startsWith(`${origin}/`)) return undefined;
+    const action = remote.nextAction;
+    const manifest = this.gateway.registry.get(p.adapterKey)?.manifest;
+    if (!ok || !action || !manifest) return undefined;
+    if (action.type === 'embedded') {
+      // Task 20.1: only for an attempt that asked for it, of the adapter's own component, with a secret of a sane shape.
+      const declared = manifest.capabilities.embeddedCheckout;
+      if (p.paymentLinkId !== null || p.presentation !== 'embedded' || !declared || action.component !== declared.component || !declared.methods.includes(p.method) || !CLIENT_SECRET.test(action.clientSecret)) return undefined;
+      return { type: 'embedded', component: action.component, clientSecret: action.clientSecret };
+    }
+    const url = action.url;
+    const origin = manifest.checkoutOrigin;
+    if (!url || !origin || !url.startsWith(`${origin}/`)) return undefined;
     return { type: 'redirect', url };
+  }
+
+  /**
+   * Task 20.1 (plan 20.1, section 3): what the booking's own page needs to mount the gateway's component for the live
+   * attempt, through drive() (it creates the object with the attempt's own key if it has none: idempotent). The mount is
+   * given only while the attempt waits for the customer on an active account of a payable booking; anything else answers
+   * without a secret. 404 for an attempt of another component, one that did not ask to be embedded or one started
+   * through a payment link (there is no embedded page for links).
+   */
+  async embedded(reference: string, component: EmbeddedComponent): Promise<EmbeddedPaymentView> {
+    const b = await readBookingForPayments(this.prisma, { reference });
+    if (!b) throw notFound();
+    const live = await this.prisma.payment.findUnique({
+      where: { liveBookingId: b.id },
+      select: { id: true, adapterKey: true, method: true, presentation: true, paymentLinkId: true, pendingExpiresAt: true, instantRequest: true },
+    });
+    if (!live) throw notOpen();
+    if (this.embeddedComponentOf(live) !== component) throw notFound();
+    const now = new Date();
+    if (live.pendingExpiresAt.getTime() <= now.getTime()) {
+      await this.jobs.send(QUEUES.paymentsAttempts, { paymentId: live.id, action: 'expire' }, { singletonKey: `expire:${live.id}` });
+      throw notOpen();
+    }
+    // Before any gateway call: an unpayable booking never gets a gateway object from a read.
+    this.assertPayable(b, now, live.instantRequest);
+    if (await bookingUnderPaymentReview(this.prisma as unknown as Tx, b.id, this.gateway.mode)) throw underReview();
+    const action = await this.drive(live.id);
+    // The object is on the gateway's own page (the switch was off when it was made): nothing to mount here.
+    if (action?.type === 'redirect') throw conflict('payment_not_embedded', 'This payment continues on the payment provider\'s page. Go back to checkout.');
+    const row = await this.prisma.payment.findUniqueOrThrow({ where: { id: live.id }, select: { status: true, amountMinor: true, currency: true } });
+    return {
+      status: row.status, amountMinor: row.amountMinor.toString(), currency: row.currency, component,
+      ...(action?.type === 'embedded' && row.status === 'requires_action' ? { mount: this.mountOf(action) } : {}),
+    };
+  }
+
+  /** Task 20.1: what a component mounts. The simulator's frame is ours, served through the web origin's /api proxy. */
+  private mountOf(action: Extract<DriveAction, { type: 'embedded' }>): NonNullable<EmbeddedPaymentView['mount']> {
+    // Exhaustive by component (code review, point 3): a new component fails to compile here until it says how it is
+    // mounted, so a gateway's client secret can never end up in a URL under /api by default.
+    switch (action.component) {
+      case 'simulator':
+        return { component: 'simulator', frameUrl: `${new URL(this.config.WEB_ORIGIN).origin}${SIMULATOR_EMBEDDED_FRAME_PATH}${action.clientSecret}` };
+      default: {
+        const unknown: never = action.component;
+        throw new Error(`no mount for embedded component ${String(unknown)}`);
+      }
+    }
   }
 
   /**
@@ -584,7 +706,7 @@ export class PaymentAttemptsService {
     });
   }
 
-  async attemptView(paymentId: string, nextAction?: { type: 'redirect'; url: string }): Promise<PaymentAttemptView> {
+  async attemptView(paymentId: string, nextAction?: PaymentNextAction): Promise<PaymentAttemptView> {
     const p = await this.prisma.payment.findUniqueOrThrow({ where: { id: paymentId }, select: { status: true, method: true, origin: true, amountMinor: true, currency: true, pendingExpiresAt: true, booking: { select: { reference: true } } } });
     const manual = p.origin === 'manual_intent' && p.status === 'created'
       ? await this.manual.instructionsFor(this.prisma, { method: p.method, amountMinor: p.amountMinor, currency: p.currency, reference: p.booking.reference, expiresAt: p.pendingExpiresAt })

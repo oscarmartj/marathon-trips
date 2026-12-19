@@ -946,6 +946,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     succeededAt: 'nopii',
     version: 'nopii',
     paymentLinkId: 'nopii',
+    presentation: 'nopii',
     createdAt: 'nopii',
     updatedAt: 'nopii'
   },
@@ -1112,6 +1113,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     lastConnectionTestResult: 'nopii',
     createdById: 'nopii',
     version: 'nopii',
+    embeddedCheckout: 'nopii',
     createdAt: 'nopii',
     updatedAt: 'nopii'
   },
@@ -1769,6 +1771,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     disputeId: 'nopii',
     type: 'nopii',
     rawBody: 'pii',
+    rawBodySha256: 'secret',
     headers: 'nopii',
     receivedAt: 'nopii',
     status: 'nopii',

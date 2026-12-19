@@ -84,6 +84,34 @@ En 9.1 se añadió `capabilities.gatewayEvents: 'none'` para una pasarela que no
 
 Es el adaptador `simulator`: `testOnly`, `experimental` y sin sandbox. Su página alojada (`/api/payments/simulator/checkout/<token>`) existe solo en `development`, `test` y `ci`. Allí se paga o se rechaza un pago de prueba; el simulador entrega el webhook firmado por la misma entrada que una pasarela real. Sirve para probar a mano (`pnpm dev`) y para Playwright (3.5).
 
+## Pago incrustado (20.1)
+
+El cliente puede pagar sin salir de la web, en una página nuestra que monta el componente de la pasarela. Plan: `docs/plans/20.1-embedded-payment-common.md`. Hoy solo lo hace el simulador; Stripe llega en 20.3.
+
+**Cómo funciona.**
+- El checkout pide `presentation: 'embedded'` (salvo transferencia). El intento guarda lo pedido en `payments.presentation`, que no cambia nunca.
+- El núcleo pasa `presentation: 'embedded'` a `createPayment` solo si se cumplen tres cosas: el intento lo pidió, el interruptor de la cuenta (`provider_accounts.embeddedCheckout`, apagado por defecto, fuera de las credenciales) está encendido y el manifiesto declara `capabilities.embeddedCheckout` para ese método.
+- Lo que de verdad se usó lo dice el objeto de la pasarela (`nextAction.type`).
+- `POST /booking-requests/:ref/payments` devuelve entonces `{ type: 'embedded', component, url }`, con la URL de **nuestra** página `/pay/embedded/<componente>/<referencia>`. Nunca devuelve un secreto.
+- La página la abre el navegador con una carga completa del documento (`window.location.assign`), nunca con `<Link>` ni `router.push`, porque la CSP se fija por documento.
+- El render en servidor solo hace un GET del plan: da 404 si el intento vivo es de otro componente. El navegador pide `POST /booking-requests/:ref/payments/embedded`, que pasa por `drive()` y devuelve `mount` (lo que monta el componente) solo mientras el intento espera al cliente en una cuenta activa de una reserva pagable. La respuesta va con `no-store` y límite de ritmo.
+- Reanudar compara la presentación **efectiva**: lo pedido si el adaptador incrusta ese método; si no, `redirect`. Por eso un adaptador sin la capacidad nunca da 409 por la presentación.
+- Los enlaces de pago siguen siempre con `redirect`; un CHECK lo impone en la base.
+
+**Para que un adaptador pague dentro de la web:**
+1. **Manifiesto.** `capabilities.embeddedCheckout: { component, methods }`. El componente es de la lista cerrada `EMBEDDED_COMPONENTS` (`@mt/shared`). Los métodos son suyos y nunca `apple_pay` ni `google_pay` hasta que Oscar verifique el dominio. El registro lo comprueba (`embeddedManifestProblems`).
+2. **`createPayment`.** Con `presentation: 'embedded'` y un método declarado, devuelve `nextAction: { type: 'embedded', component, clientSecret }` mientras espera al cliente. En cualquier otro caso responde exactamente como con `redirect`. Lo comprueban tres cláusulas de la batería, por capacidad y por método: `embedded_action_only_if_declared`, `redirect_unchanged_by_capability` y `embedded_same_key_one_object`.
+3. **Página y CSP.** Una ruta por componente (`/pay/embedded/<componente>/[ref]`), dinámica con nonce, `noindex`, con `<noscript>` en servidor. Su constante de orígenes va en `EMBEDDED_PAGE_ORIGINS`, y `PAYMENT_PAGE_ORIGINS`/`paymentPage()` la eligen en `lib/csp.ts` solo por la ruta. Pruebas cruzadas: ninguna página de pago admite los orígenes de otra, y el resto conserva `frame-src 'none'` (`src/lib/embedded-page.test.ts`). El script del proveedor se carga desde su origen, nunca autoalojado.
+4. **`mount`.** Una rama nueva en `embeddedPaymentViewSchema` y en `mountOf` (`attempts.service.ts`).
+5. **Eventos.** Un adaptador con la capacidad guarda sus eventos sin el valor de `client_secret` (cadena → `null`, el resto byte a byte), con `webhook_events.rawBodySha256` del cuerpo recibido; la firma se comprueba antes sobre el original (`core/browser-secrets.ts`). Si el cuerpo no se puede leer con seguridad, se guarda tal cual y se abre una tarea.
+
+**El simulador incrustado** (solo `development`, `test` y `ci`):
+- Declara `{ component: 'simulator', methods: ['card'] }`; sus billeteras siguen por la página alojada.
+- Su componente es un iframe del mismo origen, `/api/payments/simulator/embedded/<token>`, HTML sin script, con `frame-ancestors 'self'` y `X-Frame-Options: SAMEORIGIN` solo en esa ruta. Permite pagar, rechazar, pedir un paso extra (pasarlo o fallarlo) y dejar caducar. Al terminar, un enlace lleva la ventana entera a `/payments/return`, que pregunta a la API.
+- **Excepción escrita a "un script de pago siempre se carga desde el origen del proveedor":** el simulador no carga ningún script. Es un adaptador solo de pruebas (el registro rechaza su componente en un adaptador que no sea `testOnly`) y no maneja datos de tarjeta.
+- Su token va en la ruta del iframe y por eso aparece en el registro de accesos de esa ruta, igual que el de su página alojada. Solo es aceptable por ser de pruebas.
+- Para probarlo a mano: una cuenta de simulador (`pnpm api:cli payments:simulator-account`) y su interruptor encendido con `PUT /admin/payments/provider-accounts/:id/embedded-checkout` (`payments.providerAccount.manage`, con paso reforzado; auditado). No hay control en el panel hasta 20.2/20.3.
+
 ## Stripe (3.3)
 
 Adaptador `stripe`, `experimental`: Checkout Sessions (la página alojada de Stripe), reembolsos y webhooks firmados (`stripe-signature`), con la versión de la API fijada en `STRIPE_API_VERSION`. Solo habla con `https://api.stripe.com`. En CI pasa la batería contra un Stripe falso en memoria (`test/contract/subjects/stripe-fake.ts`); el falso sigue la documentación de Stripe y no sustituye a una ejecución real.
