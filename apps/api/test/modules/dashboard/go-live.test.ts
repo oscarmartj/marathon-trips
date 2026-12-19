@@ -144,9 +144,13 @@ describe('what it reports', () => {
       await t.prisma.paymentMethodConfig.updateMany({ data: { enabled: false } });
       const none = (await view()).payReadiness!;
       expect(none.map((r) => [r.currency, r.uncoveredCountries, r.verdict])).toEqual([['AUD', ['AU'], 'nobody']]);
+      const withNone = await view();
       await onlyAccount(t, (await simulatorAccount(t)).id);
-      const one = (await view()).payReadiness!;
+      const withOne = await view();
+      const one = withOne.payReadiness!;
       expect(one.map((r) => [r.currency, r.uncoveredCountries, r.verdict])).toEqual([['AUD', [], 'test_only']]);
+      // Task 20.2 (criterion 3): whether customers can pay never changes what blocks opening a package.
+      expect(withOne.packages!.map((p) => [p.id, p.ready, p.canOpenNow, p.missing])).toEqual(withNone.packages!.map((p) => [p.id, p.ready, p.canOpenNow, p.missing]));
     } finally {
       await t.prisma.providerAccount.updateMany({ where: { id: { in: active.map((a) => a.id) } }, data: { status: 'active' } });
       await t.prisma.paymentMethodConfig.updateMany({ where: { id: { in: methods.map((m) => m.id) } }, data: { enabled: true } });

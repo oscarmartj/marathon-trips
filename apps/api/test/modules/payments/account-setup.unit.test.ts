@@ -238,7 +238,8 @@ describe('setup steps (plan 13.1, section 6)', () => {
     expect(setupSteps(base()).map((s) => s.id)).toEqual([...SETUP_STEP_IDS]);
     expect(state(base({ webhookSecretSet: false, lastConnectionTestResult: 'webhook_secret_missing' }))).toEqual({
       credentials_saved: 'done', connection_tested: 'waiting:webhook_secret_missing', signed_event_received: 'todo:webhook_secret_missing',
-      active_test_mode: 'todo:staff', sandbox_evidence: 'todo:run_test_sandbox', adapter_verified: 'todo:reviewed_pr_with_sandbox_evidence',
+      active_test_mode: 'todo:staff', offered_to_customers: 'blocked:activate_first', test_payment_succeeded: 'blocked:offer_first',
+      sandbox_evidence: 'todo:run_test_sandbox', adapter_verified: 'todo:reviewed_pr_with_sandbox_evidence',
       live_eligible: 'blocked:live_mode_not_built', live: 'blocked:live_mode_not_built',
     });
     const withEvents = { ...base({ status: 'active' }), signedEvents: signedEventView([], { seen: [{ type: 'x', at: new Date() }], lastBadSignatureAt: null }) };
@@ -252,6 +253,60 @@ describe('setup steps (plan 13.1, section 6)', () => {
     // A verified adapter with its evidence, active, in production: still never eligible for live.
     const best = { ...base({ status: 'active' }, verifiedStripe, gatewaySetupGuide('stripe')), env: 'production' as const, signedEvents: signedEventView([], { seen: [{ type: 'x', at: new Date() }], lastBadSignatureAt: null }) };
     expect(state(best)).toMatchObject({ sandbox_evidence: 'done', adapter_verified: 'done', live_eligible: 'blocked:live_mode_not_built', live: 'blocked:live_mode_not_built' });
+  });
+});
+
+describe('task 20.2: activate, offer, then a test payment (plan 20.2, sections 3 and 4)', () => {
+  const facts = (status: SetupFacts['account']['status'], offer: SetupFacts['offer'], testPayment?: SetupFacts['testPayment'], m: AdapterManifest | undefined = stripe): SetupFacts => ({
+    manifest: m, guide: m ? gatewaySetupGuide(m.key) : undefined, env: 'test', signedEvents: null, offer, testPayment,
+    account: { status, pauseReasonCode: status === 'paused' ? 'staff' : null, lastConnectionTestResult: 'ok', connectionTestCurrent: true, webhookSecretSet: true },
+  });
+  const two = (f: SetupFacts) => {
+    const all = Object.fromEntries(setupSteps(f).map((s) => [s.id, s.code ? `${s.state}:${s.code}` : s.state]));
+    return [all.offered_to_customers, all.test_payment_succeeded];
+  };
+  const none = { offered: false, hasRules: false, hasEnabledRule: false };
+  const on = { offered: false, hasRules: true, hasEnabledRule: true };
+  const off = { offered: false, hasRules: true, hasEnabledRule: false };
+  const offered = { offered: true, hasRules: true, hasEnabledRule: true };
+
+  it('offer_and_test_payment_table: each point of the order has one state and one code', () => {
+    const rows: Array<[SetupFacts, string[]]> = [
+      // Paused with no rule (a gateway made in the panel since 20.2): activate first, nothing to pay with yet.
+      [facts('paused', none), ['blocked:activate_first', 'blocked:offer_first']],
+      // Paused with a rule on (an account from before 20.2): offered the moment it is activated (review of the plan, R3).
+      [facts('paused', on), ['todo:offered_when_activated', 'blocked:offer_first']],
+      [facts('active', none), ['todo:methods_off', 'blocked:offer_first']],
+      [facts('active', off), ['todo:methods_disabled', 'blocked:offer_first']],
+      [facts('active', on), ['blocked:not_offered_here', 'blocked:offer_first']],
+      [facts('active', offered), ['done', 'waiting:no_test_payment_yet']],
+      [facts('active', offered, 'none'), ['done', 'waiting:no_test_payment_yet']],
+      // The account took a payment, then its credentials changed: both checks start again, in words.
+      [facts('active', offered, 'before_change'), ['done', 'waiting:credentials_changed_since_last_payment']],
+      [facts('active', offered, 'done'), ['done', 'done']],
+      // A payment that succeeded stays a fact even if the account is paused afterwards.
+      [facts('paused', on, 'done'), ['todo:offered_when_activated', 'done']],
+      [facts('retired', on), ['blocked:retired', 'blocked:offer_first']],
+      [facts('archived', none), ['blocked:archived', 'blocked:offer_first']],
+      // Pay later has no default rule: it needs one with limits on the rules page.
+      [facts('active', none, undefined, byKey('stripe_bnpl')), ['todo:needs_rule_with_limits', 'blocked:offer_first']],
+      // A bank transfer has no test payment: staff record transfers themselves.
+      [facts('active', none, undefined, byKey('manual')), ['todo:transfer_not_ready', 'not_applicable']],
+      [facts('active', offered, undefined, byKey('manual')), ['done', 'not_applicable']],
+      [facts('active', offered, undefined, byKey('simulator')), ['done', 'waiting:no_test_payment_yet']],
+    ];
+    for (const [f, want] of rows) expect(two(f)).toEqual(want);
+  });
+
+  it('a signed event never makes the test payment step done', () => {
+    const f = { ...facts('active', offered), signedEvents: signedEventView([], { seen: [{ type: 'checkout.session.completed', at: new Date() }], lastBadSignatureAt: null }) };
+    const steps = Object.fromEntries(setupSteps(f).map((s) => [s.id, s.state]));
+    expect([steps.signed_event_received, steps.test_payment_succeeded]).toEqual(['done', 'waiting']);
+  });
+
+  it('the order: offered_to_customers and test_payment_succeeded come right after active_test_mode', () => {
+    const ids = [...SETUP_STEP_IDS];
+    expect(ids.slice(ids.indexOf('active_test_mode'), ids.indexOf('active_test_mode') + 3)).toEqual(['active_test_mode', 'offered_to_customers', 'test_payment_succeeded']);
   });
 });
 
