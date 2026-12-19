@@ -119,8 +119,8 @@ Riesgo alto: toca la entrada de precios. Plan en `docs/plans/` revisado por un O
 ## Huecos conocidos (cierre, 2026-12-19)
 
 Medido de nuevo sobre la aplicación en marcha (`docs/research/admin-audit/D-after.md`): de los 12 puntos de fricción, 8 resueltos y 4 a medias (precios, hoteles, contenido de la carrera, forma de página); los 10 fallos, resueltos. Queda:
-- **Trampa del precio de acompañante** (nueva): la casilla muestra "0.00" sin estar guardada, "Keep A$0.00" parece texto, "N to fill in" no dice cuál falta y "Go live now" queda desactivado. Le pasa a todo dueño nuevo, en el asistente y en el paquete. *(En curso: 19.fix-9.)*
-- **"Add a distance" en la carrera** deja 42195 m para cualquier tipo: una media maratón quedó guardada con 42,195 km. *(En curso: 19.fix-10.)*
+- **Trampa del precio de acompañante** (nueva): la casilla muestra "0.00" sin estar guardada, "Keep A$0.00" parece texto, "N to fill in" no dice cuál falta y "Go live now" queda desactivado. Le pasa a todo dueño nuevo, en el asistente y en el paquete. *(Resuelta en 19.fix-9, #177; queda una noche extra a 0 que se pinta "0.00", ver `docs/FINAL-REVIEW.md`.)*
+- **"Add a distance" en la carrera** deja 42195 m para cualquier tipo: una media maratón quedó guardada con 42,195 km. *(Resuelta en 19.fix-10, #176; las distancias ya guardadas no se corrigen solas.)*
 - Páginas de pasarela con texto de desarrollador (dirección de webhook "regístrala en el proveedor" también en la transferencia manual); "customers cannot book" en Today frente a "Travellers can book it" en la lista.
 - La guía de la carrera sigue en otra pantalla y su selector muestra direcciones web; dos versiones de precio con el mismo nombre en un día; página del paquete de 6.605 px y reglas de precio con 52 campos.
 - Límites anotados por los hilos: dos pestañas pueden crear dos cupos con la misma etiqueta; sin índice trigram para la búsqueda; la comprobación de cambios de precio de la portada mira los 20 paquetes más recientes; tablas con columnas generadas siguen anchas; correos fallidos sin reintentar ni descartar.
