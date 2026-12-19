@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import {
-  goLiveLines, namesForPackage, packageLines, packageStepHref, priceReadKey, remaining, saleStatusTruth, summaryOf, tripLines, type GoLiveLine, type LineAction, type LineState, type PriceNames, type RequestAction,
+  goLiveLines, lineKey, namesForPackage, packageLines, packageStepHref, priceReadKey, remaining, saleStatusTruth, summaryOf, tripLines, type GoLiveLine, type LineAction, type LineState, type PriceNames, type RequestAction,
 } from '@/lib/go-live';
 import { cellLabels, missingPrices, readMissingReports, type NamedPrice } from '@/lib/package-editor-panel';
 import { t } from '@/lib/i18n-admin';
@@ -13,6 +13,7 @@ import { newTripHref } from '@/lib/new-trip-panel';
 import { purgeAfterSaleStatus, requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
 import { SectionCard, StatusBadge, type Tone } from '../kit';
+import { PayLineView } from '../pay-readiness-panel';
 import { catalogueError, useLoad } from './kit';
 import { gridGroups, type GridPackage } from './price-grid';
 
@@ -83,8 +84,8 @@ function LineItem({ line, view, pkg, onDone, onPrice }: { line: GoLiveLine; view
     <li className="go-live__line" data-line={line.key} data-state={line.state}>
       <span className="go-live__name">{t(`admin.catalogue.goLive.lines.${line.key}`)}</span>{' '}
       <StatusBadge tone={TONE[line.state]} label={t(`admin.catalogue.goLive.states.${line.state}`)} />{' '}
-      <span>{t(`admin.catalogue.goLive.text.${line.text}`, line.values)}</span>
-      {line.action && line.state !== 'done' ? <> <GoLiveActionControl action={line.action} view={view} pkg={pkg} onDone={onDone} onPrice={onPrice} /></> : null}
+      {line.pay ? <PayLineView line={line.pay} /> : <span>{t(lineKey(line), line.values)}</span>}
+      {line.action && line.state !== 'done' && !line.pay ? <> <GoLiveActionControl action={line.action} view={view} pkg={pkg} onDone={onDone} onPrice={onPrice} /></> : null}
       {line.action && line.state === 'done' && line.key === 'website' ? <> <GoLiveActionControl action={line.action} view={view} pkg={pkg} onDone={onDone} /></> : null}
       {line.key === 'website' && line.state === 'done' ? <p className="hint">{t('admin.catalogue.goLive.websiteDelay')}</p> : null}
     </li>

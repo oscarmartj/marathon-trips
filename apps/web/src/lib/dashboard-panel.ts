@@ -1,5 +1,6 @@
 import { DASHBOARD_NEEDS_PERMISSIONS } from '@mt/shared';
 import type { DashboardNeedsYou, DashboardSectionKey, DashboardView } from '@mt/shared';
+import { GATEWAYS_PAGE_HREF, TERMS_FACT_KEY, TERMS_PAGE_HREF, payReadinessLine, type PayLineItem } from './pay-readiness-panel';
 
 // Helpers for the staff start page (task 5.6). Display only: every count, amount and date comes from the API, and nothing
 // here adds anything up.
@@ -39,6 +40,10 @@ export interface NeedsLine {
   href: string;
   /** `bad` for what is overdue or stops customers booking, `attention` for the rest. */
   tone: 'attention' | 'bad';
+  /** Task 20.2: a full message key in place of `textKey` (the one-source facts: booking terms, "Can customers pay?"). */
+  fullKey?: string;
+  /** Task 20.2: the things to fix under the line, each with its link ("Can customers pay?" only). */
+  sub?: PayLineItem[];
 }
 
 const line = (key: string, count: number | null, href: string, tone: NeedsLine['tone'] = 'attention', params?: NeedsLine['params'], textKey = key): NeedsLine => ({ key, count, textKey, href, tone, ...(params ? { params } : {}) });
@@ -58,8 +63,15 @@ export function needsYouLines(view: DashboardView | null, extra: DashboardNeedsY
   const add = (l: NeedsLine | null) => { if (l) out.push(l); };
   const when = (count: number | undefined, make: (n: number) => NeedsLine) => (count && count > 0 ? make(count) : null);
 
-  if (p.goLive && p.goLive.openPackages > 0 && !p.goLive.termsPublished) add(line('terms', null, '/admin/content', 'bad'));
-  if (p.payment && p.goLive && p.goLive.openPackages > 0) add(when(p.payment.uncoveredCountries, (n) => line('payment', n, '/admin/gateways', 'bad')));
+  // Task 20.2 (criterion 7): the booking terms fact, in the one sentence every place uses.
+  if (p.goLive && p.goLive.openPackages > 0 && !p.goLive.termsPublished) add({ ...line('terms', null, TERMS_PAGE_HREF, 'bad'), fullKey: TERMS_FACT_KEY });
+  // Task 20.2 (criteria 1 and 3): "Can customers pay?", the line the go-live checklist and the gateways page show, when
+  // there is something to fix. The terms are their own line just above, so they are not repeated under it.
+  if (p.payment && p.goLive && p.goLive.openPackages > 0) {
+    const pay = payReadinessLine([p.payment.readiness], true);
+    const sub = pay.items.filter((i) => i.code !== 'terms_unpublished');
+    if (pay.state === 'todo' && (sub.length > 0 || pay.nobody)) add({ ...line('payment', null, GATEWAYS_PAGE_HREF, pay.nobody ? 'bad' : 'attention', pay.values), fullKey: pay.key, sub });
+  }
   if (p.goLive) add(when(p.goLive.openButHidden, (n) => line('hidden', n, p.goLive!.firstHiddenEditionId && n === 1 ? editionPath(p.goLive!.firstHiddenEditionId) : '/admin/races', 'attention')));
   add(when(s.newRequests?.total, (n) => line('requests', n, '/admin/bookings')));
   add(when(s.pendingPayments?.overdue, (n) => line('paymentsOverdue', n, '/admin/bookings', 'bad')));

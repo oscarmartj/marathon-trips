@@ -1,7 +1,7 @@
 // Task 13.1b: the gateway setup assistant's building blocks. No state, no effects and no API calls, so each renders on
 // the server in tests (gateway-wizard.test.tsx). The words come from lib/gateway-wizard-panel.ts; nothing here offers a
 // way to real money: there is no mode control anywhere in this folder.
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { t } from '@/lib/i18n-admin';
 import type { CredentialProblem, MethodRow, ProviderStepItem, SignedEventRow, StepItem, WebhookView } from '@/lib/gateway-wizard-panel';
 
@@ -13,6 +13,24 @@ export function ExternalLink({ url, label }: { url: string; label: string }) {
       <span className="visually-hidden"> {t('admin.gatewaySetup.guide.newTab')}</span>
     </a>
   );
+}
+
+/**
+ * Task 20.2 (plan 20.2, section 5): what only a developer needs, folded away. Developer words (and every message under
+ * `admin.gatewaySetup.technical`) appear only inside this element; a test checks it on every gateway page.
+ */
+export function TechnicalDetails({ children }: { children: ReactNode }) {
+  return (
+    <details className="technical-details" data-technical>
+      <summary>{t('admin.gatewaySetup.technical.summary')}</summary>
+      <div className="stack">{children}</div>
+    </details>
+  );
+}
+
+/** A provider's own name for what to click, quoted: the only place a provider's word may differ from ours. */
+export function ProviderTerm({ gateway, term }: { gateway: string; term: string }) {
+  return <> {t('admin.gatewaySetup.guide.providerCalls', { gateway })} <q data-provider-term>{term}</q>.</>;
 }
 
 /** Where the account stands: an ordered list, each state in words, the first open step marked as the current one. */
@@ -63,7 +81,8 @@ export function ProviderSteps({ gateway, notes, steps, keyPermissions }: { gatew
       <ol className="stack" data-testid="provider-steps">
         {steps.map((s) => (
           <li key={s.id} data-provider-step={s.id}>
-            <p>{s.text}</p>
+            <p>{s.text}{s.term ? <ProviderTerm gateway={gateway} term={s.term} /> : null}</p>
+            {s.technical ? <TechnicalDetails><p>{s.technical}</p></TechnicalDetails> : null}
             {s.copies.length > 0 ? <p>{t('admin.gatewaySetup.guide.copiesLabel')} {s.copies.join('; ')}</p> : null}
             {s.notes.length > 0 ? (
               <ul aria-label={t('admin.gatewaySetup.guide.stepNotes')}>{s.notes.map((n) => <li key={n}>{n}</li>)}</ul>
@@ -86,19 +105,24 @@ export function ProviderSteps({ gateway, notes, steps, keyPermissions }: { gatew
   );
 }
 
-/** The events to subscribe the webhook to (disputes included), or why there is nothing to register. */
-export function WebhookEvents({ view }: { view: WebhookView }) {
+/**
+ * The notifications to choose at the provider (disputes included), or why there is nothing to add. The event names are
+ * the provider's own codes: they are under "Technical details", with a plain sentence above.
+ */
+export function WebhookEvents({ view, manual = false }: { view: WebhookView; manual?: boolean }) {
+  if (manual) return <p>{t('admin.gatewaySetup.webhook.manual')}</p>;
   if (view.kind !== 'entered') return <p>{view.text}</p>;
   return (
     <div className="stack">
-      <h3>{t('admin.gatewaySetup.webhook.eventsTitle')}</h3>
-      {view.anySigned ? <p>{t('admin.gatewaySetup.webhook.anySigned')}</p> : (
-        <>
-          <p>{t('admin.gatewaySetup.webhook.eventsIntro')}</p>
-          <ul data-testid="webhook-events">{view.events.map((e) => <li key={e}><code>{e}</code></li>)}</ul>
-        </>
-      )}
+      <p>{view.anySigned ? t('admin.gatewaySetup.webhook.anySigned') : t('admin.gatewaySetup.webhook.eventsPlain')}</p>
       {view.disputesNote ? <p className="notice" role="note">{view.disputesNote}</p> : null}
+      {view.anySigned ? null : (
+        <TechnicalDetails>
+          <h3>{t('admin.gatewaySetup.technical.eventsTitle')}</h3>
+          <p>{t('admin.gatewaySetup.technical.eventsIntro')}</p>
+          <ul data-testid="webhook-events">{view.events.map((e) => <li key={e}><code>{e}</code></li>)}</ul>
+        </TechnicalDetails>
+      )}
     </div>
   );
 }
@@ -177,20 +201,22 @@ export function MethodsTable({ rows, perAccount }: { rows: MethodRow[]; perAccou
   );
 }
 
-/** Why the account cannot take real money, and the sandbox variables. Explains only: there is no control here. */
+/** Why the account cannot take real money, and (folded) the test variables. Explains only: there is no control here. */
 export function LiveBlockers({ reasons, sandboxEnv }: { reasons: string[]; sandboxEnv: string[] }) {
   return (
     <section className="card stack" aria-labelledby="live-blockers-title" data-testid="live-blockers">
       <h2 id="live-blockers-title">{t('admin.gatewaySetup.live.title')}</h2>
       <p>{t('admin.gatewaySetup.live.intro')}</p>
       <ul>{reasons.map((r) => <li key={r}>{r}</li>)}</ul>
-      <h3>{t('admin.gatewaySetup.live.sandboxTitle')}</h3>
-      {sandboxEnv.length > 0 ? (
-        <>
-          <p>{t('admin.gatewaySetup.live.sandboxIntro')}</p>
-          <ul>{sandboxEnv.map((v) => <li key={v}><code>{v}</code></li>)}</ul>
-        </>
-      ) : <p>{t('admin.gatewaySetup.live.noSandbox')}</p>}
+      <TechnicalDetails>
+        <h3>{t('admin.gatewaySetup.technical.sandboxTitle')}</h3>
+        {sandboxEnv.length > 0 ? (
+          <>
+            <p>{t('admin.gatewaySetup.technical.sandboxIntro')}</p>
+            <ul>{sandboxEnv.map((v) => <li key={v}><code>{v}</code></li>)}</ul>
+          </>
+        ) : <p>{t('admin.gatewaySetup.technical.noSandbox')}</p>}
+      </TechnicalDetails>
     </section>
   );
 }
@@ -204,7 +230,7 @@ export function SecretForm({ id, title, intro, fields, required, problem, submit
   id: string;
   title: string;
   intro: string;
-  fields: ReadonlyArray<{ key: string; label: string }>;
+  fields: ReadonlyArray<{ key: string; label: string; term?: string | null }>;
   required: boolean;
   problem: CredentialProblem | null;
   submitLabel: string;
@@ -230,6 +256,7 @@ export function SecretForm({ id, title, intro, fields, required, problem, submit
         return (
           <div className="field" key={f.key}>
             <label htmlFor={inputId}>{f.label}</label>
+            {f.term ? <p className="field__hint">{t('admin.gatewaySetup.fieldLabels.providerCalls')} <q data-provider-term>{f.term}</q></p> : null}
             <input
               id={inputId}
               name={inputId}
@@ -251,5 +278,57 @@ export function SecretForm({ id, title, intro, fields, required, problem, submit
         <button className="btn" type="submit">{submitLabel}</button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Task 20.2 (plan 20.2, section 4): after activation, the explicit step that offers the account to customers. The button
+ * names the methods the API will add (the account's methods with no rule yet; pay later never has one by default), and is
+ * shown only to someone who may manage payment rules. Nothing is offered to customers without it.
+ */
+export function OfferSection({ point, methods, canManageRules, onOffer }: {
+  point: 'activate_first' | 'offer' | 'rules_page' | 'offered' | 'not_applicable';
+  methods: string;
+  canManageRules: boolean;
+  onOffer?: () => void;
+}) {
+  if (point === 'not_applicable') return null;
+  return (
+    <section className="card stack" aria-labelledby="offer-title" data-testid="offer-section" data-point={point}>
+      <h3 id="offer-title">{t('admin.gatewaySetup.offer.title')}</h3>
+      <p>{t(`admin.gatewaySetup.offer.point.${point}`)}</p>
+      {point === 'offer' ? (
+        canManageRules ? (
+          <>
+            <p>{t('admin.gatewaySetup.offer.intro', { methods })}</p>
+            <div className="actions">
+              <button className="btn" type="button" onClick={onOffer}>{t('admin.gatewaySetup.offer.button', { methods })}</button>
+            </div>
+          </>
+        ) : <p className="notice" role="note">{t('admin.gatewaySetup.offer.noPermission')}</p>
+      ) : null}
+      {point === 'rules_page' ? <p><a href="/admin/gateways#routing-title">{t('admin.gatewaySetup.offer.rulesLink')}</a></p> : null}
+    </section>
+  );
+}
+
+/**
+ * Task 20.2 (plan 20.2, section 3): the test payment, explained. The panel makes no booking or customer and never drives
+ * the provider's screens: the step is done only when the API sees a succeeded test payment with the current details.
+ */
+export function TestPaymentSection({ state, code }: { state: string; code: string | undefined }) {
+  return (
+    <section className="card stack" aria-labelledby="test-payment-title" data-testid="test-payment-section" data-state={state}>
+      <h3 id="test-payment-title">{t('admin.gatewaySetup.testPayment.title')}</h3>
+      {state === 'done' ? <p>{t('admin.gatewaySetup.testPayment.done')}</p> : (
+        <>
+          <p>{code === 'credentials_changed_since_last_payment' ? t('admin.gatewaySetup.testPayment.changed') : t('admin.gatewaySetup.testPayment.intro')}</p>
+          <ol>
+            {['book', 'pay', 'back'].map((k) => <li key={k}>{t(`admin.gatewaySetup.testPayment.how.${k}`)}</li>)}
+          </ol>
+          <p className="field__hint">{t('admin.gatewaySetup.testPayment.noShortcut')}</p>
+        </>
+      )}
+    </section>
   );
 }

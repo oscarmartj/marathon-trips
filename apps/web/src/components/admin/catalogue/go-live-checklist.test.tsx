@@ -1,3 +1,4 @@
+import { readiness } from '@/lib/pay-readiness.fixtures';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
@@ -14,7 +15,7 @@ const pkg = (over: Partial<GoLivePackageView> = {}): GoLivePackageView => ({
 const rawView = (over: Partial<GoLiveView> = {}, packages: GoLivePackageView[] | null = [pkg()]): GoLiveView => ({
   race: { id: 'r1', slug: 'gold-coast', name: 'Gold Coast Marathon', status: 'draft', version: 4, isDemo: false, distanceCount: 1 },
   edition: { id: 'e1', year: 2027, status: 'draft', version: 2 },
-  termsPublished: false, paymentCoverage: null, packages, packagesTotal: packages ? packages.length : null, packageLimit: 20,
+  termsPublished: false, payReadiness: null, packages, packagesTotal: packages ? packages.length : null, packageLimit: 20,
   visibility: { packages: packages !== null, pricing: true, payments: false },
   can: { publishRace: true, announceEdition: true, openPackage: true }, ...over,
 });
@@ -42,7 +43,8 @@ describe('GoLiveChecklist', () => {
     const words = text(html);
     expect(words).toMatch(/Race published\s+! To do .*Publish race/);
     expect(words).toMatch(/Edition shown on the website\s+! To do .*Show this edition on the website/);
-    expect(words).toMatch(/Customers can pay\s+! To do .*Publish the booking terms/);
+    expect(words).toMatch(/Can customers pay\?\s+! To do .*Your booking terms are not published: customers can send booking requests, but nobody can pay/);
+    expect(html).toContain('href="/admin/content/pages"');
     expect(words).toMatch(/See it on the website\s+✕ Blocked/);
     expect(words).toMatch(/Prices\s+✓ Done/);
     expect(html).toContain('href="/admin/content/pages"');
@@ -74,7 +76,7 @@ describe('GoLiveChecklist', () => {
 
   it('says "Not visible to you" for what the session cannot read, never a tick', () => {
     const words = text(renderToStaticMarkup(<GoLiveChecklist goLive={data(view({ termsPublished: true }, null))} />));
-    expect(words).toMatch(/Customers can pay\s+● Not visible to you/);
+    expect(words).toMatch(/Can customers pay\?\s+● Not visible to you/);
     expect(words).toMatch(/Open for booking\s+● Not visible to you/);
     expect(words).not.toMatch(/Open for booking\s+✓/);
   });
@@ -96,7 +98,7 @@ describe('the sale-status sentence of the package page', () => {
 
   it('while loading: a sentence that says nothing about the website', () => {
     const words = text(renderToStaticMarkup(<>{saleStatusHelp(data(null), 'p1', 'open')}</>));
-    expect(words).toContain('Open for booking: travellers can book it once the website shows it.');
+    expect(words).toContain('Open for booking: travellers can send booking requests once the website shows it.');
   });
 
   it('once the website shows it: the usual sentence (undefined keeps it)', () => {
@@ -108,10 +110,10 @@ describe('the sale-status sentence of the package page', () => {
 describe('the summary never says "everything is done" when it cannot know (review 19.5, round 1)', () => {
   const shown = { race: { ...rawView().race, status: 'published' as const }, edition: { ...rawView().edition, status: 'announced' as const }, termsPublished: true };
   it.each([
-    ['packages not readable', view({ ...shown, paymentCoverage: [{ currency: 'AUD', uncoveredCountries: [] }] }, null), undefined],
-    ['ways to pay not readable', view({ ...shown, paymentCoverage: null }, [pkg({ saleStatus: 'open' })]), undefined],
-    ['ways to pay not readable, package page', view({ ...shown, paymentCoverage: null }, [pkg({ saleStatus: 'open' })]), 'p1'],
-    ['both not readable', view({ ...shown, paymentCoverage: null }, null), undefined],
+    ['packages not readable', view({ ...shown, payReadiness: [readiness()] }, null), undefined],
+    ['ways to pay not readable', view({ ...shown, payReadiness: null }, [pkg({ saleStatus: 'open' })]), undefined],
+    ['ways to pay not readable, package page', view({ ...shown, payReadiness: null }, [pkg({ saleStatus: 'open' })]), 'p1'],
+    ['both not readable', view({ ...shown, payReadiness: null }, null), undefined],
   ] as const)('%s', (_name, v, packageId) => {
     const words = text(renderToStaticMarkup(<GoLiveChecklist goLive={data(v)} packageId={packageId} />));
     expect(words).not.toContain('Everything is done');
@@ -119,12 +121,12 @@ describe('the summary never says "everything is done" when it cannot know (revie
   });
 
   it('everything visible and done: then, and only then, "Everything is done"', () => {
-    const v = view({ ...shown, paymentCoverage: [{ currency: 'AUD', uncoveredCountries: [] }] }, [pkg({ saleStatus: 'open' })]);
+    const v = view({ ...shown, payReadiness: [readiness()] }, [pkg({ saleStatus: 'open' })]);
     expect(text(renderToStaticMarkup(<GoLiveChecklist goLive={data(v)} />))).toContain('Everything is done');
   });
 
   it('packages left out by the limit: says so, and never "Everything is done"', () => {
-    const v = view({ ...shown, paymentCoverage: [{ currency: 'AUD', uncoveredCountries: [] }], packagesTotal: 25 }, [pkg({ saleStatus: 'open' })]);
+    const v = view({ ...shown, payReadiness: [readiness()], packagesTotal: 25 }, [pkg({ saleStatus: 'open' })]);
     const words = text(renderToStaticMarkup(<GoLiveChecklist goLive={data(v)} />));
     expect(words).toContain('Showing the first 1 of 25 packages.');
     expect(words).not.toContain('Everything is done');

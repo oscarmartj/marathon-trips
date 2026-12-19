@@ -5,6 +5,8 @@ import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { api, type ApiResult } from '@/lib/api-client';
 import { goLiveLines } from '@/lib/go-live';
 import { t } from '@/lib/i18n-admin';
+import type { PayLine } from '@/lib/pay-readiness-panel';
+import { PayLineView } from '../pay-readiness-panel';
 import { PRICE_CODES, goLivePlan, reportOf, unusedStock, type GoLivePlan, type StepResult } from '@/lib/new-trip-panel';
 import { nameOf, type NamedPrice, type PriceChange } from '@/lib/package-editor-panel';
 import { requestPricesRefresh } from '@/lib/prices-refresh-client';
@@ -216,7 +218,7 @@ export function GoLiveStep({ trip, back, goTo, prices, grid }: StepProps & { pri
         onCancel={() => setReview(null)}
         onConfirm={() => void goLiveNow()}
       >
-        {rv ? <ReviewBody review={rv} labels={grid.labels} order={grid.cells} payments={payments?.state ?? null} missing={grid.missing} notSaved={[...grid.shown, ...typedNames(grid)]} onGo={prices.canEdit ? toPrices : undefined} /> : null}
+        {rv ? <ReviewBody review={rv} labels={grid.labels} order={grid.cells} payments={payments?.pay ?? null} missing={grid.missing} notSaved={[...grid.shown, ...typedNames(grid)]} onGo={prices.canEdit ? toPrices : undefined} /> : null}
       </ConfirmDialog>
     </div>
   );
@@ -227,8 +229,8 @@ export function ReviewBody({ review, labels, order, payments, missing = null, no
   review: Review;
   labels: Readonly<Record<string, string>>;
   order: readonly string[];
-  /** The state of the 19.5 line "Customers can pay". */
-  payments: string | null;
+  /** Task 20.2: the line "Can customers pay?" (the same one as the checklist and Today), or null while it is not read. */
+  payments: PayLine | null;
   /** Task 19.fix-9: the prices the API says are missing, by name (null when it did not say). */
   missing?: readonly NamedPrice[] | null;
   /** Task 19.fix-9: prices typed or shown in the grid and not saved yet, by name. */
@@ -277,8 +279,12 @@ export function ReviewBody({ review, labels, order, payments, missing = null, no
         ))}
         <li>{t(`${G}.plan.refresh`)}</li>
       </ol>
-      {payments === 'todo' ? <p className="notice" role="note">{t(`${G}.paymentsTodo`)}</p> : null}
-      {payments === 'hidden' ? <p className="notice" role="note">{t(`${G}.paymentsHidden`)}</p> : null}
+      {payments && payments.state !== 'done' ? (
+        <div className="notice stack" role="note" data-testid="go-live-payments">
+          <PayLineView line={payments} />
+          <p>{t(`${G}.paymentsNotSwitchedOn`)}</p>
+        </div>
+      ) : null}
       <p>{t(`${G}.stopsAtRefusal`)}</p>
     </div>
   );
