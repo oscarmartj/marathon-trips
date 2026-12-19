@@ -12,7 +12,7 @@ interface Staff {
   password: string;
   secret: string;
 }
-const staff = (name: 'E2E_STAFF_1961' | 'E2E_STAFF_1962' | 'E2E_STAFF_1963' | 'E2E_STAFF_1964' | 'E2E_STAFF_1965' | 'E2E_STAFF_1966' | 'E2E_STAFF_1967' | 'E2E_STAFF_1968'): Staff => JSON.parse(process.env[name] ?? '{}') as Staff;
+const staff = (name: 'E2E_STAFF_1961' | 'E2E_STAFF_1962' | 'E2E_STAFF_1963' | 'E2E_STAFF_1964' | 'E2E_STAFF_1965' | 'E2E_STAFF_1966' | 'E2E_STAFF_1967' | 'E2E_STAFF_1968' | 'E2E_STAFF_1969'): Staff => JSON.parse(process.env[name] ?? '{}') as Staff;
 const code = (secret: string) => new TOTP({ secret: Secret.fromBase32(secret), digits: 6, period: 30, algorithm: 'SHA1' }).generate();
 const WRITE = { 'X-MT-CSRF': '1', Origin: 'http://localhost:3000' };
 const text = (s: string) => ({ 'en-AU': s });
@@ -388,17 +388,23 @@ test('a_shown_supporter_price_is_named_and_missing_prices_take_you_to_their_inpu
   const grid = page.getByRole('form', { name: 'Prices per person (AUD)' });
   await expect(bar.getByText('Ready to open: everything needed is in place.')).toBeVisible();
 
-  // Supporters switched on with the page open: the box shows 0.00 with its words, and the bar names it.
+  // Supporters switched on with the page open, after prices exist (review 19.fix-9 of the code, round 2, decision A): the
+  // box is empty, the price is named as missing, and a real button fills in the free price; nothing is saved by itself.
   const kinds = page.locator('form', { has: page.getByLabel('Runner, travel only (has own entry)', { exact: true }) });
   await kinds.getByLabel('Supporter (not racing)', { exact: true }).check();
   await kinds.getByRole('button', { name: 'Save changes' }).click();
   const supporter = grid.getByLabel('Supporter (not racing): price per person (AUD)');
-  await expect(supporter).toHaveValue('0.00');
-  await expect(grid.getByText('Free for supporters unless you change it.')).toBeVisible();
-  await expect(bar.getByText('1 price is shown but not saved yet: Supporter (not racing).', { exact: false })).toBeVisible();
+  await expect(supporter).toBeVisible();
+  await expect(supporter).toHaveValue('');
+  await expect(grid.getByText('Free for supporters unless you change it.')).toHaveCount(0);
+  await expect(grid.getByTestId('price-grid-missing').getByRole('listitem')).toHaveText(['Supporter (not racing)']);
+  await expect(bar.getByText(/shown but not saved yet/)).toHaveCount(0);
   await expect(bar.getByRole('button', { name: 'Discard' })).toHaveCount(0);
   const before = await call(page, 'get', `/admin/pricing/packages/${t.pkg.id}/price-versions`);
   expect((before.items as Array<{ status: string }>).filter((v) => v.status === 'draft')).toHaveLength(0);
+  await grid.getByRole('button', { name: 'Use A$0.00 (free for supporters)' }).click();
+  await expect(supporter).toHaveValue('0.00');
+  await expect(bar.getByText('You have price changes that are not saved yet.')).toBeVisible();
   // "Publish changes" saves it as shown, then lists it before anything is published.
   await bar.getByRole('button', { name: 'Publish changes' }).click();
   const review = page.getByRole('dialog', { name: 'Publish 1 price change?' });
@@ -511,5 +517,63 @@ test('a_supporter_price_emptied_and_saved_stays_empty_and_nothing_is_sent', asyn
   await expect(page.getByRole('form', { name: 'Prices per person (AUD)' }).getByLabel('Supporter (not racing): price per person (AUD)')).toHaveValue('');
   await expect(page.getByText('Free for supporters unless you change it.')).toHaveCount(0);
   expect(puts).toHaveLength(1);
+  expect(pageErrors).toEqual([]);
+});
+
+// Review 19.fix-9 of the code, round 2: with nothing in force, a supporter price entered and then deleted is never offered
+// back as free, on a later load either. The page remembers nothing: the draft's other prices decide.
+test('a_supporter_price_deleted_with_nothing_in_force_stays_empty_after_a_reload', async ({ page }) => {
+  test.setTimeout(240_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await signIn(page, staff('E2E_STAFF_1969'));
+  const run = `${Date.now().toString(36)}d`;
+  const t = await trip(page, run);
+  const entries = await call(page, 'post', `/admin/catalogue/editions/${t.edition.id}/pools`, { kind: 'entry', label: 'Marathon entries', capacity: 30 });
+  const rooms = await call(page, 'post', `/admin/catalogue/editions/${t.edition.id}/pools`, { kind: 'room', label: 'Twin rooms', capacity: 8 });
+  const race = await call(page, 'get', `/admin/catalogue/races/${t.race.id}`);
+  await call(page, 'post', `/admin/catalogue/packages/${t.pkg.id}/entry-options`, { raceDistanceId: race.distances[0].id, entryPoolId: entries.id });
+  const hotelName = `0 ${run} Quay Hotel`;
+  const hotel = await call(page, 'post', '/admin/catalogue/hotels', { name: hotelName, address: '2 Quay Street', city: 'Noosa', countryCode: 'AU', starRating: 4 });
+  const linked = await call(page, 'post', `/admin/catalogue/packages/${t.pkg.id}/hotels`, { hotelId: hotel.id });
+  await call(page, 'post', `/admin/catalogue/packages/${t.pkg.id}/hotels/${linked.hotels[0].id}/rooms`, { roomType: 'twin', name: text('Twin room'), minOccupancy: 1, maxOccupancy: 2, roomPoolId: rooms.id });
+  await openPackage(page, t.pkg.id);
+  const grid = page.getByRole('form', { name: 'Prices per person (AUD)' });
+  const supporter = grid.getByLabel('Supporter (not racing): price per person (AUD)');
+  // The first entry: the free price is shown, with its words.
+  await expect(supporter).toHaveValue('0.00');
+  await expect(grid.getByText('Free for supporters unless you change it.')).toBeVisible();
+  // The owner prices the entry and the supporter (A$300) and saves; then deletes the supporter price and saves.
+  await grid.getByLabel('Race entry: Marathon: price per runner (AUD)').fill('450');
+  await supporter.fill('300');
+  await grid.getByRole('button', { name: 'Save prices' }).click();
+  await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
+  await expect(supporter).toHaveValue('300.00');
+  await supporter.fill('');
+  await grid.getByRole('button', { name: 'Save prices' }).click();
+  await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
+  await expect(supporter).toHaveValue('');
+
+  // A fresh load: still empty, not offered as free; the real button is there instead.
+  await page.reload();
+  const again = page.getByRole('form', { name: 'Prices per person (AUD)' });
+  const box = again.getByLabel('Supporter (not racing): price per person (AUD)');
+  await expect(box).toBeVisible();
+  await expect(box).toHaveValue('');
+  await expect(again.getByText('Free for supporters unless you change it.')).toHaveCount(0);
+  await expect(again.getByRole('button', { name: 'Use A$0.00 (free for supporters)' })).toBeVisible();
+  await expect(again.getByTestId('price-grid-missing').getByRole('listitem')).toContainText(['Supporter (not racing)']);
+
+  // Another price saved: the request carries no supporter price, and the box stays empty.
+  const put = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes('/rates'));
+  await again.getByLabel(`${hotelName}: Twin room, 1 person: price per person (AUD)`).fill('1200');
+  await again.getByRole('button', { name: 'Save prices' }).click();
+  const body = (await put).postDataJSON() as { participationRates: Array<{ participationType: string }> };
+  expect(body.participationRates.map((r) => r.participationType)).toEqual(['runner_with_entry']);
+  await expect(again.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
+  await expect(box).toHaveValue('');
+  const list = await call(page, 'get', `/admin/pricing/packages/${t.pkg.id}/price-versions`);
+  const draft = await call(page, 'get', `/admin/pricing/price-versions/${list.items[0].id}`);
+  expect((draft.rates.participationRates as Array<{ participationType: string }>).map((r) => r.participationType)).toEqual(['runner_with_entry']);
   expect(pageErrors).toEqual([]);
 });

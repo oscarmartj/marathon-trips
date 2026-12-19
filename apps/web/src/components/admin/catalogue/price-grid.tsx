@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { enAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
 import {
-  cellLabels, emptiedBy, gridPending, missingPrices, nameOf, priceCellId, shownNotSaved, startCells, suggestedCells, suggestionAllowed, type NamedPrice, type PricedPackage,
+  SUPPORTER_CELL, cellLabels, gridPending, missingPrices, nameOf, priceCellId, shownNotSaved, startCells, suggestedCells, suggestionAllowed, type NamedPrice, type PricedPackage,
 } from '@/lib/package-editor-panel';
 import { cellEdited, initPriceForm, priceFormSaved, reconcilePriceForm, typeInto, type PriceForm } from '@/lib/package-setup';
 import { cellsDiffer, extraCell, formatMinor, parseMoney, participationCell, roomCell, type CellFailure, type Cells, type MissingJson } from '@/lib/pricing-panel';
@@ -59,7 +59,6 @@ export function gridGroups(pkg: GridPackage): { groups: GridGroup[]; columns: nu
 }
 
 const NO_ERRORS: ReadonlyMap<string, CellFailure> = new Map();
-const NO_CELLS: ReadonlySet<string> = new Set();
 const NO_MESSAGE = null as { text: string; tone: 'error' | 'info' } | null;
 function savedCells(cells: readonly string[], saved: Cells): Cells {
   return Object.fromEntries(cells.map((c) => [c, saved[c] ?? '']));
@@ -103,11 +102,10 @@ export function usePriceGrid(prices: PackagePrices, pkg: GridPackage | null) {
   const allowed = suggestionAllowed({
     canEdit: prices.canEdit, choice: prices.choice.kind, draftRead: prices.draft !== null, currentId: prices.list?.currentId ?? null, currentRead: prices.current !== null,
   });
-  // Review 19.fix-9 (code, grave 1): never suggested when customers see a supporter price now, nor once the owner has
-  // emptied it on this page (`declined`, set before the save's reload, so the box never flips back to 0.00).
-  const [declined, setDeclined] = useState<ReadonlySet<string>>(NO_CELLS);
+  // Review 19.fix-9 (code, rounds 1 and 2): only at the first entry of prices (judged on everything the grid starts from)
+  // and never when customers see a supporter price now. Nothing is remembered: the rule reads the API's prices only.
   const inForce = prices.inForce;
-  const suggested = useMemo(function suggestedOf() { return suggestedCells(cells, savedHere, allowed, inForce, declined); }, [cells, savedHere, allowed, inForce, declined]);
+  const suggested = useMemo(function suggestedOf() { return suggestedCells(cells, prices.saved, allowed, inForce); }, [cells, prices.saved, allowed, inForce]);
   const start = useMemo(function startOf() { return startCells(cells, savedHere, suggested); }, [cells, savedHere, suggested]);
   const [form, setForm] = useState(function first(): PriceForm { return initPriceForm(savedHere, start); });
   const [errors, setErrors] = useState(NO_ERRORS);
@@ -134,8 +132,6 @@ export function usePriceGrid(prices: PackagePrices, pkg: GridPackage | null) {
     setMessage(null);
     const { changes, base } = pending;
     if (Object.keys(changes).length === 0) return true;
-    const emptied = emptiedBy(changes);
-    if (emptied.length > 0) setDeclined((prev) => new Set([...prev, ...emptied]));
     const r = await prices.save(changes, base);
     setErrors(new Map((r.errors ?? []).map((x) => [x.cell, x.reason])));
     setMessage({ text: r.ok ? t('admin.catalogue.packages.editor.grid.saved') : r.message, tone: r.ok ? 'info' : 'error' });
@@ -148,7 +144,7 @@ export function usePriceGrid(prices: PackagePrices, pkg: GridPackage | null) {
     setForm(initPriceForm(savedHere, start));
   }, [savedHere, start]);
   const type = useCallback((cell: string, text: string) => setForm((prev) => typeInto(prev, cell, text)), []);
-  return { ...shape, labels, form, typed, dirty, pending: pending.changes, shown, missing, suggested, errors, message, save, reset, type, setMessage };
+  return { ...shape, labels, form, typed, dirty, pending: pending.changes, shown, missing, suggested, offerFree: allowed, errors, message, save, reset, type, setMessage };
 }
 export type PriceGridState = ReturnType<typeof usePriceGrid>;
 
@@ -192,6 +188,10 @@ export function PriceGrid({ grid, prices, currency, packageId }: { grid: PriceGr
           </p>
         ) : null}
         {isSuggested ? <p id={`${fid}-suggested`} className="field__hint">{t(`${G}.supporterFree`)}</p> : null}
+        {grid.offerFree && cell === SUPPORTER_CELL && !isSuggested && value.trim() === '' ? (
+          // Task 19.fix-9: a real button that only fills the box; the price is saved with the next save, like one typed.
+          <button type="button" className="btn btn--plain" data-testid="use-free-supporter" onClick={() => grid.type(cell, '0.00')}>{t(`${G}.useFree`, { amount: formatMinor('0', currency) })}</button>
+        ) : null}
         {failure ? <p id={`${fid}-error`} className="form-error">{t(`admin.pricing.cellErrors.${failure}`)}</p> : null}
       </div>
     );

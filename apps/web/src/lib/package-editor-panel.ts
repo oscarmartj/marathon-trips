@@ -169,18 +169,20 @@ export function suggestionAllowed(v: SuggestionView): boolean {
   return true;
 }
 
-/**
- * The cells that show a suggestion: only the supporter's price, and only while it has no price anywhere: none saved in
- * the draft, none in force (customers see one now), and not emptied by the owner on this page (`declined`). A price the
- * owner deleted stays empty and missing: it is never offered back as free (review 19.fix-9 of the code, grave 1).
- */
-export function suggestedCells(cells: readonly string[], saved: Cells, allowed: boolean, inForce: Cells | null = null, declined: ReadonlySet<string> = new Set()): ReadonlySet<string> {
-  if (!allowed) return new Set();
-  return new Set(cells.filter((c) => c === SUPPORTER_CELL && (saved[c] ?? '') === '' && (inForce?.[c] ?? '') === '' && !declined.has(c)));
-}
+/** True when the prices the grid starts from hold no room or traveller price yet (extras may be priced): the first entry. */
+export const firstPriceEntry = (saved: Cells): boolean => !Object.entries(saved).some(([c, v]) => (c.startsWith('room|') || c.startsWith('part|')) && (v ?? '').trim() !== '');
 
-/** The cells a save empties on purpose (sent as ''): the page must never suggest a price for them again. */
-export const emptiedBy = (changes: Cells): string[] => Object.keys(changes).filter((c) => (changes[c] ?? '').trim() === '');
+/**
+ * The cells that show a suggestion, saved with the next save as shown: only the supporter's price, and only at the first
+ * entry of prices (the draft, or the prices it starts from, holds no room or traveller price; extras may be priced), when
+ * the supporter has no price in force and the page read what is in force (`allowed`). Everywhere else a missing supporter
+ * price is shown empty, named as missing, with a real "Use A$0.00" button: a price once entered and deleted is never
+ * offered back as free, on any later load, without storing anything (review 19.fix-9 of the code, rounds 1 and 2).
+ */
+export function suggestedCells(cells: readonly string[], saved: Cells, allowed: boolean, inForce: Cells | null = null): ReadonlySet<string> {
+  if (!allowed || !firstPriceEntry(saved)) return new Set();
+  return new Set(cells.filter((c) => c === SUPPORTER_CELL && (saved[c] ?? '') === '' && (inForce?.[c] ?? '') === ''));
+}
 
 /** What each cell of the grid shows before anything is typed: the saved price, or the suggestion (free: 0.00). */
 export function startCells(cells: readonly string[], saved: Cells, suggested: ReadonlySet<string>): Cells {

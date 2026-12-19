@@ -154,4 +154,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_1967 = create();
   // A supporter price emptied stays empty (package-editor.spec.ts, review of 19.fix-9): an owner.
   process.env.E2E_STAFF_1968 = create();
+  // A supporter price deleted with nothing in force stays empty after a reload (package-editor.spec.ts): an owner.
+  process.env.E2E_STAFF_1969 = create();
 }

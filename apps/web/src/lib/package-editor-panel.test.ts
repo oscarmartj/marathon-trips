@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { ROOM_TYPES } from '@mt/shared';
 import { describe, expect, it } from 'vitest';
 import {
-  addExtraWithPrice, addHotelInCity, barState, cellLabels, draftLabelFor, emptiedBy, gridPending, mapBounded, missingPrices, namesOf, newExtraProblem, newHotelProblem, occupancyFor,
+  addExtraWithPrice, addHotelInCity, barState, cellLabels, draftLabelFor, firstPriceEntry, gridPending, mapBounded, missingPrices, namesOf, newExtraProblem, newHotelProblem, occupancyFor,
   readMissingReport, roomTypePoolLabel, sameName, shownNotSaved, startCells, suggestedCells, suggestionAllowed, unpublishedChanges,
   type BarInput, type SuggestionView,
 } from './package-editor-panel';
@@ -198,15 +198,14 @@ describe('the supporter\'s free price (task 19.fix-9)', () => {
     const before = suggestedCells(cells, saved, true, live);
     const form = initPriceForm(saved, startCells(cells, saved, before));
     expect(form.values[S]).toBe((draftCells as Record<string, string>)[S] ?? '');
-    // The owner empties it (or it was empty) and saves: '' is sent where there was a price, and the page remembers it.
+    // The owner empties it (or it was empty) and saves: '' is sent where there was a price. Nothing is remembered.
     const typed = typeInto(form, S, '');
     const sent = gridPending(typed, before).changes;
     if ((draftCells as Record<string, string>)[S]) expect(sent).toEqual({ [S]: '' });
     else expect(sent).toEqual({});
-    const declined = new Set(emptiedBy(sent));
-    // The reload: no supporter price in the draft any more.
+    // The reload (or any later load: the rule reads only the API's prices): no supporter price in the draft any more.
     const after: Record<string, string> = { [E]: '450.00' };
-    const suggestedAfter = suggestedCells(cells, after, true, live, declined);
+    const suggestedAfter = suggestedCells(cells, after, true, live);
     expect(suggestedAfter.size).toBe(0);
     const next = reconcilePriceForm(priceFormSaved(typed, sent), cells, after, startCells(cells, after, suggestedAfter));
     expect(next.values[S]).toBe('');
@@ -219,10 +218,31 @@ describe('the supporter\'s free price (task 19.fix-9)', () => {
     expect(suggestedCells([S], {}, true, { [S]: '0.00' }).size).toBe(0);
     expect(suggestedCells([S], {}, true, { [S]: '25.00' }).size).toBe(0);
     expect(suggestedCells([S], {}, true, {}).size).toBe(1);
-    expect(suggestedCells([S], {}, true, null, new Set([S])).size).toBe(0);
   });
-  it('emptiedBy: the cells a save empties on purpose', () => {
-    expect(emptiedBy({ [S]: '', [E]: '450', x: '  ' })).toEqual([S, 'x']);
+
+  // Review 19.fix-9 of the code, round 2 (coordinator's decision A): the free price is pre-filled only at the first entry.
+  const R = roomCell('r1', 1, 'price');
+  const X = extraCell('x1');
+  it.each([
+    ['nothing saved yet (no draft, nothing in force)', {}, null, true, true],
+    ['a draft with extras only (the assistant\'s step 4)', { [X]: '89.50' }, null, true, true],
+    ['a draft with a room price', { [R]: '1200.00', [roomCell('r1', 1, 'night')]: '0.00' }, null, true, false],
+    ['a draft with a traveller price (race entry)', { [E]: '450.00' }, null, true, false],
+    ['emptied then loaded again: the other prices are still there', { [E]: '450.00', [X]: '89.50' }, null, true, false],
+    ['a supporter price in force, nothing in the draft', {}, { [S]: '300.00' }, true, false],
+    ['prices in force without a supporter price, grid starting from them', { [R]: '1200.00', [E]: '450.00' }, { [R]: '1200.00', [E]: '450.00' }, true, false],
+    ['prices in force without a supporter price, an empty draft made without copying them', {}, { [R]: '1200.00' }, true, true],
+    ['the read of the prices in force failed, in draft mode', {}, null, suggestionAllowed({ canEdit: true, choice: 'draft', draftRead: true, currentId: 'pub', currentRead: false }), false],
+    ['the read of the prices in force failed, without a draft', {}, null, suggestionAllowed({ canEdit: true, choice: 'none', draftRead: false, currentId: 'pub', currentRead: false }), false],
+    ['no leave to change prices', {}, null, false, false],
+  ] as const)('suggestedCells: %s', (_n, saved, live, allowed, want) => {
+    expect(suggestedCells([R, E, S, X], saved, allowed, live).has(S)).toBe(want);
+  });
+  it('firstPriceEntry: only room and traveller prices count; empty texts do not', () => {
+    expect(firstPriceEntry({})).toBe(true);
+    expect(firstPriceEntry({ [X]: '10.00', [S]: '' })).toBe(true);
+    expect(firstPriceEntry({ [S]: '0.00' })).toBe(false);
+    expect(firstPriceEntry({ [R]: '1.00' })).toBe(false);
   });
 
   it('the owner empties the box: nothing is sent for it (it stays missing)', () => {

@@ -40,7 +40,7 @@ function gridState(p: GridPackage, form: ReturnType<typeof initPriceForm>, over:
   const pending = gridPending(form, suggested);
   return {
     ...shape, labels, form, typed: shape.cells.filter((c) => cellEdited(form, c)).length, dirty: Object.keys(pending.changes).length > 0, suggested,
-    pending: pending.changes, shown: shownNotSaved(form, suggested).map((cell) => ({ cell, label: labels[cell] ?? 'Something this package no longer has' })), missing: null,
+    pending: pending.changes, shown: shownNotSaved(form, suggested).map((cell) => ({ cell, label: labels[cell] ?? 'Something this package no longer has' })), missing: null, offerFree: true,
     errors: new Map(), message: null, save: async () => true, reset: () => undefined, type: () => undefined, setMessage: () => undefined, ...over,
   } as PriceGridState;
 }

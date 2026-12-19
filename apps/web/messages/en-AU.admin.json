@@ -1349,7 +1349,8 @@
             "missing": "{count} prices are still missing.",
             "stillToPrice": "Still to price:",
             "pendingName": "{name} (not saved yet)",
-            "liveUnread": "The prices customers see now could not be read. Reload the page before changing prices."
+            "liveUnread": "The prices customers see now could not be read. Reload the page before changing prices.",
+            "useFree": "Use {amount} (free for supporters)"
           },
           "places": "Places available",
           "placesHint": "How many you can sell. They are kept as “{label}”. You can change the number later.",

@@ -118,6 +118,25 @@ describe('usePriceGrid: what shows is what is saved', () => {
     expect(html).toContain('The prices customers see now could not be read.');
   });
 
+  it('not the first entry (the draft has a race entry price): the supporter box is empty, with a real "Use A$0.00" button, and nothing is sent', async () => {
+    const sent: Array<{ changes: Record<string, string>; base: Record<string, string> }> = [];
+    const { grid, html } = run(pricesWith({ saved: { [E]: '450.00' } }, sent), pkgOf(2, true, false));
+    expect(inputs(html)[idOf(S)]).toBe('');
+    expect(html).not.toContain('Free for supporters unless you change it.');
+    expect(html).toContain('<button type="button" class="btn btn--plain" data-testid="use-free-supporter">Use A$0.00 (free for supporters)</button>');
+    expect(grid.shown).toEqual([]);
+    expect(await grid.save()).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
+  it('no "Use A$0.00" without leave to change prices, when the prices in force were not read, or when the box holds a price', () => {
+    expect(run(pricesWith({ saved: { [E]: '450.00' }, canEdit: false }, []), pkgOf(2, true, false)).html).not.toContain('use-free-supporter');
+    expect(run(pricesWith({ saved: { [E]: '450.00' }, current: null, list: { currentId: 'pub', lastId: 'pub', items: [row({ id: 'pub', status: 'published', publishedAt: '2027-01-01T00:00:00Z' })] } }, []), pkgOf(2, true, false)).html).not.toContain('use-free-supporter');
+    expect(run(pricesWith({ saved: { [E]: '450.00', [S]: '25.00' } }, []), pkgOf(2, true, false)).html).not.toContain('use-free-supporter');
+    // The first entry shows the free price itself, so no button either.
+    expect(run(pricesWith({}, []), pkgOf(2, true, false)).html).not.toContain('use-free-supporter');
+  });
+
   it('the summary names what the API says is missing, with "(not saved yet)" for a box waiting to be saved', () => {
     const draft: VersionDetail = { ...row(), rates: { roomRates: [], participationRates: [], extraRates: [] }, missing: [{ kind: 'room', roomOptionId: 'r1', occupancy: 2 }, { kind: 'participation', participationType: 'supporter', raceDistanceId: null }] };
     const { html } = run(pricesWith({ draft, choice: { kind: 'draft', draft: row() }, list: { currentId: null, lastId: null, items: [row()] } }, []), pkgOf(2, true, false));
