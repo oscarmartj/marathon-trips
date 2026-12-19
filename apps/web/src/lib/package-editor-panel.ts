@@ -126,16 +126,17 @@ export function barState(i: BarInput): BarState {
   const shown = i.shown ?? 0;
   const shownNotice = shown > 0 ? { key: shown === 1 ? 'shownOne' : 'shown', values: { count: shown, names: i.shownNames ?? '' } } : undefined;
   const discardable = i.typed > 0 || i.unpublished > 0;
-  const changes = i.canEditPrices && (discardable || shown > 0);
-  if (changes) {
-    const secondary: Array<'discard' | 'open'> = [...(discardable ? (['discard'] as const) : []), ...(i.saleStatus === 'open' ? [] : (['open'] as const))];
-    if (!discardable) return { message: shownNotice!.key, values: shownNotice!.values, primary: 'publish', secondary };
+  // Review 19.fix-9 (code, round 3): a shown price alone does not change the usual state or main action; it is named as
+  // a second sentence. It is saved by the grid's own save, or by "Publish changes" once there is something to publish.
+  const notice = i.canEditPrices && shownNotice ? { notice: shownNotice } : {};
+  if (i.canEditPrices && discardable) {
+    const secondary: Array<'discard' | 'open'> = ['discard', ...(i.saleStatus === 'open' ? [] : (['open'] as const))];
     const one = i.unpublished === 1 ? 'One' : '';
     const message = i.typed > 0 ? (i.unpublished > 0 ? `typedAndUnpublished${one}` : 'typed') : `unpublished${one}`;
-    return { message, values: { count: i.unpublished, typed: i.typed }, ...(shownNotice ? { notice: shownNotice } : {}), primary: 'publish', secondary };
+    return { message, values: { count: i.unpublished, typed: i.typed }, ...notice, primary: 'publish', secondary };
   }
-  if (i.saleStatus !== 'open') return i.canOpenNow ? { message: 'ready', primary: 'open', secondary: [] } : { message: i.missingCount === 1 ? 'notReadyOne' : 'notReady', values: { count: i.missingCount }, primary: 'open', secondary: [] };
-  return i.canEditPrices ? { message: 'upToDate', primary: 'publishIdle', secondary: [] } : { message: 'onSale', primary: 'none', secondary: [] };
+  if (i.saleStatus !== 'open') return i.canOpenNow ? { message: 'ready', ...notice, primary: 'open', secondary: [] } : { message: i.missingCount === 1 ? 'notReadyOne' : 'notReady', values: { count: i.missingCount }, ...notice, primary: 'open', secondary: [] };
+  return i.canEditPrices ? { message: 'upToDate', ...notice, primary: 'publishIdle', secondary: [] } : { message: 'onSale', primary: 'none', secondary: [] };
 }
 
 // ---- The supporter's free price: what the grid shows is what a save writes (task 19.fix-9) ----
@@ -153,6 +154,8 @@ export interface SuggestionView {
   /** The version in force, from the list, and whether its detail was read. */
   currentId: string | null;
   currentRead: boolean;
+  /** The newest version published, in force or scheduled to start later (the list's `lastId`). */
+  lastId?: string | null;
 }
 
 /**
@@ -165,9 +168,15 @@ export function suggestionAllowed(v: SuggestionView): boolean {
   // Review 19.fix-9 (code, round 2): whatever the draft, the prices customers see now must have been read; otherwise a
   // supporter price in force could look like "no price" and be lowered to 0.
   if (v.currentId !== null && !v.currentRead) return false;
+  // Review 19.fix-9 (code, round 3): a version scheduled to start later may price the supporter; this page does not read
+  // it, so it never offers a free price over it.
+  if (scheduledAhead(v)) return false;
   if (v.choice === 'draft') return v.draftRead;
   return true;
 }
+
+/** True when a version is published to start later than the one in force (or with none in force yet). */
+export const scheduledAhead = (v: Pick<SuggestionView, 'currentId' | 'lastId'>): boolean => (v.lastId ?? null) !== null && v.lastId !== v.currentId;
 
 /** True when the prices the grid starts from hold no room or traveller price yet (extras may be priced): the first entry. */
 export const firstPriceEntry = (saved: Cells): boolean => !Object.entries(saved).some(([c, v]) => (c.startsWith('room|') || c.startsWith('part|')) && (v ?? '').trim() !== '');
@@ -176,8 +185,9 @@ export const firstPriceEntry = (saved: Cells): boolean => !Object.entries(saved)
  * The cells that show a suggestion, saved with the next save as shown: only the supporter's price, and only at the first
  * entry of prices (the draft, or the prices it starts from, holds no room or traveller price; extras may be priced), when
  * the supporter has no price in force and the page read what is in force (`allowed`). Everywhere else a missing supporter
- * price is shown empty, named as missing, with a real "Use A$0.00" button: a price once entered and deleted is never
- * offered back as free, on any later load, without storing anything (review 19.fix-9 of the code, rounds 1 and 2).
+ * price is shown empty, named as missing, with a real "Use A$0.00" button. Nothing is stored: the rule reads the API's
+ * prices only (review 19.fix-9 of the code, rounds 1 and 2). Known limit: if the owner deletes every room and traveller
+ * price of a draft with nothing in force, that is a first entry again and the free price shows again, visible and named.
  */
 export function suggestedCells(cells: readonly string[], saved: Cells, allowed: boolean, inForce: Cells | null = null): ReadonlySet<string> {
   if (!allowed || !firstPriceEntry(saved)) return new Set();
@@ -447,6 +457,20 @@ export async function readMissingReport(call: Caller, packageId: string): Promis
   ]);
   if (detail.status !== 200 || pkg.status !== 200 || !Array.isArray(detail.body.missing)) return null;
   return { missing: detail.body.missing, pkg: pkg.body };
+}
+
+/**
+ * The missing-price reports of several packages, at most `limit` read at a time. A refusal (403) stops every read not yet
+ * started, at once (review 19.fix-9 of the code, round 3), and `stop` (the reader of the page left, or a later read took
+ * over) stops them too. `stopped.forbidden` stays true for the caller, so the page reads nothing more afterwards.
+ */
+export async function readMissingReports(call: Caller, ids: readonly string[], limit: number, stopped: { forbidden: boolean }, stop: () => boolean) {
+  return mapBounded(ids, limit, async (id) => {
+    if (stopped.forbidden || stop()) return null;
+    const r = await readMissingReport(call, id);
+    if (r === 'forbidden') stopped.forbidden = true;
+    return r === 'forbidden' ? null : r;
+  });
 }
 
 /** Runs `work` on every item, at most `limit` at a time, keeping the order; a thrown error becomes null. */

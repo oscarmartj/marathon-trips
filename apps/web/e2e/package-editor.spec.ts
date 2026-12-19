@@ -402,8 +402,12 @@ test('a_shown_supporter_price_is_named_and_missing_prices_take_you_to_their_inpu
   await expect(bar.getByRole('button', { name: 'Discard' })).toHaveCount(0);
   const before = await call(page, 'get', `/admin/pricing/packages/${t.pkg.id}/price-versions`);
   expect((before.items as Array<{ status: string }>).filter((v) => v.status === 'draft')).toHaveLength(0);
-  await grid.getByRole('button', { name: 'Use A$0.00 (free for supporters)' }).click();
+  // By keyboard: the button fills the box and goes away, and focus lands on the box (review 19.fix-9 of the code, round 3).
+  await grid.getByRole('button', { name: 'Use A$0.00 (free for supporters)' }).focus();
+  await page.keyboard.press('Enter');
   await expect(supporter).toHaveValue('0.00');
+  await expect(supporter).toBeFocused();
+  await expect(grid.getByRole('button', { name: 'Use A$0.00 (free for supporters)' })).toHaveCount(0);
   await expect(bar.getByText('You have price changes that are not saved yet.')).toBeVisible();
   // "Publish changes" saves it as shown, then lists it before anything is published.
   await bar.getByRole('button', { name: 'Publish changes' }).click();

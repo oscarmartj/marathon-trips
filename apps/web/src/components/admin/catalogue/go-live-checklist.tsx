@@ -7,7 +7,7 @@ import { api } from '@/lib/api-client';
 import {
   goLiveLines, namesForPackage, packageLines, packageStepHref, priceReadKey, remaining, saleStatusTruth, summaryOf, tripLines, type GoLiveLine, type LineAction, type LineState, type PriceNames, type RequestAction,
 } from '@/lib/go-live';
-import { cellLabels, mapBounded, missingPrices, readMissingReport, type NamedPrice } from '@/lib/package-editor-panel';
+import { cellLabels, missingPrices, readMissingReports, type NamedPrice } from '@/lib/package-editor-panel';
 import { t } from '@/lib/i18n-admin';
 import { newTripHref } from '@/lib/new-trip-panel';
 import { purgeAfterSaleStatus, requestPricesRefresh } from '@/lib/prices-refresh-client';
@@ -184,7 +184,7 @@ export function GoLiveChecklist({ goLive, packageId, onChanged, wizardLink = tru
  */
 function useEditionPriceNames(view: GoLiveView | null | undefined): { names: Readonly<Record<string, readonly NamedPrice[] | null>>; canFill: boolean } {
   const [names, setNames] = useState<Readonly<Record<string, readonly NamedPrice[] | null>>>({});
-  const forbidden = useRef(false);
+  const forbidden = useRef({ forbidden: false });
   const readable = view ? view.visibility.pricing !== false : false;
   const { data: session } = useLoad<{ isOwner?: boolean; permissions?: string[] }>(view && readable ? '/auth/staff/session' : null);
   const canFill = session?.isOwner === true || (session?.permissions ?? []).includes('pricing.priceVersion.manage');
@@ -193,17 +193,17 @@ function useEditionPriceNames(view: GoLiveView | null | undefined): { names: Rea
   ids.current = pending;
   useEffect(() => {
     const wanted = key === '' ? [] : ids.current;
-    if (wanted.length === 0 || forbidden.current) {
+    if (wanted.length === 0 || forbidden.current.forbidden) {
       setNames({});
       return;
     }
     let live = true;
-    void mapBounded(wanted, 4, async (id) => (forbidden.current ? null : readMissingReport(api, id))).then((reports) => {
+    // A 403 stops the reads not yet started at once; leaving the page (or a newer read) stops them too.
+    void readMissingReports(api, wanted, 4, forbidden.current, () => !live).then((reports) => {
       if (!live) return;
-      if (reports.includes('forbidden')) forbidden.current = true;
       setNames(Object.fromEntries(wanted.map((id, i) => {
         const r = reports[i];
-        if (!r || r === 'forbidden') return [id, null];
+        if (!r) return [id, null];
         const priced = r.pkg as unknown as GridPackage;
         return [id, missingPrices(r.missing, cellLabels(priced), gridGroups(priced).cells)];
       })));

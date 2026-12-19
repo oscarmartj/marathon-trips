@@ -4,7 +4,7 @@ import { ROOM_TYPES } from '@mt/shared';
 import { describe, expect, it } from 'vitest';
 import {
   addExtraWithPrice, addHotelInCity, barState, cellLabels, draftLabelFor, firstPriceEntry, gridPending, mapBounded, missingPrices, namesOf, newExtraProblem, newHotelProblem, occupancyFor,
-  readMissingReport, roomTypePoolLabel, sameName, shownNotSaved, startCells, suggestedCells, suggestionAllowed, unpublishedChanges,
+  readMissingReport, readMissingReports, roomTypePoolLabel, sameName, shownNotSaved, startCells, suggestedCells, suggestionAllowed, unpublishedChanges,
   type BarInput, type SuggestionView,
 } from './package-editor-panel';
 import { cellEdited, initPriceForm, priceFormSaved, priceFormSubmission, reconcilePriceForm, saveItemPrices, typeInto, type Caller } from './package-setup';
@@ -114,10 +114,13 @@ describe('barState: one main action, always there', () => {
     ['without price rights, changes are not offered', { unpublished: 2, canEditPrices: false }, { message: 'notReady', primary: 'open', secondary: [] }],
     ['closed counts as not open', { saleStatus: 'closed', canOpenNow: true, missingCount: 0 }, { message: 'ready', primary: 'open', secondary: [] }],
     // Task 19.fix-9: a price shown and not saved (the supporter's free price) is named and makes "Publish changes" lead.
-    ['draft, only a shown price: publish leads, no "Discard" (it would only show it again)', { shown: 1, shownNames: 'Supporter (not racing)' }, { message: 'shownOne', primary: 'publish', secondary: ['open'] }],
-    ['closed, only a shown price', { saleStatus: 'closed', shown: 1, shownNames: 'Supporter (not racing)' }, { message: 'shownOne', primary: 'publish', secondary: ['open'] }],
-    ['open, only a shown price', { saleStatus: 'open', missingCount: 0, shown: 1, shownNames: 'Supporter (not racing)' }, { message: 'shownOne', primary: 'publish', secondary: [] }],
-    ['two shown', { shown: 2, shownNames: 'A; B' }, { message: 'shown', primary: 'publish', secondary: ['open'] }],
+    // Review 19.fix-9 (code, round 3): a shown price alone keeps the usual state and main action (it is named as a notice,
+    // below), and never offers "Discard" (it would only show it again).
+    ['draft, only a shown price: the usual state and action', { shown: 1, shownNames: 'Supporter (not racing)' }, { message: 'notReady', primary: 'open', secondary: [] }],
+    ['draft and ready, only a shown price', { canOpenNow: true, missingCount: 0, shown: 1, shownNames: 'Supporter (not racing)' }, { message: 'ready', primary: 'open', secondary: [] }],
+    ['closed, only a shown price', { saleStatus: 'closed', shown: 1, shownNames: 'Supporter (not racing)' }, { message: 'notReady', primary: 'open', secondary: [] }],
+    ['open, only a shown price', { saleStatus: 'open', missingCount: 0, shown: 1, shownNames: 'Supporter (not racing)' }, { message: 'upToDate', primary: 'publishIdle', secondary: [] }],
+    ['two shown', { shown: 2, shownNames: 'A; B' }, { message: 'notReady', primary: 'open', secondary: [] }],
     ['unpublished changes and a shown price: both said, "Discard" for the changes', { unpublished: 2, shown: 1, shownNames: 'Supporter (not racing)' }, { message: 'unpublished', primary: 'publish', secondary: ['discard', 'open'] }],
     ['typed and a shown price', { typed: 1, shown: 1, shownNames: 'Supporter (not racing)' }, { message: 'typed', primary: 'publish', secondary: ['discard', 'open'] }],
     ['without price rights, a shown price is not offered', { shown: 1, shownNames: 'Supporter (not racing)', canEditPrices: false }, { message: 'notReady', primary: 'open', secondary: [] }],
@@ -125,8 +128,10 @@ describe('barState: one main action, always there', () => {
     const s = barState({ ...base, ...over });
     expect({ message: s.message, primary: s.primary, secondary: s.secondary }).toEqual(want);
   });
-  it('a shown price is named: as the message alone, or as a second sentence beside other changes', () => {
-    expect(barState({ ...base, shown: 1, shownNames: 'Supporter (not racing)' }).values).toEqual({ count: 1, names: 'Supporter (not racing)' });
+  it('a shown price is always named, as a second sentence beside the usual state or the other changes', () => {
+    expect(barState({ ...base, shown: 1, shownNames: 'Supporter (not racing)' }).notice).toEqual({ key: 'shownOne', values: { count: 1, names: 'Supporter (not racing)' } });
+    expect(barState({ ...base, shown: 2, shownNames: 'A; B' }).notice).toEqual({ key: 'shown', values: { count: 2, names: 'A; B' } });
+    expect(barState({ ...base, shown: 1, shownNames: 'Supporter (not racing)', canEditPrices: false }).notice).toBeUndefined();
     expect(barState({ ...base, unpublished: 2, shown: 1, shownNames: 'Supporter (not racing)' }).notice).toEqual({ key: 'shownOne', values: { count: 1, names: 'Supporter (not racing)' } });
     expect(barState({ ...base, unpublished: 2 }).notice).toBeUndefined();
   });
@@ -238,6 +243,21 @@ describe('the supporter\'s free price (task 19.fix-9)', () => {
   ] as const)('suggestedCells: %s', (_n, saved, live, allowed, want) => {
     expect(suggestedCells([R, E, S, X], saved, allowed, live).has(S)).toBe(want);
   });
+  it('known limit (review 19.fix-9 of the code, round 3): every room and traveller price deleted with nothing in force is a first entry again', () => {
+    const R2 = roomCell('r1', 2, 'price');
+    const saved = { [R]: '1200.00', [R2]: '', [E]: '450.00', [S]: '300.00' };
+    expect(suggestedCells([R, E, S], saved, true, null).size).toBe(0);
+    const typed = typeInto(typeInto(typeInto(initPriceForm(saved, saved), R, ''), E, ''), S, '');
+    const sent = gridPending(typed, new Set()).changes;
+    expect(sent).toEqual({ [R]: '', [E]: '', [S]: '' });
+    // After the save nothing is priced: the free price shows again, at once, as a first entry (visible and named in the bar).
+    const after = {};
+    const suggestedAfter = suggestedCells([R, E, S], after, true, null);
+    expect([...suggestedAfter]).toEqual([S]);
+    const next = reconcilePriceForm(priceFormSaved(typed, sent), [R, E, S], after, startCells([R, E, S], after, suggestedAfter));
+    expect(next.values[S]).toBe('0.00');
+    expect(shownNotSaved(next, suggestedAfter)).toEqual([S]);
+  });
   it('firstPriceEntry: only room and traveller prices count; empty texts do not', () => {
     expect(firstPriceEntry({})).toBe(true);
     expect(firstPriceEntry({ [X]: '10.00', [S]: '' })).toBe(true);
@@ -278,6 +298,11 @@ describe('the supporter\'s free price (task 19.fix-9)', () => {
     ['no fresh draft, the read of the prices in force failed (review 19.fix-9, round 2)', view({ currentId: 'pub', currentRead: false }), false],
     ['a fresh draft read, the read of the prices in force failed (review 19.fix-9 of the code, round 2)', view({ choice: 'draft', draftRead: true, currentId: 'pub', currentRead: false }), false],
     ['a fresh draft read, the prices in force read', view({ choice: 'draft', draftRead: true, currentId: 'pub', currentRead: true }), true],
+    // Review 19.fix-9 (code, round 3): a version scheduled to start later may price the supporter: never a free price over it.
+    ['a version scheduled to start later, nothing in force yet', view({ currentId: null, lastId: 'later' }), false],
+    ['a version scheduled to start after the one in force', view({ currentId: 'pub', currentRead: true, lastId: 'later' }), false],
+    ['a fresh draft and a version scheduled to start later', view({ choice: 'draft', draftRead: true, currentId: 'pub', currentRead: true, lastId: 'later' }), false],
+    ['the newest published version is the one in force', view({ currentId: 'pub', currentRead: true, lastId: 'pub' }), true],
     ['a stale draft, the prices in force read', view({ choice: 'stale', currentId: 'pub', currentRead: true }), true],
     ['a stale draft, the prices in force not read', view({ choice: 'stale', currentId: 'pub', currentRead: false }), false],
     ['no leave to change prices (or still loading)', view({ canEdit: false }), false],
@@ -349,6 +374,29 @@ describe('readMissingReport and mapBounded: the edition page names missing price
     const api = fakeApi({ [`GET ${VLIST}`]: [ok({}, 403)] });
     expect(await readMissingReport(api.call, 'p')).toBe('forbidden');
     expect(api.calls).toHaveLength(1);
+  });
+  it('readMissingReports: a 403 stops every read not yet started, and the page stops reading afterwards (review 19.fix-9 of the code, round 3)', async () => {
+    const calls: string[] = [];
+    const call: Caller = async (path) => {
+      calls.push(path);
+      await new Promise((r) => setTimeout(r, 1));
+      return { status: 403, body: {} } as never;
+    };
+    const stopped = { forbidden: false };
+    const ids = Array.from({ length: 20 }, (_v, i) => `p${i}`);
+    expect(await readMissingReports(call, ids, 4, stopped, () => false)).toEqual(ids.map(() => null));
+    expect(stopped.forbidden).toBe(true);
+    // Only the reads already started (one per lane) went out; the other 16 never did.
+    expect(calls.length).toBeLessThanOrEqual(4);
+    expect(calls.every((c) => /\/admin\/pricing\/packages\/p[0-3]\/price-versions$/.test(c))).toBe(true);
+    await readMissingReports(call, ids, 4, stopped, () => false);
+    expect(calls.length).toBeLessThanOrEqual(4);
+  });
+  it('readMissingReports: nothing is read once the page has gone', async () => {
+    const calls: string[] = [];
+    const call: Caller = async (path) => { calls.push(path); return { status: 200, body: {} } as never; };
+    await readMissingReports(call, ['a', 'b'], 4, { forbidden: false }, () => true);
+    expect(calls).toEqual([]);
   });
   it('mapBounded keeps the order, never runs more than the limit at once, and turns a throw into null', async () => {
     let running = 0;

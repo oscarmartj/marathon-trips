@@ -194,13 +194,14 @@ describe('PackageActionBar', () => {
   });
 
   // Task 19.fix-9: the supporter's free price, shown and not saved, is named by the bar and makes "Publish changes" lead.
-  it('a price shown and not saved is named, "Publish changes" leads, and there is no "Discard" for it', () => {
+  it('a price shown and not saved is named beside the usual state, which keeps its main action, and there is no "Discard" for it', () => {
     const p = pkg();
     const S = participationCell('supporter', null);
     const suggested = new Set([S]);
     const html = bar({ grid: gridState(p, initPriceForm({ [S]: '' }, { [S]: '0.00' }), { suggested }) });
-    expect(text(html)).toContain('1 price is shown but not saved yet: Supporter (not racing).');
-    expect(html).toMatch(/<button type="button" class="btn">Publish changes<\/button>/);
+    expect(text(html)).toContain('Not ready to open yet: 1 thing to do (see Publish). 1 price is shown but not saved yet: Supporter (not racing).');
+    expect(html).toMatch(/aria-disabled="true"[^>]*>Open for booking<\/button>/);
+    expect(html).not.toContain('>Publish changes<');
     expect(html).not.toContain('>Discard<');
     // With saved changes too, both are said and "Discard" is there for the saved ones.
     const both = bar({ grid: gridState(p, initPriceForm({ [S]: '' }, { [S]: '0.00' }), { suggested }), prices: prices({ draft: draft(changed), inForce: { [roomCell('r1', 2, 'price')]: '900.00' } }) });

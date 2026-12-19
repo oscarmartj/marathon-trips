@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { enAU } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
 import {
-  SUPPORTER_CELL, cellLabels, gridPending, missingPrices, nameOf, priceCellId, shownNotSaved, startCells, suggestedCells, suggestionAllowed, type NamedPrice, type PricedPackage,
+  SUPPORTER_CELL, cellLabels, gridPending, scheduledAhead, missingPrices, nameOf, priceCellId, shownNotSaved, startCells, suggestedCells, suggestionAllowed, type NamedPrice, type PricedPackage,
 } from '@/lib/package-editor-panel';
 import { cellEdited, initPriceForm, priceFormSaved, reconcilePriceForm, typeInto, type PriceForm } from '@/lib/package-setup';
 import { cellsDiffer, extraCell, formatMinor, parseMoney, participationCell, roomCell, type CellFailure, type Cells, type MissingJson } from '@/lib/pricing-panel';
@@ -100,7 +100,7 @@ export function usePriceGrid(prices: PackagePrices, pkg: GridPackage | null) {
   // Task 19.fix-9: the supporter's free price shows in an empty cell only when the page read the prices it starts from,
   // and it is sent with every save of the grid, exactly as shown (no separate "Keep").
   const allowed = suggestionAllowed({
-    canEdit: prices.canEdit, choice: prices.choice.kind, draftRead: prices.draft !== null, currentId: prices.list?.currentId ?? null, currentRead: prices.current !== null,
+    canEdit: prices.canEdit, choice: prices.choice.kind, draftRead: prices.draft !== null, currentId: prices.list?.currentId ?? null, currentRead: prices.current !== null, lastId: prices.list?.lastId ?? null,
   });
   // Review 19.fix-9 (code, rounds 1 and 2): only at the first entry of prices (judged on everything the grid starts from)
   // and never when customers see a supporter price now. Nothing is remembered: the rule reads the API's prices only.
@@ -165,6 +165,8 @@ export function PriceGrid({ grid, prices, currency, packageId }: { grid: PriceGr
   const live = prices.inForce;
   // Review 19.fix-9 (code, round 2): when the prices customers see could not be read, never say "Customers see no price now".
   const liveUnread = prices.list?.currentId != null && prices.current === null;
+  // Review 19.fix-9 (code, round 3): "Customers see …" is about the prices in force now; a later scheduled list is said.
+  const scheduled = prices.list ? scheduledAhead({ currentId: prices.list.currentId, lastId: prices.list.lastId }) : false;
 
   const input = (cell: string, unit: 'person' | 'booking' | 'night' | 'runner', what: string) => {
     const fid = hintId(cell);
@@ -190,7 +192,7 @@ export function PriceGrid({ grid, prices, currency, packageId }: { grid: PriceGr
         {isSuggested ? <p id={`${fid}-suggested`} className="field__hint">{t(`${G}.supporterFree`)}</p> : null}
         {grid.offerFree && cell === SUPPORTER_CELL && !isSuggested && value.trim() === '' ? (
           // Task 19.fix-9: a real button that only fills the box; the price is saved with the next save, like one typed.
-          <button type="button" className="btn btn--plain" data-testid="use-free-supporter" onClick={() => grid.type(cell, '0.00')}>{t(`${G}.useFree`, { amount: formatMinor('0', currency) })}</button>
+          <button type="button" className="btn btn--plain" data-testid="use-free-supporter" onClick={() => { grid.type(cell, '0.00'); focusPriceCell(cell); }}>{t(`${G}.useFree`, { amount: formatMinor('0', currency) })}</button>
         ) : null}
         {failure ? <p id={`${fid}-error`} className="form-error">{t(`admin.pricing.cellErrors.${failure}`)}</p> : null}
       </div>
@@ -202,6 +204,7 @@ export function PriceGrid({ grid, prices, currency, packageId }: { grid: PriceGr
     <form className="form stack price-grid-form" aria-labelledby="price-grid-caption" onSubmit={(e) => { e.preventDefault(); void grid.save(); }}>
       {!prices.canEdit ? <p className="notice" role="note">{t('admin.catalogue.packages.setup.prices.readOnly')}</p> : null}
       {liveUnread ? <p className="notice" role="note">{t(`${G}.liveUnread`)}</p> : null}
+      {scheduled ? <p className="notice" role="note">{t(`${G}.liveScheduled`)}</p> : null}
       {prices.dropped > 0 ? <p className="notice" role="note">{t('admin.catalogue.packages.setup.prices.dropped', { count: prices.dropped })}</p> : null}
       <div className="table-wrap">
         <table className="table price-grid">

@@ -137,6 +137,17 @@ describe('usePriceGrid: what shows is what is saved', () => {
     expect(run(pricesWith({}, []), pkgOf(2, true, false)).html).not.toContain('use-free-supporter');
   });
 
+  it('a version scheduled to start later: no free price offered (it may price the supporter), and it is said', async () => {
+    const sent: Array<{ changes: Record<string, string>; base: Record<string, string> }> = [];
+    const { grid, html } = run(pricesWith({ list: { currentId: null, lastId: 'later', items: [row({ id: 'later', status: 'published', publishedAt: '2027-01-01T00:00:00Z', validFrom: '2027-06-01T00:00:00Z' })] } }, sent), pkgOf(2, true, false));
+    expect(inputs(html)[idOf(S)]).toBe('');
+    expect(html).not.toContain('Free for supporters unless you change it.');
+    expect(html).not.toContain('use-free-supporter');
+    expect(html).toContain('Prices are scheduled to start later.');
+    expect(await grid.save()).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
   it('the summary names what the API says is missing, with "(not saved yet)" for a box waiting to be saved', () => {
     const draft: VersionDetail = { ...row(), rates: { roomRates: [], participationRates: [], extraRates: [] }, missing: [{ kind: 'room', roomOptionId: 'r1', occupancy: 2 }, { kind: 'participation', participationType: 'supporter', raceDistanceId: null }] };
     const { html } = run(pricesWith({ draft, choice: { kind: 'draft', draft: row() }, list: { currentId: null, lastId: null, items: [row()] } }, []), pkgOf(2, true, false));
