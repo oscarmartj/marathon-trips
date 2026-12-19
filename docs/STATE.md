@@ -29,7 +29,8 @@ Fases 0 a 13 cerradas; fases 14 a 19 en `main`. Migraciones en `main`: 0001 a 00
 - **Fase 19 (2026-12-19):** panel para una sola persona tras una auditoría de tres agentes (`docs/research/admin-audit/`). 19.1 menú de 7 grupos, cabecera y confirmación de lo destructivo por un registro de peticiones (#159); 19.2 ocho arreglos de la auditoría (#157); 19.3 buscador global sin acentos (#163, migración 0052); 19.4 datos bancarios y transferencias (#158).
 - 19.5 lista "What's left before this trip is on sale" (#164); 19.6 editor de paquete con barra, extra y hotel en el sitio (#167); 19.7 ficha de reserva y cliente (#166); 19.8 portada "Needs you", carrera con pestañas y glosario (#169); 19.9 asistente "New trip" (#170); arreglos 19.fix-1 a 19.fix-8 (#160–#162, #165, #168, #171–#173).
 - Medición repetida (`D-after.md`): F1 de 36 clics, 28 campos y 5 pantallas a 18, 14 y 1 con el asistente; registrar una transferencia y crear la guía, antes imposibles, ya funcionan; 8 de 12 fricciones resueltas y 4 a medias, los 10 fallos resueltos.
-- **Fase 19, pendiente:** trampa del precio de acompañante ("0.00" sin guardar) y distancia de la carrera que no sigue al tipo; redesplegar staging desde `main` con migraciones hasta 0052; decisiones en `docs/FINAL-REVIEW.md` (fase 19).
+- **Fase 19, arreglos finales (2026-12-19):** 19.fix-10 la distancia de la carrera sigue al tipo (#176) y 19.fix-9 el precio de acompañante es lo que se ve y los precios que faltan se nombran (#177). Quedan límites menores, ver `docs/FINAL-REVIEW.md`.
+- **Fase 19, pendiente de Oscar:** redesplegar staging desde `main` con migraciones hasta 0052 y decidir los puntos de `docs/FINAL-REVIEW.md` (fase 19).
 
 - **Paso reforzado del owner (2026-12-06, #129 y #130):** el TOTP de entrada vale toda la sesión del owner, salvo personal, roles, claves de API, pasarelas, datos de cobro, destino de reembolsos y borrado de datos personales. Tras desplegar, los owners deben volver a entrar.
 
