@@ -70,6 +70,8 @@ const STEP_STATES: readonly SetupStepState[] = ['done', 'todo', 'waiting', 'bloc
 
 /** Every code the API can put on a step besides a connection test result (apps/api …/core/account-setup.ts). */
 export const STEP_CODES = [
+  'activate_first', 'offered_when_activated', 'methods_off', 'methods_disabled', 'needs_rule_with_limits', 'not_offered_here', 'transfer_not_ready',
+  'offer_first', 'no_test_payment_yet', 'credentials_changed_since_last_payment',
   'not_tested', 'test_not_current', 'webhook_secret_missing', 'no_signed_event_yet', 'bad_signature_since_change', 'bad_signature_after_last_event',
   'paused', 'staff', 'boot_adapter_missing', 'boot_adapter_planned', 'retired', 'archived', 'adapter_test_only', 'run_test_sandbox',
   'adapter_cannot_be_verified', 'reviewed_pr_with_sandbox_evidence', 'live_mode_not_built',
@@ -141,12 +143,93 @@ export function liveBlockerTexts(codes: readonly string[]): string[] {
 export interface ProviderStepItem {
   id: string;
   text: string;
+  /** What the provider itself calls the thing to click (one of admin.gatewaySetup.providerTerms), or null. */
+  term: string | null;
+  /** The developer's side of this step, folded under "Technical details", or null. */
+  technical: string | null;
   links: Array<{ url: string; label: string }>;
   copies: string[];
   notes: string[];
 }
 
 const safeLink = (url: string): boolean => /^https:\/\/[^\s"'<>]+$/.test(url);
+
+/** A message, or null when the catalogue has none for that key (optional words only: a required one uses `t`). */
+export function maybeT(key: string, params?: Record<string, string | number>): string | null {
+  try {
+    return t(key, params);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Task 20.2 (plan 20.2, R5): the label the panel shows for a credential field, in plain words, by adapter and field key.
+ * The manifest's own label stays in the API (it is part of the manifest's pinned hash) and is never shown: a field this
+ * catalogue does not know reads as a generic label, never as the manifest's words.
+ */
+export const fieldLabel = (adapterKey: string, fieldKey: string): string =>
+  maybeT(`admin.gatewaySetup.fieldLabels.${adapterKey}.${fieldKey}`) ?? t('admin.gatewaySetup.fieldLabels.generic');
+
+/** The fields with the panel's labels in place of the manifest's. */
+export const labelledFields = (adapterKey: string, fields: ReadonlyArray<{ key: string; label?: string }>): Array<{ key: string; label: string }> =>
+  fields.map((f) => ({ key: f.key, label: fieldLabel(adapterKey, f.key) }));
+
+/** What the provider calls a field, if it differs from our words (shown in a quote marked `data-provider-term`). */
+export const fieldTerm = (adapterKey: string, fieldKey: string): string | null => {
+  const k = maybeT(`admin.gatewaySetup.fieldTerms.${adapterKey}.${fieldKey}`);
+  return k ? t(`admin.gatewaySetup.providerTerms.${k}`) : null;
+};
+
+/**
+ * Whether the provider sends notifications that a person registers at the provider: never for a bank transfer, nor for a
+ * gateway that sends none. Only then does the panel show, once, the address to copy (plan 20.2, section 5).
+ */
+export const sendsNotices = (adapterKey: string, guide: Pick<GuideView, 'webhook'> | null | undefined): boolean =>
+  adapterKey !== 'manual' && !!guide && guide.webhook.kind !== 'none';
+
+// ---- Task 20.2: offer the account to customers, then a test payment ----
+
+/** The methods "Offer" would add (no rule yet, declared, never pay later: it has no default rule). */
+export const offerMethods = (methods: readonly MethodStatusView[]): string[] =>
+  methods.filter((m) => m.declared && m.routingRule === 'none' && m.method !== 'bnpl').map((m) => m.method);
+
+/** "Card, Apple Pay and Google Pay": the real method names, joined. */
+export const methodList = (methods: readonly string[]): string =>
+  new Intl.ListFormat('en-AU', { style: 'long', type: 'conjunction' }).format(methods.map((m) => methodName(m)));
+
+export type OfferPoint = 'activate_first' | 'offer' | 'rules_page' | 'offered' | 'not_applicable';
+
+/**
+ * Where the assistant stands on "Offer to customers" (plan 20.2, section 4), from the API's step and methods: activate
+ * first; then the explicit "Offer" (only when there are methods with no rule yet); rules that exist but are off are
+ * switched on in the payment rules, never here; offered.
+ */
+export function offerPoint(setup: Pick<AccountSetupView, 'adapterKey' | 'status' | 'steps' | 'methods'>): OfferPoint {
+  if (setup.adapterKey === 'manual') return 'not_applicable';
+  const step = setup.steps.find((s) => s.id === 'offered_to_customers');
+  if (step?.state === 'done') return 'offered';
+  if (setup.status !== 'active') return 'activate_first';
+  return offerMethods(setup.methods).length > 0 ? 'offer' : 'rules_page';
+}
+
+/** The words after "Offer": what was added, or that nothing was (the API's `added`), never a claim the API did not make. */
+export function offerResultText(added: number, methods: readonly string[]): string {
+  if (added <= 0) return t('admin.gatewaySetup.offer.nothingAdded');
+  // The methods are named only when the API added exactly as many as the page expected (review, point 4).
+  return added === methods.length ? t('admin.gatewaySetup.offer.done', { methods: methodList(methods) }) : t('admin.gatewaySetup.offer.doneCount', { count: added });
+}
+
+/**
+ * Task 20.2: whether changing the credentials or the notification password would send a check that is done back to
+ * waiting (both count only since `credentialsChangedAt`), so the forms warn before the change.
+ */
+export const changeRestartsChecks = (setup: Pick<AccountSetupView, 'steps'> | null | undefined): boolean =>
+  !!setup && setup.steps.some((s) => (s.id === 'test_payment_succeeded' || s.id === 'signed_event_received') && s.state === 'done');
+
+/** A paused account whose rule is on is offered the moment it is activated (review of the plan, R3). */
+export const offeredWhenActivated = (setup: Pick<AccountSetupView, 'steps'>): boolean =>
+  setup.steps.some((s) => s.id === 'offered_to_customers' && s.code === 'offered_when_activated');
 
 export function copyText(target: SetupCopyTarget | string, fields: ReadonlyArray<{ key: string; label: string }>): string | null {
   if (target === 'webhookUrl') return t('admin.gatewaySetup.guide.copyWebhookUrl');
@@ -170,9 +253,12 @@ export function providerStepsView(adapterKey: string, guide: GuideView, fields: 
       const l = guide.links.find((x) => x.id === id);
       return l && safeLink(l.url) ? [{ url: l.url, label: t(`admin.gatewaySetup.links.${id}`) }] : [];
     });
+    const termKey = maybeT(`admin.gatewaySetup.${adapterKey}.stepTerms.${s.id}`);
     return {
       id: s.id,
       text: t(`admin.gatewaySetup.${adapterKey}.steps.${s.id}`),
+      term: termKey ? t(`admin.gatewaySetup.providerTerms.${termKey}`) : null,
+      technical: maybeT(`admin.gatewaySetup.technical.steps.${adapterKey}.${s.id}`),
       links,
       copies: (s.copies ?? []).map((c) => copyText(c, fields)).filter((x): x is string => x !== null),
       notes: notesText(notes),

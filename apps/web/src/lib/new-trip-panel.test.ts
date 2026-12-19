@@ -180,7 +180,7 @@ const pkgView = (over: Partial<GoLivePackageView> = {}): GoLivePackageView => ({
 const goLiveView = (over: { race?: Partial<GoLiveView['race']>; edition?: Partial<GoLiveView['edition']> } = {}, pkg = pkgView()): GoLiveView => ({
   race: { id: 'r', slug: 'noosa', name: 'Noosa', status: 'draft', version: 1, isDemo: false, distanceCount: 1, ...over.race },
   edition: { id: 'e', year: 2027, status: 'draft', version: 1, ...over.edition },
-  termsPublished: true, paymentCoverage: [], packages: [pkg], packagesTotal: 1, packageLimit: 20,
+  termsPublished: true, payReadiness: [], packages: [pkg], packagesTotal: 1, packageLimit: 20,
   visibility: { packages: true, pricing: true, payments: true }, can: { publishRace: true, announceEdition: true, openPackage: true },
 });
 const priced = (over: Partial<PricePlanInput> = {}): PricePlanInput => ({ access: true, canPublish: true, changes: 4, missing: 0, typed: 0, draft: { id: 'd', version: 2 }, replacesVersionId: null, ...over });

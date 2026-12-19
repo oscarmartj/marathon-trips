@@ -1,6 +1,7 @@
 import { DASHBOARD_NEEDS_PERMISSIONS } from '@mt/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { readiness } from '@/lib/pay-readiness.fixtures';
 import type { DashboardNeedsYou, DashboardView } from '@mt/shared';
 import { DashboardSections } from '@/components/admin/dashboard/dashboard-panel';
 import { presentSections } from '@/lib/dashboard-panel';
@@ -99,7 +100,7 @@ describe('the staff start page', () => {
   it('"Needs you" merges the sections and the extra sources into one-line actions with a count and a link', () => {
     const extra: DashboardNeedsYou = {
       today: '2026-11-13', generatedAt: '2026-11-13T04:00:00.000Z',
-      parts: { complaints: { toAcknowledge: 2, overdueToResolve: 0 }, goLive: { openPackages: 1, openButHidden: 1, firstHiddenEditionId: 'e9', termsPublished: true }, payment: { uncoveredCountries: 0 } },
+      parts: { complaints: { toAcknowledge: 2, overdueToResolve: 0 }, goLive: { openPackages: 1, openButHidden: 1, firstHiddenEditionId: 'e9', termsPublished: true }, payment: { readiness: readiness() } },
     };
     const html = renderToStaticMarkup(<DashboardSections view={full} extra={extra} />);
     const list = html.slice(html.indexOf('<ul class="needs-you"'), html.indexOf('</ul>'));

@@ -28,6 +28,7 @@ import { PaymentCustomerController, PaymentLinksController, PaymentWebhooksContr
 import { ProviderAccountsAdminService, ProviderAccountsBootCheck } from './core/account-admin.service';
 import { AccountSetupService } from './core/account-setup.service';
 import { CollectionCoverageGuard } from './core/coverage-guard';
+import { PayReadinessService } from './core/pay-readiness.service';
 import { ProviderAccountsService } from './core/accounts.service';
 import { PaymentStateMachine } from './core/attempt-state';
 import { PaymentAttemptSyncService } from './core/attempt-sync.service';
@@ -86,11 +87,11 @@ import { ConsumerRegistry } from '../../platform/events/consumers';
     ProviderGateway, ProviderHealthService, PaymentRouting, PaymentStateMachine, PaymentScheduleService, PaymentAttemptsService, PaymentAttemptSyncService,
     PaymentWebhooksService, PaymentsMaintenanceService, ProviderAccountsService, PaymentAdminService, PaymentAttemptRateLimitGuard, CheckoutRateLimitGuard, PaymentLinkRateLimitGuard, PaymentLinkStartRateLimitGuard, PaymentCoverageService, TermsService, PaymentLinksService, PaymentRemindersService, PaymentPendingService, PaymentAmendmentService, PaymentCancellationService,
     SimulatorCheckoutService, SimulatorEmbeddedService, ManualMethodsService, ManualTransfersService, InboundPaymentHooks, LedgerService, PaymentRefundStateMachine, PaymentRefundSyncService, PaymentLedgerCheckService,
-    CollectionCoverageGuard, ProviderAccountsAdminService, AccountSetupService, ProviderAccountsBootCheck, ProviderAccountRateLimitGuard, RoutingRulesAdminService,
+    CollectionCoverageGuard, PayReadinessService, ProviderAccountsAdminService, AccountSetupService, ProviderAccountsBootCheck, ProviderAccountRateLimitGuard, RoutingRulesAdminService,
     AppRefundsService, PaymentDisputesService,
     SettlementsService, DisputeSyncService, ReconciliationService, ReceiptsService, ClientMoneyService, CardSessionsService, SupplierLedger, TripResultService, CashForecastService, AccountantExportService, AccountantExportRateLimitGuard,
   ],
-  exports: [SupplierLedger, ReceiptsService, ProviderAccountsService, ProviderAccountsAdminService, InboundPaymentHooks, PaymentAttemptsService, PaymentAttemptSyncService, PaymentPendingService, TermsService, CollectionCoverageGuard],
+  exports: [SupplierLedger, ReceiptsService, ProviderAccountsService, ProviderAccountsAdminService, InboundPaymentHooks, PaymentAttemptsService, PaymentAttemptSyncService, PaymentPendingService, TermsService, CollectionCoverageGuard, PayReadinessService],
 })
 export class PaymentsModule implements OnModuleInit {
   constructor(

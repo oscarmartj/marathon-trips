@@ -6,21 +6,25 @@ import { t } from '@/lib/i18n-admin';
 import { formatMoment } from '@/lib/business-time';
 import { actionsFor, capabilitiesText, creatableText, credentialsFrom, lostText, statusText, testResultText, warningText } from '@/lib/gateways-panel';
 import type { AccountStatus, AccountView, AdapterView, Warning } from '@/lib/gateways-panel';
+import { gatewaySetupGuide } from '@mt/shared';
+import { ACCOUNTS_CHANGED, RULES_CHANGED } from '@/lib/payment-setup-events';
+import { fieldLabel, fieldTerm, methodList, offerResultText, sendsNotices } from '@/lib/gateway-wizard-panel';
 import { Field, Status } from '../auth/field';
 import { errorMessage, useStepUp } from './step-up';
 import { ConfirmButton, ConfirmDialog } from './kit';
 
-/** Sent after the accounts were (re)loaded, so the routing rules section shows the same state. */
-export const ACCOUNTS_CHANGED = 'mt:payment-accounts-changed';
+/** Sent after the accounts were (re)loaded, so the routing rules section shows the same state (lib/payment-setup-events.ts). */
+export { ACCOUNTS_CHANGED } from '@/lib/payment-setup-events';
 
 const when = formatMoment;
 const items = <T,>(r: ApiResult): T[] => (r.status === 200 ? ((r.body as { items?: T[] }).items ?? []) : []);
 
 /** The API's own codes in words; anything else is the generic message for its status. */
-function problem(r: ApiResult): string {
+function problem(r: ApiResult, adapterKey?: string): string {
   const code = String(r.body.code ?? '');
   if (code === 'credentials_invalid') {
-    const fields = ((r.body.fields as string[] | undefined) ?? []).map((f) => (f === '(unknown)' ? t('admin.gateways.errors.unknownField') : f)).join(', ');
+    // Task 20.2 (R5): a field by the panel's own label, never by its key or the manifest's words.
+    const fields = ((r.body.fields as string[] | undefined) ?? []).map((f) => (f === '(unknown)' ? t('admin.gateways.errors.unknownField') : adapterKey ? fieldLabel(adapterKey, f) : f)).join(', ');
     return t('admin.gateways.errors.credentials_invalid', { fields });
   }
   if (code === 'connection_test_failed') return t('admin.gateways.errors.connection_test_failed', { result: testResultText(String(r.body.connectionTest ?? '')) });
@@ -28,7 +32,22 @@ function problem(r: ApiResult): string {
   return errorMessage(r);
 }
 
-/** The webhook address, shown once in this component's state only: never stored, never fetched again. */
+/**
+ * A secret field with the panel's own label (task 20.2, R5) and, where the provider calls it something else, that name
+ * quoted and marked `data-provider-term`. Never pre-filled.
+ */
+function SecretField({ adapterKey, fieldKey, id, required = false }: { adapterKey: string; fieldKey: string; id: string; required?: boolean }) {
+  const term = fieldTerm(adapterKey, fieldKey);
+  return (
+    <div className="field">
+      <label htmlFor={id}>{fieldLabel(adapterKey, fieldKey)}</label>
+      {term ? <p className="field__hint">{t('admin.gatewaySetup.fieldLabels.providerCalls')} <q data-provider-term>{term}</q></p> : null}
+      <input id={id} name={id} type="password" autoComplete="off" spellCheck={false} required={required} />
+    </div>
+  );
+}
+
+/** The notification address, shown once in this component's state only: never stored, never fetched again. */
 function OnceOnly({ label, url }: { label: string; url: string | null }) {
   if (!url) return null;
   return (
@@ -48,10 +67,32 @@ function OnceOnly({ label, url }: { label: string; url: string | null }) {
  * decides what is allowed, what a change would cost and when an authenticator code is needed; this page shows and asks.
  * Credential inputs are password fields, never pre-filled, cleared after each request.
  */
-export function GatewaysPanel() {
+/** The account's rules, as the payment rules section lists them: whether there are any, whether one is on, and their methods. */
+type RuleFacts = { any: boolean; on: boolean; methods: string[] };
+
+/**
+ * Task 20.2 (plan 20.2, R2 and R3): a provider gateway with no payment rule is not offered to customers, so its row says
+ * so and offers the same explicit step as the assistant; a paused one with a rule on is offered as soon as it is
+ * activated, and its row says that before anyone presses "Activate".
+ */
+export function offerFacts(a: Pick<AccountView, 'adapterKey' | 'status'>, rules: RuleFacts | undefined): 'notOffered' | 'offeredWhenActivated' | null {
+  if (a.adapterKey === 'manual' || a.status === 'retired' || a.status === 'archived') return null;
+  if (!rules?.any) return 'notOffered';
+  return a.status === 'paused' && rules.on ? 'offeredWhenActivated' : null;
+}
+
+/** What "Offer" adds: the adapter's methods the account has no rule for, never pay later (it has no default rule). */
+export function offerable(adapter: Pick<AdapterView, 'methods'> | undefined, have: readonly string[] = []): string[] {
+  return (adapter?.methods ?? []).filter(notPayLater).filter(function notYet(m) { return !have.includes(m); });
+}
+const notPayLater = (m: string): boolean => m !== 'bnpl';
+
+export function GatewaysPanel({ canManageRules = false }: { canManageRules?: boolean } = {}) {
   const [adapters, setAdapters] = useState<AdapterView[] | null>(null);
   const [accounts, setAccounts] = useState<AccountView[]>([]);
   const [warnings, setWarnings] = useState<Warning[]>([]);
+  // Null until GET /routing-rules answers 200: without it the page cannot know who is offered, so it says nothing (review, point 4).
+  const [rules, setRules] = useState<Record<string, RuleFacts> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [url, setUrl] = useState<{ account: string; value: string } | null>(null);
@@ -60,8 +101,22 @@ export function GatewaysPanel() {
   const [confirming, setConfirming] = useState<{ account: AccountView; to: AccountStatus; lost: Array<{ method: string; country: string }> } | null>(null);
   const { run, prompt } = useStepUp();
 
+  /** The rules per account (task 20.2), read again when the payment rules section changes one. */
+  async function loadRules() {
+    const r = await api('/admin/payments/routing-rules').catch(() => ({ status: 0, body: {} }) as ApiResult);
+    if (r.status !== 200) return setRules(null);
+    const byAccount: Record<string, RuleFacts> = {};
+    for (const x of items<{ providerAccountId: string; enabled: boolean; method: string }>(r)) {
+      const f = (byAccount[x.providerAccountId] ??= { any: false, on: false, methods: [] });
+      f.any = true;
+      f.on = f.on || x.enabled;
+      if (!f.methods.includes(x.method)) f.methods.push(x.method);
+    }
+    setRules(byAccount);
+  }
+
   async function load() {
-    const [a, b, w] = await Promise.all([api('/admin/payments/adapters'), api('/admin/payments/provider-accounts'), api('/admin/payments/provider-accounts/warnings')]);
+    const [a, b, w] = await Promise.all([api('/admin/payments/adapters'), api('/admin/payments/provider-accounts'), api('/admin/payments/provider-accounts/warnings'), loadRules()]);
     if (a.status !== 200) {
       setError(errorMessage(a));
       return;
@@ -76,6 +131,9 @@ export function GatewaysPanel() {
   }
   useEffect(() => {
     void load();
+    const reload = () => void loadRules();
+    window.addEventListener(RULES_CHANGED, reload);
+    return () => window.removeEventListener(RULES_CHANGED, reload);
   }, []);
 
   const adapterOf = (key: string) => adapters?.find((x) => (x.key === key));
@@ -91,10 +149,13 @@ export function GatewaysPanel() {
     form.reset();
     if (r.status === 201) {
       setError(null);
-      setUrl({ account: body.displayName, value: String(r.body.webhookUrl) });
-      setNotice(`${t('admin.gateways.create.created')} ${testResultText(String(r.body.connectionTest))}${adapter.webhookSecret.source === 'entered' ? ` ${t('admin.gateways.create.secretAfter')}` : ''}`);
+      // The address to copy only where the provider sends notifications (never for a bank transfer).
+      setUrl(sendsNotices(adapter.key, gatewaySetupGuide(adapter.key)) ? { account: body.displayName, value: String(r.body.webhookUrl) } : null);
+      // Task 20.2: a provider gateway made here is not offered to customers until its row's "Offer" step.
+      const offerNote = adapter.key === 'manual' ? '' : ` ${t('admin.gateways.create.notOfferedYet')}`;
+      setNotice(`${t('admin.gateways.create.created')} ${testResultText(String(r.body.connectionTest))}${adapter.webhookSecret.source === 'entered' ? ` ${t('admin.gateways.create.secretAfter')}` : ''}${offerNote}`);
       await load();
-    } else setError(problem(r));
+    } else setError(problem(r, adapter.key));
   }
 
   async function changeStatus(a: AccountView, to: AccountStatus, confirmCoverageLoss = false) {
@@ -115,6 +176,17 @@ export function GatewaysPanel() {
     if (r.status === 200) {
       setError(null);
       setNotice(`${a.displayName}: ${testResultText(String(r.body.result))}${r.body.recorded === false ? ` ${t('admin.gateways.test.notRecorded')}` : ''}`);
+      await load();
+    } else setError(problem(r));
+  }
+
+  /** Task 20.2: the same explicit, audited "Offer" step as the assistant (payments.routingRule.manage, authenticator code). */
+  async function offer(a: AccountView, methods: readonly string[]) {
+    const id = a.id;
+    const r = await run(() => api(`/admin/payments/provider-accounts/${id}/routing-rules/defaults`, { method: 'POST', body: {} }));
+    if (r.status === 200) {
+      setError(null);
+      setNotice(`${a.displayName}: ${offerResultText(Number(r.body.added ?? 0), methods)}`);
       await load();
     } else setError(problem(r));
   }
@@ -142,7 +214,7 @@ export function GatewaysPanel() {
       setError(null);
       setNotice(t(kind === 'credentials' ? 'admin.gateways.credentials.saved' : 'admin.gateways.webhookSecret.saved'));
       await load();
-    } else setError(problem(r));
+    } else setError(problem(r, a.adapterKey));
   }
 
   if (!adapters) return error ? <Status message={error} /> : <p role="status">{t('admin.common.loading')}</p>;
@@ -200,9 +272,15 @@ export function GatewaysPanel() {
             <tbody>
               {accounts.map((a) => {
                 const adapter = adapterOf(a.adapterKey);
+                const facts = rules ? offerFacts(a, rules[a.id]) : null;
+                const toOffer = offerable(adapter, rules?.[a.id]?.methods);
                 return (
                   <tr key={a.id} data-testid={`account-${a.id}`}>
-                    <td>{a.displayName}</td>
+                    <td>
+                      {a.displayName}
+                      {/* Task 20.2: whether customers are offered it (not the status cell, whose words are the status alone). */}
+                      {facts ? <p className="field__hint" data-offer={facts}>{t(`admin.gateways.offer.${facts}`)}</p> : null}
+                    </td>
                     <td>
                       {adapter?.displayName ?? a.adapterKey} ({t(`admin.gateways.adapterStatus.${['verified', 'experimental', 'planned'].includes(a.adapterStatus) ? a.adapterStatus : 'unknown'}`)})
                     </td>
@@ -232,6 +310,11 @@ export function GatewaysPanel() {
                             {x.label}
                           </button>
                         )))}
+                        {facts === 'notOffered' && canManageRules && toOffer.length > 0 ? (
+                          <button className="link-button" type="button" onClick={() => void offer(a, toOffer)}>
+                            {t('admin.gatewaySetup.offer.button', { methods: methodList(toOffer) })}
+                          </button>
+                        ) : null}
                         {adapter && adapter.credentialFields.length > 0 ? (
                           <button className="link-button" type="button" onClick={() => setEditing({ id: a.id, kind: 'credentials' })}>
                             {t('admin.gateways.action.credentials')}
@@ -243,13 +326,13 @@ export function GatewaysPanel() {
                           </button>
                         ) : null}
                         {/* The API replaces the only token in the address: the old one stops working at once. */}
-                        <ConfirmButton
+                        {sendsNotices(a.adapterKey, gatewaySetupGuide(a.adapterKey)) ? <ConfirmButton
                           text={t('admin.gateways.action.webhookUrl')}
                           className="link-button link-button--danger"
                           title={t('admin.gateways.webhookUrlConfirm.title', { account: a.displayName })}
                           body={t('admin.gateways.webhookUrlConfirm.body')}
                           onConfirm={() => newUrl(a)}
-                        />
+                        /> : null}
                       </div>
                     </td>
                   </tr>
@@ -267,8 +350,8 @@ export function GatewaysPanel() {
               <h3 id="secrets-title">{t(editing.kind === 'credentials' ? 'admin.gateways.credentials.title' : 'admin.gateways.webhookSecret.title', { account: a.displayName })}</h3>
               {editing.kind === 'credentials' ? <p>{t('admin.gateways.credentials.intro')}</p> : null}
               {editing.kind === 'credentials'
-                ? adapter.credentialFields.map((f) => <Field key={f.key} label={f.label} id={`edit-${f.key}`} type="password" autoComplete="off" spellCheck={false} />)
-                : adapter.webhookSecret.source === 'entered' ? <Field label={adapter.webhookSecret.label} id="edit-webhookSecret" type="password" autoComplete="off" spellCheck={false} required /> : null}
+                ? adapter.credentialFields.map((f) => <SecretField key={f.key} adapterKey={adapter.key} fieldKey={f.key} id={`edit-${f.key}`} />)
+                : adapter.webhookSecret.source === 'entered' ? <SecretField adapterKey={adapter.key} fieldKey="webhookSecret" id="edit-webhookSecret" required /> : null}
               <div className="actions">
                 <button className="btn" type="submit">
                   {t(editing.kind === 'credentials' ? 'admin.gateways.credentials.submit' : 'admin.gateways.webhookSecret.submit')}
@@ -298,7 +381,7 @@ export function GatewaysPanel() {
               </select>
             </div>
             <Field label={t('admin.gateways.create.name')} id="accountName" required maxLength={100} />
-            {selected?.credentialFields.map((f) => <Field key={f.key} label={f.label} id={`new-${f.key}`} type="password" autoComplete="off" spellCheck={false} required />)}
+            {selected?.credentialFields.map((f) => <SecretField key={f.key} adapterKey={selected.key} fieldKey={f.key} id={`new-${f.key}`} required />)}
             <div className="actions">
               <button className="btn" type="submit">
                 {t('admin.gateways.create.submit')}

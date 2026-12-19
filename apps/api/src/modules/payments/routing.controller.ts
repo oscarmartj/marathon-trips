@@ -6,6 +6,7 @@ import { actorOf } from '../../platform/access/actor';
 import type { ApiRequest } from '../../platform/http/request-context';
 import { ZodPipe } from '../../platform/http/zod.pipe';
 import { NoStoreGuard } from './controllers';
+import { PayReadinessService } from './core/pay-readiness.service';
 import { RoutingRulesAdminService } from './core/routing-admin.service';
 import { PAYMENTS_PERMISSIONS as P } from './manifest';
 
@@ -19,7 +20,16 @@ const uuid = () => new ParseUUIDPipe();
 @Controller('admin/payments')
 @UseGuards(NoStoreGuard)
 export class RoutingRulesAdminController {
-  constructor(@Inject(RoutingRulesAdminService) private readonly rules: RoutingRulesAdminService) {}
+  constructor(
+    @Inject(RoutingRulesAdminService) private readonly rules: RoutingRulesAdminService,
+    @Inject(PayReadinessService) private readonly readiness: PayReadinessService,
+  ) {}
+
+  /** Task 20.2: "Can customers pay?" for the gateways page (the same read as Today and the go-live checklist). */
+  @Get('pay-readiness') @RequirePermission(P.accountRead)
+  payReadiness() {
+    return this.readiness.view();
+  }
 
   @Get('routing-rules') @RequirePermission(P.accountRead)
   list() {

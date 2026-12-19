@@ -6,8 +6,9 @@ import { t } from '@/lib/i18n-admin';
 import { credentialsFrom, statusText, testResultText } from '@/lib/gateways-panel';
 import type { AccountView, AdapterView } from '@/lib/gateways-panel';
 import {
-  accountFromSearch, actionProblemText, credentialProblem, isVersionConflict, guideNotes, humanOnlyList, keyPermissionTexts, liveBlockerTexts, methodRows, notCreatableText, onlyCurrency,
-  providerStepsView, signedEventRows, stepperView, webhookView, wizardHref,
+  accountFromSearch, actionProblemText, credentialProblem, fieldLabel, fieldTerm, isVersionConflict, guideNotes, humanOnlyList, keyPermissionTexts, labelledFields, liveBlockerTexts,
+  methodList, methodRows, notCreatableText, offerMethods, offerPoint, offerResultText, offeredWhenActivated, onlyCurrency, providerStepsView, sendsNotices, signedEventRows,
+  stepperView, webhookView, wizardHref, changeRestartsChecks,
 } from '@/lib/gateway-wizard-panel';
 import type { AccountSetupView, CredentialProblem, SetupGuideItem } from '@/lib/gateway-wizard-panel';
 import { formatInstant } from '@/lib/panel-time';
@@ -15,7 +16,7 @@ import { Field, Status } from '../../auth/field';
 import { errorMessage, useStepUp } from '../step-up';
 import { ConfirmButton } from '../kit';
 import { BankDetails } from './bank-details';
-import { HumanOnly, LiveBlockers, MethodsTable, ProviderSteps, SecretForm, SetupStepper, SignedEvents, WebhookEvents } from './wizard-parts';
+import { HumanOnly, LiveBlockers, MethodsTable, OfferSection, ProviderSteps, SecretForm, SetupStepper, SignedEvents, TechnicalDetails, TestPaymentSection, WebhookEvents } from './wizard-parts';
 
 type Problems = { create: CredentialProblem | null; credentials: CredentialProblem | null; webhookSecret: CredentialProblem | null };
 const NO_PROBLEMS: Problems = { create: null, credentials: null, webhookSecret: null };
@@ -29,6 +30,8 @@ export interface WizardActions {
   onChoose?: (id: string) => void;
   onTest?: () => void;
   onActivate?: () => void;
+  /** Task 20.2: the explicit "Offer to customers" step (POST …/routing-rules/defaults). */
+  onOffer?: () => void;
   onNewUrl?: () => unknown;
   onCopy?: () => void;
   onRetry?: () => void;
@@ -46,6 +49,8 @@ export interface WizardState {
   problems: Problems;
   /** Task 19.4: the bank details form, shown only on the manual (bank transfer) gateway's page, before the account. */
   bankDetails?: ReactNode;
+  /** Task 20.2: the session may manage payment rules (`payments.routingRule.manage`): only then is "Offer" a button. */
+  canManageRules?: boolean;
 }
 
 const when = (iso: string): string => formatInstant(iso);
@@ -62,19 +67,27 @@ function accountOf(accounts: AccountView[], setup: AccountSetupView | null): Acc
 export function WizardView({ state, actions = {} }: { state: WizardState; actions?: WizardActions }) {
   const { guide: item, adapter, accounts, setup, url, problems } = state;
   const guide = item.guide;
-  const fields = item.credentialFields;
-  const secretLabel = adapter?.webhookSecret.source === 'entered' ? adapter.webhookSecret.label : t('admin.gatewaySetup.secrets.webhookSecretTitle');
+  const manual = item.adapterKey === 'manual';
+  // Task 20.2 (R5): the panel's own words for each field, with the provider's name for it where it differs.
+  const fields = item.credentialFields.map((f) => ({ key: f.key, label: fieldLabel(item.adapterKey, f.key), term: fieldTerm(item.adapterKey, f.key) }));
+  const secretLabel = item.webhookSecret === 'entered' ? fieldLabel(item.adapterKey, 'webhookSecret') : t('admin.gatewaySetup.secrets.webhookSecretTitle');
+  const secretTerm = fieldTerm(item.adapterKey, 'webhookSecret');
   const currency = onlyCurrency(adapter?.currencies);
   const account = accountOf(accounts, setup);
   const canActivate = !!account && account.allowedTransitions.includes('active');
   const webhook = webhookView(guide);
+  const testStep = setup?.steps.find(function isTestPayment(x) { return x.id === 'test_payment_succeeded'; });
+  // Task 20.2 (plan, section 3; review of the code, point 5): warned before, not only after, that a change restarts the checks.
+  const restarts = changeRestartsChecks(setup);
+  const credentialsIntro = restarts ? `${t('admin.gatewaySetup.secrets.credentialsIntro')} ${t('admin.gatewaySetup.secrets.restartsChecks')}` : t('admin.gatewaySetup.secrets.credentialsIntro');
+  const secretIntro = restarts ? `${t('admin.gatewaySetup.secrets.webhookSecretIntro')} ${t('admin.gatewaySetup.secrets.restartsChecks')}` : t('admin.gatewaySetup.secrets.webhookSecretIntro');
   return (
     <div className="stack">
       <p><strong>{t('admin.gatewaySetup.gatewayLine', { gateway: item.displayName, status: t(`admin.gateways.adapterStatus.${['verified', 'experimental', 'planned'].includes(item.status) ? item.status : 'unknown'}`) })}</strong></p>
       {!guide ? <p className="notice" role="note">{t('admin.gatewaySetup.noGuide')}</p> : null}
       <HumanOnly items={humanOnlyList(guide)} />
 
-      {url && (!setup || url.accountId === setup.accountId) ? (
+      {url && sendsNotices(item.adapterKey, guide) && (!setup || url.accountId === setup.accountId) ? (
         <div className="card stack" role="status" data-testid="webhook-url-once">
           <p><strong>{t('admin.gatewaySetup.webhook.urlTitle', { account: url.account })}</strong> {t('admin.gatewaySetup.webhook.urlOnce')}</p>
           <p data-testid="webhook-url"><code>{url.value}</code></p>
@@ -117,10 +130,11 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
         {setup ? (
           <div className="stack">
             {fields.length > 0 ? (
-              <SecretForm id="change-credentials" title={t('admin.gatewaySetup.secrets.credentialsTitle')} intro={t('admin.gatewaySetup.secrets.credentialsIntro')}
+              <SecretForm id="change-credentials" title={t('admin.gatewaySetup.secrets.credentialsTitle')} intro={credentialsIntro}
                 fields={fields} required={false} problem={problems.credentials} submitLabel={t('admin.gatewaySetup.secrets.credentialsSubmit')} onSubmit={actions.onCredentials} />
             ) : null}
 
+            {!manual ? (
             <section className="card stack" aria-labelledby="webhook-title">
               <h3 id="webhook-title">{t('admin.gatewaySetup.webhook.accountTitle')}</h3>
               {webhook.kind !== 'none' ? (
@@ -139,11 +153,16 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
                 </>
               ) : null}
               {item.webhookSecret === 'entered' ? (
-                <SecretForm id="webhook-secret" title={t('admin.gatewaySetup.secrets.webhookSecretTitle')} intro={t('admin.gatewaySetup.secrets.webhookSecretIntro')}
-                  fields={[{ key: 'webhookSecret', label: secretLabel }]} required problem={problems.webhookSecret} submitLabel={t('admin.gatewaySetup.secrets.webhookSecretSubmit')} onSubmit={actions.onWebhookSecret} />
+                <SecretForm id="webhook-secret" title={t('admin.gatewaySetup.secrets.webhookSecretTitle')} intro={secretIntro}
+                  fields={[{ key: 'webhookSecret', label: secretLabel, term: secretTerm }]} required problem={problems.webhookSecret} submitLabel={t('admin.gatewaySetup.secrets.webhookSecretSubmit')} onSubmit={actions.onWebhookSecret} />
               ) : null}
-              {setup.signedEvents ? <SignedEvents rows={signedEventRows(setup.signedEvents, when)} lastBadSignature={setup.signedEvents.lastBadSignatureAt ? when(setup.signedEvents.lastBadSignatureAt) : null} /> : null}
+              {setup.signedEvents ? (
+                <TechnicalDetails>
+                  <SignedEvents rows={signedEventRows(setup.signedEvents, when)} lastBadSignature={setup.signedEvents.lastBadSignatureAt ? when(setup.signedEvents.lastBadSignatureAt) : null} />
+                </TechnicalDetails>
+              ) : null}
             </section>
+            ) : null}
 
             <section className="card stack" aria-labelledby="connection-test-title">
               <h3 id="connection-test-title">{t('admin.gatewaySetup.account.testTitle')}</h3>
@@ -157,12 +176,16 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
               {canActivate ? (
                 <>
                   <p>{t('admin.gatewaySetup.account.activateIntro')}</p>
+                  {offeredWhenActivated(setup) ? <p className="notice" role="note" data-testid="offered-when-activated">{t('admin.gatewaySetup.account.offeredWhenActivated')}</p> : null}
                   <div className="actions">
                     <button className="btn" type="button" onClick={actions.onActivate}>{t('admin.gatewaySetup.account.activate')}</button>
                   </div>
                 </>
               ) : null}
             </section>
+
+            <OfferSection point={offerPoint(setup)} methods={methodList(offerMethods(setup.methods))} canManageRules={state.canManageRules === true} onOffer={actions.onOffer} />
+            {!manual && testStep && testStep.state !== 'blocked' ? <TestPaymentSection state={testStep.state} code={testStep.code} /> : null}
 
             <MethodsTable rows={methodRows(setup.methods, currency)} perAccount />
             <LiveBlockers reasons={liveBlockerTexts(setup.live.blockers)} sandboxEnv={setup.sandboxEnv} />
@@ -172,7 +195,7 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
 
       <section className="card stack" aria-labelledby="webhook-events-title">
         <h2 id="webhook-events-title">{t('admin.gatewaySetup.webhook.title')}</h2>
-        <WebhookEvents view={webhook} />
+        <WebhookEvents view={webhook} manual={manual} />
       </section>
 
       {guide ? (
@@ -187,10 +210,11 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
       ) : null}
 
       <section className="stack" aria-labelledby="create-title">
-        <h2 id="create-title">{t('admin.gatewaySetup.create.title')}</h2>
+        {/* A bank transfer is not a "test account" at a provider: it has its own words (admin audit, D-after). */}
+        <h2 id="create-title">{t(manual ? 'admin.gatewaySetup.create.manualTitle' : 'admin.gatewaySetup.create.title')}</h2>
         {item.creatable ? (
           <>
-            <p>{t('admin.gatewaySetup.create.intro')}</p>
+            <p>{t(manual ? 'admin.gatewaySetup.create.manualIntro' : 'admin.gatewaySetup.create.intro')}</p>
             <form className="card stack form" onSubmit={actions.onCreate} aria-labelledby="create-title" autoComplete="off">
               {problems.create?.general || (problems.create && Object.keys(problems.create.fields).length > 0) ? (
                 <div className="form-error" role="alert" data-testid="create-errors" data-error-summary tabIndex={-1}>
@@ -205,6 +229,7 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
                 return (
                   <div className="field" key={f.key}>
                     <label htmlFor={`create-${f.key}`}>{f.label}</label>
+                    {f.term ? <p className="field__hint">{t('admin.gatewaySetup.fieldLabels.providerCalls')} <q data-provider-term>{f.term}</q></p> : null}
                     <input id={`create-${f.key}`} name={`create-${f.key}`} type="password" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} required maxLength={500}
                       aria-invalid={e ? true : undefined} aria-describedby={e ? `create-${f.key}-error` : undefined} />
                     {e ? <p className="form-error" id={`create-${f.key}-error`} data-live-looking={e.liveLooking ? 'true' : undefined}>{e.message}</p> : null}
@@ -212,7 +237,7 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
                 );
               })}
               <div className="actions">
-                <button className="btn" type="submit">{t('admin.gatewaySetup.create.submit')}</button>
+                <button className="btn" type="submit">{t(manual ? 'admin.gatewaySetup.create.manualSubmit' : 'admin.gatewaySetup.create.submit')}</button>
               </div>
             </form>
           </>
@@ -224,7 +249,7 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
 
 const items = <T,>(r: ApiResult): T[] => (r.status === 200 ? ((r.body as { items?: T[] }).items ?? []) : []);
 
-export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
+export function ConnectWizard({ adapterKey, canManageRules = false }: { adapterKey: string; canManageRules?: boolean }) {
   const [guides, setGuides] = useState<SetupGuideItem[] | null>(null);
   const [adapters, setAdapters] = useState<AdapterView[]>([]);
   const [accounts, setAccounts] = useState<AccountView[]>([]);
@@ -308,9 +333,9 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
       setUrl({ account: body.displayName, accountId: id, value: String(r.body.webhookUrl) });
       window.history.replaceState(null, '', wizardHref(adapterKey, id));
       await load(id);
-      announce({ notice: t('admin.gatewaySetup.create.created', { result: testResultText(String(r.body.connectionTest)) }) });
+      announce({ notice: t(item.adapterKey === 'manual' ? 'admin.gatewaySetup.create.manualCreated' : 'admin.gatewaySetup.create.created', { result: testResultText(String(r.body.connectionTest)) }) });
     } else {
-      setProblems({ ...NO_PROBLEMS, create: credentialProblem(r, item.credentialFields) });
+      setProblems({ ...NO_PROBLEMS, create: credentialProblem(r, labelledFields(item.adapterKey, item.credentialFields)) });
       announce({});
     }
   }
@@ -332,7 +357,7 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
       return;
     }
     if (await reloadAfterConflict(r)) return;
-    const fields = kind === 'credentials' ? item.credentialFields : [{ key: 'webhookSecret', label: adapter?.webhookSecret.source === 'entered' ? adapter.webhookSecret.label : t('admin.gatewaySetup.secrets.webhookSecretTitle') }];
+    const fields = kind === 'credentials' ? labelledFields(item.adapterKey, item.credentialFields) : [{ key: 'webhookSecret', label: fieldLabel(item.adapterKey, 'webhookSecret') }];
     setProblems({ ...NO_PROBLEMS, [kind]: credentialProblem(r, fields) });
     announce({});
   }
@@ -362,6 +387,23 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
       await load(setup.accountId);
       announce({ notice: t('admin.gatewaySetup.account.activated') });
     } else if (!(await reloadAfterConflict(r))) announce({ error: actionProblemText(r) });
+  }
+
+  /**
+   * Task 20.2 (plan 20.2, section 4; R11): the explicit, audited step that offers the account to customers. It reuses the
+   * rules route (payments.routingRule.manage, with the authenticator code the API asks for), which adds the default rules
+   * the account is missing and never changes one. The answer's `added` decides the words: nothing added, nothing claimed.
+   */
+  async function offer() {
+    if (!setup) return;
+    // The same request as the gateways page's "Offer" (one entry in the mutations registry).
+    const account = { id: setup.accountId };
+    const methods = offerMethods(setup.methods);
+    const r = await run(() => api(`/admin/payments/provider-accounts/${account.id}/routing-rules/defaults`, { method: 'POST', body: {} }));
+    if (r.status === 200) {
+      await load(account.id);
+      announce({ notice: offerResultText(Number(r.body.added ?? 0), methods) });
+    } else announce({ error: actionProblemText(r) });
   }
 
   async function newUrl() {
@@ -394,7 +436,7 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
       </div>
       {prompt}
       <WizardView
-        state={{ guide: item, adapter, accounts, setup, url, problems, setupFailed, bankDetails: adapterKey === 'manual' ? <BankDetails onSaved={afterBankSave} /> : undefined }}
+        state={{ guide: item, adapter, accounts, setup, url, problems, setupFailed, canManageRules, bankDetails: adapterKey === 'manual' ? <BankDetails onSaved={afterBankSave} /> : undefined }}
         actions={{
           onCreate: (e) => void create(e),
           onChoose: choose,
@@ -402,6 +444,7 @@ export function ConnectWizard({ adapterKey }: { adapterKey: string }) {
           onWebhookSecret: (e) => void saveSecrets(e, 'webhookSecret'),
           onTest: () => void test(),
           onActivate: () => void activate(),
+          onOffer: () => void offer(),
           onNewUrl: () => newUrl(),
           onCopy: () => void copy(),
           onRetry: () => void loadSetup(setupFailed),

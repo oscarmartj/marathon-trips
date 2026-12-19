@@ -1,3 +1,5 @@
+import type { PayReadinessView } from './pay-readiness';
+
 // The staff start page (task 5.6). Types only: the page is read-only, and each section is present only when the caller holds
 // the permission that reads what it shows. Money is a string of digits in minor units with its currency, as the API
 // states it; dates are YYYY-MM-DD or ISO instants.
@@ -119,8 +121,8 @@ export interface DashboardNeedsYou {
     goLive?: { openPackages: number; openButHidden: number; firstHiddenEditionId: string | null; termsPublished: boolean };
     /** Packages with price changes saved but not published (at most the 20 most recent drafts are checked; `truncated` says there were more). */
     priceChanges?: { packages: number; firstPackageId: string | null; truncated: boolean };
-    /** Sales countries where no way to pay is offered, for the main currency. */
-    payment?: { uncoveredCountries: number };
+    /** Task 20.2: "Can customers pay?" for the main currency (one source with the go-live checklist and the gateways page). */
+    payment?: { readiness: PayReadinessView };
   };
 }
 

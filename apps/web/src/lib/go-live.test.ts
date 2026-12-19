@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { stepAnchor } from '@/components/admin/catalogue/package-setup';
 import { t } from '@/lib/i18n-admin';
-import { LINE_ORDER, summaryOf, goLiveLines, hiddenReason, namesForPackage, packageLines, packagePriceHref, packageStepHref, priceReadKey, pricesLine, pricesTodo, remaining, saleStatusTruth, tripLines, type GoLiveLine, type LineKey, type LineState } from './go-live';
+import { nobodyCanPay, readiness } from './pay-readiness.fixtures';
+import { LINE_ORDER, lineKey, summaryOf, goLiveLines, hiddenReason, namesForPackage, packageLines, packagePriceHref, packageStepHref, priceReadKey, pricesLine, pricesTodo, remaining, saleStatusTruth, tripLines, type GoLiveLine, type LineKey, type LineState } from './go-live';
 
 // Task 19.5 (plan docs/plans/19.5.md): every line of the go-live checklist in each state it can take, from what the API
 // reports. The browser only reads flags; it never works out a price.
@@ -17,7 +18,7 @@ const rawView = (over: Partial<GoLiveView> = {}, packages: GoLivePackageView[] |
   race: { id: 'r1', slug: 'gold-coast', name: 'Gold Coast Marathon', status: 'published', version: 4, isDemo: false, distanceCount: 1 },
   edition: { id: 'e1', year: 2027, status: 'announced', version: 2 },
   termsPublished: true,
-  paymentCoverage: [{ currency: 'AUD', uncoveredCountries: [] }],
+  payReadiness: [readiness()],
   packages, packagesTotal: packages ? packages.length : null, packageLimit: 20,
   visibility: { packages: packages !== null, pricing: true, payments: true },
   can: { publishRace: true, announceEdition: true, openPackage: true },
@@ -81,13 +82,14 @@ const rows: Array<[LineKey, string, GoLiveView, GoLivePackageView | null | undef
   ['editionShown', 'draft', view({ edition: edition({ status: 'draft' }) }), undefined, 'todo', 'editionDraft'],
   ['editionShown', 'completed', view({ edition: edition({ status: 'completed' }) }), undefined, 'blocked', 'editionCompleted'],
   ['editionShown', 'cancelled', view({ edition: edition({ status: 'cancelled' }) }), undefined, 'blocked', 'editionCancelled'],
-  ['payments', 'terms and a way to pay', view(), undefined, 'done', 'paymentsDone'],
-  ['payments', 'no terms', view({ termsPublished: false }), undefined, 'todo', 'termsMissing'],
-  ['payments', 'no way to pay', view({ paymentCoverage: [{ currency: 'AUD', uncoveredCountries: ['AU'] }] }), undefined, 'todo', 'paymentMissing'],
-  ['payments', 'neither', view({ termsPublished: false, paymentCoverage: [{ currency: 'AUD', uncoveredCountries: ['AU'] }] }), undefined, 'todo', 'termsAndPaymentMissing'],
-  ['payments', 'payments not readable, terms published', view({ paymentCoverage: null }), undefined, 'hidden', 'paymentsHidden'],
-  ['payments', 'payments not readable, no terms', view({ paymentCoverage: null, termsPublished: false }), undefined, 'todo', 'termsMissingPaymentsHidden'],
-  ['payments', 'another currency lacks a way to pay', view({ paymentCoverage: [{ currency: 'AUD', uncoveredCountries: [] }, { currency: 'NZD', uncoveredCountries: ['AU'] }] }), undefined, 'done', 'paymentsDone'],
+  // Task 20.2: "Can customers pay?" is the line of lib/pay-readiness.ts, its text the full key of its summary.
+  ['payments', 'terms and a way to pay (test mode)', view(), undefined, 'done', 'admin.payReadiness.summary.testOnly'],
+  ['payments', 'no terms', view({ termsPublished: false }), undefined, 'todo', 'admin.payReadiness.summary.nobody'],
+  ['payments', 'no way to pay', view({ payReadiness: [nobodyCanPay()] }), undefined, 'todo', 'admin.payReadiness.summary.nobody'],
+  ['payments', 'neither', view({ termsPublished: false, payReadiness: [nobodyCanPay()] }), undefined, 'todo', 'admin.payReadiness.summary.nobody'],
+  ['payments', 'payments not readable, terms published', view({ payReadiness: null }), undefined, 'hidden', 'admin.payReadiness.summary.hidden'],
+  ['payments', 'payments not readable, no terms', view({ payReadiness: null, termsPublished: false }), undefined, 'todo', 'admin.payReadiness.summary.hidden'],
+  ['payments', 'another currency lacks a way to pay', view({ payReadiness: [readiness(), nobodyCanPay('NZD')] }), undefined, 'done', 'admin.payReadiness.summary.testOnly'],
   ['open', 'open and shown', view({}, [pkg({ saleStatus: 'open' })]), undefined, 'done', 'openVisible'],
   ['open', 'ready, not open', view(), undefined, 'todo', 'openReady'],
   ['open', 'not ready', view({}, [pkg({ ready: false, canOpenNow: false, steps: steps({ deposit: 'todo' }) })]), undefined, 'blocked', 'openNotReady'],
@@ -108,7 +110,7 @@ describe('goLiveLines: each line in its states', () => {
     const l = line(live(v, p === undefined ? v.packages?.[0] ?? null : p), key);
     expect([l.state, l.text]).toEqual([state, text]);
     // Every text exists in en-AU.admin.json, with no key showing.
-    expect(t(`admin.catalogue.goLive.text.${l.text}`, l.values)).not.toMatch(/admin\.|\{/);
+    expect(t(lineKey(l), l.values)).not.toMatch(/admin\.|\{/);
     if (l.action) expect(t(l.action.label)).not.toMatch(/admin\./);
   });
 
@@ -155,7 +157,7 @@ describe('buttons', () => {
       expect(packageStepHref('p1', step)).toBe(`/admin/packages/p1#${stepAnchor(step)}`);
     }
     expect(line(live(view({ termsPublished: false })), 'payments').action).toMatchObject({ href: '/admin/content/pages' });
-    expect(line(live(view({ paymentCoverage: [{ currency: 'AUD', uncoveredCountries: ['AU'] }] })), 'payments').action).toMatchObject({ href: '/admin/gateways' });
+    expect(line(live(view({ payReadiness: [nobodyCanPay()] })), 'payments').action).toMatchObject({ href: '/admin/gateways/connect' });
     expect(line(live(view({}, [pkg({ saleStatus: 'open' })])), 'website').action).toMatchObject({ href: '/races/gold-coast' });
   });
 });
@@ -164,7 +166,7 @@ describe('edition and package views', () => {
   it('trip lines once, package lines per package; the package page uses its own currency', () => {
     expect(tripLines(view()).map((l) => l.key)).toEqual(['race', 'racePublished', 'editionShown', 'payments']);
     expect(packageLines(view(), pkg()).map((l) => l.key)).toEqual(['package', 'entries', 'hotels', 'extras', 'prices', 'deposit', 'open', 'website']);
-    const nzd = view({ paymentCoverage: [{ currency: 'AUD', uncoveredCountries: [] }, { currency: 'NZD', uncoveredCountries: ['NZ'] }] }, [pkg(), pkg({ id: 'p2', currency: 'NZD' })]);
+    const nzd = view({ payReadiness: [readiness(), nobodyCanPay('NZD', ['NZ'])] }, [pkg(), pkg({ id: 'p2', currency: 'NZD' })]);
     expect(line(tripLines(nzd), 'payments').state).toBe('todo');
     expect(line(tripLines(nzd, nzd.packages![0]), 'payments').state).toBe('done');
   });
@@ -200,7 +202,7 @@ describe('the truthful sale-status sentence', () => {
 
   it('no line text claims an accreditation', () => {
     for (const [, , v, p] of rows) for (const l of live(v, p === undefined ? v.packages?.[0] ?? null : p)) {
-      expect(t(`admin.catalogue.goLive.text.${l.text}`, l.values)).not.toMatch(/official|accredit|guarantee/i);
+      expect(t(lineKey(l), l.values)).not.toMatch(/official|accredit|guarantee/i);
     }
   });
 });

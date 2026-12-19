@@ -93,8 +93,11 @@ export class ProviderAccountsService {
         },
         select: { adapterKey: true, createdAt: true },
       });
-      // Its default routing rules, with its createdAt so the order of task 3.1 holds (plan 4.2, sections 6 and 15.7).
-      await insertDefaultRules(tx, id, this.gateway.registry.get(created.adapterKey)!.manifest, created.createdAt);
+      // Task 20.2 (plan 20.2, D1 and R1; reverses part of D10 of plan 4.2): a provider gateway made in the panel is born
+      // with no routing rule, so activating it offers nothing; the assistant's explicit "Offer" step adds the defaults
+      // (POST …/routing-rules/defaults, step-up, audited). A bank transfer keeps its defaults: routing only loads accounts
+      // with rules, and the transfer has its own switch (payments.method.manage).
+      if (created.adapterKey === MANUAL_KEY) await insertDefaultRules(tx, id, this.gateway.registry.get(created.adapterKey)!.manifest, created.createdAt);
       await this.audit.record(tx, {
         actor, action: 'payments.providerAccount.created', entityType: 'ProviderAccount', entityId: id, model: 'ProviderAccount',
         after: {

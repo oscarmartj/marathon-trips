@@ -2,11 +2,11 @@
 // Read only, counts only, and each part exists only for someone who may read what it counts. Real database.
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { DASHBOARD_NEEDS_PERMISSIONS } from '@mt/shared';
+import { DASHBOARD_NEEDS_PERMISSIONS, PAYMENT_METHODS, PAY_READINESS_KINDS, PAY_READINESS_MISSING_CODES, PAY_READINESS_VERDICTS, payReadinessViewSchema } from '@mt/shared';
 import type { DashboardNeedsPart, DashboardNeedsYou } from '@mt/shared';
 import { NeedsYouService } from '../../../src/modules/dashboard/needs-you.service';
 import { KeyDatesService } from '../../../src/modules/keydates';
-import { CollectionCoverageGuard, PAYMENTS_PERMISSIONS, TermsService } from '../../../src/modules/payments';
+import { PAYMENTS_PERMISSIONS, PayReadinessService, TermsService } from '../../../src/modules/payments';
 import { PRICING_PERMISSIONS } from '../../../src/modules/pricing';
 import { ApiDocsService } from '../../../src/platform/api-docs/api-docs.service';
 import { FeatureFlagService } from '../../../src/platform/flags/flags.service';
@@ -229,7 +229,7 @@ describe('what it counts', () => {
   });
 
   it('go_live_is_bounded: past the number of packages read, the hidden count is still exact', async () => {
-    const service = new NeedsYouService(t.prisma, { effectiveFor: async () => ({ keys: new Set(ALL_KEYS) }) } as never, t.app.get(FeatureFlagService), t.app.get(TermsService), t.app.get(CollectionCoverageGuard), t.app.get(KeyDatesService));
+    const service = new NeedsYouService(t.prisma, { effectiveFor: async () => ({ keys: new Set(ALL_KEYS) }) } as never, t.app.get(FeatureFlagService), t.app.get(TermsService), t.app.get(PayReadinessService), t.app.get(KeyDatesService));
     const base = (await service.view({} as never, new Date(), { hiddenReadLimit: 1 })).parts.goLive!;
     const made: string[] = [];
     for (let n = 0; n < 2; n++) {
@@ -260,7 +260,7 @@ describe('what it counts', () => {
     const b = await buildWorld(admin, { priced: false, travellers: true });
     const pb = (await admin.get(`/admin/catalogue/packages/${b.pkg.id}`)).body;
     await draftWith(admin, b.pkg.id, { ...cardFor({ roomId: pb.hotels[0].rooms[0].id, extraId: pb.extras[0].id, distanceId: b.distanceId }), participationRates: [] }, `${MARK} change`);
-    const service = new NeedsYouService(t.prisma, { effectiveFor: async () => ({ keys: new Set(ALL_KEYS) }) } as never, t.app.get(FeatureFlagService), t.app.get(TermsService), t.app.get(CollectionCoverageGuard), t.app.get(KeyDatesService));
+    const service = new NeedsYouService(t.prisma, { effectiveFor: async () => ({ keys: new Set(ALL_KEYS) }) } as never, t.app.get(FeatureFlagService), t.app.get(TermsService), t.app.get(PayReadinessService), t.app.get(KeyDatesService));
     const limited = (await service.view({} as never, new Date(), { priceCheckLimit: 1 })).parts.priceChanges!;
     expect(limited.truncated).toBe(true);
     const wide = (await service.view({} as never, new Date(), { priceCheckLimit: 500 })).parts.priceChanges!;
@@ -284,7 +284,8 @@ describe('what it counts', () => {
 
   it('payment: countries with no way to pay, only for someone who may read provider accounts', async () => {
     const v = await all();
-    expect(typeof v.parts.payment!.uncoveredCountries).toBe('number');
+    expect(Array.isArray(v.parts.payment!.readiness.uncoveredCountries)).toBe(true);
+    expect(payReadinessViewSchema.parse(v.parts.payment!.readiness).currency).toBe('AUD');
     const without = await viewFor([ROUTE, ...ALL_KEYS.filter((k) => k !== PAYMENTS_PERMISSIONS.accountRead)]);
     expect(without.parts.payment).toBeUndefined();
   });
@@ -308,9 +309,22 @@ describe('the answer', () => {
     for (const personal of [MARK, 'example.test', 'Needs You', 'Lister', 'Hotel']) expect(text).not.toContain(personal);
     // Every leaf is a number, a boolean, a uuid or null.
     const leaves: unknown[] = [];
-    const walk = (x: unknown): void => { if (x && typeof x === 'object') Object.values(x).forEach(walk); else leaves.push(x); };
-    walk(v.parts);
+    const walk = (into: unknown[]) => (x: unknown): void => { if (x && typeof x === 'object') Object.values(x).forEach(walk(into)); else into.push(x); };
+    const { payment, ...rest } = v.parts;
+    walk(leaves)(rest);
     for (const leaf of leaves) expect(typeof leaf === 'number' || typeof leaf === 'boolean' || leaf === null || /^[0-9a-f-]{36}$/.test(String(leaf))).toBe(true);
+    // Task 20.2: "Can customers pay?" adds only words from closed lists (codes, methods, modes, adapter keys) and ISO codes:
+    // never an account's name, which a person typed.
+    const closed = new Set<string>([...PAY_READINESS_MISSING_CODES, ...PAYMENT_METHODS, ...PAY_READINESS_KINDS, ...PAY_READINESS_VERDICTS, 'test', 'live']);
+    const words: Array<[string, unknown]> = [];
+    const keyed = (key: string, x: unknown): void => { if (x && typeof x === 'object') Object.entries(x).forEach(([k, v]) => keyed(Array.isArray(x) ? key : k, v)); else words.push([key, x]); };
+    keyed('payment', payment);
+    expect(words.length).toBeGreaterThan(0);
+    // An adapter key is a code of the code base (tests register their own, such as "ghost_adapter"), never a typed name.
+    const open = words.filter(([k, w]) => !(typeof w === 'number' || typeof w === 'boolean' || w === null || /^[0-9a-f-]{36}$/.test(String(w)) || /^[A-Z]{2,3}$/.test(String(w))
+      || closed.has(String(w)) || (k === 'adapterKey' && /^[a-z][a-z0-9_]{0,59}$/.test(String(w)))));
+    expect(open).toEqual([]);
+    expect(text).not.toContain('displayName');
   });
 
   it('needs_you_is_read_only: no audit entry and no row written', async () => {

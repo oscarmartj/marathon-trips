@@ -3,6 +3,7 @@
 // its state and the one thing to do. Nothing about prices is worked out here: only the API's flags are read.
 import type { GoLiveHiddenReason, GoLivePackageView, GoLiveView, PackageSetupStep } from '@mt/shared';
 import { MISSING_PRICE_FRAGMENT, namesOf, priceCellId, type NamedPrice } from './package-editor-panel';
+import { payReadinessLine, type PayLine } from './pay-readiness-panel';
 
 export type LineKey =
   | 'race' | 'package' | 'entries' | 'hotels' | 'extras' | 'prices' | 'deposit'
@@ -45,6 +46,8 @@ export interface GoLiveLine {
   text: string;
   values?: Record<string, string | number>;
   action?: LineAction;
+  /** Task 20.2: the payments line only, "Can customers pay?" with what to fix. */
+  pay?: PayLine;
 }
 
 /** Why a package is not on the website, as the API reports it (the public catalogue's own rule). */
@@ -93,23 +96,23 @@ function editionShownLine(view: GoLiveView): GoLiveLine {
   return { key: 'editionShown', state: 'blocked', text: s === 'completed' ? 'editionCompleted' : 'editionCancelled' };
 }
 
-/** Booking terms (always known: it is public) and a way to pay in the currency (only with payments read). */
+/**
+ * Task 20.2 (plan 20.2, section 1): "Can customers pay?" is one line, built by lib/pay-readiness.ts from the API's
+ * `payReadiness` (null without payments read) and the public terms fact, for the currencies of the package (or of the
+ * edition's packages). Its `text` is the line's own full message key; `pay` carries the things to fix, each with its link.
+ */
 function paymentsLine(view: GoLiveView, currencies: readonly string[]): GoLiveLine {
-  const terms: LineAction = { kind: 'link', href: TERMS_HREF, label: L('publishTerms') };
-  const pay: LineAction = { kind: 'link', href: GATEWAYS_HREF, label: L('setUpPayment') };
-  const coverage = view.paymentCoverage;
-  if (coverage === null) {
-    return view.termsPublished
-      ? { key: 'payments', state: 'hidden', text: 'paymentsHidden' }
-      : { key: 'payments', state: 'todo', text: 'termsMissingPaymentsHidden', action: terms };
-  }
-  const relevant = coverage.filter((c) => currencies.length === 0 || currencies.includes(c.currency));
-  const uncovered = [...new Set(relevant.flatMap((c) => c.uncoveredCountries))].sort();
-  if (!view.termsPublished && uncovered.length > 0) return { key: 'payments', state: 'todo', text: 'termsAndPaymentMissing', values: { countries: uncovered.join(', ') }, action: terms };
-  if (!view.termsPublished) return { key: 'payments', state: 'todo', text: 'termsMissing', action: terms };
-  if (uncovered.length > 0) return { key: 'payments', state: 'todo', text: 'paymentMissing', values: { countries: uncovered.join(', ') }, action: pay };
-  return { key: 'payments', state: 'done', text: 'paymentsDone' };
+  const pay = payReadinessLine(view.payReadiness, view.termsPublished, currencies);
+  const first = pay.items[0];
+  const action: LineAction | undefined = first
+    ? { kind: 'link', href: first.href, label: L(first.code === 'terms_unpublished' ? 'publishTerms' : 'setUpPayment') }
+    : undefined;
+  return { key: 'payments', state: pay.state, text: pay.key, ...(pay.values ? { values: pay.values } : {}), ...(action ? { action } : {}), pay };
 }
+
+/** A line's message key: the checklist's own, or (the payments line) the full key of "Can customers pay?". */
+export const lineKey = (line: Pick<GoLiveLine, 'text'>): string =>
+  line.text.startsWith('admin.') ? line.text : `admin.catalogue.goLive.text.${line.text}`;
 
 /** A line built from one step of the package's readiness (the API's own check). */
 function stepLine(key: LineKey, step: PackageSetupStep, pkg: GoLivePackageView): GoLiveLine {

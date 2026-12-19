@@ -1,3 +1,5 @@
+import { payReadinessLine } from '@/lib/pay-readiness-panel';
+import { nobodyCanPay, readiness } from '@/lib/pay-readiness.fixtures';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
@@ -18,7 +20,7 @@ const pkg = (over: Partial<GoLivePackageView> = {}): GoLivePackageView => ({
 const view = (p: GoLivePackageView = pkg()): GoLiveView => ({
   race: { id: 'r1', slug: 'noosa', name: 'Noosa Marathon', status: 'draft', version: 4, isDemo: false, distanceCount: 1 },
   edition: { id: 'e1', year: 2027, status: 'draft', version: 2 },
-  termsPublished: true, paymentCoverage: [], packages: [p], packagesTotal: 1, packageLimit: 20,
+  termsPublished: true, payReadiness: [], packages: [p], packagesTotal: 1, packageLimit: 20,
   visibility: { packages: true, pricing: true, payments: true }, can: { publishRace: true, announceEdition: true, openPackage: true },
 });
 const review = (over: Partial<Review> = {}): Review => ({
@@ -29,9 +31,12 @@ const review = (over: Partial<Review> = {}): Review => ({
 });
 const labels = { 'room|r1|2|price': 'Strand Hotel: Double room, 2 people', 'extra|x1': 'Recovery massage' };
 
+/** Task 20.2: "Can customers pay?" with a way to pay and nothing to fix (the dialog then says nothing about payments). */
+const PAY_DONE = payReadinessLine([readiness()], true);
+
 describe('the "Go live" question', () => {
   it('lists every step in order, every price that will be published, and that it stops at a refusal', () => {
-    const html = renderToStaticMarkup(<ReviewBody review={review()} labels={labels} order={[]} payments="done" />);
+    const html = renderToStaticMarkup(<ReviewBody review={review()} labels={labels} order={[]} payments={PAY_DONE} />);
     const steps = [...html.matchAll(/data-step="(\w+)"/g)].map((m) => m[1]);
     expect(steps).toEqual(['prices', 'race', 'edition', 'package']);
     expect(html).toContain('Publish 2 price changes:');
@@ -41,19 +46,23 @@ describe('the "Go live" question', () => {
     expect(html).toContain('Refresh the website');
     expect(html).toContain('If a step is refused, the ones after it are not tried');
     expect(html).not.toContain('Customers cannot pay yet');
-    expect(renderToStaticMarkup(<ReviewBody review={review()} labels={labels} order={[]} payments="todo" />)).toContain('Customers cannot pay yet');
+    // Task 20.2: the same "Can customers pay?" line as the checklist, and "Go live" says it does not switch payments on.
+    const todo = renderToStaticMarkup(<ReviewBody review={review()} labels={labels} order={[]} payments={payReadinessLine([nobodyCanPay()], true)} />);
+    expect(todo).toContain('Customers cannot pay yet');
+    expect(todo).toContain('Going live does not switch on payments.');
+    expect(todo).toContain('href="/admin/gateways/connect"');
     // A session that may not read payments: it is said that it cannot be checked, never that customers cannot pay.
-    const hidden = renderToStaticMarkup(<ReviewBody review={review()} labels={labels} order={[]} payments="hidden" />);
+    const hidden = renderToStaticMarkup(<ReviewBody review={review()} labels={labels} order={[]} payments={payReadinessLine(null, true)} />);
     expect(hidden).not.toContain('Customers cannot pay yet');
-    expect(hidden).toContain('cannot be checked from your account');
+    expect(hidden).toContain('is not visible to you (it needs access to payments)');
   });
 
   it('says why nothing can run, with the API\'s own list of what is missing', () => {
-    const blocked = renderToStaticMarkup(<ReviewBody review={review({ plan: { steps: [], block: { reason: 'packageMissing', items: [{ code: 'no_room', message: 'Add a room with places' }] }, live: false } })} labels={labels} order={[]} payments="done" />);
+    const blocked = renderToStaticMarkup(<ReviewBody review={review({ plan: { steps: [], block: { reason: 'packageMissing', items: [{ code: 'no_room', message: 'Add a room with places' }] }, live: false } })} labels={labels} order={[]} payments={PAY_DONE} />);
     expect(blocked).toContain('The trip cannot open yet. Still to do:');
     expect(blocked).toContain('Add a room with places');
     expect(blocked).not.toContain('data-step');
-    const typed = renderToStaticMarkup(<ReviewBody review={review({ plan: { steps: [], block: { reason: 'pricesTyped' }, live: false } })} labels={labels} order={[]} payments="done" />);
+    const typed = renderToStaticMarkup(<ReviewBody review={review({ plan: { steps: [], block: { reason: 'pricesTyped' }, live: false } })} labels={labels} order={[]} payments={PAY_DONE} />);
     expect(typed).toContain('typed but not saved');
   });
 });
@@ -64,42 +73,42 @@ describe('the "Go live" question names the prices in the way, with a button back
   const blocked = (block: Review['plan']['block']) => review({ plan: { steps: [], block, live: false } });
   const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   it('missing prices: named, singular or plural, and "Fill in" the first one, a real button outside the dialog\'s actions', () => {
-    const one = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesMissing' })} labels={labels} order={[]} payments="done" missing={[supporter]} onGo={() => undefined} />);
+    const one = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesMissing' })} labels={labels} order={[]} payments={PAY_DONE} missing={[supporter]} onGo={() => undefined} />);
     expect(words(one)).toContain('1 price is still missing. Still to price: Supporter (not racing)');
     expect(one).not.toContain('1 prices');
     expect(one).toMatch(/<button type="button" class="btn" data-testid="go-live-fill-in">Fill in Supporter \(not racing\)<\/button>/);
     expect(one).not.toContain('class="actions"');
-    const two = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesMissing' })} labels={labels} order={[]} payments="done" missing={[room, supporter]} onGo={() => undefined} />);
+    const two = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesMissing' })} labels={labels} order={[]} payments={PAY_DONE} missing={[room, supporter]} onGo={() => undefined} />);
     expect(words(two)).toContain('2 prices are still missing.');
     expect(two).toContain('Fill in Strand Hotel: Double room, 2 people');
   });
   it('the package cannot open because of prices (API codes): named the same way', () => {
-    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'packageMissing', items: [{ code: 'no_current_price_version', message: 'Publish prices' }] })} labels={labels} order={[]} payments="done" missing={[supporter]} onGo={() => undefined} />);
+    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'packageMissing', items: [{ code: 'no_current_price_version', message: 'Publish prices' }] })} labels={labels} order={[]} payments={PAY_DONE} missing={[supporter]} onGo={() => undefined} />);
     expect(words(html)).toContain('Still to price: Supporter (not racing)');
     expect(html).toContain('Fill in Supporter (not racing)');
     // Not about prices: no button to them.
-    const room0 = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'packageMissing', items: [{ code: 'no_room', message: 'Add a room' }] })} labels={labels} order={[]} payments="done" missing={[supporter]} onGo={() => undefined} />);
+    const room0 = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'packageMissing', items: [{ code: 'no_room', message: 'Add a room' }] })} labels={labels} order={[]} payments={PAY_DONE} missing={[supporter]} onGo={() => undefined} />);
     expect(room0).not.toContain('go-live-fill-in');
   });
   it('typed or shown and not saved: named, with the button to the first', () => {
-    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesTyped' })} labels={labels} order={[]} payments="done" notSaved={[supporter]} onGo={() => undefined} />);
+    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesTyped' })} labels={labels} order={[]} payments={PAY_DONE} notSaved={[supporter]} onGo={() => undefined} />);
     expect(words(html)).toContain('Not saved yet: Supporter (not racing)');
     expect(html).toContain('Fill in Supporter (not racing)');
   });
   it('names waiting to be saved say so; without leave to change prices there is no button', () => {
-    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesMissing' })} labels={labels} order={[]} payments="done" missing={[{ ...supporter, pending: true }]} />);
+    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesMissing' })} labels={labels} order={[]} payments={PAY_DONE} missing={[{ ...supporter, pending: true }]} />);
     expect(words(html)).toContain('Supporter (not racing) (not saved yet)');
     expect(html).not.toContain('go-live-fill-in');
   });
   it('only shown and not saved (nobody typed it): its own words, the name, and the button', () => {
-    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesShown' })} labels={labels} order={[]} payments="done" notSaved={[supporter]} onGo={() => undefined} />);
+    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesShown' })} labels={labels} order={[]} payments={PAY_DONE} notSaved={[supporter]} onGo={() => undefined} />);
     expect(words(html)).toContain('A price shown under Prices and deposit is not saved yet.');
     expect(words(html)).not.toContain('typed');
     expect(words(html)).toContain('Not saved yet: Supporter (not racing)');
     expect(html).toContain('Fill in Supporter (not racing)');
   });
   it('no names known: "Go to Prices and deposit" (it stays in the assistant)', () => {
-    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesMissing' })} labels={labels} order={[]} payments="done" missing={null} onGo={() => undefined} />);
+    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesMissing' })} labels={labels} order={[]} payments={PAY_DONE} missing={null} onGo={() => undefined} />);
     expect(html).toContain('>Go to Prices and deposit</button>');
     expect(html).not.toContain('href=');
   });

@@ -65,13 +65,17 @@ test('admin_sets_up_a_simulator_account_with_the_assistant', async ({ page }) =>
   await expect(page).toHaveURL(/\/admin\/gateways\/connect\/simulator\?account=[0-9a-f-]{36}$/);
 
   // The stepper: an ordered list, state in words, one current step.
-  await expect(page.locator('ol[data-testid="setup-steps"] > li')).toHaveCount(8);
+  // Task 20.2: two steps after activation, "Offered to customers" and "Test payment received" (8 before).
+  await expect(page.locator('ol[data-testid="setup-steps"] > li')).toHaveCount(10);
   await expect(page.locator('[aria-current="step"]')).toHaveCount(1);
   await expect(step(page, 'credentials_saved')).toContainText('Not needed');
   await expect(step(page, 'connection_tested')).toContainText('Done');
   await expect(step(page, 'signed_event_received')).toContainText('Waiting');
   await expect(step(page, 'live_eligible')).toContainText('Blocked');
   await expect(step(page, 'live')).toContainText('Blocked');
+  // Task 20.2: born paused and, made in the panel, with no payment rule: nothing is offered, and nothing to pay with yet.
+  await expect(step(page, 'offered_to_customers')).toContainText('Activate the account first.');
+  await expect(step(page, 'test_payment_succeeded')).toContainText('Offer the account to customers first.');
 
   // Shown once: gone after a reload, never fetched again.
   await page.reload();
@@ -100,11 +104,27 @@ test('admin_sets_up_a_simulator_account_with_the_assistant', async ({ page }) =>
   await expect(page.getByRole('status').filter({ hasText: 'Account active in test mode.' })).toBeVisible();
   await expect(step(page, 'active_test_mode')).toContainText('Done');
 
+  // Task 20.2 (criteria 5 and 6): activated, it is still not offered to customers until the explicit, recorded "Offer"
+  // step; then the test payment is explained (the panel makes no booking), and waits for a real one.
+  const offer = page.getByTestId('offer-section');
+  await expect(offer).toHaveAttribute('data-point', 'offer');
+  await expect(step(page, 'offered_to_customers')).toContainText('Not offered yet');
+  await expect(page.getByTestId('test-payment-section')).toHaveCount(0);
+  await offer.getByRole('button', { name: 'Offer Card, Apple Pay and Google Pay to customers' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Customers are now offered Card, Apple Pay and Google Pay through this account, in test mode.' })).toBeVisible();
+  await expect(step(page, 'offered_to_customers')).toContainText('Done');
+  await expect(offer).toHaveAttribute('data-point', 'offered');
+  await expect(step(page, 'test_payment_succeeded')).toContainText('Waiting');
+  const testPayment = page.getByTestId('test-payment-section');
+  await expect(testPayment).toContainText('The panel does not make bookings or customers for you');
+  await expect(testPayment).toContainText('only a real test payment does');
+  await audit(page);
+
   // Why not real money: the reasons and nothing to press.
   const live = page.getByTestId('live-blockers');
   await expect(live.getByRole('heading', { name: "Why this account can't take real payments yet" })).toBeVisible();
   await expect(live).toContainText('Real-money mode is not built yet');
-  await expect(live).toContainText('The adapter is for testing only.');
+  await expect(live).toContainText('This gateway is for testing only.');
   await expect(page.getByRole('main').getByRole('button', { name: /live|real money|production/i })).toHaveCount(0);
   await expect(page.getByRole('main').getByLabel(/mode/i)).toHaveCount(0);
 
@@ -165,8 +185,13 @@ test('a_live_looking_stripe_key_is_refused_on_its_field_and_never_shown', async 
   await signIn(page, owner(37));
   await page.goto('/admin/gateways/connect/stripe');
   await expect(page.getByRole('heading', { level: 1, name: 'Gateway setup' })).toBeVisible();
-  // Events to subscribe to, disputes included; steps without a documented link are plain text.
-  await expect(page.getByTestId('webhook-events').or(page.getByText('charge.dispute.*')).first()).toBeVisible();
+  // Events to subscribe to, disputes included, folded under "Technical details" (task 20.2); steps without a documented
+  // link are plain text.
+  const notices = page.locator('section', { has: page.getByRole('heading', { level: 2, name: 'Payment notifications' }) });
+  await expect(notices.getByTestId('webhook-events')).toBeHidden();
+  await notices.locator('summary', { hasText: 'Technical details' }).click();
+  await expect(notices.getByTestId('webhook-events')).toBeVisible();
+  await expect(notices.getByTestId('webhook-events')).toContainText('charge.dispute.');
   // The view with no account chosen.
   await audit(page);
 

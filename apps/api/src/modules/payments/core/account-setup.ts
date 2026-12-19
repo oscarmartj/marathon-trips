@@ -109,6 +109,13 @@ export interface SetupFacts {
   };
   /** Null when the step does not apply (no events from this adapter, or a manual account). */
   signedEvents: SignedEventView | null;
+  /**
+   * Task 20.2: whether routing offers this account to customers now (`route`, health ignored, no amount, the sales
+   * countries and the adapter's currencies), and what its rules are. Absent: read as not offered, with no rule.
+   */
+  offer?: { offered: boolean; hasRules: boolean; hasEnabledRule: boolean };
+  /** Task 20.2: a test payment since the last credential change (see testPaymentState). Absent: none. */
+  testPayment?: 'done' | 'none' | 'before_change';
 }
 
 export type SetupStep = { id: SetupStepId; state: SetupStepState; code?: string };
@@ -127,6 +134,32 @@ export function connectionTestedStep(result: string | null, current: boolean): O
   return { state: 'blocked', code: result };
 }
 
+/**
+ * Task 20.2 (plan 20.2, sections 3 and 4): activate, then offer, then a test payment. A paused account with a rule switched
+ * on is offered the moment it is activated, so the step says so (review of the plan, R3). Pay later has no default rule:
+ * it needs one with limits on the rules page.
+ */
+export function offeredStep(f: Pick<SetupFacts, 'manifest' | 'account' | 'offer'>): Omit<SetupStep, 'id'> {
+  const o = f.offer ?? { offered: false, hasRules: false, hasEnabledRule: false };
+  if (o.offered) return { state: 'done' };
+  const s = f.account.status;
+  if (s === 'retired' || s === 'archived') return { state: 'blocked', code: s };
+  const manual = f.manifest?.key === 'manual';
+  if (s === 'paused') return o.hasEnabledRule ? { state: 'todo', code: 'offered_when_activated' } : { state: 'blocked', code: 'activate_first' };
+  if (manual) return { state: 'todo', code: 'transfer_not_ready' };
+  if (!o.hasRules) return { state: 'todo', code: f.manifest && f.manifest.methods.every((m) => m === 'bnpl') ? 'needs_rule_with_limits' : 'methods_off' };
+  if (!o.hasEnabledRule) return { state: 'todo', code: 'methods_disabled' };
+  return { state: 'blocked', code: 'not_offered_here' };
+}
+
+/** Task 20.2 (plan 20.2, section 3): a test payment that really succeeded with the current credentials. A signed event never counts. */
+export function testPaymentStep(f: Pick<SetupFacts, 'manifest' | 'offer' | 'testPayment'>): Omit<SetupStep, 'id'> {
+  if (!f.manifest || f.manifest.key === 'manual') return { state: 'not_applicable' };
+  if (f.testPayment === 'done') return { state: 'done' };
+  if (!f.offer?.offered) return { state: 'blocked', code: 'offer_first' };
+  return { state: 'waiting', code: f.testPayment === 'before_change' ? 'credentials_changed_since_last_payment' : 'no_test_payment_yet' };
+}
+
 export function setupSteps(f: SetupFacts): SetupStep[] {
   const m = f.manifest;
   const steps: SetupStep[] = [];
@@ -138,6 +171,8 @@ export function setupSteps(f: SetupFacts): SetupStep[] {
   else steps.push({ id: 'signed_event_received', state: 'waiting', code: 'no_signed_event_yet' });
   const s = f.account.status;
   steps.push(s === 'active' ? { id: 'active_test_mode', state: 'done' } : s === 'paused' ? { id: 'active_test_mode', state: 'todo', code: f.account.pauseReasonCode ?? 'paused' } : { id: 'active_test_mode', state: 'blocked', code: s });
+  steps.push({ id: 'offered_to_customers', ...offeredStep(f) });
+  steps.push({ id: 'test_payment_succeeded', ...testPaymentStep(f) });
   if (!m || m.testOnly) steps.push({ id: 'sandbox_evidence', state: 'blocked', code: 'adapter_test_only' });
   else steps.push(m.evidence ? { id: 'sandbox_evidence', state: 'done' } : { id: 'sandbox_evidence', state: 'todo', code: 'run_test_sandbox' });
   if (!m || m.testOnly) steps.push({ id: 'adapter_verified', state: 'blocked', code: 'adapter_test_only' });

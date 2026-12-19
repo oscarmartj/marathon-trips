@@ -1,5 +1,6 @@
 import { DASHBOARD_NEEDS_PERMISSIONS, DASHBOARD_PERMISSIONS } from '@mt/shared';
 import { describe, expect, it } from 'vitest';
+import { nobodyCanPay } from './pay-readiness.fixtures';
 import type { DashboardNeedsYou, DashboardView } from '@mt/shared';
 import { SECTION_ORDER, type NeedsLine, bookingPath, detailSections, editionPath, formatInstant, hasAnySource, needsYouLines, racePath, seesEverySource, tripLine } from './dashboard-panel';
 
@@ -36,7 +37,7 @@ describe('the "Needs you" list', () => {
       }),
       extra({
         goLive: { openPackages: 2, openButHidden: 2, firstHiddenEditionId: 'e1', termsPublished: false },
-        payment: { uncoveredCountries: 1 },
+        payment: { readiness: nobodyCanPay() },
         complaints: { toAcknowledge: 1, overdueToResolve: 1 },
         supplierPayments: { overdue: 1, dueSoon: 1, horizonDays: 7 },
         waitlist: { openOffers: 3, expiringSoon: 1 },
@@ -50,7 +51,11 @@ describe('the "Needs you" list', () => {
       'waitlistExpiring', 'waitlistOpen', 'keyDates', 'tasksOverdue', 'tasksSoon', 'priceChanges', 'stock', 'emailsFailed', 'emailsStuck',
     ]);
     expect(lines.find((l) => l.key === 'waitlistOpen')!.count).toBe(2);
-    expect(lines.find((l) => l.key === 'terms')).toMatchObject({ count: null, tone: 'bad', href: '/admin/content' });
+    // Task 20.2 (criterion 7): the terms fact is the one sentence every place uses, linked to the pages where it is published.
+    expect(lines.find((l) => l.key === 'terms')).toMatchObject({ count: null, tone: 'bad', href: '/admin/content/pages', fullKey: 'admin.payReadiness.missing.terms_unpublished' });
+    // Task 20.2 (criteria 1 and 3): "Can customers pay?" with what to fix under it; the terms are not repeated there.
+    expect(lines.find((l) => l.key === 'payment')).toMatchObject({ count: null, tone: 'bad', href: '/admin/gateways', fullKey: 'admin.payReadiness.summary.nobody' });
+    expect(lines.find((l) => l.key === 'payment')!.sub!.map((i) => [i.code, i.href])).toEqual([['no_gateway_account', '/admin/gateways/connect']]);
     expect(lines.find((l) => l.key === 'paymentsSoon')!.params).toEqual({ days: 14 });
   });
 
@@ -64,8 +69,8 @@ describe('the "Needs you" list', () => {
   });
 
   it('only warns about terms and payment once a package is open, and never for a source the session cannot read', () => {
-    expect(keys(needsYouLines(null, extra({ goLive: { openPackages: 0, openButHidden: 0, firstHiddenEditionId: null, termsPublished: false }, payment: { uncoveredCountries: 4 } })))).toEqual([]);
-    expect(keys(needsYouLines(null, extra({ payment: { uncoveredCountries: 4 } })))).toEqual([]);
+    expect(keys(needsYouLines(null, extra({ goLive: { openPackages: 0, openButHidden: 0, firstHiddenEditionId: null, termsPublished: false }, payment: { readiness: nobodyCanPay() } })))).toEqual([]);
+    expect(keys(needsYouLines(null, extra({ payment: { readiness: nobodyCanPay() } })))).toEqual([]);
   });
 
   it('shows a detail table only when it has rows, and treats a role with no sources as having none', () => {

@@ -9,7 +9,11 @@ import { connectionTestCurrent, creationBlockReason } from './account-rules';
 import { liveBlockers, methodStatuses, setupSteps, signedEventView, signedEventsApply } from './account-setup';
 import type { SignedEventView } from './account-setup';
 import { ACCOUNT_VIEW_SELECT } from './accounts.service';
+import { CollectionCoverageGuard } from './coverage-guard';
 import { ProviderGateway } from './gateway';
+import { testPaymentState } from './pay-readiness.service';
+import { PaymentRouting } from './routing';
+import { CHARGE_CURRENCIES } from './routing-rules';
 import type { AdapterManifest } from './provider';
 
 const bnplOf = (m: AdapterManifest) => (m.key === STRIPE_BNPL_KEY ? BNPL_METHODS : undefined);
@@ -33,7 +37,20 @@ export class AccountSetupService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ProviderGateway) private readonly gateway: ProviderGateway,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(PaymentRouting) private readonly routing: PaymentRouting,
+    @Inject(CollectionCoverageGuard) private readonly coverage: CollectionCoverageGuard,
   ) {}
+
+  /** Task 20.2: whether routing offers this account to a customer of a sales country, in one of its adapter's currencies. */
+  private async offered(id: string, m: AdapterManifest | undefined): Promise<boolean> {
+    if (!m) return false;
+    const countries = await this.coverage.salesCountries();
+    for (const currency of m.currencies.filter((c) => CHARGE_CURRENCIES.includes(c))) {
+      const pairs = await this.routing.coverageAccounts(this.prisma, { countries, currency });
+      if (pairs.some((p) => p.accountIds.includes(id))) return true;
+    }
+    return false;
+  }
 
   /** One entry per registered adapter, with its guide (null if it has none), its methods and why it cannot go live here. */
   guides() {
@@ -75,8 +92,11 @@ export class AccountSetupService {
       this.prisma.routingRule.findMany({ where: { providerAccountId: id }, select: { method: true, enabled: true } }),
       this.prisma.paymentMethodConfig.findMany({ select: { method: true, enabled: true } }),
     ]);
+    const offered = await this.offered(id, m);
+    const offer = { offered, hasRules: rules.length > 0, hasEnabledRule: rules.some((r) => r.enabled) };
+    const testPayment = m && m.key !== 'manual' ? await testPaymentState(this.prisma, id, row.credentialsChangedAt) : undefined;
     const steps = setupSteps({
-      manifest: m, guide, env, signedEvents,
+      manifest: m, guide, env, signedEvents, offer, testPayment,
       account: { status: row.status, pauseReasonCode: row.pauseReasonCode, lastConnectionTestResult: row.lastConnectionTestResult, connectionTestCurrent: current, webhookSecretSet: row.webhookKeyVersion !== null },
     });
     return {
