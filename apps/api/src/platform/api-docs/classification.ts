@@ -76,7 +76,7 @@ export const PUBLIC_NOT_FOR_THIRD_PARTIES: Readonly<Record<string, string>> = {
  * list makes the generator throw: someone must say whether it adds a 429.
  */
 export const RATE_LIMIT_GUARDS: ReadonlySet<string> = new Set([
-  'AccountantExportRateLimitGuard', 'AmendmentRateLimitGuard', 'BookingRequestRateLimitGuard', 'CheckoutRateLimitGuard',
+  'AccountantExportRateLimitGuard', 'AmendmentRateLimitGuard', 'BookingRequestRateLimitGuard', 'CheckoutRateLimitGuard', 'EmbeddedPaymentRateLimitGuard',
   'CustomerExportRateLimitGuard', 'DocumentRateLimitGuard', 'ExportCheckRateLimitGuard', 'ExportFileRateLimitGuard',
   'PaymentAttemptRateLimitGuard', 'PaymentLinkRateLimitGuard', 'PaymentLinkStartRateLimitGuard', 'ProviderAccountRateLimitGuard',
   'QuoteRateLimitGuard', 'RacePageRateLimitGuard', 'ReportRunRateLimitGuard', 'StaffExportRateLimitGuard', 'VisitRateLimitGuard',

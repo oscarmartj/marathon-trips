@@ -26,14 +26,15 @@ export const dynamic = 'force-dynamic';
  * around, and a prefetch can create nothing at the gateway). The browser asks for what to mount (plan 20.1, section 4).
  */
 async function decide(reference: string): Promise<EmbeddedPageDecision> {
-  if (!isBookingReference(reference)) return 'notFound';
+  // As the checkout page: an address that cannot be a booking, or no answer, asks to sign in (nothing is said about it).
+  if (!isBookingReference(reference)) return 'signedOut';
   try {
     const cookie = (await cookies()).toString();
     if (!cookie) return 'signedOut';
     const res = await fetch(`${apiBase()}/booking-requests/${reference}/payment-plan`, { headers: { cookie, accept: 'application/json' }, cache: 'no-store' });
     return embeddedPageDecision('simulator', { status: res.status, ...(res.ok ? { plan: (await res.json()) as PaymentPlanView } : {}) });
   } catch {
-    return 'notFound';
+    return 'signedOut';
   }
 }
 
@@ -42,7 +43,7 @@ export default async function Page({ params }: Props) {
   await localeFromParams(params);
   const { ref } = await params;
   const decision = await decide(ref);
-  // Another component's attempt, someone else's booking, an unknown one: a real 404.
+  // Another component's attempt, a hosted one, someone else's booking, an unknown one: a real 404.
   if (decision === 'notFound') notFound();
   const contact = [business.contactEmail, business.contactPhone].filter(Boolean).join(' · ');
   return (

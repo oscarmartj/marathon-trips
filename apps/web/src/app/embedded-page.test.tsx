@@ -37,14 +37,18 @@ describe('embedded payment page (server render)', () => {
     expect(calls).toEqual([{ url: expect.stringMatching(/\/booking-requests\/MT-4YRAQQ\/payment-plan$/), method: 'GET' }]);
   });
 
-  it('is_a_real_404_for_another_component, a_hosted_attempt, a_foreign_booking and a_malformed_reference', async () => {
+  it('is_a_real_404_for_another_component, a_hosted_attempt and a_foreign_or_unknown_booking', async () => {
     for (const [status, attempt] of [[200, live(null)], [200, live('stripe')], [404, null]] as const) {
       stubPlan(status, attempt);
       await expect(render()).rejects.toThrow('NEXT_NOT_FOUND');
     }
-    stubPlan(200, live('simulator'));
-    await expect(render('../x')).rejects.toThrow('NEXT_NOT_FOUND');
     expect(notFound).toHaveBeenCalled();
+  });
+
+  it('an_address_that_cannot_be_a_booking_asks_to_sign_in_as_checkout_does, without asking the API', async () => {
+    stubPlan(200, live('simulator'));
+    expect(await render('../x')).toContain('Sign in with the account you booked with');
+    expect(calls).toEqual([]);
   });
 
   it('signed_out_asks_to_sign_in, and no_live_attempt_says_not_open_with_the_result_page', async () => {

@@ -156,4 +156,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_1968 = create();
   // A supporter price deleted with nothing in force stays empty after a reload (package-editor.spec.ts): an owner.
   process.env.E2E_STAFF_1969 = create();
+  // Paying inside the site with the payment simulator (embedded-checkout.spec.ts, task 20.1): an owner.
+  process.env.E2E_STAFF_2010 = create();
 }
