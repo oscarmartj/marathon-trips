@@ -12,6 +12,8 @@ export const DOC_EXCLUSIONS: Readonly<Record<string, string>> = {
   'GET /health': 'liveness probe for the container: internal, and it states APP_ENV',
   'GET /payments/simulator/checkout/:token': 'payment simulator, development, test and ci only',
   'POST /payments/simulator/checkout/:token': 'payment simulator, development, test and ci only',
+  'GET /payments/simulator/embedded/:token': 'payment simulator embedded frame (task 20.1), development, test and ci only',
+  'POST /payments/simulator/embedded/:token': 'payment simulator embedded frame (task 20.1), development, test and ci only',
   'GET /public/media/:assetId/:file': 'development-only image files; in production Caddy serves them',
 };
 

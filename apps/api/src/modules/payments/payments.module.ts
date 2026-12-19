@@ -53,7 +53,7 @@ import { PaymentLedgerCheckService } from './core/ledger-check.service';
 import { PaymentAmendmentService } from './core/amendment-plan.service';
 import { PaymentCancellationService } from './core/cancellation-money.service';
 import { AccountantExportRateLimitGuard, CheckoutRateLimitGuard, PaymentAttemptRateLimitGuard, PaymentLinkRateLimitGuard, PaymentLinkStartRateLimitGuard, ProviderAccountRateLimitGuard } from './rate-limit.guard';
-import { SimulatorCheckoutService, simulatorCheckoutControllers } from './simulator-checkout/checkout.controller';
+import { SimulatorCheckoutService, SimulatorEmbeddedService, simulatorCheckoutControllers } from './simulator-checkout/checkout.controller';
 import { AppRefundsService } from './core/app-refunds.service';
 import { PaymentDisputesService } from './core/disputes.service';
 import { PaymentRefundsAdminController } from './refunds.controller';
@@ -85,7 +85,7 @@ import { ConsumerRegistry } from '../../platform/events/consumers';
     },
     ProviderGateway, ProviderHealthService, PaymentRouting, PaymentStateMachine, PaymentScheduleService, PaymentAttemptsService, PaymentAttemptSyncService,
     PaymentWebhooksService, PaymentsMaintenanceService, ProviderAccountsService, PaymentAdminService, PaymentAttemptRateLimitGuard, CheckoutRateLimitGuard, PaymentLinkRateLimitGuard, PaymentLinkStartRateLimitGuard, PaymentCoverageService, TermsService, PaymentLinksService, PaymentRemindersService, PaymentPendingService, PaymentAmendmentService, PaymentCancellationService,
-    SimulatorCheckoutService, ManualMethodsService, ManualTransfersService, InboundPaymentHooks, LedgerService, PaymentRefundStateMachine, PaymentRefundSyncService, PaymentLedgerCheckService,
+    SimulatorCheckoutService, SimulatorEmbeddedService, ManualMethodsService, ManualTransfersService, InboundPaymentHooks, LedgerService, PaymentRefundStateMachine, PaymentRefundSyncService, PaymentLedgerCheckService,
     CollectionCoverageGuard, ProviderAccountsAdminService, AccountSetupService, ProviderAccountsBootCheck, ProviderAccountRateLimitGuard, RoutingRulesAdminService,
     AppRefundsService, PaymentDisputesService,
     SettlementsService, DisputeSyncService, ReconciliationService, ReceiptsService, ClientMoneyService, CardSessionsService, SupplierLedger, TripResultService, CashForecastService, AccountantExportService, AccountantExportRateLimitGuard,

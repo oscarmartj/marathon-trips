@@ -91,7 +91,7 @@ describe('create (plan 5.2)', () => {
     expect(orderBody(i)).not.toHaveProperty('payment_source');
     const p = await provider.createPayment(ctx, i);
     expect(p.status).toBe('requires_action');
-    expect(p.nextAction?.url.startsWith('https://www.sandbox.paypal.com/checkoutnow?token=')).toBe(true);
+    expect(p.nextAction?.url?.startsWith('https://www.sandbox.paypal.com/checkoutnow?token=')).toBe(true);
     expect(fake.order(ctx.credentials.clientId!, p.ref)?.status).toBe('CREATED');
     const posts = fake.requests.filter((r) => r.url.endsWith('/v2/checkout/orders'));
     expect(posts[0]!.headers['paypal-request-id']).toBe(i.idempotencyKey);

@@ -42,7 +42,9 @@ export function simulatorManifest(webOrigin: string): AdapterManifest {
     account: { fields: [], generated: [{ key: 'apiKey', prefix: 'sim_test_' }], webhookSecret: { source: 'generated' } },
     capabilities: { refunds: 'partial', deferredCapture: false, lookupByIdempotencyKey: true, declineOutcome: 'failed', disputes: 'events', reconciliation: { activity: true, settlements: true },
       // Task 10.4: signed events, captured at once; test only, so never in live mode.
-      instantConfirmation: ['card', 'apple_pay', 'google_pay'] },
+      instantConfirmation: ['card', 'apple_pay', 'google_pay'],
+      // Task 20.1: card can be paid inside the site, in a same-origin frame of ours (test only); wallets stay hosted.
+      embeddedCheckout: { component: 'simulator', methods: ['card'] } },
   };
 }
 
@@ -58,6 +60,10 @@ interface SimPayment {
   returnUrl: string;
   /** The hosted page's token, only while the object waits for the customer. */
   checkoutToken?: string;
+  /** Task 20.1: paid in the embedded frame on our page instead of the hosted page (fixed when created). */
+  embedded?: boolean;
+  /** Task 20.1: the embedded frame opened an extra check (3-D Secure-like); the object still waits for the customer. */
+  challenge?: boolean;
 }
 
 /** What the next createPayment does, set by a test. */
@@ -181,11 +187,20 @@ const view = (p: SimPayment, checkoutBase?: string): ProviderPayment => ({
   amount: { ...p.amount },
   ...(p.paymentId ? { ourPaymentId: p.paymentId } : {}),
   ...(p.failureCode ? { failureCode: p.failureCode } : {}),
-  ...(checkoutBase && p.status === 'requires_action' && p.checkoutToken ? { nextAction: { type: 'redirect' as const, url: `${checkoutBase}/${p.checkoutToken}` } } : {}),
+  ...(checkoutBase && p.status === 'requires_action' && p.checkoutToken
+    ? { nextAction: p.embedded ? { type: 'embedded' as const, component: 'simulator' as const, clientSecret: p.checkoutToken } : { type: 'redirect' as const, url: `${checkoutBase}/${p.checkoutToken}` } }
+    : {}),
 });
 
 /** What the customer chose on the hosted page. */
 export type CheckoutOutcome = 'pay' | 'decline';
+
+/**
+ * Task 20.1: what the customer chose in the embedded frame: pay, decline, open an extra check (3-D Secure-like) and then
+ * pass or fail it, or let the session expire.
+ */
+export const EMBEDDED_OUTCOMES = ['pay', 'decline', 'challenge', 'challenge_pass', 'challenge_fail', 'expire'] as const;
+export type EmbeddedOutcome = (typeof EMBEDDED_OUTCOMES)[number];
 
 export type CheckoutResult =
   | { changed: true; payment: ProviderPayment; webhook: SignedWebhook }
@@ -197,6 +212,10 @@ export interface CheckoutView {
   status: ProviderPaymentStatus;
   amount: Money;
   returnUrl: string;
+  /** Task 20.1: an embedded object opens only in the frame, a hosted one only on the hosted page. */
+  embedded: boolean;
+  /** Task 20.1: the frame's extra check is open. */
+  challenge: boolean;
 }
 
 function checkCredentials(ctx: ProviderContext): void {
@@ -249,6 +268,8 @@ export class SimulatorProvider implements PaymentProvider {
       paymentId: input.metadata.paymentId,
       returnUrl: input.returnUrl,
       ...(outcome === 'decline' ? { failureCode: 'card_declined' } : {}),
+      // Task 20.1: only for a method the manifest embeds; any other answers exactly as with `redirect`.
+      ...(input.presentation === 'embedded' && this.manifest.capabilities.embeddedCheckout?.methods.includes(input.method) ? { embedded: true } : {}),
     };
     if (p.status === 'requires_action') p.checkoutToken = this.world.newCheckout(ctx.accountId, p.ref);
     acc.payments.set(p.ref, p);
@@ -374,7 +395,7 @@ export class SimulatorProvider implements PaymentProvider {
   /** The hosted page's view of a checkout token, or null. Reads memory only. */
   checkoutView(token: string): CheckoutView | null {
     const hit = this.world.checkout(token);
-    return hit ? { accountId: hit.accountId, status: hit.payment.status, amount: { ...hit.payment.amount }, returnUrl: hit.payment.returnUrl } : null;
+    return hit ? { accountId: hit.accountId, status: hit.payment.status, amount: { ...hit.payment.amount }, returnUrl: hit.payment.returnUrl, embedded: hit.payment.embedded === true, challenge: hit.payment.challenge === true } : null;
   }
 
   /**
@@ -387,10 +408,40 @@ export class SimulatorProvider implements PaymentProvider {
     const hit = this.world.checkout(token);
     if (!hit || hit.accountId !== ctx.accountId) throw new ProviderError('provider_not_found', false);
     const p = hit.payment;
+    // Task 20.1: a hosted token never works in the frame, nor an embedded one on the hosted page.
+    if (p.embedded) throw new ProviderError('provider_not_found', false);
     if (p.status !== 'requires_action') return { changed: false, payment: view(p) };
     p.status = outcome === 'pay' ? 'succeeded' : 'failed';
     if (outcome === 'decline') p.failureCode = 'card_declined';
     return { changed: true, payment: view(p), webhook: signedPaymentEvent(ctx.webhookSecret, eventPayment(p)) };
+  }
+
+  /**
+   * Task 20.1: the customer acts in the embedded frame. Only an embedded object waiting for the customer moves, and the
+   * extra check only in order (challenge, then pass or fail). Like completeCheckout, the check and the change run with no
+   * await in between. A move returns the signed payment.updated event, which carries the session's client secret as a
+   * gateway's would (the core stores the event without it).
+   */
+  completeEmbedded(ctx: ProviderContext, token: string, outcome: EmbeddedOutcome): CheckoutResult {
+    checkCredentials(ctx);
+    const hit = this.world.checkout(token);
+    if (!hit || hit.accountId !== ctx.accountId || !hit.payment.embedded) throw new ProviderError('provider_not_found', false);
+    const p = hit.payment;
+    if (p.status !== 'requires_action') return { changed: false, payment: view(p) };
+    const challengeStep = outcome === 'challenge_pass' || outcome === 'challenge_fail';
+    if (challengeStep !== (p.challenge === true)) return { changed: false, payment: view(p) };
+    if (outcome === 'challenge') {
+      p.challenge = true;
+      return { changed: false, payment: view(p) };
+    }
+    p.challenge = false;
+    if (outcome === 'pay' || outcome === 'challenge_pass') p.status = 'succeeded';
+    else if (outcome === 'expire') p.status = 'cancelled';
+    else {
+      p.status = 'failed';
+      p.failureCode = outcome === 'challenge_fail' ? 'card_not_authenticated' : 'card_declined';
+    }
+    return { changed: true, payment: view(p), webhook: signedPaymentEvent(ctx.webhookSecret, { ...eventPayment(p), clientSecret: p.checkoutToken }) };
   }
 
   /** The webhook the gateway would send now for an object of this account, signed at `at` (contract suite, plan 3.6). */
@@ -771,7 +822,8 @@ export class SimulatorControl {
   }
 }
 
-interface EventPayment { ref: string; status: ProviderPaymentStatus; amountMinor: bigint; currency: string; paymentId?: string; failureCode?: string }
+/** `clientSecret`: task 20.1, the browser secret an embedded session's events carry, as a gateway's may. */
+interface EventPayment { ref: string; status: ProviderPaymentStatus; amountMinor: bigint; currency: string; paymentId?: string; failureCode?: string; clientSecret?: string }
 interface EventOptions { eventId?: string; at?: Date; signedAt?: Date; type?: string }
 
 const eventPayment = (p: SimPayment): EventPayment => ({
@@ -793,6 +845,7 @@ function signedPaymentEvent(secret: string, payment: EventPayment, opts: EventOp
       currency: payment.currency,
       ...(payment.paymentId ? { metadata: { paymentId: payment.paymentId } } : {}),
       ...(payment.failureCode ? { failureCode: payment.failureCode } : {}),
+      ...(payment.clientSecret ? { client_secret: payment.clientSecret } : {}),
     },
   }));
   return { body, eventId, headers: { 'content-type': 'application/json', [SIMULATOR_SIGNATURE_HEADER]: signSimulator(secret, body, opts.signedAt ?? new Date()) } };

@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { EMBEDDED_COMPONENTS } from '@mt/shared';
 import { join } from 'node:path';
 import { AppError } from '../../../platform/errors/safe-error';
 import { CONTRACT_CLAUSES } from './contract-clauses';
@@ -52,6 +53,7 @@ export function manifestProblems(manifests: readonly AdapterManifest[], repoRoot
     problems.push(...cardFieldsProblems(m));
     problems.push(...eventlessManifestProblems(m));
     problems.push(...instantManifestProblems(m));
+    problems.push(...embeddedManifestProblems(m));
     if (m.status === 'verified') {
       if (m.testOnly) problems.push(`${m.key}: a test-only adapter cannot be verified`);
       if (!m.evidence || !/^docs\/done\/[\w.-]+\.md$/.test(m.evidence)) problems.push(`${m.key}: verified without sandbox evidence (docs/done/…)`);
@@ -63,6 +65,36 @@ export function manifestProblems(manifests: readonly AdapterManifest[], repoRoot
     }
   }
   return problems;
+}
+
+/** Task 20.1: wallets need the site's domain verified with the provider (Oscar's step), so they are never embedded yet. */
+const NEVER_EMBEDDED: readonly string[] = ['apple_pay', 'google_pay'];
+
+/**
+ * Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, section 7): `embeddedCheckout` names a known component and
+ * a non-empty list of the adapter's own methods, never a wallet; the simulator's component (a same-origin frame of ours,
+ * the written exception to "payment scripts come from the provider") only for a test-only adapter; never with
+ * `preCardSession` (that page is already ours).
+ */
+export function embeddedManifestProblems(m: AdapterManifest): string[] {
+  const e = m.capabilities.embeddedCheckout;
+  if (!e) return [];
+  const problems: string[] = [];
+  if (!(EMBEDDED_COMPONENTS as readonly string[]).includes(e.component)) problems.push(`${m.key}: unknown embedded component ${String(e.component)}`);
+  if (e.methods.length === 0) problems.push(`${m.key}: embedded checkout needs at least one method`);
+  for (const method of e.methods) {
+    if (!m.methods.includes(method)) problems.push(`${m.key}: embedded method ${method} is not one of its methods`);
+    if (NEVER_EMBEDDED.includes(method)) problems.push(`${m.key}: ${method} cannot be embedded until the domain is verified`);
+  }
+  if (new Set(e.methods).size !== e.methods.length) problems.push(`${m.key}: embedded methods must be unique`);
+  if (e.component === 'simulator' && !m.testOnly) problems.push(`${m.key}: the simulator's embedded component is for a test-only adapter`);
+  if (m.capabilities.preCardSession) problems.push(`${m.key}: a card session page cannot declare embedded checkout`);
+  return problems;
+}
+
+/** Task 20.1: whether the adapter pays this method inside the site (the core asks for it only then). */
+export function embedsMethod(m: AdapterManifest | undefined, method: string): boolean {
+  return !!m?.capabilities.embeddedCheckout?.methods.includes(method as never);
 }
 
 const FIELD_KEY = /^[a-z][A-Za-z0-9]{1,40}$/;

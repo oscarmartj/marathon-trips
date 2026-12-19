@@ -239,7 +239,7 @@ describe('one session per ref, and searches checked item by item (plan 6.3, 19.2
     expect((await providerError(() => provider.createPayment(ctx, i))).retryable).toBe(true);
     const p = await provider.createPayment(ctx, i);
     expect(p.status).toBe('requires_action');
-    expect(p.nextAction?.url.startsWith(`${AIRWALLEX_CHECKOUT_ORIGIN}/`)).toBe(true);
+    expect(p.nextAction?.url?.startsWith(`${AIRWALLEX_CHECKOUT_ORIGIN}/`)).toBe(true);
     expect(fake.sessionPosts(id, p.ref)).toBe(1);
   });
 

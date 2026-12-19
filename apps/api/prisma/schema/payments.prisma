@@ -30,6 +30,12 @@ enum PaymentScheduleItemState {
   superseded
 }
 
+/// Task 20.1: the presentation a customer asked for: the gateway's own page, or embedded in ours.
+enum PaymentPresentation {
+  redirect
+  embedded
+}
+
 enum PaymentOrigin {
   collection
   manual_intent
@@ -154,6 +160,8 @@ model ProviderAccount {
   createdById              String?               @db.Uuid
   /// @nopii optimistic lock for the admin panel
   version                  Int                   @default(0)
+  /// @nopii task 20.1: customers pay inside the site (embedded) when they ask and the adapter can; off by default, never in the credentials
+  embeddedCheckout         Boolean               @default(false)
   /// @nopii timestamp
   createdAt                DateTime              @default(now()) @db.Timestamptz(3)
   /// @nopii timestamp
@@ -279,6 +287,8 @@ model Payment {
   /// the payment link the attempt was started through (task 5.1); null for checkout; never changes
   paymentLinkId        String?             @db.Uuid
   paymentLink          PaymentLink?        @relation(fields: [paymentLinkId, bookingId], references: [id, bookingId], onDelete: Restrict, onUpdate: Restrict)
+  /// @nopii task 20.1: the presentation the customer asked for; never changes; embedded only for a checkout attempt (CHECK)
+  presentation         PaymentPresentation @default(redirect)
   /// @nopii timestamp
   createdAt            DateTime            @default(now()) @db.Timestamptz(3)
   /// @nopii timestamp
@@ -324,8 +334,10 @@ model WebhookEvent {
   dispute           Dispute?                   @relation(fields: [disputeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// @nopii the gateway's event type (payment.updated…)
   type              String
-  /// @pii the body as received (can carry the payer's details)
+  /// @pii the body as received (can carry the payer's details); task 20.1: without browser secrets (client_secret)
   rawBody           Bytes?
+  /// @nopii task 20.1: SHA-256 of the body as received, set only when a browser secret was removed before storing; never changes
+  rawBodySha256     String?                    @db.Char(64)
   /// @nopii allow-listed headers, signature values removed
   headers           Json
   /// @nopii timestamp
