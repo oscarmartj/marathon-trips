@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PackageReadinessView } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
-import { barState, namesOf, unpublishedChanges, type NamedPrice, type PriceChange } from '@/lib/package-editor-panel';
+import { barState, nameOf, namesOf, unpublishedChanges, type NamedPrice, type PriceChange } from '@/lib/package-editor-panel';
 import { formatMinor, parseMoney, ratesToCells } from '@/lib/pricing-panel';
 import { purgeAfterSaleStatus, requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
@@ -244,7 +244,7 @@ export function MissingPrices({ count, names, onGo }: { count: number; names: re
   return (
     <div className="notice stack" role="note" data-testid="missing-prices">
       <p>{count === 1 ? t(`${B}.missingOne`) : t(`${B}.missing`, { count })}{names.length > 0 ? <> {t('admin.catalogue.packages.editor.grid.stillToPrice')}</> : null}</p>
-      {names.length > 0 ? <ul>{names.map((n) => <li key={n.cell}>{n.label}</li>)}</ul> : null}
+      {names.length > 0 ? <ul>{names.map((n) => <li key={n.cell}>{nameOf(n)}</li>)}</ul> : null}
       {first ? <p><button type="button" className="btn" onClick={() => onGo(first.cell)}>{t(`${B}.fillIn`, { name: first.label })}</button></p> : null}
     </div>
   );

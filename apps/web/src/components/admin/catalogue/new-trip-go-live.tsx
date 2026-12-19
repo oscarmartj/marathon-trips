@@ -6,7 +6,7 @@ import { api, type ApiResult } from '@/lib/api-client';
 import { goLiveLines } from '@/lib/go-live';
 import { t } from '@/lib/i18n-admin';
 import { PRICE_CODES, goLivePlan, reportOf, unusedStock, type GoLivePlan, type StepResult } from '@/lib/new-trip-panel';
-import type { NamedPrice, PriceChange } from '@/lib/package-editor-panel';
+import { nameOf, type NamedPrice, type PriceChange } from '@/lib/package-editor-panel';
 import { requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
 import { ConfirmDialog } from '../kit';
@@ -176,7 +176,7 @@ export function GoLiveStep({ trip, back, goTo, prices, grid }: StepProps & { pri
       <Status message={stockDone} tone="info" />
       <GoLiveChecklist
         goLive={goLive} packageId={pkg.id} wizardLink={false} onChanged={() => { void trip.reload(); void prices.reload(); }}
-        prices={{ missing: grid.missing, onGo: toPrices }}
+        prices={{ missing: grid.missing, onGo: toPrices, canFill: prices.canEdit }}
       />
       {stepUp.prompt}
       {visible ? (
@@ -216,7 +216,7 @@ export function GoLiveStep({ trip, back, goTo, prices, grid }: StepProps & { pri
         onCancel={() => setReview(null)}
         onConfirm={() => void goLiveNow()}
       >
-        {rv ? <ReviewBody review={rv} labels={grid.labels} order={grid.cells} payments={payments?.state ?? null} missing={grid.missing} notSaved={[...grid.shown, ...typedNames(grid)]} onGo={toPrices} /> : null}
+        {rv ? <ReviewBody review={rv} labels={grid.labels} order={grid.cells} payments={payments?.state ?? null} missing={grid.missing} notSaved={[...grid.shown, ...typedNames(grid)]} onGo={prices.canEdit ? toPrices : undefined} /> : null}
       </ConfirmDialog>
     </div>
   );
@@ -250,7 +250,7 @@ export function ReviewBody({ review, labels, order, payments, missing = null, no
         {names.length > 0 ? (
           <div className="stack" data-testid="go-live-prices">
             <p>{reason === 'pricesTyped' ? t(`${G}.notSavedYet`) : names.length === 1 ? t('admin.catalogue.packages.editor.grid.missingOne') : t('admin.catalogue.packages.editor.grid.missing', { count: names.length })}{reason === 'pricesTyped' ? null : <> {t('admin.catalogue.packages.editor.grid.stillToPrice')}</>}</p>
-            <ul>{names.map((n) => <li key={n.cell}>{n.label}</li>)}</ul>
+            <ul>{names.map((n) => <li key={n.cell}>{nameOf(n)}</li>)}</ul>
           </div>
         ) : null}
         {offerGo ? (

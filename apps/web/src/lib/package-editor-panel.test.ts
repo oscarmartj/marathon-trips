@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { ROOM_TYPES } from '@mt/shared';
 import { describe, expect, it } from 'vitest';
 import {
-  addExtraWithPrice, addHotelInCity, barState, cellLabels, draftLabelFor, gridPending, mapBounded, missingPrices, namesOf, newExtraProblem, newHotelProblem, occupancyFor,
+  addExtraWithPrice, addHotelInCity, barState, cellLabels, draftLabelFor, emptiedBy, gridPending, mapBounded, missingPrices, namesOf, newExtraProblem, newHotelProblem, occupancyFor,
   readMissingReport, roomTypePoolLabel, sameName, shownNotSaved, startCells, suggestedCells, suggestionAllowed, unpublishedChanges,
   type BarInput, type SuggestionView,
 } from './package-editor-panel';
@@ -147,6 +147,15 @@ describe('the supporter\'s free price (task 19.fix-9)', () => {
   const typeAll = (form: ReturnType<typeof initPriceForm>, cells: readonly string[]) => cells.filter((c) => c !== S).reduce((f, c, i) => typeInto(f, c, String(100 + i)), form);
   const table = [1, 2, 3, 4].flatMap((max) => [true, false].flatMap((supporter) => [true, false].map((nights) => [max, supporter, nights] as const)));
 
+  it.each(table)('a room for up to %i, supporters %s, extra nights %s: a supporter price in force, emptied in the draft, is not suggested', (max, supporter, nights) => {
+    const cells = cellsOf(max, supporter, nights);
+    const suggested = suggestedCells(cells, {}, true, supporter ? { [S]: '300.00' } : null);
+    expect(suggested.size).toBe(0);
+    const typed = typeAll(initPriceForm({}, startCells(cells, {}, suggested)), cells);
+    expect(typed.values[S] ?? '').toBe('');
+    expect(Object.keys(gridPending(typed, suggested).changes)).not.toContain(S);
+  });
+
   it.each(table)('a room for up to %i, supporters %s, extra nights %s: what shows is what a save sends', (max, supporter, nights) => {
     const cells = cellsOf(max, supporter, nights);
     const saved = {};
@@ -178,6 +187,44 @@ describe('the supporter\'s free price (task 19.fix-9)', () => {
     expect(suggested.size).toBe(0);
     expect(gridPending(initPriceForm({ [S]: '25.00' }, startCells([E, S], { [S]: '25.00' }, suggested)), suggested).changes).toEqual({});
   });
+  // Review 19.fix-9 of the code, grave 1: a supporter price the owner deletes stays deleted; it is never offered back as free.
+  it.each([
+    ['in force and copied into the draft (A$300)', { [S]: '300.00' }, { [S]: '300.00' }],
+    ['in force, a fresh draft made without copying it', {}, { [S]: '300.00' }],
+    ['only in the draft (never published)', { [S]: '300.00' }, null],
+  ] as const)('a saved price emptied and saved, %s: the box stays empty, nothing more is sent, it stays missing', (_n, draftCells, live) => {
+    const cells = [E, S];
+    const saved: Record<string, string> = { [E]: '450.00', ...draftCells };
+    const before = suggestedCells(cells, saved, true, live);
+    const form = initPriceForm(saved, startCells(cells, saved, before));
+    expect(form.values[S]).toBe((draftCells as Record<string, string>)[S] ?? '');
+    // The owner empties it (or it was empty) and saves: '' is sent where there was a price, and the page remembers it.
+    const typed = typeInto(form, S, '');
+    const sent = gridPending(typed, before).changes;
+    if ((draftCells as Record<string, string>)[S]) expect(sent).toEqual({ [S]: '' });
+    else expect(sent).toEqual({});
+    const declined = new Set(emptiedBy(sent));
+    // The reload: no supporter price in the draft any more.
+    const after: Record<string, string> = { [E]: '450.00' };
+    const suggestedAfter = suggestedCells(cells, after, true, live, declined);
+    expect(suggestedAfter.size).toBe(0);
+    const next = reconcilePriceForm(priceFormSaved(typed, sent), cells, after, startCells(cells, after, suggestedAfter));
+    expect(next.values[S]).toBe('');
+    expect(gridPending(next, suggestedAfter).changes).toEqual({});
+    expect(shownNotSaved(next, suggestedAfter)).toEqual([]);
+    // Still named as missing (the API's report), and the box does not hold a price waiting to be saved.
+    expect(missingPrices([{ kind: 'participation', participationType: 'supporter', raceDistanceId: null }], { [S]: 'Supporter (not racing)' }, cells)).toEqual([{ cell: S, label: 'Supporter (not racing)' }]);
+  });
+  it('a supporter price in force is never suggested, even with nothing in the draft', () => {
+    expect(suggestedCells([S], {}, true, { [S]: '0.00' }).size).toBe(0);
+    expect(suggestedCells([S], {}, true, { [S]: '25.00' }).size).toBe(0);
+    expect(suggestedCells([S], {}, true, {}).size).toBe(1);
+    expect(suggestedCells([S], {}, true, null, new Set([S])).size).toBe(0);
+  });
+  it('emptiedBy: the cells a save empties on purpose', () => {
+    expect(emptiedBy({ [S]: '', [E]: '450', x: '  ' })).toEqual([S, 'x']);
+  });
+
   it('the owner empties the box: nothing is sent for it (it stays missing)', () => {
     const suggested = suggestedCells([S], {}, true);
     const form = typeInto(initPriceForm({}, startCells([S], {}, suggested)), S, '');
@@ -270,12 +317,16 @@ describe('readMissingReport and mapBounded: the edition page names missing price
     expect(await readMissingReport(api.call, 'p')).toEqual({ missing: [], pkg: {} });
   });
   it.each([
-    ['prices not readable (403)', { [`GET ${VLIST}`]: [ok({}, 403)] }],
     ['no version at all', { [`GET ${VLIST}`]: [ok({ items: [], currentId: null, lastId: null })] }],
     ['the version read fails', { [`GET ${VLIST}`]: [ok({ items: [row({ id: 'd1' })], currentId: null, lastId: null })], 'GET /admin/pricing/price-versions/d1': [ok({}, 500)], [`GET ${PKGP}`]: [ok({})] }],
     ['the package read fails', { [`GET ${VLIST}`]: [ok({ items: [row({ id: 'd1' })], currentId: null, lastId: null })], 'GET /admin/pricing/price-versions/d1': [ok({ missing })], [`GET ${PKGP}`]: [ok({}, 403)] }],
   ] as const)('%s: null (the general wording stays)', async (_n, replies) => {
     expect(await readMissingReport(fakeApi(JSON.parse(JSON.stringify(replies))).call, 'p')).toBeNull();
+  });
+  it('prices not readable (403): "forbidden", so the edition page stops reading for the other packages (review 19.fix-9 of the code, minor 3)', async () => {
+    const api = fakeApi({ [`GET ${VLIST}`]: [ok({}, 403)] });
+    expect(await readMissingReport(api.call, 'p')).toBe('forbidden');
+    expect(api.calls).toHaveLength(1);
   });
   it('mapBounded keeps the order, never runs more than the limit at once, and turns a throw into null', async () => {
     let running = 0;

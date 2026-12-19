@@ -31,6 +31,11 @@ export type LineAction =
 export interface PriceNames {
   missing: readonly NamedPrice[] | null;
   inPlace: boolean;
+  /**
+   * The session may change prices. Without it the names are said as text, with no "Fill in": on the page itself nothing
+   * to press, from elsewhere a plain link to the package's prices (review 19.fix-9 of the code, minor 4).
+   */
+  canFill: boolean;
 }
 
 export interface GoLiveLine {
@@ -131,8 +136,10 @@ export function pricesLine(pkg: GoLivePackageView, names?: PriceNames): GoLiveLi
   if (first) {
     const label = L('fillIn');
     const labelValues = { name: first.label };
-    const action: LineAction = names?.inPlace ? { kind: 'price', cell: first.cell, label, labelValues } : { kind: 'link', href: packagePriceHref(pkg.id, first.cell), label, labelValues };
-    return { key: 'prices', state: 'todo', text: named.length === 1 ? 'pricesMissingNamedOne' : 'pricesMissingNamed', values: { count: named.length, names: namesOf(named) }, action };
+    const fill: LineAction | undefined = names?.canFill
+      ? (names.inPlace ? { kind: 'price', cell: first.cell, label, labelValues } : { kind: 'link', href: packagePriceHref(pkg.id, first.cell), label, labelValues })
+      : (names?.inPlace ? undefined : { kind: 'link', href: packagePriceHref(pkg.id, null), label: L('step.prices') });
+    return { key: 'prices', state: 'todo', text: named.length === 1 ? 'pricesMissingNamedOne' : 'pricesMissingNamed', values: { count: named.length, names: namesOf(named) }, ...(fill ? { action: fill } : {}) };
   }
   const go: LineAction = names?.inPlace ? { kind: 'price', cell: null, label: L('step.prices') } : { kind: 'link', href: packagePriceHref(pkg.id, null), label: L('step.prices') };
   if (pkg.steps.prices === 'todo') return { key: 'prices', state: 'todo', text: 'pricesTodo', action: go };
@@ -142,6 +149,21 @@ export function pricesLine(pkg: GoLivePackageView, names?: PriceNames): GoLiveLi
 
 /** True when the "Prices" line is not done by the API's own facts (the edition page reads names only for these). */
 export const pricesTodo = (pkg: GoLivePackageView): boolean => pkg.steps.prices === 'todo' || pkg.pricesDraftDiffers === true;
+
+/**
+ * The packages whose missing prices the edition page reads, as a key that changes only when that set or their price state
+ * changes (not on every reload of the same facts). Empty when the API says this session cannot read prices.
+ */
+export function priceReadKey(view: Pick<GoLiveView, 'packages' | 'visibility'> | null | undefined): { key: string; ids: string[] } {
+  if (!view || view.visibility.pricing === false) return { key: '', ids: [] };
+  const todo = (view.packages ?? []).filter(pricesTodo);
+  return { key: todo.map((p) => `${p.id}:${p.steps.prices}:${String(p.pricesDraftDiffers)}`).join('|'), ids: todo.map((p) => p.id) };
+}
+
+/** The names the edition page gives a package's "Prices" line: only while the API still says that line is to do. */
+export function namesForPackage(pkg: GoLivePackageView, names: Readonly<Record<string, readonly NamedPrice[] | null>>, canFill: boolean): PriceNames {
+  return { missing: pricesTodo(pkg) ? names[pkg.id] ?? null : null, inPlace: false, canFill };
+}
 
 function openLine(view: GoLiveView, pkg: GoLivePackageView): GoLiveLine {
   const reason = hiddenReason(pkg);

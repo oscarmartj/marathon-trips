@@ -112,7 +112,8 @@ export function PackageDetail({ id }: { id: string }) {
       return;
     }
     // Once, after the package and its prices were read (the grid's inputs and the API's report of what is missing).
-    if (!pkg || prices.access === 'loading' || (prices.access === 'ok' && !prices.list)) return;
+    // Review 19.fix-9 (code, minor 2): and after the session was read, which decides whether the grid has inputs at all.
+    if (!pkg || prices.access === 'loading' || (prices.access === 'ok' && !prices.list) || !prices.sessionRead) return;
     fragmentDone.current = true;
     if (fragment === MISSING_PRICE_FRAGMENT) {
       focusPrice(null);
@@ -123,7 +124,7 @@ export function PackageDetail({ id }: { id: string }) {
       el.scrollIntoView({ block: 'center' });
       el.focus();
     } else focusHeading(`${stepSectionId('prices')}-title`);
-  }, [pkg, prices.access, prices.list, focusPrice]);
+  }, [pkg, prices.access, prices.list, prices.sessionRead, focusPrice]);
   const [showAllHotels, setShowAllHotels] = useState(false);
   const [showDuplicate, setShowDuplicate] = useState(false);
   const cf = useCustomFieldForm('Package', pkg?.customFields, false, 'package-cf');
@@ -188,7 +189,7 @@ export function PackageDetail({ id }: { id: string }) {
       <PricesNotCopiedFromUrl />
       {pkg.edition.race.isDemo ? <p className="notice" role="note">{t('admin.catalogue.races.demoNotice')}</p> : null}
 
-      <GoLiveChecklist goLive={goLive} packageId={id} onChanged={done} prices={prices.access === 'ok' ? { missing: grid.missing, onGo: focusPrice } : undefined} />
+      <GoLiveChecklist goLive={goLive} packageId={id} onChanged={done} prices={prices.access === 'ok' ? { missing: grid.missing, onGo: focusPrice, canFill: prices.canEdit } : undefined} />
 
       <SetupChecklist readiness={readiness} />
 

@@ -1,11 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GoLivePackageView, GoLiveView } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import {
-  goLiveLines, packageLines, packageStepHref, pricesTodo, remaining, saleStatusTruth, summaryOf, tripLines, type GoLiveLine, type LineAction, type LineState, type PriceNames, type RequestAction,
+  goLiveLines, namesForPackage, packageLines, packageStepHref, priceReadKey, remaining, saleStatusTruth, summaryOf, tripLines, type GoLiveLine, type LineAction, type LineState, type PriceNames, type RequestAction,
 } from '@/lib/go-live';
 import { cellLabels, mapBounded, missingPrices, readMissingReport, type NamedPrice } from '@/lib/package-editor-panel';
 import { t } from '@/lib/i18n-admin';
@@ -105,10 +105,10 @@ export function GoLiveChecklist({ goLive, packageId, onChanged, wizardLink = tru
    * Task 19.fix-9: on a page that holds the package's prices (package page, assistant), the prices the API says are
    * missing, by name, and where its button takes you (focus on that price; null: the grid).
    */
-  prices?: { missing: readonly NamedPrice[] | null; onGo: (cell: string | null) => void };
+  prices?: { missing: readonly NamedPrice[] | null; onGo: (cell: string | null) => void; canFill: boolean };
 }) {
   const { data: view, error, reload } = goLive;
-  const editionNames = useEditionPriceNames(packageId ? null : view);
+  const edition = useEditionPriceNames(packageId ? null : view);
   const done = () => {
     void reload();
     onChanged?.();
@@ -136,7 +136,7 @@ export function GoLiveChecklist({ goLive, packageId, onChanged, wizardLink = tru
     }
     // On the package page, step 7 below already has the "Open for booking" button (with its list of what is missing):
     // the line takes you there instead of showing a second button with the same name.
-    const names: PriceNames | undefined = prices ? { missing: prices.missing, inPlace: true } : undefined;
+    const names: PriceNames | undefined = prices ? { missing: prices.missing, inPlace: true, canFill: prices.canFill } : undefined;
     const lines = goLiveLines(view, pkg, names).map((l) => {
       return l.action?.kind === 'request' && l.action.request === 'openPackage' && pkg ? { ...l, action: { kind: 'link' as const, href: packageStepHref(pkg.id, 'publish'), label: 'admin.catalogue.goLive.actions.openPublishStep' } } : l;
     });
@@ -150,7 +150,8 @@ export function GoLiveChecklist({ goLive, packageId, onChanged, wizardLink = tru
   const packages = view.packages ?? [];
   const trip = tripLines(view);
   const groups = view.packages !== null && packages.length === 0 ? [null] : view.packages === null ? [null] : packages;
-  const namesFor = (p: GoLivePackageView | null): PriceNames | undefined => (p ? { missing: editionNames[p.id] ?? null, inPlace: false } : undefined);
+  // Names only for a package whose "Prices" line the API still says is to do (never left over from an earlier read).
+  const namesFor = (p: GoLivePackageView | null): PriceNames | undefined => (p ? namesForPackage(p, edition.names, edition.canFill) : undefined);
   const all = [...trip, ...groups.flatMap((p) => { return packageLines(view, p, namesFor(p)); })];
   return (
     <SectionCard id="go-live" title={title} help={summary(all, view)}>
@@ -175,27 +176,41 @@ export function GoLiveChecklist({ goLive, packageId, onChanged, wizardLink = tru
 }
 
 /**
- * Task 19.fix-9: on the edition page, which prices each package still lacks, by name. Only for packages whose "Prices"
- * line is not done (the list shows at most 20), at most 4 packages read at a time, with the package page's own reads
- * (only GETs). A package whose prices this session cannot read, or whose reads fail, keeps the general wording.
+ * Task 19.fix-9: on the edition page, which prices each package still lacks, by name. Only when the API says this session
+ * may read prices, only for packages whose "Prices" line is not done (the list shows at most 20), at most 4 packages read
+ * at a time, with the package page's own reads (only GETs). Read again only when that set of packages or their price
+ * state changes, not on every reload of the list; after a refusal (403) nothing more is read. A package whose reads fail
+ * keeps the general wording. `canFill`: the session may change prices (else the line has no "Fill in").
  */
-function useEditionPriceNames(view: GoLiveView | null | undefined): Readonly<Record<string, readonly NamedPrice[] | null>> {
+function useEditionPriceNames(view: GoLiveView | null | undefined): { names: Readonly<Record<string, readonly NamedPrice[] | null>>; canFill: boolean } {
   const [names, setNames] = useState<Readonly<Record<string, readonly NamedPrice[] | null>>>({});
+  const forbidden = useRef(false);
+  const readable = view ? view.visibility.pricing !== false : false;
+  const { data: session } = useLoad<{ isOwner?: boolean; permissions?: string[] }>(view && readable ? '/auth/staff/session' : null);
+  const canFill = session?.isOwner === true || (session?.permissions ?? []).includes('pricing.priceVersion.manage');
+  const { key, ids: pending } = priceReadKey(view);
+  const ids = useRef<string[]>([]);
+  ids.current = pending;
   useEffect(() => {
-    const todo = (view?.packages ?? []).filter(pricesTodo);
-    if (todo.length === 0) return;
+    const wanted = key === '' ? [] : ids.current;
+    if (wanted.length === 0 || forbidden.current) {
+      setNames({});
+      return;
+    }
     let live = true;
-    void mapBounded(todo, 4, (p) => readMissingReport(api, p.id)).then((reports) => {
+    void mapBounded(wanted, 4, async (id) => (forbidden.current ? null : readMissingReport(api, id))).then((reports) => {
       if (!live) return;
-      setNames(Object.fromEntries(todo.map((p, i) => {
+      if (reports.includes('forbidden')) forbidden.current = true;
+      setNames(Object.fromEntries(wanted.map((id, i) => {
         const r = reports[i];
-        const priced = r ? (r.pkg as unknown as GridPackage) : null;
-        return [p.id, r && priced ? missingPrices(r.missing, cellLabels(priced), gridGroups(priced).cells) : null];
+        if (!r || r === 'forbidden') return [id, null];
+        const priced = r.pkg as unknown as GridPackage;
+        return [id, missingPrices(r.missing, cellLabels(priced), gridGroups(priced).cells)];
       })));
     });
     return () => { live = false; };
-  }, [view]);
-  return names;
+  }, [key]);
+  return { names, canFill };
 }
 
 /** Task 19.9: the same trip in the "New trip" assistant, which walks through what is left step by step. */

@@ -161,7 +161,9 @@ export interface MarkDirty {
  * force (read only, shown beside each input), and one save at a time into the draft.
  */
 export function usePackagePrices(packageId: string, pkg: RateShapeSource | null, onSaved: () => unknown) {
-  const { data: session } = useLoad<Session>('/auth/staff/session');
+  const { data: session, error: sessionError } = useLoad<Session>('/auth/staff/session');
+  // Task 19.fix-9: `canEdit` is known only once the session was read (or failed): focus that waits for the grid waits for it.
+  const sessionRead = session !== null || sessionError !== null;
   const [list, setList] = useState<VersionList | null>(null);
   const [access, setAccess] = useState<'loading' | 'ok' | 'forbidden' | 'failed'>('loading');
   const [draft, setDraft] = useState<VersionDetail | null>(null);
@@ -233,7 +235,7 @@ export function usePackagePrices(packageId: string, pkg: RateShapeSource | null,
     return { ok: false, message: out.result ? catalogueError(out.result) : t('admin.pricing.errors.network') };
   };
 
-  return { list, access, draft, current, choice, saved, inForce, dropped, canEdit, busy, unsaved, markDirty, save, reload };
+  return { list, access, draft, current, choice, saved, inForce, dropped, canEdit, sessionRead, busy, unsaved, markDirty, save, reload };
 }
 export type PackagePrices = ReturnType<typeof usePackagePrices>;
 

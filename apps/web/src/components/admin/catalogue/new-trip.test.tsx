@@ -86,6 +86,11 @@ describe('the "Go live" question names the prices in the way, with a button back
     expect(words(html)).toContain('Not saved yet: Supporter (not racing)');
     expect(html).toContain('Fill in Supporter (not racing)');
   });
+  it('names waiting to be saved say so; without leave to change prices there is no button', () => {
+    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesMissing' })} labels={labels} order={[]} payments="done" missing={[{ ...supporter, pending: true }]} />);
+    expect(words(html)).toContain('Supporter (not racing) (not saved yet)');
+    expect(html).not.toContain('go-live-fill-in');
+  });
   it('no names known: "Go to Prices and deposit" (it stays in the assistant)', () => {
     const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesMissing' })} labels={labels} order={[]} payments="done" missing={null} onGo={() => undefined} />);
     expect(html).toContain('>Go to Prices and deposit</button>');

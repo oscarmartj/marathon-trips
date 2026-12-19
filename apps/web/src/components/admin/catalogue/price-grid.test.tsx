@@ -98,6 +98,18 @@ describe('usePriceGrid: what shows is what is saved', () => {
     expect(sent).toEqual([]);
   });
 
+  it('a supporter price in force but not in the draft (emptied, or a draft made without it): the box stays empty, nothing is sent', async () => {
+    const sent: Array<{ changes: Record<string, string>; base: Record<string, string> }> = [];
+    const draft: VersionDetail = { ...row(), rates: { roomRates: [], participationRates: [], extraRates: [] }, missing: [{ kind: 'participation', participationType: 'supporter', raceDistanceId: null }] };
+    const { grid, html } = run(pricesWith({ draft, choice: { kind: 'draft', draft: row() }, list: { currentId: 'pub', lastId: 'pub', items: [row()] }, inForce: { [S]: '300.00' } }, sent), pkgOf(2, true, false));
+    expect(inputs(html)[idOf(S)]).toBe('');
+    expect(html).not.toContain('Free for supporters unless you change it.');
+    expect(grid.shown).toEqual([]);
+    expect(grid.missing).toEqual([{ cell: S, label: 'Supporter (not racing)', pending: false }]);
+    expect(await grid.save()).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
   it('the summary names what the API says is missing, with "(not saved yet)" for a box waiting to be saved', () => {
     const draft: VersionDetail = { ...row(), rates: { roomRates: [], participationRates: [], extraRates: [] }, missing: [{ kind: 'room', roomOptionId: 'r1', occupancy: 2 }, { kind: 'participation', participationType: 'supporter', raceDistanceId: null }] };
     const { html } = run(pricesWith({ draft, choice: { kind: 'draft', draft: row() }, list: { currentId: null, lastId: null, items: [row()] } }, []), pkgOf(2, true, false));

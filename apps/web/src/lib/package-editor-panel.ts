@@ -166,10 +166,18 @@ export function suggestionAllowed(v: SuggestionView): boolean {
   return v.currentId === null || v.currentRead;
 }
 
-/** The cells that show a suggestion: only the supporter's price, only while nothing is saved for it. */
-export function suggestedCells(cells: readonly string[], saved: Cells, allowed: boolean): ReadonlySet<string> {
-  return new Set(allowed ? cells.filter((c) => c === SUPPORTER_CELL && (saved[c] ?? '') === '') : []);
+/**
+ * The cells that show a suggestion: only the supporter's price, and only while it has no price anywhere: none saved in
+ * the draft, none in force (customers see one now), and not emptied by the owner on this page (`declined`). A price the
+ * owner deleted stays empty and missing: it is never offered back as free (review 19.fix-9 of the code, grave 1).
+ */
+export function suggestedCells(cells: readonly string[], saved: Cells, allowed: boolean, inForce: Cells | null = null, declined: ReadonlySet<string> = new Set()): ReadonlySet<string> {
+  if (!allowed) return new Set();
+  return new Set(cells.filter((c) => c === SUPPORTER_CELL && (saved[c] ?? '') === '' && (inForce?.[c] ?? '') === '' && !declined.has(c)));
 }
+
+/** The cells a save empties on purpose (sent as ''): the page must never suggest a price for them again. */
+export const emptiedBy = (changes: Cells): string[] => Object.keys(changes).filter((c) => (changes[c] ?? '').trim() === '');
 
 /** What each cell of the grid shows before anything is typed: the saved price, or the suggestion (free: 0.00). */
 export function startCells(cells: readonly string[], saved: Cells, suggested: ReadonlySet<string>): Cells {
@@ -193,6 +201,8 @@ export function shownNotSaved(form: PriceForm, suggested: ReadonlySet<string>): 
 export interface NamedPrice {
   cell: string;
   label: string;
+  /** The grid holds a price for it that is not saved yet (it shows; the next save writes it). */
+  pending?: boolean;
 }
 
 /**
@@ -211,7 +221,10 @@ export const priceCellId = (cell: string): string => `grid-${cell.replace(/[^a-z
 export const MISSING_PRICE_FRAGMENT = 'grid-missing';
 
 /** The names of a list, for one sentence. Labels may hold commas ("Old Camp: Twin room, 2 people"), so a semicolon. */
-export const namesOf = (prices: readonly NamedPrice[]): string => prices.map((p) => p.label).join('; ');
+export const namesOf = (prices: readonly NamedPrice[]): string => prices.map(nameOf).join('; ');
+
+/** A price's name as every list says it: with "(not saved yet)" when the grid holds a price for it waiting to be saved. */
+export const nameOf = (p: NamedPrice): string => (p.pending ? t('admin.catalogue.packages.editor.grid.pendingName', { name: p.label }) : p.label);
 
 // ---- New extra with its price, in place ----
 
@@ -413,10 +426,12 @@ export async function addHotelInCity(call: Caller, args: {
 /**
  * The API's report of the prices a package still lacks, read the way the package page reads it: the version list, then the
  * fresh draft (`chooseDraft`) or else the version in force, and the package itself (to name the prices). Null when any
- * read is refused or fails, or when there is no version at all: the caller then keeps its general wording. Only GETs.
+ * read fails, or when there is no version at all: the caller then keeps its general wording. `forbidden` when the session
+ * may not read prices (the caller stops reading for every other package). Only GETs.
  */
-export async function readMissingReport(call: Caller, packageId: string): Promise<{ missing: MissingJson[]; pkg: Record<string, unknown> } | null> {
+export async function readMissingReport(call: Caller, packageId: string): Promise<{ missing: MissingJson[]; pkg: Record<string, unknown> } | 'forbidden' | null> {
   const list = await call<VersionList>(`/admin/pricing/packages/${packageId}/price-versions`);
+  if (list.status === 403) return 'forbidden';
   if (list.status !== 200) return null;
   const choice = chooseDraft(list.body);
   const versionId = choice.kind === 'draft' ? choice.draft.id : list.body.currentId;

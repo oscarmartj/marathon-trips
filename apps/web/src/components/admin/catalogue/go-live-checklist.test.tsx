@@ -142,9 +142,14 @@ describe('what the website shows comes from the API', () => {
 describe('the "Prices" line names what is missing (task 19.fix-9)', () => {
   const todo = pkg({ steps: { ...pkg().steps, prices: 'todo' }, pricesDraftDiffers: true });
   it('on a page that holds the prices: names and a button that stays on the page', () => {
-    const html = renderToStaticMarkup(<GoLiveChecklist goLive={data(view({}, [todo]))} packageId="p1" prices={{ missing: [{ cell: 'part|supporter|-', label: 'Supporter (not racing)' }], onGo: () => undefined }} />);
+    const html = renderToStaticMarkup(<GoLiveChecklist goLive={data(view({}, [todo]))} packageId="p1" prices={{ missing: [{ cell: 'part|supporter|-', label: 'Supporter (not racing)' }], onGo: () => undefined, canFill: true }} />);
     expect(text(html)).toContain('1 price is still missing: Supporter (not racing).');
     expect(html).toMatch(/<button type="button" class="btn btn--secondary">Fill in Supporter \(not racing\)<\/button>/);
+  });
+  it('without leave to change prices: the names as text and no "Fill in" button', () => {
+    const html = renderToStaticMarkup(<GoLiveChecklist goLive={data(view({}, [todo]))} packageId="p1" prices={{ missing: [{ cell: 'part|supporter|-', label: 'Supporter (not racing)' }], onGo: () => undefined, canFill: false }} />);
+    expect(text(html)).toContain('1 price is still missing: Supporter (not racing).');
+    expect(html).not.toContain('Fill in');
   });
   it('names not known yet on the edition page: the general wording, linking to the first missing price on the package page', () => {
     const html = renderToStaticMarkup(<GoLiveChecklist goLive={data(view({}, [todo]))} />);

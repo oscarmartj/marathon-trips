@@ -12,7 +12,7 @@ interface Staff {
   password: string;
   secret: string;
 }
-const staff = (name: 'E2E_STAFF_1961' | 'E2E_STAFF_1962' | 'E2E_STAFF_1963' | 'E2E_STAFF_1964' | 'E2E_STAFF_1965' | 'E2E_STAFF_1966' | 'E2E_STAFF_1967'): Staff => JSON.parse(process.env[name] ?? '{}') as Staff;
+const staff = (name: 'E2E_STAFF_1961' | 'E2E_STAFF_1962' | 'E2E_STAFF_1963' | 'E2E_STAFF_1964' | 'E2E_STAFF_1965' | 'E2E_STAFF_1966' | 'E2E_STAFF_1967' | 'E2E_STAFF_1968'): Staff => JSON.parse(process.env[name] ?? '{}') as Staff;
 const code = (secret: string) => new TOTP({ secret: Secret.fromBase32(secret), digits: 6, period: 30, algorithm: 'SHA1' }).generate();
 const WRITE = { 'X-MT-CSRF': '1', Origin: 'http://localhost:3000' };
 const text = (s: string) => ({ 'en-AU': s });
@@ -438,11 +438,78 @@ test('a_shown_supporter_price_is_named_and_missing_prices_take_you_to_their_inpu
   const again = page.getByRole('form', { name: 'Prices per person (AUD)' }).getByLabel(`${twinLabel}: price per person (AUD)`);
   await expect(again).toBeVisible();
   await expect(again).toBeFocused();
-  // "#grid-missing" (no name known) also lands on the first missing price, on a fresh load of the page.
+  // "#grid-missing" (no name known) also lands on the first missing price, on a fresh load of the page, even when the
+  // session (which decides whether the grid has inputs) answers after the prices (review 19.fix-9 of the code, minor 2).
   await page.goto('/admin');
+  let delayed = 0;
+  await page.route('**/api/auth/staff/session', async (route) => {
+    delayed += 1;
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.fallback();
+  });
   await page.goto(`/admin/packages/${t.pkg.id}#grid-missing`);
   const third = page.getByRole('form', { name: 'Prices per person (AUD)' }).getByLabel(`${twinLabel}: price per person (AUD)`);
   await expect(third).toBeVisible();
   await expect(third).toBeFocused();
+  expect(delayed).toBeGreaterThan(0);
+  await page.unroute('**/api/auth/staff/session');
+  expect(pageErrors).toEqual([]);
+});
+
+// Review 19.fix-9 of the code, grave 1: a supporter price the owner deletes stays deleted. The box stays empty after the
+// save and the reload, no free price is offered back, nothing more is sent, and publishing stays blocked until it is priced.
+test('a_supporter_price_emptied_and_saved_stays_empty_and_nothing_is_sent', async ({ page }) => {
+  test.setTimeout(240_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await signIn(page, staff('E2E_STAFF_1968'));
+  const run = `${Date.now().toString(36)}e`;
+  const t = await pricedTrip(page, run);
+  // Supporters pay A$300 in the prices customers see now.
+  const draft = await call(page, 'post', `/admin/pricing/packages/${t.pkg.id}/price-versions`, { label: 'Supporters pay', copyCurrent: true });
+  const read = await call(page, 'get', `/admin/pricing/price-versions/${draft.id}`);
+  const set = await call(page, 'put', `/admin/pricing/price-versions/${draft.id}/rates`, {
+    version: read.version,
+    roomRates: (read.rates.roomRates as Array<{ roomOptionId: string; occupancy: number; pricePerPersonMinor: string; extraNightPerPersonMinor: string }>).map((r) => ({ roomOptionId: r.roomOptionId, occupancy: r.occupancy, pricePerPersonMinor: r.pricePerPersonMinor, extraNightPerPersonMinor: r.extraNightPerPersonMinor })),
+    participationRates: (read.rates.participationRates as Array<{ participationType: string; raceDistanceId: string | null; amountPerPersonMinor: string }>)
+      .map((r) => ({ participationType: r.participationType, raceDistanceId: r.raceDistanceId, amountPerPersonMinor: r.participationType === 'supporter' ? '30000' : r.amountPerPersonMinor })),
+    extraRates: [],
+  });
+  await call(page, 'post', `/admin/pricing/price-versions/${draft.id}/publish`, { version: set.version, replacesVersionId: t.launchId });
+  await openPackage(page, t.pkg.id);
+  const grid = page.getByRole('form', { name: 'Prices per person (AUD)' });
+  const bar = page.getByRole('region', { name: 'Package actions' });
+  const supporter = grid.getByLabel('Supporter (not racing): price per person (AUD)');
+  await expect(supporter).toHaveValue('300.00');
+
+  // Emptied and saved: the draft has no supporter price, and the box stays empty, with no free price offered.
+  const puts: unknown[] = [];
+  page.on('request', (r) => { if (r.method() === 'PUT' && r.url().includes('/rates')) puts.push(r.postDataJSON()); });
+  await supporter.fill('');
+  await grid.getByRole('button', { name: 'Save prices' }).click();
+  await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
+  await expect(supporter).toHaveValue('');
+  await expect(grid.getByText('Free for supporters unless you change it.')).toHaveCount(0);
+  await expect(bar.getByText(/shown but not saved yet/)).toHaveCount(0);
+  await expect(grid.getByRole('button', { name: 'Save prices' })).toBeDisabled();
+  expect(puts).toHaveLength(1);
+  const list = await call(page, 'get', `/admin/pricing/packages/${t.pkg.id}/price-versions`);
+  const fresh = (list.items as Array<{ id: string; status: string }>).find((v) => v.status === 'draft')!;
+  const saved = await call(page, 'get', `/admin/pricing/price-versions/${fresh.id}`);
+  expect((saved.rates.participationRates as Array<{ participationType: string }>).map((r) => r.participationType)).toEqual(['runner_with_entry']);
+  // Still missing, by name; publishing is blocked until it is priced.
+  await expect(grid.getByTestId('price-grid-missing').getByRole('listitem')).toHaveText(['Supporter (not racing)']);
+  await bar.getByRole('button', { name: 'Publish changes' }).click();
+  const review = page.getByRole('dialog', { name: 'Publish 1 price change?' });
+  await expect(review.getByText('1 price is still missing. Fill it in before publishing.', { exact: false })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Publish now' })).toBeDisabled();
+  await review.getByRole('button', { name: 'Cancel' }).click();
+  expect(puts).toHaveLength(1);
+
+  // A fresh load of the page: still empty, still not offered as free.
+  await page.reload();
+  await expect(page.getByRole('form', { name: 'Prices per person (AUD)' }).getByLabel('Supporter (not racing): price per person (AUD)')).toHaveValue('');
+  await expect(page.getByText('Free for supporters unless you change it.')).toHaveCount(0);
+  expect(puts).toHaveLength(1);
   expect(pageErrors).toEqual([]);
 });
