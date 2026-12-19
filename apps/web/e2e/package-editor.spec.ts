@@ -12,7 +12,7 @@ interface Staff {
   password: string;
   secret: string;
 }
-const staff = (name: 'E2E_STAFF_1961' | 'E2E_STAFF_1962' | 'E2E_STAFF_1963' | 'E2E_STAFF_1964' | 'E2E_STAFF_1965' | 'E2E_STAFF_1966'): Staff => JSON.parse(process.env[name] ?? '{}') as Staff;
+const staff = (name: 'E2E_STAFF_1961' | 'E2E_STAFF_1962' | 'E2E_STAFF_1963' | 'E2E_STAFF_1964' | 'E2E_STAFF_1965' | 'E2E_STAFF_1966' | 'E2E_STAFF_1967'): Staff => JSON.parse(process.env[name] ?? '{}') as Staff;
 const code = (secret: string) => new TOTP({ secret: Secret.fromBase32(secret), digits: 6, period: 30, algorithm: 'SHA1' }).generate();
 const WRITE = { 'X-MT-CSRF': '1', Origin: 'http://localhost:3000' };
 const text = (s: string) => ({ 'en-AU': s });
@@ -359,4 +359,87 @@ test('publishing_from_the_bar_asks_for_the_authenticator_code_and_needs_the_pric
   expect(list.currentId).not.toBe(t.launchId);
   const current = await call(page, 'get', `/admin/pricing/price-versions/${list.currentId}`);
   expect(current.rates.roomRates.find((r: { occupancy: number }) => r.occupancy === 1).pricePerPersonMinor).toBe('115000');
+});
+
+// Task 19.fix-9: the supporter's free price, switched on after prices were published, is named by the bar until it is
+// saved, and listed before publishing; a price that is missing is named in the publish question, in the grid and in the
+// edition page's go-live list, and each takes you to its input.
+test('a_shown_supporter_price_is_named_and_missing_prices_take_you_to_their_input', async ({ page }) => {
+  test.setTimeout(240_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await signIn(page, staff('E2E_STAFF_1967'));
+  const run = `${Date.now().toString(36)}s`;
+  const t = await pricedTrip(page, run);
+  // Runners only at first, with prices published without a supporter price (the package is still a draft).
+  await call(page, 'put', `/admin/catalogue/packages/${t.pkg.id}/participation`, { types: ['runner_with_entry'] });
+  const draft = await call(page, 'post', `/admin/pricing/packages/${t.pkg.id}/price-versions`, { label: 'Runners only', copyCurrent: true });
+  const runners = await call(page, 'get', `/admin/pricing/price-versions/${draft.id}`);
+  const set = await call(page, 'put', `/admin/pricing/price-versions/${draft.id}/rates`, {
+    version: runners.version, roomRates: runners.rates.roomRates,
+    participationRates: (runners.rates.participationRates as Array<{ participationType: string }>).filter((r) => r.participationType !== 'supporter'), extraRates: [],
+  });
+  await call(page, 'post', `/admin/pricing/price-versions/${draft.id}/publish`, { version: set.version, replacesVersionId: t.launchId });
+  await openPackage(page, t.pkg.id);
+  const bar = page.getByRole('region', { name: 'Package actions' });
+  const grid = page.getByRole('form', { name: 'Prices per person (AUD)' });
+  await expect(bar.getByText('Ready to open: everything needed is in place.')).toBeVisible();
+
+  // Supporters switched on with the page open: the box shows 0.00 with its words, and the bar names it.
+  const kinds = page.locator('form', { has: page.getByLabel('Runner, travel only (has own entry)', { exact: true }) });
+  await kinds.getByLabel('Supporter (not racing)', { exact: true }).check();
+  await kinds.getByRole('button', { name: 'Save changes' }).click();
+  const supporter = grid.getByLabel('Supporter (not racing): price per person (AUD)');
+  await expect(supporter).toHaveValue('0.00');
+  await expect(grid.getByText('Free for supporters unless you change it.')).toBeVisible();
+  await expect(bar.getByText('1 price is shown but not saved yet: Supporter (not racing).', { exact: false })).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Discard' })).toHaveCount(0);
+  const before = await call(page, 'get', `/admin/pricing/packages/${t.pkg.id}/price-versions`);
+  expect((before.items as Array<{ status: string }>).filter((v) => v.status === 'draft')).toHaveLength(0);
+  // "Publish changes" saves it as shown, then lists it before anything is published.
+  await bar.getByRole('button', { name: 'Publish changes' }).click();
+  const review = page.getByRole('dialog', { name: 'Publish 1 price change?' });
+  await expect(review.getByRole('listitem')).toHaveText('Supporter (not racing): no price → A$0.00');
+  await review.getByRole('button', { name: 'Publish now' }).click();
+  await expect(bar.getByText('Published. These prices are now current.')).toBeVisible();
+  const list = await call(page, 'get', `/admin/pricing/packages/${t.pkg.id}/price-versions`);
+  const current = await call(page, 'get', `/admin/pricing/price-versions/${list.currentId}`);
+  expect(current.rates.participationRates).toContainEqual(expect.objectContaining({ participationType: 'supporter', amountPerPersonMinor: '0' }));
+  await expect(grid.getByText('Free for supporters unless you change it.')).toHaveCount(0);
+
+  // A room price emptied and saved: the grid names it; the publish question names it and "Fill in" goes to its input.
+  const twinLabel = `${t.hotelName}: Twin room, 2 people`;
+  const twin2 = grid.getByLabel(`${twinLabel}: price per person (AUD)`);
+  await twin2.fill('');
+  await grid.getByRole('button', { name: 'Save prices' }).click();
+  await expect(grid.getByText('Prices saved. Publish them when you are ready.')).toBeVisible();
+  const summary = grid.getByTestId('price-grid-missing');
+  await expect(summary).toContainText('1 price is still missing. Still to price:');
+  await expect(summary.getByRole('listitem')).toHaveText([twinLabel]);
+  await bar.getByRole('button', { name: 'Publish changes' }).click();
+  const blocked = page.getByRole('dialog', { name: 'Publish 1 price change?' });
+  await expect(blocked.getByText('1 price is still missing. Fill it in before publishing.', { exact: false })).toBeVisible();
+  await expect(blocked.getByRole('button', { name: 'Publish now' })).toBeDisabled();
+  await blocked.getByRole('button', { name: `Fill in ${twinLabel}` }).click();
+  await expect(blocked).toBeHidden();
+  await expect(twin2).toBeVisible();
+  await expect(twin2).toBeFocused();
+  expect((await auditPage(page)).filter((f) => !frame(f))).toEqual([]);
+
+  // The edition page's go-live list names it too, and its link opens the package page with focus on that input.
+  await page.goto(`/admin/editions/${t.edition.id}`);
+  const line = page.locator(`[data-line="prices"]`).first();
+  await expect(line).toContainText(`1 price is still missing: ${twinLabel}.`);
+  await line.getByRole('link', { name: `Fill in ${twinLabel}` }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/packages/${t.pkg.id}#grid-room_`));
+  const again = page.getByRole('form', { name: 'Prices per person (AUD)' }).getByLabel(`${twinLabel}: price per person (AUD)`);
+  await expect(again).toBeVisible();
+  await expect(again).toBeFocused();
+  // "#grid-missing" (no name known) also lands on the first missing price, on a fresh load of the page.
+  await page.goto('/admin');
+  await page.goto(`/admin/packages/${t.pkg.id}#grid-missing`);
+  const third = page.getByRole('form', { name: 'Prices per person (AUD)' }).getByLabel(`${twinLabel}: price per person (AUD)`);
+  await expect(third).toBeVisible();
+  await expect(third).toBeFocused();
+  expect(pageErrors).toEqual([]);
 });

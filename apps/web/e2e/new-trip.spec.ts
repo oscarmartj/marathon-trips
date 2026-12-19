@@ -139,12 +139,14 @@ test('a_trip_goes_from_nothing_to_a_public_race_page_in_fewer_than_half_the_audi
   await expect(step(page).locator('li', { hasText: 'Recovery massage' })).toContainText('A$89.50');
   await click(next(page));
 
-  // Step 5: the grid (room for 1 and for 2, the entry, the supporter at 0), the deposit.
+  // Step 5: the grid (room for 1 and for 2, the entry), the deposit. Task 19.fix-9: only the real prices are typed; the
+  // supporter's box already shows its free price, with its words, and "Save and continue" saves it as shown.
   await expect(step(page)).toHaveAttribute('data-step', 'prices');
+  await expect(page.locator('[id="grid-part_supporter_-"]')).toHaveValue('0.00');
+  await expect(step(page).getByText('Free for supporters unless you change it.')).toBeVisible();
   await fill(page.locator('input[id^="grid-room_"][id$="_1_price"]'), '1200');
   await fill(page.locator('input[id^="grid-room_"][id$="_2_price"]'), '850');
   await fill(page.locator('input[id^="grid-part_runner_with_entry_"]'), '180');
-  await fill(page.locator('[id="grid-part_supporter_-"]'), '0');
   await fill(page.locator('#new-trip-deposit-amount'), '500');
   await click(next(page));
 
@@ -174,11 +176,19 @@ test('a_trip_goes_from_nothing_to_a_public_race_page_in_fewer_than_half_the_audi
   await expect.poll(async () => (await request.get(`/races/${slug}`)).status(), { timeout: 15_000 }).toBe(200);
   await expect.poll(async () => (await (await request.get(`/races/${slug}`)).text()).includes('Race weekend, 3 nights'), { timeout: 15_000 }).toBe(true);
 
+  // Task 19.fix-9: what the box showed is what was published: the supporter at 0, in cents.
+  const versions = await (await page.request.get(`/api/admin/pricing/packages/${packageId}/price-versions`)).json();
+  const published = await (await page.request.get(`/api/admin/pricing/price-versions/${versions.currentId}`)).json();
+  expect(published.rates.participationRates).toContainEqual(expect.objectContaining({ participationType: 'supporter', raceDistanceId: null, amountPerPersonMinor: '0' }));
+
   // The count, against the audit's F1: fewer than half the clicks.
   console.log(`new trip: ${n.clicks} clicks, ${n.fields} fields, ${n.screens.size} screens [${[...n.screens].join(', ')}] (audit F1: ${AUDIT_F1.clicks}, ${AUDIT_F1.fields}, ${AUDIT_F1.screens})`);
   expect(n.clicks).toBeLessThan(AUDIT_F1.clicks / 2);
   expect(n.fields).toBeLessThan(AUDIT_F1.fields);
   expect(n.screens.size).toBeLessThan(AUDIT_F1.screens);
+  // Task 19.fix-9: no extra click or field for the supporter's price (19.9 measured 12 clicks and 15 fields with it typed).
+  expect(n.clicks).toBeLessThanOrEqual(12);
+  expect(n.fields).toBeLessThanOrEqual(14);
 });
 
 test('a_trip_left_half_way_is_resumed_without_making_anything_twice', async ({ page }) => {
@@ -597,4 +607,134 @@ test('stock_made_by_a_refused_room_can_be_used_for_the_room_after_the_type_chang
   expect(pkg.hotels[0].rooms).toHaveLength(1);
   expect(pkg.hotels[0].rooms[0].roomType).toBe('twin');
   expect(pkg.hotels[0].rooms[0].roomPool.id).toBe(quad.id);
+});
+
+// ---- Task 19.fix-9: missing prices named, with a way back to each; a refused amount shown on its row ----
+
+const WRITE_HEADERS = (page: Page) => ({ 'X-MT-CSRF': '1', Origin: new URL(page.url()).origin });
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function api(page: Page, method: 'get' | 'post' | 'put', path: string, data?: object): Promise<any> {
+  const res = method === 'get' ? await page.request.get(`/api${path}`) : await page.request[method](`/api${path}`, { headers: WRITE_HEADERS(page), data });
+  expect(res.status(), `${method} ${path}: ${await res.text()}`).toBeLessThan(300);
+  return res.json();
+}
+
+/** A draft race, edition and package (runners with their entry and supporters, deposit set), with an entry and a twin room. */
+async function tripByApi(page: Page, run: string, nights: boolean) {
+  const race = await api(page, 'post', '/admin/catalogue/races', { slug: `priced-${run}`, name: text(`Priced ${run} Marathon`), countryCode: 'AU', city: 'Mackay', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A harbour course.') });
+  await api(page, 'post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') });
+  const edition = await api(page, 'post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-09-05', endDate: '2027-09-05', dateStatus: 'confirmed' });
+  const pkg = await api(page, 'post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: `weekend-${run}`, name: text(`Weekend ${run}`), checkInDate: '2027-09-03', checkOutDate: '2027-09-06', balanceDueDate: '2027-07-01', maxTravellers: 4, maxExtraNightsAfter: nights ? 2 : 0, deposit: { mode: 'per_person', amountMinor: '50000' } });
+  await api(page, 'put', `/admin/catalogue/packages/${pkg.id}/participation`, { types: ['runner_with_entry', 'supporter'] });
+  const entries = await api(page, 'post', `/admin/catalogue/editions/${edition.id}/pools`, { kind: 'entry', label: 'Marathon entries', capacity: 30 });
+  const rooms = await api(page, 'post', `/admin/catalogue/editions/${edition.id}/pools`, { kind: 'room', label: 'Twin rooms', capacity: 8 });
+  const read = await api(page, 'get', `/admin/catalogue/races/${race.id}`);
+  await api(page, 'post', `/admin/catalogue/packages/${pkg.id}/entry-options`, { raceDistanceId: read.distances[0].id, entryPoolId: entries.id });
+  const hotelName = `Harbour ${run} Hotel`;
+  const hotel = await api(page, 'post', '/admin/catalogue/hotels', { name: hotelName, address: '1 Harbour Road', city: 'Mackay', countryCode: 'AU', starRating: 4 });
+  const linked = await api(page, 'post', `/admin/catalogue/packages/${pkg.id}/hotels`, { hotelId: hotel.id });
+  const withRoom = await api(page, 'post', `/admin/catalogue/packages/${pkg.id}/hotels/${linked.hotels[0].id}/rooms`, { roomType: 'twin', name: text('Twin room'), minOccupancy: 1, maxOccupancy: 2, roomPoolId: rooms.id });
+  return { packageId: pkg.id as string, roomId: withRoom.hotels[0].rooms[0].id as string, hotelName };
+}
+const cellInput = (page: Page, id: string) => page.locator(`[id="${id}"]`);
+
+test('missing_prices_are_named_and_each_button_takes_you_back_to_its_input', async ({ page }) => {
+  test.setTimeout(240_000);
+  const run = Date.now().toString(36);
+  await signIn(page, staff(1998));
+  const trip = await tripByApi(page, run, true);
+  await page.goto(`/admin/new-trip?package=${trip.packageId}&step=5`);
+  await expect(step(page)).toHaveAttribute('data-step', 'prices');
+  const room1 = `grid-room_${trip.roomId}_1_price`;
+  const room2 = `grid-room_${trip.roomId}_2_price`;
+  const night1 = `grid-room_${trip.roomId}_1_night`;
+  const night2 = `grid-room_${trip.roomId}_2_night`;
+  const room2Label = `${trip.hotelName}: Twin room, 2 people`;
+  const night1Label = `${trip.hotelName}: Twin room, 1 person, extra night`;
+  // The room for 1 and the entry are priced; the room for 2 and the extra night for 1 are left out.
+  await expect(cellInput(page, room1)).toBeVisible();
+  await cellInput(page, room1).fill('1200');
+  await page.locator('input[id^="grid-part_runner_with_entry_"]').fill('180');
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'golive');
+
+  // The go-live list names both, in the grid's order; its button goes back to step 5 with focus on the first.
+  const prices = checklist(page).locator('[data-line="prices"]');
+  await expect(prices).toContainText(`2 prices are still missing: ${room2Label}; ${night1Label}.`);
+  await prices.getByRole('button', { name: `Fill in ${room2Label}` }).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'prices');
+  await expect(cellInput(page, room2)).toBeVisible();
+  await expect(cellInput(page, room2)).toBeFocused();
+  await cellInput(page, room2).fill('950');
+  await cellInput(page, night2).fill('60');
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'golive');
+
+  // "Go live": the night is named (an extra night at 0 is missing), "Go live now" cannot run, and "Fill in" goes to the
+  // night's own input, not the room's.
+  await page.getByTestId('go-live').click();
+  const blocked = dialog(page).getByTestId('go-live-blocked');
+  await expect(blocked).toContainText(`1 price is still missing. Still to price: ${night1Label}`);
+  await expect(confirmGoLive(page)).toBeDisabled();
+  await dialog(page).getByTestId('go-live-fill-in').click();
+  await expect(step(page)).toHaveAttribute('data-step', 'prices');
+  await expect(cellInput(page, night1)).toBeVisible();
+  await expect(cellInput(page, night1)).toBeFocused();
+  await cellInput(page, night1).fill('70');
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'golive');
+  await page.getByTestId('go-live').click();
+  await expect(dialog(page).getByTestId('go-live-plan')).toBeVisible();
+  await expect(dialog(page).getByTestId('go-live-plan').locator('li[data-step="prices"]')).toContainText('A$0.00');
+  await confirmGoLive(page).click();
+  await expect(page.getByTestId('go-live-live')).toBeVisible({ timeout: 30_000 });
+  expect((await auditPage(page)).filter((f) => !frame(f))).toEqual([]);
+});
+
+test('an_amount_the_price_list_refuses_is_shown_on_its_row_and_the_step_stays', async ({ page }) => {
+  test.setTimeout(240_000);
+  const run = Date.now().toString(36);
+  await signIn(page, staff(1999));
+  const trip = await tripByApi(page, run, false);
+  await page.goto(`/admin/new-trip?package=${trip.packageId}&step=5`);
+  await expect(step(page)).toHaveAttribute('data-step', 'prices');
+  await cellInput(page, `grid-room_${trip.roomId}_1_price`).fill('1200');
+  await cellInput(page, `grid-room_${trip.roomId}_2_price`).fill('900');
+  const entry = page.locator('input[id^="grid-part_runner_with_entry_"]');
+
+  // An amount the page itself refuses: said on its row, nothing saved, still on step 5.
+  await entry.fill('12.345');
+  await next(page).click();
+  const entryId = (await entry.getAttribute('id'))!;
+  await expect(page.locator(`[id="${entryId}-error"]`)).toHaveText('Use at most two decimal places.');
+  await expect(step(page)).toHaveAttribute('data-step', 'prices');
+  await entry.fill('180');
+
+  // The price list refuses the supporter's amount once (422 naming its field, found in the body that was sent).
+  let refused = 0;
+  await page.route('**/api/admin/pricing/price-versions/*/rates', async (route) => {
+    if (route.request().method() !== 'PUT' || refused > 0) return route.fallback();
+    refused += 1;
+    const body = route.request().postDataJSON() as { participationRates: Array<{ participationType: string }> };
+    const index = body.participationRates.findIndex((r) => r.participationType === 'supporter');
+    expect(index).toBeGreaterThanOrEqual(0);
+    return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ code: 'validation_failed', message: 'Some fields are not valid', fields: [`participationRates.${index}.amountPerPersonMinor`] }) });
+  });
+  await next(page).click();
+  await expect(page.locator('[id="grid-part_supporter_--error"]')).toHaveText('The price list refused this amount. Check it and save again.');
+  await expect(page.locator('[id="grid-part_supporter_-"]')).toHaveAttribute('aria-invalid', 'true');
+  await expect(step(page)).toHaveAttribute('data-step', 'prices');
+  expect(refused).toBe(1);
+  const list = await api(page, 'get', `/admin/pricing/packages/${trip.packageId}/price-versions`);
+  for (const v of list.items as Array<{ id: string }>) {
+    const d = await api(page, 'get', `/admin/pricing/price-versions/${v.id}`);
+    expect(d.rates.participationRates).toEqual([]);
+  }
+
+  // Tried again (the price list takes it now): saved as shown, and the assistant goes on.
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'golive');
+  const after = await api(page, 'get', `/admin/pricing/packages/${trip.packageId}/price-versions`);
+  const draft = await api(page, 'get', `/admin/pricing/price-versions/${(after.items as Array<{ id: string }>)[0]!.id}`);
+  expect(draft.rates.participationRates).toContainEqual(expect.objectContaining({ participationType: 'supporter', amountPerPersonMinor: '0' }));
 });
