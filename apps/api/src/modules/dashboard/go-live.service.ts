@@ -5,7 +5,7 @@ import { AccessService } from '../../platform/access/access.service';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { notFound } from '../../platform/http/api-error';
 import { CATALOGUE_PERMISSIONS, EditionGoLiveReader, GO_LIVE_PACKAGE_LIMIT } from '../catalogue';
-import { CollectionCoverageGuard, PAYMENTS_PERMISSIONS, TermsService } from '../payments';
+import { PAYMENTS_PERMISSIONS, PayReadinessService, TermsService } from '../payments';
 import { PRICING_PERMISSIONS, pricesDraftDiffers } from '../pricing';
 
 /** The currency customers are charged in when an edition has no package yet (plan 0.1, 1.1). */
@@ -24,7 +24,7 @@ export class GoLiveService {
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(EditionGoLiveReader) private readonly catalogue: EditionGoLiveReader,
     @Inject(TermsService) private readonly terms: TermsService,
-    @Inject(CollectionCoverageGuard) private readonly coverage: CollectionCoverageGuard,
+    @Inject(PayReadinessService) private readonly readiness: PayReadinessService,
   ) {}
 
   async view(auth: AuthContext, editionId: string, packageId?: string): Promise<GoLiveView> {
@@ -50,18 +50,19 @@ export class GoLiveService {
       for (const p of read.items) packages.push({ ...p, pricesDraftDiffers: visibility.pricing ? await pricesDraftDiffers(db, p.id) : null });
     }
 
-    let paymentCoverage: GoLiveView['paymentCoverage'] = null;
+    let payReadiness: GoLiveView['payReadiness'] = null;
     if (visibility.payments) {
       // The packages' currencies only for someone who may see the packages; otherwise the currency customers are charged in.
+      // Task 20.2: "Can customers pay?", the same read as Today's line and the gateways page.
       const currencies = packages && packages.length > 0 ? [...new Set(packages.map((p) => p.currency))].sort() : [DEFAULT_CURRENCY];
-      paymentCoverage = [];
-      for (const currency of currencies) paymentCoverage.push({ currency, uncoveredCountries: await this.coverage.countriesWithoutMethod(db, currency) });
+      payReadiness = [];
+      for (const currency of currencies) payReadiness.push(await this.readiness.view(db, currency));
     }
     return {
       race: facts.race,
       edition: facts.edition,
       termsPublished: (await this.terms.current(db)) !== null,
-      paymentCoverage,
+      payReadiness,
       packages,
       packagesTotal,
       packageLimit: GO_LIVE_PACKAGE_LIMIT,

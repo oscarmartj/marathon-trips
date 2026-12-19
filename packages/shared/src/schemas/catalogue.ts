@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { RACE_ACCENT_KEYS } from '../brand/race-accents';
 import { customFieldValuesSchema, customFiltersParamSchema } from './custom-field-values';
+import type { PayReadinessView } from './pay-readiness';
 
 // Request bodies and queries of the catalogue routes (task 1.1), shared by the API (validation) and the panel.
 // Strict objects: an unknown field is a 422. `isDemo` is in none of them, so the API cannot set or change it.
@@ -70,7 +71,7 @@ export interface PackageReadinessView {
 }
 /**
  * Task 19.5: GET /admin/catalogue/editions/:id/go-live, read only. A part the session may not read is null (never a false
- * "done"): `packages` needs catalogue.package.read, `pricesDraftDiffers` pricing.priceVersion.read and `paymentCoverage`
+ * "done"): `packages` needs catalogue.package.read, `pricesDraftDiffers` pricing.priceVersion.read and `payReadiness`
  * payments.providerAccount.read. No amounts.
  */
 export interface GoLivePackageView {
@@ -99,10 +100,10 @@ export interface GoLiveView {
   /** The booking terms page (`terms`) is published: a public fact. */
   termsPublished: boolean;
   /**
-   * Per currency the edition's packages charge in (AUD when none, or when the session may not read packages): the sales
-   * countries with no way to pay.
+   * Task 20.2: "Can customers pay?", per currency the edition's packages charge in (AUD when none, or when the session may
+   * not read packages). Null without payments.providerAccount.read.
    */
-  paymentCoverage: Array<{ currency: string; uncoveredCountries: string[] }> | null;
+  payReadiness: PayReadinessView[] | null;
   /**
    * At most `packageLimit` packages, in slug order; `packagesTotal` counts them all (null with `packages`). Task 19.6: the
    * package named by `?packageId=` is added after them when it belongs to the edition and is not among them.

@@ -123,6 +123,16 @@ export class ManualMethodsService {
     return rows.some((r) => isManualMethod(r.method) && configProblems({ enabled: true, countries: r.countries, ...payeeOf(r) }).length === 0);
   }
 
+  /**
+   * Task 20.2 ("Can customers pay?"): whether some manual method has valid payee details and countries, and whether one
+   * of those is switched on. Booleans only: never the details themselves.
+   */
+  async setupState(db: Db = this.prisma): Promise<{ detailsReady: boolean; switchedOn: boolean }> {
+    const rows = (await db.paymentMethodConfig.findMany({ select: SELECT })) as ConfigRow[];
+    const ready = rows.filter((r) => isManualMethod(r.method) && configProblems({ enabled: true, countries: r.countries, ...payeeOf(r) }).length === 0);
+    return { detailsReady: ready.length > 0, switchedOn: ready.some((r) => r.enabled) };
+  }
+
   /** Whether this manual method is offered to a customer living in `country`: on, listed, and with valid details. */
   async offered(db: Db, method: PaymentMethod, country: string): Promise<boolean> {
     if (!isManualMethod(method)) return false;

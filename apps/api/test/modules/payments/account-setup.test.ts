@@ -308,6 +308,11 @@ describe('methods of an account (plan 13.1, section 3; review B3)', () => {
     const a = await stripeAccount(admin, { secret: false });
     const m = (s: Setup, method: string) => s.methods.find((x) => x.method === method)!;
     let s = await setupOf(admin, a.id);
+    // Task 20.2: a gateway made in the panel has no rule until the explicit "Offer" step; then card's rule is on.
+    expect(m(s, 'card')).toMatchObject({ declared: true, routingRule: 'none' });
+    const offered = await admin.post(`${ACCOUNTS}/${a.id}/routing-rules/defaults`, {});
+    expect([offered.status, offered.body.added]).toEqual([200, 3]);
+    s = await setupOf(admin, a.id);
     expect(m(s, 'card')).toMatchObject({ declared: true, routingRule: 'enabled' });
     expect(m(s, 'link')).toMatchObject({ declared: false, status: 'not_offered' });
     await t.prisma.routingRule.updateMany({ where: { providerAccountId: a.id, method: 'card' }, data: { enabled: false } });

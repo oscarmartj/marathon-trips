@@ -5,6 +5,7 @@
 import { ConsoleLogger, Logger } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ManualMethodsService } from '../../../src/modules/payments/core/manual-methods.service';
+import { PaymentRouting } from '../../../src/modules/payments/core/routing';
 import { PaymentLedgerCheckService } from '../../../src/modules/payments/core/ledger-check.service';
 import { TestApp, makeApp } from '../../support/auth';
 import { ledgerOf } from '../../support/ledger';
@@ -101,6 +102,13 @@ describe('bank details in the bank transfer setup (task 19.4)', () => {
     const activated = await admin.post(`${ACCOUNTS}/${manualId}/status`, { version: row.version, status: 'active' });
     expect([activated.status, activated.body.code]).toEqual([409, 'connection_test_required']);
     expect((await methodOf()).problems).toEqual(expect.arrayContaining(['payee_name_missing', 'payee_account_missing', 'countries_missing']));
+    // Task 20.2 (review of the plan, R1): a bank transfer made in the panel keeps its default rules (routing only loads
+    // accounts with rules), unlike a provider gateway; and "Can customers pay?" says the bank details are missing.
+    const manualRules = await t.prisma.routingRule.findMany({ where: { providerAccountId: manualId }, select: { method: true, enabled: true } });
+    expect(manualRules.map((r) => `${r.method}:${r.enabled}`).sort()).toEqual(['manual_other:true', 'payid_transfer:true']);
+    const readiness = await admin.get('/admin/payments/pay-readiness');
+    expect([readiness.status, readiness.headers['cache-control']]).toEqual([200, 'no-store']);
+    expect(readiness.body.missing).toContainEqual({ code: 'bank_details_missing' });
   });
 
   it('failure paths: no permission, no fresh authenticator check, invalid formats; nothing is saved', async () => {
@@ -177,6 +185,13 @@ describe('bank details in the bank transfer setup (task 19.4)', () => {
     const activated = await admin.post(`${ACCOUNTS}/${manualId}/status`, { version: row.version, status: 'active' });
     expect([activated.status, activated.body.status]).toEqual([200, 'active']);
     expect((await t.prisma.providerAccount.findUniqueOrThrow({ where: { id: manualId } })).mode).toBe('test');
+    // Task 20.2 (R1): made in the panel, details saved, activated: routing offers the transfer through it.
+    const pairs = await t.prisma.$transaction((tx) => t.app.get(PaymentRouting).coverageAccounts(tx, { countries: ['AU'], currency: 'AUD' }));
+    expect(pairs.find((p) => p.method === 'payid_transfer')?.accountIds).toContain(manualId);
+    const readiness = (await admin.get('/admin/payments/pay-readiness')).body as { missing: Array<{ code: string }>; ways: Array<{ method: string; kind: string; accounts: Array<{ accountId: string }> }> };
+    expect(readiness.missing.map((m) => m.code)).not.toContain('bank_details_missing');
+    expect(readiness.ways.find((w) => w.method === 'payid_transfer')).toMatchObject({ kind: 'transfer', accounts: [expect.objectContaining({ accountId: manualId })] });
+    expect(JSON.stringify(readiness)).not.toMatch(/12345678|000-000|payments@example/);
   });
 
   it('with_the_account_active_a_transfer_lands_in_the_ledger_once, with its idempotency key', async () => {

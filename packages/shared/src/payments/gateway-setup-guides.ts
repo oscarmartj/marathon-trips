@@ -298,8 +298,11 @@ export const gatewaySetupGuide = (adapterKey: string): GatewaySetupGuide | undef
 /** Whether an event name matches a guide entry: exact, or a trailing `*` as a prefix. */
 export const setupEventMatches = (pattern: string, type: string): boolean => (pattern.endsWith('*') ? type.startsWith(pattern.slice(0, -1)) : type === pattern);
 
-/** The steps of an account's setup, in order (plan 13.1, section 6). Copy key: admin.gatewaySetup.stepNames.<id>. */
-export const SETUP_STEP_IDS = ['credentials_saved', 'connection_tested', 'signed_event_received', 'active_test_mode', 'sandbox_evidence', 'adapter_verified', 'live_eligible', 'live'] as const;
+/**
+ * The steps of an account's setup, in order (plan 13.1, section 6). Copy key: admin.gatewaySetup.stepNames.<id>. Task 20.2
+ * adds `offered_to_customers` and `test_payment_succeeded` after activation: activate, offer, then a test payment.
+ */
+export const SETUP_STEP_IDS = ['credentials_saved', 'connection_tested', 'signed_event_received', 'active_test_mode', 'offered_to_customers', 'test_payment_succeeded', 'sandbox_evidence', 'adapter_verified', 'live_eligible', 'live'] as const;
 export type SetupStepId = (typeof SETUP_STEP_IDS)[number];
 export type SetupStepState = 'done' | 'todo' | 'waiting' | 'blocked' | 'not_applicable';
 
