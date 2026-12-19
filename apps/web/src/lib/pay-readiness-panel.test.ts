@@ -114,7 +114,7 @@ describe('two facts, two texts (task 20.2, criterion 7)', () => {
     expect(payReadinessLine([readiness()], false).items[0]!.key).toBe(TERMS_FACT_KEY);
     expect(payReadinessLine(null, false).items[0]!.key).toBe(TERMS_FACT_KEY);
     // No other message says that unpublished terms stop customers booking.
-    expect(all.filter(([p, v]) => /terms/i.test(v) && /not published/i.test(v) && /book/i.test(v)).map(([p]) => p)).toEqual([`.${TERMS_FACT_KEY}`]);
+    expect(all.filter(([, v]) => /terms/i.test(v) && /not published/i.test(v) && /book/i.test(v)).map(([p]) => p)).toEqual([`.${TERMS_FACT_KEY}`]);
   });
 
   it('visible and open: the checklist\'s sentence talks about booking requests, and points to "Can customers pay?" for paying', () => {

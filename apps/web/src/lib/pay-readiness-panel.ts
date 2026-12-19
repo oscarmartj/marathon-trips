@@ -83,7 +83,9 @@ export function payReadinessLine(views: readonly PayReadinessView[] | null, term
   const seen = new Set<string>();
   const push = (i: PayLineItem) => {
     const id = `${i.code}|${i.href}`;
-    if (!seen.has(id)) (seen.add(id), items.push(i));
+    if (seen.has(id)) return;
+    seen.add(id);
+    items.push(i);
   };
   for (const v of relevant) for (const m of v.missing) push(itemOf(m));
   const uncovered = [...new Set(relevant.flatMap((v) => v.uncoveredCountries))].sort();
@@ -95,8 +97,10 @@ export function payReadinessLine(views: readonly PayReadinessView[] | null, term
   let key: string;
   let values: Record<string, string> | undefined;
   if (nobody || termsMissing) key = `${K}.summary.nobody`;
-  else if (relevant.every((v) => v.verdict === 'real')) (key = `${K}.summary.real`, values = { ways: list(relevant.map(waysText)) });
-  else (key = `${K}.summary.testOnly`, values = { ways: list(relevant.map(waysText)) });
+  else {
+    key = relevant.every((v) => v.verdict === 'real') ? `${K}.summary.real` : `${K}.summary.testOnly`;
+    values = { ways: list(relevant.map(waysText)) };
+  }
   return { state: items.length === 0 && !nobody ? 'done' : 'todo', key, ...(values ? { values } : {}), items, nobody: nobody || termsMissing };
 }
 

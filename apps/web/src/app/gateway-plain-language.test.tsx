@@ -50,7 +50,7 @@ const itemOf = (g: GatewaySetupGuide): SetupGuideItem => ({
   creatable: true, creatableReason: null, credentialFields: FIELDS[g.adapterKey]!.map((key) => ({ key, label: MANIFEST_LABEL })),
   webhookSecret: g.webhook.kind === 'entered' ? 'entered' : 'generated',
   guide: { providerSteps: g.providerSteps, links: g.links, notes: g.notes, webhook: g.webhook, sandboxEnv: g.sandboxEnv, keyPermissions: g.keyPermissions ?? [] },
-  methods: g.methods.map((m) => ({ method: m.method, declared: !m.status, ...(m.status ? { status: m.status } : {}), notes: m.notes, enabledAtProvider: 'unknown' as const })),
+  methods: g.methods.map((m) => ({ method: m.method, declared: !m.status, ...(m.status ? { status: m.status } : {}), notes: [...m.notes], enabledAtProvider: 'unknown' as const })),
   liveBlockers: ['live_mode_not_built', 'environment_not_production', 'adapter_not_verified', 'adapter_test_only', 'adapter_cannot_be_verified', 'gateway_identity_not_bound', 'provider_approval_not_recorded'],
 });
 const adapterOf = (g: GatewaySetupGuide): AdapterView => ({
@@ -77,7 +77,7 @@ const setupOf = (g: GatewaySetupGuide, status: AccountView['status'], codes: { o
     { id: 'live_eligible', state: 'blocked', code: 'live_mode_not_built' }, { id: 'live', state: 'blocked', code: 'live_mode_not_built' },
   ],
   signedEvents: g.webhook.kind === 'entered' ? { state: 'waiting', code: 'no_signed_event_yet', required: g.webhook.events.map((event) => ({ event, seenAt: null })), lastEventAt: null, lastBadSignatureAt: null } : null,
-  methods: g.methods.map((m) => ({ method: m.method, declared: !m.status, notes: m.notes, routingRule: codes.offered === 'methods_off' || codes.offered === 'activate_first' ? 'none' as const : 'enabled' as const, enabledAtProvider: 'unknown' as const })),
+  methods: g.methods.map((m) => ({ method: m.method, declared: !m.status, notes: [...m.notes], routingRule: codes.offered === 'methods_off' || codes.offered === 'activate_first' ? 'none' as const : 'enabled' as const, enabledAtProvider: 'unknown' as const })),
   live: { eligible: false, blockers: ['live_mode_not_built', 'environment_not_production', 'adapter_not_verified', 'adapter_test_only', 'adapter_cannot_be_verified', 'gateway_identity_not_bound', 'provider_approval_not_recorded'] },
   sandboxEnv: [...g.sandboxEnv],
 });

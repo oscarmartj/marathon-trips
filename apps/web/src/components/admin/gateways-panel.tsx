@@ -262,7 +262,11 @@ export function GatewaysPanel({ canManageRules = false }: { canManageRules?: boo
                 const toOffer = offerable(adapter);
                 return (
                   <tr key={a.id} data-testid={`account-${a.id}`}>
-                    <td>{a.displayName}</td>
+                    <td>
+                      {a.displayName}
+                      {/* Task 20.2: whether customers are offered it (not the status cell, whose words are the status alone). */}
+                      {facts ? <p className="field__hint" data-offer={facts}>{t(`admin.gateways.offer.${facts}`)}</p> : null}
+                    </td>
                     <td>
                       {adapter?.displayName ?? a.adapterKey} ({t(`admin.gateways.adapterStatus.${['verified', 'experimental', 'planned'].includes(a.adapterStatus) ? a.adapterStatus : 'unknown'}`)})
                     </td>
@@ -270,7 +274,6 @@ export function GatewaysPanel({ canManageRules = false }: { canManageRules?: boo
                     <td>
                       {statusText(a.status)}
                       {a.status === 'paused' && a.pauseReasonCode && a.pauseReasonCode !== 'staff' ? ` (${t(`admin.gateways.pauseReason.${a.pauseReasonCode}`)})` : ''}
-                      {facts ? <p className="field__hint" data-offer={facts}>{t(`admin.gateways.offer.${facts}`)}</p> : null}
                     </td>
                     <td>
                       {testResultText(a.lastConnectionTestResult)} {when(a.lastConnectionTestAt)}{' '}

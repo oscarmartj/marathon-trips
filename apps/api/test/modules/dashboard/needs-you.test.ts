@@ -10,7 +10,6 @@ import { PAYMENTS_PERMISSIONS, PayReadinessService, TermsService } from '../../.
 import { PRICING_PERMISSIONS } from '../../../src/modules/pricing';
 import { ApiDocsService } from '../../../src/platform/api-docs/api-docs.service';
 import { FeatureFlagService } from '../../../src/platform/flags/flags.service';
-import { PaymentAdapterRegistry } from '../../../src/modules/payments/core/registry';
 import { TestApp, makeApp } from '../../support/auth';
 import { cardFor, draftWith, pricedWorld } from '../../support/pricing';
 import { CATALOGUE_AND_PRICING, Client, World, buildWorld, closeCatalogue, driveTo, makeOpenable, packageBody, staffClient } from '../../support/catalogue';
@@ -316,11 +315,15 @@ describe('the answer', () => {
     for (const leaf of leaves) expect(typeof leaf === 'number' || typeof leaf === 'boolean' || leaf === null || /^[0-9a-f-]{36}$/.test(String(leaf))).toBe(true);
     // Task 20.2: "Can customers pay?" adds only words from closed lists (codes, methods, modes, adapter keys) and ISO codes:
     // never an account's name, which a person typed.
-    const closed = new Set<string>([...PAY_READINESS_MISSING_CODES, ...PAYMENT_METHODS, ...PAY_READINESS_KINDS, ...PAY_READINESS_VERDICTS, 'test', 'live', ...t.app.get(PaymentAdapterRegistry).all().map((a) => a.manifest.key)]);
-    const words: unknown[] = [];
-    walk(words)(payment);
+    const closed = new Set<string>([...PAY_READINESS_MISSING_CODES, ...PAYMENT_METHODS, ...PAY_READINESS_KINDS, ...PAY_READINESS_VERDICTS, 'test', 'live']);
+    const words: Array<[string, unknown]> = [];
+    const keyed = (key: string, x: unknown): void => { if (x && typeof x === 'object') Object.entries(x).forEach(([k, v]) => keyed(Array.isArray(x) ? key : k, v)); else words.push([key, x]); };
+    keyed('payment', payment);
     expect(words.length).toBeGreaterThan(0);
-    for (const w of words) expect(typeof w === 'number' || typeof w === 'boolean' || w === null || /^[0-9a-f-]{36}$/.test(String(w)) || /^[A-Z]{2,3}$/.test(String(w)) || closed.has(String(w))).toBe(true);
+    // An adapter key is a code of the code base (tests register their own, such as "ghost_adapter"), never a typed name.
+    const open = words.filter(([k, w]) => !(typeof w === 'number' || typeof w === 'boolean' || w === null || /^[0-9a-f-]{36}$/.test(String(w)) || /^[A-Z]{2,3}$/.test(String(w))
+      || closed.has(String(w)) || (k === 'adapterKey' && /^[a-z][a-z0-9_]{0,59}$/.test(String(w)))));
+    expect(open).toEqual([]);
     expect(text).not.toContain('displayName');
   });
 

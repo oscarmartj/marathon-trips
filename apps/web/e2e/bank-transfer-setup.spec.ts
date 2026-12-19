@@ -141,11 +141,25 @@ test('the owner sets up bank transfers from the booking and records a transfer o
   try {
     // The account first: it cannot pass its test without bank details.
     await page.getByLabel('Account name').fill(`E2E bank transfer ${run}`);
-    await page.getByRole('button', { name: 'Add test account' }).click();
-    await confirmIfAsked(page, owner(), page.getByRole('status').filter({ hasText: 'Test account added.' }));
-    await expect(page.getByRole('status').filter({ hasText: 'Test account added. Connection test: No bank transfer method is switched on with valid details.' })).toBeVisible();
+    // Task 20.2: a bank transfer is not a "test account" at a provider, and has no notification address to copy.
+    await page.getByRole('button', { name: 'Add bank transfer account' }).click();
+    await confirmIfAsked(page, owner(), page.getByRole('status').filter({ hasText: 'Bank transfer account added.' }));
+    await expect(page.getByRole('status').filter({ hasText: 'Bank transfer account added. Connection test: No bank transfer method is switched on with valid details.' })).toBeVisible();
     await expect(page).toHaveURL(/\/admin\/gateways\/connect\/manual\?account=[0-9a-f-]{36}$/);
+    await expect(page.getByTestId('webhook-url')).toHaveCount(0);
+    await expect(page.getByText('register it with the provider')).toHaveCount(0);
     accountId = new URL(page.url()).searchParams.get('account');
+    const wizardUrl = page.url();
+
+    // Task 20.2 (criterion 9): "Can customers pay?" on the gateways page names the missing bank details, with a link back.
+    await page.goto('/admin/gateways');
+    const pay = page.locator('section[aria-labelledby="pay-readiness-title"]');
+    const missing = pay.locator('[data-code="bank_details_missing"]');
+    await expect(missing).toHaveText('Save your bank details: bank transfers cannot be offered without them.');
+    await expect(missing.getByRole('link')).toHaveAttribute('href', '/admin/gateways/connect/manual');
+    await audit(page);
+    await page.goto(wizardUrl);
+    await expect(page.getByRole('heading', { level: 2, name: 'Bank details' })).toBeVisible();
 
     // A wrong BSB is refused by the API on its field, and nothing is kept in the form.
     const bank = page.getByTestId('bank-details');
