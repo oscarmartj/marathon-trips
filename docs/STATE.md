@@ -6,7 +6,7 @@ En modo autónomo (`docs/autonomous.md`) lo actualiza solo el hilo de cierre de 
 
 ## Ahora
 
-Fases 0 a 13 cerradas; fases 14 a 18 en `main`. Migraciones en `main`: 0001 a 0051 (la 0052 es la siguiente libre).
+Fases 0 a 13 cerradas; fases 14 a 19 en `main`. Migraciones en `main`: 0001 a 0052 (`0052_search_unaccent`; la 0053 es la siguiente libre).
 
 - **Fases 0 a 12 completas; no hay siguiente tarea automática** (`phase-12.md` no define fase 13). La 12: interruptor de `es-ES` en el panel (12.1), plantillas de correo propias y envío de prueba (12.2), borradores de `terms`, `privacy` y `complaints` (12.3) y arreglo de una prueba dependiente de la fecha (12.4). Después: datos de contacto, fecha y plazos en los textos (12.5), proveedores de privacidad por categoría (12.6) y cláusulas de `terms` tras comparar con otros operadores (12.7).
 - **Ninguna pasarela es `verified`:** sin modo real, claves reales ni cuentas externas. **Antes de cobrar:** publicar `terms` y resolver sus `[TO CONFIRM]` (ya no queda ninguno desde 12.8; falta correr la orden en el entorno real, quitar `legalReviewPending` en el panel y publicar) (orden `pnpm api:cli content:legal-drafts`, revisión legal).
@@ -26,6 +26,11 @@ Fases 0 a 13 cerradas; fases 14 a 18 en `main`. Migraciones en `main`: 0001 a 00
 - **Fase 18 (2026-12-12):** documentación de la API. 18.1 dos documentos OpenAPI 3.1 generados del código y Swagger UI autoalojado: `/docs/api` (público, tras `docs.public_api`) y `/admin/api-docs` (personal con `platform.system.read`) (#151); 18.fix-1 generador más estricto (#153); 18.2 el `e2e` de CI en 3 fragmentos con un trabajo `e2e` que actúa de guarda (#152).
 - **Fase 18, pendiente:** respuestas sin esquema; Oscar decide si enciende `docs.public_api` en producción (`docs/FINAL-REVIEW.md`). CI: **12 check-runs por commit** (`static`, `test-api` x4, `test-web`, `checks`, `e2e-shard` x3, `e2e`, `compose-smoke`). Sin migraciones nuevas.
 
+- **Fase 19 (2026-12-19):** panel para una sola persona tras una auditoría de tres agentes (`docs/research/admin-audit/`). 19.1 menú de 7 grupos, cabecera y confirmación de lo destructivo por un registro de peticiones (#159); 19.2 ocho arreglos de la auditoría (#157); 19.3 buscador global sin acentos (#163, migración 0052); 19.4 datos bancarios y transferencias (#158).
+- 19.5 lista "What's left before this trip is on sale" (#164); 19.6 editor de paquete con barra, extra y hotel en el sitio (#167); 19.7 ficha de reserva y cliente (#166); 19.8 portada "Needs you", carrera con pestañas y glosario (#169); 19.9 asistente "New trip" (#170); arreglos 19.fix-1 a 19.fix-8 (#160–#162, #165, #168, #171–#173).
+- Medición repetida (`D-after.md`): F1 de 36 clics, 28 campos y 5 pantallas a 18, 14 y 1 con el asistente; registrar una transferencia y crear la guía, antes imposibles, ya funcionan; 8 de 12 fricciones resueltas y 4 a medias, los 10 fallos resueltos.
+- **Fase 19, pendiente:** trampa del precio de acompañante ("0.00" sin guardar) y distancia de la carrera que no sigue al tipo; redesplegar staging desde `main` con migraciones hasta 0052; decisiones en `docs/FINAL-REVIEW.md` (fase 19).
+
 - **Paso reforzado del owner (2026-12-06, #129 y #130):** el TOTP de entrada vale toda la sesión del owner, salvo personal, roles, claves de API, pasarelas, datos de cobro, destino de reembolsos y borrado de datos personales. Tras desplegar, los owners deben volver a entrar.
 
 ## Pendiente de Oscar
@@ -34,7 +39,7 @@ Fases 0 a 13 cerradas; fases 14 a 18 en `main`. Migraciones en `main`: 0001 a 00
 
 ## Hecho
 
-Fases 0 a 18 completas (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
+Fases 0 a 19 completas (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
 
 ## Sin verificar
 

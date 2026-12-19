@@ -22,7 +22,7 @@
 | 19.5 | Lista "What's left before this trip is on sale" (`GET /admin/catalogue/editions/:id/go-live`, solo lectura) y texto veraz de "Open for booking". | #164 | Alto | 19.1 | Hecha |
 | 19.6 | Editor de paquete: una acción principal, extra y hotel creados en el sitio con su precio, precios con "cambios sin publicar", avanzado plegado. | #167 | Alto | 19.1 | Hecha |
 | 19.7 | Ficha de reserva que responde quién, qué y cuánto se debe; ficha de cliente. | #166 | Alto | 19.1 | Hecha |
-| 19.8 | Portada "Needs you", página de carrera con pestañas, listas con la acción principal arriba, glosario de textos. | | Medio | 19.1, 19.5 | Hecha (#169) |
+| 19.8 | Portada "Needs you", página de carrera con pestañas, listas con la acción principal arriba, glosario de textos. | #169 | Medio | 19.1, 19.5 | Hecha |
 | 19.9 | Asistente "New trip" de 6 pasos sobre los endpoints existentes. | #170 | Alto | 19.5, 19.6 | Hecha |
 | 19.fix-1 | El reproductor de vídeo de la carrera conserva el foco del teclado (el e2e de `race-media` fallaba de forma intermitente en CI). | #160 | Medio | | Hecha |
 | 19.fix-5 | Reserva y cliente: notas menores del revisor de 19.7; restos del buscador; e2e de catálogo estable. | #168 | Alto | 19.7 | Hecha |
@@ -30,7 +30,9 @@
 | 19.fix-8 | Correos con problemas: notas menores del revisor de 19.fix-7. | #173 | Medio | 19.fix-7 | Hecha |
 | 19.fix-4 | Buscador: notas menores del revisor de 19.3. | #165 | Alto | 19.3 | Hecha |
 | 19.fix-6 | Asistente "New trip": notas menores del revisor de 19.9. | #171 | Alto | 19.9 | Hecha |
-| 19.close | Cierre de fase 19. | | Bajo | todas | Pendiente |
+| 19.close | Cierre de fase 19: medición repetida de los siete flujos (`docs/research/admin-audit/D-after.md`) y documentos de cierre. | #174 | Bajo | todas | Hecha |
+
+**Plan de la fase:** #156.
 
 **Modelo:** riesgo medio, Sonnet con esfuerzo medio y plan en `docs/plans/`; riesgo alto (pagos, precios, permisos, datos personales), Opus con esfuerzo alto, plan revisado por un Opus independiente antes del código y revisor antes de fusionar.
 
@@ -96,3 +98,12 @@
 
 ### 19.close
 - `docs/STATE.md`, `docs/decisions.md`, `docs/FINAL-REVIEW.md` y `docs/BLOCKED.md` al día; medición repetida de los siete flujos de la auditoría, con la tabla de antes y después.
+
+## Huecos conocidos (cierre, 2026-12-19)
+
+Medido de nuevo sobre la aplicación en marcha (`docs/research/admin-audit/D-after.md`): de los 12 puntos de fricción, 8 resueltos y 4 a medias (precios, hoteles, contenido de la carrera, forma de página); los 10 fallos, resueltos. Queda:
+- **Trampa del precio de acompañante** (nueva): la casilla muestra "0.00" sin estar guardada, "Keep A$0.00" parece texto, "N to fill in" no dice cuál falta y "Go live now" queda desactivado. Le pasa a todo dueño nuevo, en el asistente y en el paquete.
+- **"Add a distance" en la carrera** deja 42195 m para cualquier tipo: una media maratón quedó guardada con 42,195 km.
+- Páginas de pasarela con texto de desarrollador (dirección de webhook "regístrala en el proveedor" también en la transferencia manual); "customers cannot book" en Today frente a "Travellers can book it" en la lista.
+- La guía de la carrera sigue en otra pantalla y su selector muestra direcciones web; dos versiones de precio con el mismo nombre en un día; página del paquete de 6.605 px y reglas de precio con 52 campos.
+- Límites anotados por los hilos: dos pestañas pueden crear dos cupos con la misma etiqueta; sin índice trigram para la búsqueda; la comprobación de cambios de precio de la portada mira los 20 paquetes más recientes; tablas con columnas generadas siguen anchas; correos fallidos sin reintentar ni descartar.
