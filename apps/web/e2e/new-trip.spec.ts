@@ -215,6 +215,11 @@ test('a_trip_left_half_way_is_resumed_without_making_anything_twice', async ({ p
   // Back through the earlier steps: they show what is saved and save nothing new.
   await page.locator(`nav a[href="/admin/new-trip?package=${packageId}&step=3"]`).click();
   await expect(step(page)).toContainText(hotelName);
+  // In the folded "another room" form, a list of places picked alone (no type, no places) adds no room.
+  const roomPoolId = (await (await page.request.get(`/api/admin/catalogue/packages/${packageId}`)).json()).hotels[0].rooms[0].roomPool.id as string;
+  await page.locator('details:has(#new-trip-room-type) > summary').first().click();
+  await page.locator('details:has(select#new-trip-room) > summary').last().click();
+  await page.locator('select#new-trip-room').selectOption(roomPoolId);
   await next(page).click();
   await expect(step(page)).toHaveAttribute('data-step', 'extras');
   await page.locator(`nav a[href="/admin/new-trip?package=${packageId}&step=2"]`).click();
@@ -417,4 +422,179 @@ test('go_live_stops_at_a_refused_step_and_a_retry_carries_on_without_repeating_a
   const race = await (await page.request.get(`/api/admin/catalogue/races/${trip.raceId}`)).json();
   expect(race.status).toBe('published');
   await expect.poll(async () => (await (await request.get(`/races/${trip.slug}`)).text()).includes(`Retry ${run} weekend`), { timeout: 15_000 }).toBe(true);
+});
+
+test('who_can_book_refused_once_keeps_the_ticks_and_the_message_and_is_sent_on_retry', async ({ page }) => {
+  test.setTimeout(240_000);
+  const run = Date.now().toString(36);
+  await signIn(page, staff(1995));
+  await page.goto('/admin/new-trip');
+  await page.locator('#new-trip-name').fill(`Gold Coast Ticks ${run} Run`);
+  await page.locator('#new-trip-geo-city').fill('Gold Coast');
+  await page.locator('#new-trip-date').fill('2027-07-04');
+  await page.locator('#new-trip-summary').fill('Ticks.');
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'stay');
+
+  // The owner sells to runners who bring their own entry too, and not to supporters.
+  await page.locator('#new-trip-type-runner_own_entry').check();
+  await page.locator('#new-trip-type-supporter').uncheck();
+  let refused = false;
+  await page.route('**/api/admin/catalogue/packages/*/participation', async (route) => {
+    if (route.request().method() === 'PUT' && !refused) {
+      refused = true;
+      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'internal_error' }) });
+    }
+    return route.continue();
+  });
+  // The new package cannot be read back at first either.
+  let readFails = true;
+  await page.route(/\/api\/admin\/catalogue\/packages\/[0-9a-f-]{36}$/, async (route) => {
+    if (route.request().method() === 'GET' && readFails) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'internal_error' }) });
+    return route.continue();
+  });
+  await next(page).click();
+  await expect.poll(() => refused).toBe(true);
+  const readFailed = page.getByTestId('new-trip-package-read-failed');
+  await expect(readFailed).toBeVisible();
+  await expect(next(page)).toBeDisabled();
+  await expect(page.locator('#new-trip-type-runner_own_entry')).toBeChecked();
+  readFails = false;
+  await readFailed.getByRole('button').click();
+  await expect(readFailed).toHaveCount(0);
+  // Still on the stay, with the message and the ticks as the owner left them, once the new package has been read.
+  await expect(page).toHaveURL(/package=[0-9a-f-]{36}/);
+  await expect(step(page)).toHaveAttribute('data-step', 'stay');
+  await expect(step(page).locator('p.form-error[role="alert"]')).toHaveCount(1);
+  await expect(next(page)).toBeEnabled();
+  await expect(page.locator('#new-trip-type-runner_with_entry')).toBeChecked();
+  await expect(page.locator('#new-trip-type-runner_own_entry')).toBeChecked();
+  await expect(page.locator('#new-trip-type-supporter')).not.toBeChecked();
+
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'rooms');
+  const packageId = new URL(page.url()).searchParams.get('package')!;
+  const pkg = await (await page.request.get(`/api/admin/catalogue/packages/${packageId}`)).json();
+  const enabled = (pkg.participationOptions as Array<{ type: string; enabled: boolean }>).filter((o) => o.enabled).map((o) => o.type).sort();
+  expect(enabled).toEqual(['runner_own_entry', 'runner_with_entry']);
+  const edition = await (await page.request.get(`/api/admin/catalogue/editions/${pkg.editionId}`)).json();
+  expect(edition.packages).toHaveLength(1);
+});
+
+test('stock_made_by_a_refused_room_is_offered_when_the_room_type_changes_and_never_left_silently', async ({ page }) => {
+  test.setTimeout(240_000);
+  const run = Date.now().toString(36);
+  await signIn(page, staff(1996));
+  await page.goto('/admin/new-trip');
+  await page.locator('#new-trip-name').fill(`Noosa Stock ${run} Run`);
+  await page.locator('#new-trip-geo-city').fill('Noosa');
+  await page.locator('#new-trip-date').fill('2027-11-07');
+  await page.locator('#new-trip-summary').fill('Stock.');
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'stay');
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'rooms');
+  const packageId = new URL(page.url()).searchParams.get('package')!;
+  const editionId = (await (await page.request.get(`/api/admin/catalogue/packages/${packageId}`)).json()).editionId as string;
+  await entryPlaces(page).fill('30');
+  await newHotel(page, `Hastings ${run} Hotel`, '5 Hastings Street', plainFill, plainClick);
+  await page.locator('#new-trip-room-type').selectOption('quad');
+  await page.locator('#new-trip-room-places').fill('6');
+
+  // The room is refused once: its stock has been made.
+  let refused = false;
+  await page.route(`**/api/admin/catalogue/packages/${packageId}/hotels/*/rooms`, async (route) => {
+    if (route.request().method() === 'POST' && !refused) {
+      refused = true;
+      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'internal_error' }) });
+    }
+    return route.continue();
+  });
+  await next(page).click();
+  await expect.poll(() => refused).toBe(true);
+  await expect(step(page)).toHaveAttribute('data-step', 'rooms');
+  const roomPools = async () => ((await (await page.request.get(`/api/admin/catalogue/editions/${editionId}/pools`)).json()) as Array<{ id: string; kind: string }>).filter((p) => p.kind === 'room');
+  const quad = (await roomPools())[0]!;
+  expect(await roomPools()).toHaveLength(1);
+  await expect(page.getByTestId('new-trip-stock-left')).toHaveCount(0);
+
+  // The owner changes the room to a triple: the quad stock would no longer be used, so it is offered, and the step waits.
+  await page.locator('#new-trip-room-type').selectOption('triple');
+  await page.locator('#new-trip-room-places').fill('8');
+  const left = page.getByTestId('new-trip-stock-left');
+  await expect(left).toHaveCount(1);
+  await next(page).click();
+  await expect(page.locator(`.error-summary a[href="#new-trip-stock-${quad.id}"]`)).toHaveCount(1);
+  await expect(step(page)).toHaveAttribute('data-step', 'rooms');
+  expect(await roomPools()).toHaveLength(1);
+
+  // Back to the stay and on again: this page no longer remembers the failed attempt, but the safety net still names
+  // the stock nothing uses (it does not stop the step now).
+  await step(page).locator('.wizard__actions .btn--plain').click();
+  await expect(step(page)).toHaveAttribute('data-step', 'stay');
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'rooms');
+  await expect(left.locator(`li[data-pool="${quad.id}"]`)).toHaveCount(1);
+
+  // Removed after its question, through the stock endpoint (which refuses stock in use).
+  await left.locator(`li[data-pool="${quad.id}"] button`).last().click();
+  await page.locator('dialog[open] .actions button').first().click();
+  await expect(left).toHaveCount(0);
+  expect((await roomPools()).map((p) => p.id)).not.toContain(quad.id);
+  await page.locator('#new-trip-room-type').selectOption('triple');
+  await page.locator('#new-trip-room-places').fill('8');
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'extras');
+  const pools = await roomPools();
+  expect(pools).toHaveLength(1);
+  const pkg = await (await page.request.get(`/api/admin/catalogue/packages/${packageId}`)).json();
+  expect(pkg.hotels[0].rooms).toHaveLength(1);
+  expect(pkg.hotels[0].rooms[0].roomType).toBe('triple');
+  expect(pkg.hotels[0].rooms[0].roomPool.id).toBe(pools[0]!.id);
+});
+
+test('stock_made_by_a_refused_room_can_be_used_for_the_room_after_the_type_changes', async ({ page }) => {
+  test.setTimeout(240_000);
+  const run = Date.now().toString(36);
+  await signIn(page, staff(1997));
+  await page.goto('/admin/new-trip');
+  await page.locator('#new-trip-name').fill(`Hobart Use ${run} Run`);
+  await page.locator('#new-trip-geo-city').fill('Hobart');
+  await page.locator('#new-trip-date').fill('2028-01-16');
+  await page.locator('#new-trip-summary').fill('Use.');
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'stay');
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'rooms');
+  const packageId = new URL(page.url()).searchParams.get('package')!;
+  const editionId = (await (await page.request.get(`/api/admin/catalogue/packages/${packageId}`)).json()).editionId as string;
+  await entryPlaces(page).fill('20');
+  await newHotel(page, `Salamanca ${run} Hotel`, '6 Salamanca Place', plainFill, plainClick);
+  await page.locator('#new-trip-room-type').selectOption('quad');
+  await page.locator('#new-trip-room-places').fill('6');
+  let refused = false;
+  await page.route(`**/api/admin/catalogue/packages/${packageId}/hotels/*/rooms`, async (route) => {
+    if (route.request().method() === 'POST' && !refused) {
+      refused = true;
+      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'internal_error' }) });
+    }
+    return route.continue();
+  });
+  await next(page).click();
+  await expect.poll(() => refused).toBe(true);
+  const roomPools = async () => ((await (await page.request.get(`/api/admin/catalogue/editions/${editionId}/pools`)).json()) as Array<{ id: string; kind: string }>).filter((p) => p.kind === 'room');
+  const quad = (await roomPools())[0]!;
+
+  // A twin after all, sold from the quad stock already made: "Use … for this room".
+  await page.locator('#new-trip-room-type').selectOption('twin');
+  const left = page.getByTestId('new-trip-stock-left');
+  await left.locator(`li[data-pool="${quad.id}"]`).getByTestId('new-trip-stock-use').click();
+  await expect(left).toHaveCount(0);
+  await next(page).click();
+  await expect(step(page)).toHaveAttribute('data-step', 'extras');
+  expect((await roomPools()).map((p) => p.id)).toEqual([quad.id]);
+  const pkg = await (await page.request.get(`/api/admin/catalogue/packages/${packageId}`)).json();
+  expect(pkg.hotels[0].rooms).toHaveLength(1);
+  expect(pkg.hotels[0].rooms[0].roomType).toBe('twin');
+  expect(pkg.hotels[0].rooms[0].roomPool.id).toBe(quad.id);
 });

@@ -29,6 +29,7 @@
 | 19.fix-7 | Portada y Payment checks: notas menores del revisor de 19.8. | #172 | Medio | 19.8 | Hecha |
 | 19.fix-8 | Correos con problemas: notas menores del revisor de 19.fix-7. | #173 | Medio | 19.fix-7 | Hecha |
 | 19.fix-4 | Buscador: notas menores del revisor de 19.3. | #165 | Alto | 19.3 | Hecha |
+| 19.fix-6 | Asistente "New trip": notas menores del revisor de 19.9. | #171 | Alto | 19.9 | Hecha |
 | 19.close | Cierre de fase 19. | | Bajo | todas | Pendiente |
 
 **Modelo:** riesgo medio, Sonnet con esfuerzo medio y plan en `docs/plans/`; riesgo alto (pagos, precios, permisos, datos personales), Opus con esfuerzo alto, plan revisado por un Opus independiente antes del código y revisor antes de fusionar.

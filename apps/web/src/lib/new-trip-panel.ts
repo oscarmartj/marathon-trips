@@ -397,3 +397,47 @@ export async function saveEntriesAndRoom(call: Caller, args: { editionId: string
   if (!okStatus(r.status)) return { ok: false, progress: progress(), what: 'room', result: r, ...(made[`room|${normalised(room.label)}`] === s.id ? { stockKept: room.label } : {}) };
   return { ok: true, progress: progress(), roomMade: true };
 }
+
+/**
+ * Stock made by an earlier attempt of this page that what is wanted now no longer uses (the room type or the stock chosen
+ * changed after a failure). It is never left silently: the page offers to use it or to remove it (review 19.9). Only
+ * stock that the API reports unused (`usage.canDelete`, the 16.2 rule) is listed; stock that something uses is not this
+ * attempt's to remove.
+ */
+export function orphanStock<P extends { id: string; kind: string; label: string; capacity?: number; usage?: { canDelete: boolean } }>(
+  progress: StockProgress,
+  pools: readonly P[],
+  wanted: ReadonlyArray<{ kind: string; label: string; choice: string }>,
+): P[] {
+  const ids = new Set(Object.values(progress.made));
+  return pools.filter((p) => ids.has(p.id)
+    && p.usage?.canDelete === true
+    && !wanted.some((w) => w.choice === p.id || (w.choice === MAKE_STOCK && w.kind === p.kind && normalised(w.label) === normalised(p.label))));
+}
+
+/** The same progress without a stock that was removed or handed over. */
+export function forgetStock(progress: StockProgress, id: string): StockProgress {
+  return { made: Object.fromEntries(Object.entries(progress.made).filter(([, v]) => v !== id)) };
+}
+
+/**
+ * The safety net under every way stock can be left behind (Back, a step link, a reload, another tab): the edition's
+ * stock that the API reports unused (`usage.canDelete`, the 16.2 rule), except stock that what is being typed now is
+ * about to use. Shown as a notice in step 3 and step 6; never a blocker for going live (review 19.9).
+ */
+export function unusedStock<P extends { id: string; kind: string; label: string; usage?: { canDelete: boolean } }>(
+  pools: readonly P[],
+  wanted: ReadonlyArray<{ kind: string; label: string; choice: string }> = [],
+): P[] {
+  return pools.filter((p) => p.usage?.canDelete === true
+    && !wanted.some((w) => w.choice === p.id || (w.choice === MAKE_STOCK && w.kind === p.kind && normalised(w.label) === normalised(p.label))));
+}
+
+/**
+ * Whether step 3 adds a room: the first room of a hotel always; another room only when the person filled it in (its
+ * places typed, or a list of places chosen together with a room type they set). A list of places picked alone in the
+ * folded "another room" form adds nothing (review 19.9).
+ */
+export function roomWanted(r: { roomNeeded: boolean; places: string; poolChosen: boolean; typeSet: boolean }): boolean {
+  return r.roomNeeded || r.places.trim() !== '' || (r.poolChosen && r.typeSet);
+}

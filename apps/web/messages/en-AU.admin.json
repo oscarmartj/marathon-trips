@@ -5306,7 +5306,8 @@
           "closed": "Closed",
           "withdrawn": "Withdrawn"
         }
-      }
+      },
+      "actionFailed": "That could not be done. Check your connection and try again."
     },
     "crumbs": {
       "races": "Races",
@@ -5418,7 +5419,8 @@
         "raceNameAddress": "Use letters or digits in the race name: its web address is made from them.",
         "packageNameAddress": "Use letters or digits in the trip name: its web address is made from them.",
         "occupancyRange": "A room sleeps from 1 to 4 people: enter numbers from 1 to 4.",
-        "occupancyOrder": "The fewest people cannot be more than the most people."
+        "occupancyOrder": "The fewest people cannot be more than the most people.",
+        "stockLeft": "Decide what to do with the places “{label}” made earlier."
       },
       "race": {
         "name": "Race name",
@@ -5461,7 +5463,8 @@
         "around": "Dates start 2 nights before race day ({date}) and end the day after.",
         "who": "Who can book",
         "rules": "Bookings are for 1 to {max} travellers, with no extra nights. You can change this later on the package page.",
-        "failParticipation": "The trip is saved, but who can book was not: {error} Press \"Save and continue\" to try again."
+        "failParticipation": "The trip is saved, but who can book was not: {error} Press \"Save and continue\" to try again.",
+        "readFailed": "The trip is saved, but it could not be read back: {error}"
       },
       "rooms": {
         "defaultName": "{type} room",
@@ -5477,7 +5480,14 @@
         "noHotelInCity": "No hotel is set up in {city} yet. Add one below.",
         "failEntry": "The {distance} entries were not saved: {error}",
         "failRoom": "The room was not saved: {error}",
-        "stockKept": "The places “{label}” were made and are kept: pressing \"Save and continue\" again uses them."
+        "stockKept": "The places “{label}” were made and are kept: pressing \"Save and continue\" again uses them.",
+        "useStock": "Use the places “{label}” for this room",
+        "removeStock": "Remove the places “{label}”",
+        "removeStockBody": "Removes the places “{label}”. They may have been made for another package of this trip: remove them only if you do not need them.",
+        "stockRemoved": "The places were removed.",
+        "unusedOne": "1 list of places in this edition is not used by any entry or room.",
+        "unused": "{count} lists of places in this edition are not used by any entry or room.",
+        "unusedLine": "“{label}” ({count} places)"
       },
       "prices": {
         "extraLine": "{name}: {price}",
@@ -5536,7 +5546,8 @@
         "notVisible": "This trip is not in the list you can see. Reload the page.",
         "refreshLate": "Refresh the website: not done now. The pages catch up within a minute.",
         "paymentsHidden": "Whether customers can pay cannot be checked from your account (it needs access to payments)."
-      }
+      },
+      "tryAgain": "Try again"
     }
   }
 }
