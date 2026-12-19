@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { PayReadinessView } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
+import { onPaymentSetupChanged } from '@/lib/payment-setup-events';
 import { payReadinessLine, type PayLine } from '@/lib/pay-readiness-panel';
 import { SectionCard, StatusBadge } from './kit';
 
@@ -32,16 +33,21 @@ export function PayReadinessPanel() {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
-    void api('/admin/payments/pay-readiness').then((r) => {
+    // Task 20.2 (code review, point 1): read again whenever an account or a rule changes on this page.
+    const read = () => void api('/admin/payments/pay-readiness').then((r) => {
       if (!live) return;
+      setFailed(false);
       if (r.status === 200) {
         const v = r.body as unknown as PayReadinessView;
         setLine(payReadinessLine([v], !v.missing.some((m) => m.code === 'terms_unpublished')));
       } else if (r.status === 403) setLine(payReadinessLine(null, true));
       else setFailed(true);
     }).catch(() => live && setFailed(true));
+    read();
+    const stop = onPaymentSetupChanged(window, read);
     return () => {
       live = false;
+      stop();
     };
   }, []);
   const badge = line && line.state !== 'hidden'

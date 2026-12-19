@@ -7,7 +7,7 @@ import { lostText } from '@/lib/gateways-panel';
 import { countriesFrom, countriesText, limitFrom, limitsText, reasonText, routingWarningText, ruleErrorText } from '@/lib/routing-panel';
 import type { RoutingWarning, RuleView } from '@/lib/routing-panel';
 import { Field, Status } from '../auth/field';
-import { ACCOUNTS_CHANGED } from './gateways-panel';
+import { ACCOUNTS_CHANGED, notifyRulesChanged } from '@/lib/payment-setup-events';
 import { errorMessage, useStepUp } from './step-up';
 import { ConfirmButton } from './kit';
 
@@ -69,6 +69,8 @@ export function RoutingPanel() {
       const serving = Array.isArray(r.body.backupsServing) && r.body.backupsServing.length > 0;
       setNotice(`${label}${serving ? ` ${t('admin.routing.backupsServing')}` : ''}`);
       await load();
+      // Task 20.2: "Can customers pay?" and the accounts' "Offer" state read the rules too.
+      notifyRulesChanged(window);
     } else setError(problem(r));
   }
 
