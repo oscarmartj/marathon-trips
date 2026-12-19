@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect } from 'react';
-import { CLAIM_KINDS, DISTANCE_KINDS, RACE_STATUSES, type ClaimKind } from '@mt/shared';
+import { CLAIM_KINDS, RACE_STATUSES, type ClaimKind } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { enAU, withEnAU, wholeNumber } from '@/lib/catalogue-panel';
 import { t } from '@/lib/i18n-admin';
@@ -10,6 +10,7 @@ import { requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { type RaceTab, raceTabHref, tabOfFragment } from '@/lib/race-tabs';
 import { Status } from '../../auth/field';
 import { useStepUp } from '../step-up';
+import { distanceFields, distanceInitial, distanceProblem } from './distance-fields';
 import { ActionButton, type BodySubmit, EntityForm, Section, catalogueError, formatDay, outcome, useLoad } from './kit';
 import { raceBody, raceFields } from './races-panel';
 import { RaceExtrasSection } from './race-extras-section';
@@ -61,7 +62,6 @@ export interface RaceView {
   knowBeforeYouGo?: unknown[];
 }
 
-const pickOptions = (keys: readonly string[], prefix: string) => keys.map((k) => ({ value: k, label: t(`${prefix}.${k}`) }));
 const metres = (m: number) => t('admin.catalogue.common.km', { value: m % 1000 === 0 ? String(m / 1000) : (m / 1000).toFixed(3).replace(/0+$/, '') });
 
 /**
@@ -153,15 +153,13 @@ export function RaceDetail({ id, tab = 'overview' }: { id: string; tab?: RaceTab
         <h3>{t('admin.catalogue.races.addDistance')}</h3>
         <EntityForm
           id="distance"
-          fields={[
-            { key: 'name', label: t('admin.catalogue.races.distance.name'), type: 'text', required: true, maxLength: 100 },
-            { key: 'kind', label: t('admin.catalogue.races.distance.kind'), type: 'select', options: pickOptions(DISTANCE_KINDS, 'admin.catalogue.distanceKinds') },
-            { key: 'distanceMetres', label: t('admin.catalogue.races.distance.metres'), type: 'number', required: true, min: 1, max: 1000000 },
-          ]}
-          initial={{ name: '', kind: 'marathon', distanceMetres: '42195' }}
+          fields={distanceFields()}
+          initial={distanceInitial()}
           submit={t('admin.catalogue.races.addDistanceButton')}
           resetOnSuccess
           onSubmit={async (v) => {
+            const problem = distanceProblem(v);
+            if (problem) return { ok: false, message: problem };
             const out = await outcome(() => api(`/admin/catalogue/races/${id}/distances`, { method: 'POST', body: { kind: v.kind, distanceMetres: wholeNumber(String(v.distanceMetres)) ?? 0, name: withEnAU(undefined, String(v.name)) } }), t('admin.catalogue.common.saved'));
             if (out.ok) void reload();
             return out;

@@ -938,7 +938,15 @@
           "name": "Name",
           "kind": "Kind",
           "length": "Length",
-          "metres": "Length in metres"
+          "metres": "Length in metres",
+          "metresRequired": "Enter the length in metres, a whole number from 1 to 1,000,000.",
+          "nameRequired": "Enter a name for the distance.",
+          "usuallyAbout": {
+            "marathon": "A marathon is usually about 42.2 km. You can still save this length.",
+            "half": "A half marathon is usually about 21.1 km. You can still save this length.",
+            "ten_k": "A 10 km race is usually about 10 km. You can still save this length.",
+            "five_k": "A 5 km race is usually about 5 km. You can still save this length."
+          }
         },
         "claimsTitle": "Claims",
         "claimsHelp": "The website shows a claim only when it is switched on here. Switching one on needs a note of the evidence and a fresh authenticator code. Guaranteed entry also needs every entry group of places confirmed by the supplier.",
