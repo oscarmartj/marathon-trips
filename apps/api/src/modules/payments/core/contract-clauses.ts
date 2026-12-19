@@ -42,6 +42,10 @@ export const CONTRACT_CLAUSES = [
   // Task 4.6: they apply when the manifest declares `reconciliation`; otherwise each checks the methods are absent.
   'activity_lists_what_was_collected',
   'settlement_totals_and_lines_consistent',
+  // Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, section 7): by capability, per method, in both directions.
+  'embedded_action_only_if_declared',
+  'redirect_unchanged_by_capability',
+  'embedded_same_key_one_object',
 ] as const;
 
 export type ContractClause = (typeof CONTRACT_CLAUSES)[number];

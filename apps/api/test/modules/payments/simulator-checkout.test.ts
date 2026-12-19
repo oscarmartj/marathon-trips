@@ -255,7 +255,8 @@ describe('only in development, test and ci (plan 3.6, 10.6)', () => {
     for (const cls of classes) expect(reflector.get('csrf-exempt', cls), cls.name).toBeUndefined();
     const exempt = routes.filter((r) => reflector.get('csrf-exempt', (r.controllerClass.prototype as Record<string, unknown>)[r.handler] as () => void)).map((r) => `${r.method} ${r.path}`).sort();
     // Task 5.5: RFC 8058 one-click unsubscribe comes from mail clients, protected by the HMAC in its address.
-    expect(exempt).toEqual(['POST /payments/simulator/checkout/:token', 'POST /payments/webhooks/:pathToken', 'POST /unsubscribe/:ref']);
+    // Task 20.1: the simulator's embedded frame posts a form like its hosted page (test environments only, unguessable token).
+    expect(exempt).toEqual(['POST /payments/simulator/checkout/:token', 'POST /payments/simulator/embedded/:token', 'POST /payments/webhooks/:pathToken', 'POST /unsubscribe/:ref']);
   });
 });
 

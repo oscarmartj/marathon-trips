@@ -214,3 +214,29 @@ describe('Stripe checkout through the API (plan 3.3, 5)', () => {
     expect(await t.prisma.ledgerTransaction.count({ where: { bookingId } })).toBe(1);
   });
 });
+
+// Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, section 2, criterion C2): Stripe does not declare
+// embeddedCheckout in 20.1 (task 20.3 does), so with the switch off (and even on) it pays on Stripe's page. Asking for
+// embedded twice resumes the same attempt and the same session; it never replaces it.
+describe('presentation on Stripe (task 20.1, C2)', () => {
+  it('embedded_twice_with_the_switch_off_resumes_one_session; a_redirect_row_is_resumed_by_embedded', async () => {
+    const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
+    const before = creates.length;
+    const first = await c.pay(reference, { method: 'card', presentation: 'embedded' });
+    expect(first.status).toBe(201);
+    expect(first.body.nextAction.type).toBe('redirect');
+    expect(first.body.nextAction.url).toMatch(/^https:\/\/checkout\.stripe\.com\//);
+    const second = await c.pay(reference, { method: 'card', presentation: 'embedded' });
+    expect(second.status).toBe(201);
+    expect(second.body.nextAction).toEqual(first.body.nextAction);
+    const rows = await t.prisma.payment.findMany({ where: { bookingId } });
+    expect(rows.map((r) => [r.status, r.presentation])).toEqual([['requires_action', 'embedded']]);
+    // One create at Stripe, and the core asked it for the gateway's page (Stripe cannot embed in 20.1).
+    expect(creates.slice(before).map((i) => i.presentation)).toEqual(['redirect']);
+
+    const old = await approvedBooking(t, admin, await pricedWorld(admin), c);
+    expect((await c.pay(old.reference, { method: 'card' })).status).toBe(201);
+    expect((await c.pay(old.reference, { method: 'card', presentation: 'embedded' })).status).toBe(201);
+    expect((await t.prisma.payment.findMany({ where: { bookingId: old.bookingId } })).map((r) => r.presentation)).toEqual(['redirect']);
+  });
+});

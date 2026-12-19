@@ -1,5 +1,5 @@
 import { currentLocale } from './i18n';
-import type { CheckoutTermsView, PaymentMethod, PaymentRefreshView } from '@mt/shared';
+import type { CheckoutTermsView, EmbeddedComponent, PaymentMethod, PaymentRefreshView } from '@mt/shared';
 import { PAYMENT_METHODS_LIST } from './account';
 
 // Task 8.3: the two bodies below are checked here by hand (the same rules as the shared package's strict schemas), because importing
@@ -15,6 +15,42 @@ export const isBookingReference = (v: unknown): v is string => typeof v === 'str
 export function startPaymentBody(method: PaymentMethod): { method: PaymentMethod } {
   if (!(PAYMENT_METHODS_LIST as readonly string[]).includes(method)) throw new Error('Not a payment method');
   return { method };
+}
+
+/** Task 20.1: methods paid by bank transfer never reach a gateway, so they never ask to be paid inside the site. */
+const TRANSFER_METHODS: readonly string[] = ['payid_transfer', 'manual_other'];
+
+/**
+ * Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, section 1): the checkout's body. It asks to pay inside the
+ * site for every method but a transfer; the server decides what is used (the account's switch and the gateway's
+ * capability) and says so in its answer. Still no amount, currency, URL or card field.
+ */
+export function checkoutPaymentBody(method: PaymentMethod): { method: PaymentMethod; presentation?: 'embedded' } {
+  const body = startPaymentBody(method);
+  return TRANSFER_METHODS.includes(method) ? body : { ...body, presentation: 'embedded' };
+}
+
+/** Task 20.1: the components a page exists for (`/pay/embedded/<component>/<reference>`); the same list as the shared one. */
+export const EMBEDDED_PAGE_COMPONENTS: readonly EmbeddedComponent[] = ['simulator'];
+
+/**
+ * Task 20.1: our own embedded payment page for this booking, from the API's `nextAction.url`, or null. Only this site's
+ * origin, only the exact path `/pay/embedded/<known component>/<this booking's reference>`, no query, fragment or
+ * credentials. The caller goes there with a full page load (`window.location.assign`), never a client-side navigation:
+ * the page's Content-Security-Policy is set per document by the proxy (plan 20.1, review change 1).
+ */
+export function safeEmbeddedPage(url: unknown, reference: string, here: string | undefined = typeof window === 'undefined' ? undefined : window.location.origin): string | null {
+  if (typeof url !== 'string' || url.length > 2048 || !here || !isBookingReference(reference)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== here || parsed.username || parsed.password || parsed.search || parsed.hash) return null;
+  const m = /^\/pay\/embedded\/([a-z_]+)\/([^/]+)$/.exec(parsed.pathname);
+  if (!m || !EMBEDDED_PAGE_COMPONENTS.includes(m[1] as EmbeddedComponent) || m[2] !== reference) return null;
+  return parsed.pathname;
 }
 
 /** The body that accepts the terms the person was shown: the version and digest the server gave. */

@@ -344,3 +344,13 @@ progress { width: min(32rem, 100%); height: 1.25rem; }
 .wizard__step--current { border-color: var(--color-night); border-width: 2px; font-weight: 700; }
 .wizard__step a, .error-summary a { display: inline-block; min-height: 24px; padding-block: 2px; }
 .error-summary li + li { margin-top: var(--space-2); }
+
+/* Task 20.1: a payment component framed on our own embedded payment page. */
+.embedded-payment {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+  min-height: 26rem;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+}

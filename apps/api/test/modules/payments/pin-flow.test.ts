@@ -530,3 +530,40 @@ describe('failure paths of the review (M2)', () => {
     }
   });
 });
+
+// Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, section 2, criterion C2): Pin's card page is already ours, so
+// Pin does not declare embeddedCheckout. Asking to pay inside the site, twice, resumes the same attempt (never replaces
+// it), and an attempt stored before 20.1 (`redirect`) is resumed by an `embedded` request.
+describe('presentation on Pin (task 20.1, C2)', () => {
+  it('embedded_twice_resumes_and_does_not_replace; switch_on_changes_nothing; an_old_redirect_row_is_resumed', async () => {
+    await t.prisma.providerAccount.update({ where: { id: acc.id }, data: { embeddedCheckout: true } });
+    try {
+      const w = await pricedWorld(admin);
+      const { reference, bookingId } = await approvedBooking(t, admin, w, c);
+      const first = await c.pay(reference, { method: 'card', presentation: 'embedded' });
+      expect(first.status).toBe(201);
+      expect(first.body.nextAction.type).toBe('redirect');
+      expect(first.body.nextAction.url).toMatch(new RegExp(`^${WEB_ORIGIN}/pay/card/cs_[0-9a-f]{32}$`));
+      const second = await c.pay(reference, { method: 'card', presentation: 'embedded' });
+      expect(second.status).toBe(201);
+      expect(second.body.nextAction).toEqual(first.body.nextAction);
+      // A plain request (redirect) resumes it too: for Pin the two presentations are the same object.
+      const plain = await c.pay(reference, { method: 'card' });
+      expect(plain.status).toBe(201);
+      expect(plain.body.nextAction).toEqual(first.body.nextAction);
+      const rows = await t.prisma.payment.findMany({ where: { bookingId } });
+      expect(rows.map((r) => [r.status, r.presentation])).toEqual([['requires_action', 'embedded']]);
+      expect(await t.prisma.cardSession.count({ where: { paymentId: rows[0]!.id } })).toBe(1);
+
+      // An attempt as stored before task 20.1 (redirect) and a new checkout that asks for embedded: resumed, no 409.
+      const old = await approvedBooking(t, admin, w, c);
+      expect((await c.pay(old.reference, { method: 'card' })).status).toBe(201);
+      const resumed = await c.pay(old.reference, { method: 'card', presentation: 'embedded' });
+      expect(resumed.status).toBe(201);
+      const oldRows = await t.prisma.payment.findMany({ where: { bookingId: old.bookingId } });
+      expect(oldRows.map((r) => r.presentation)).toEqual(['redirect']);
+    } finally {
+      await t.prisma.providerAccount.update({ where: { id: acc.id }, data: { embeddedCheckout: false } });
+    }
+  });
+});

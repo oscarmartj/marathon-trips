@@ -193,5 +193,10 @@ export class SimulatorCheckoutController {
 
 /** The checkout's controllers for an environment: none outside development, test and ci (plan 3.6, 10.6). */
 export function simulatorCheckoutControllers(env: AppEnv | string | undefined): Type<unknown>[] {
-  return isTestEnv(env) ? [SimulatorCheckoutController, SimulatorEmbeddedController] : [];
+  return isTestEnv(env) ? [SimulatorCheckoutController] : [];
+}
+
+/** Task 20.1: the embedded frame's controller, under the same rule: none outside development, test and ci. */
+export function simulatorEmbeddedControllers(env: AppEnv | string | undefined): Type<unknown>[] {
+  return isTestEnv(env) ? [SimulatorEmbeddedController] : [];
 }

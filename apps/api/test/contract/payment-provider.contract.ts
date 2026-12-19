@@ -266,8 +266,18 @@ export class Harness {
     }
     if (q.nextAction) {
       expect(q.status, 'a redirect only while the customer must act').toBe('requires_action');
-      expect(q.nextAction.type).toBe('redirect');
-      expect(q.nextAction.type === 'redirect' && q.nextAction.url.startsWith(`${this.p.manifest.checkoutOrigin}/`), 'redirect under the manifest checkout origin').toBe(true);
+      if (q.nextAction.type === 'embedded') {
+        // Task 20.1: only an adapter that declares it, for a method it embeds, and only when asked (input.presentation).
+        const declared = this.p.manifest.capabilities.embeddedCheckout;
+        expect(declared, 'embedded only with the capability').toBeDefined();
+        expect(q.nextAction.component, 'the declared component').toBe(declared?.component);
+        expect(input?.presentation, 'embedded only when asked').toBe('embedded');
+        if (input) expect(declared?.methods, 'embedded only for a declared method').toContain(input.method);
+        expect(typeof q.nextAction.clientSecret === 'string' && q.nextAction.clientSecret.length > 0, 'a client secret').toBe(true);
+      } else {
+        expect(q.nextAction.type).toBe('redirect');
+        expect(q.nextAction.type === 'redirect' && q.nextAction.url.startsWith(`${this.p.manifest.checkoutOrigin}/`), 'redirect under the manifest checkout origin').toBe(true);
+      }
     }
     return q;
   }
@@ -931,6 +941,51 @@ export const CLAUSE_IMPLS: { readonly [K in ContractClause]: (h: Harness) => Pro
     const lines = page.items.flatMap((st) => st.lines);
     expect(lines.find((l) => l.kind === 'charge' && l.paymentRef === p.ref)?.amountMinor, 'the charge line').toBe(p.amount.amountMinor);
     expect(lines.find((l) => l.kind === 'refund' && l.refundRef === r.ref)?.amountMinor, 'the refund line is negative').toBe(-600n);
+  },
+
+  // ---- Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, section 7): paying inside the site, by capability ----
+
+  async embedded_action_only_if_declared(h) {
+    const ctx = await h.ctx();
+    const declared = h.p.manifest.capabilities.embeddedCheckout;
+    // Every method of an adapter that declares it (both directions); the first method of one that does not.
+    for (const method of declared ? h.p.manifest.methods : h.p.manifest.methods.slice(0, 1)) {
+      const asked = { ...h.input(), method, presentation: 'embedded' as const };
+      const embedded = await h.create(ctx, asked);
+      const plain = await h.create(ctx, { ...h.input(), method, presentation: 'redirect' as const });
+      if (declared?.methods.includes(method)) {
+        expect(embedded.nextAction?.type, `${method}: embedded when declared`).toBe('embedded');
+      } else {
+        expect(embedded.nextAction?.type, `${method}: exactly as with redirect`).toBe(plain.nextAction?.type);
+        expect(embedded.status, `${method}: the same status`).toBe(plain.status);
+        expect(embedded.nextAction?.type, `${method}: never embedded`).not.toBe('embedded');
+      }
+    }
+  },
+
+  async redirect_unchanged_by_capability(h) {
+    const ctx = await h.ctx();
+    const absent = await h.create(ctx, h.input());
+    const asked = await h.create(ctx, { ...h.input(), presentation: 'redirect' });
+    for (const q of [absent, asked]) {
+      expect(q.status, 'a new payment waits for the customer').toBe('requires_action');
+      expect(q.nextAction?.type, 'the gateway page, as before task 20.1').toBe('redirect');
+    }
+  },
+
+  async embedded_same_key_one_object(h) {
+    const ctx = await h.ctx();
+    const input = { ...h.input(), presentation: 'embedded' as const };
+    const a = await h.create(ctx, input);
+    const r = await h.call('createPayment (same key, other presentation)', () => h.p.createPayment(ctx, { ...input, presentation: 'redirect' }));
+    if (r.ok) {
+      expect(r.value.ref, 'the same object').toBe(a.ref);
+      expect(r.value.nextAction?.type, 'its first presentation').toBe(a.nextAction?.type);
+    } else {
+      // A gateway that refuses other parameters under one key: never a second object, found by the key (task 20.3).
+      expect(r.error.retryable).toBe(false);
+      expect((await h.retrieve(ctx, h.byKey(input)))?.ref, 'found by our key').toBe(a.ref);
+    }
   },
 };
 

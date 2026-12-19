@@ -53,7 +53,7 @@ import { PaymentLedgerCheckService } from './core/ledger-check.service';
 import { PaymentAmendmentService } from './core/amendment-plan.service';
 import { PaymentCancellationService } from './core/cancellation-money.service';
 import { AccountantExportRateLimitGuard, CheckoutRateLimitGuard, PaymentAttemptRateLimitGuard, PaymentLinkRateLimitGuard, PaymentLinkStartRateLimitGuard, ProviderAccountRateLimitGuard } from './rate-limit.guard';
-import { SimulatorCheckoutService, SimulatorEmbeddedService, simulatorCheckoutControllers } from './simulator-checkout/checkout.controller';
+import { SimulatorCheckoutService, SimulatorEmbeddedService, simulatorCheckoutControllers, simulatorEmbeddedControllers } from './simulator-checkout/checkout.controller';
 import { AppRefundsService } from './core/app-refunds.service';
 import { PaymentDisputesService } from './core/disputes.service';
 import { PaymentRefundsAdminController } from './refunds.controller';
@@ -74,7 +74,7 @@ import { ConsumerRegistry } from '../../platform/events/consumers';
   imports: [AuthModule, CommonModule, BookingsModule, TemplatesModule, PricingModule],
   // The simulator's hosted checkout exists only in development, test and ci (plan 3.6, 10.6); APP_ENV is the variable
   // the configuration is parsed from.
-  controllers: [PaymentCustomerController, PaymentLinksController, PaymentWebhooksController, PaymentsAdminController, ProviderAccountsAdminController, RoutingRulesAdminController, PaymentRefundsAdminController, PaymentReconciliationAdminController, PaymentFinanceReportsController, CardSessionsController, ...simulatorCheckoutControllers(process.env.APP_ENV)],
+  controllers: [PaymentCustomerController, PaymentLinksController, PaymentWebhooksController, PaymentsAdminController, ProviderAccountsAdminController, RoutingRulesAdminController, PaymentRefundsAdminController, PaymentReconciliationAdminController, PaymentFinanceReportsController, CardSessionsController, ...simulatorCheckoutControllers(process.env.APP_ENV), ...simulatorEmbeddedControllers(process.env.APP_ENV)],
   providers: [
     {
       provide: PaymentAdapterRegistry,

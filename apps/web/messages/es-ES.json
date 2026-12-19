@@ -1214,6 +1214,36 @@
     },
     "secureFieldsNote": "Los campos de la tarjeta los gestiona nuestro proveedor de pagos con tarjeta. Tu banco te pedirá confirmar el pago antes de que se cobre nada."
   },
+  "embeddedPage": {
+    "title": "Pagar con tarjeta",
+    "intro": "Tu pago aparece abajo, en esta misma página. Los datos de la tarjeta se quedan en nuestro proveedor de pagos, nunca en nuestros servidores.",
+    "loading": "Preparando tu pago…",
+    "noscript": "Esta página necesita JavaScript para mostrar el pago. Si no puedes activarlo, escríbenos antes de pagar: {contact}.",
+    "amount": "Importe a pagar: {amount}",
+    "simulatorNote": "Solo pagos de prueba: no se mueve dinero real y no se piden datos de tarjeta.",
+    "frameTitle": "Pago con tarjeta",
+    "afterNote": "Al terminar, irás a una página que comprueba el resultado con nosotros.",
+    "pending": "Estamos comprobando tu pago. Puede tardar unos minutos.",
+    "notWaiting": "Este pago no está esperando ninguna acción tuya ahora mismo.",
+    "checkResult": "Ver el resultado",
+    "backToCheckout": "Volver al pago",
+    "viewBooking": "Ver tu reserva",
+    "signIn": "Iniciar sesión",
+    "signedOutBody": "Inicia sesión con la cuenta con la que reservaste para pagar.",
+    "errors": {
+      "signedOut": "Tu sesión ha terminado. Inicia sesión para pagar.",
+      "notFound": "No encontramos este pago. Empieza de nuevo desde tu reserva.",
+      "notOpen": "Este pago ya no está abierto. Mira tu reserva para ver en qué punto está.",
+      "notEmbedded": "Este pago continúa en la página del proveedor de pagos. Vuelve a la página de pago.",
+      "notPayable": "Esta reserva no puede recibir un pago ahora mismo. Revisa tu reserva.",
+      "underReview": "Estamos revisando esta reserva. Escríbenos antes de pagar.",
+      "notAvailable": "Este pago no puede continuar ahora mismo. Inténtalo más tarde.",
+      "tooMany": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
+      "unavailable": "El servicio de pagos no responde. Inténtalo de nuevo en un momento.",
+      "network": "No pudimos conectar con el servidor. Revisa tu conexión y vuelve a intentarlo.",
+      "generic": "Algo ha fallado. Empieza de nuevo desde tu reserva."
+    }
+  },
   "apiDocs": {
     "title": "API de {brand}",
     "intro": "Consulta nuestro catálogo de carreras y contenidos publicados desde tu propio software, o gestiónalo con una clave de API. Esta página describe cada operación que puedes llamar.",

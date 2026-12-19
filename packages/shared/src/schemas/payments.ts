@@ -145,7 +145,7 @@ export const paymentPlanViewSchema = z.object({
      * Task 20.1 (plan 20.1, section 4): the component of our page that pays this attempt inside the site, or null when it
      * is paid on the gateway's page. A routing hint for the embedded page (its 404), never a secret.
      */
-    embeddedComponent: z.enum(EMBEDDED_COMPONENTS).nullable(),
+    embeddedComponent: z.enum(EMBEDDED_COMPONENTS).nullable().optional(),
   }).nullable(),
   /** The open request to pay by bank transfer, if any (task 3.4). */
   manualIntent: manualInstructionsViewSchema.nullable(),
