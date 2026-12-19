@@ -415,7 +415,7 @@ export async function addHotelInCity(call: Caller, args: {
  * fresh draft (`chooseDraft`) or else the version in force, and the package itself (to name the prices). Null when any
  * read is refused or fails, or when there is no version at all: the caller then keeps its general wording. Only GETs.
  */
-export async function readMissingReport<P>(call: Caller, packageId: string): Promise<{ missing: MissingJson[]; pkg: P } | null> {
+export async function readMissingReport(call: Caller, packageId: string): Promise<{ missing: MissingJson[]; pkg: Record<string, unknown> } | null> {
   const list = await call<VersionList>(`/admin/pricing/packages/${packageId}/price-versions`);
   if (list.status !== 200) return null;
   const choice = chooseDraft(list.body);
@@ -423,10 +423,10 @@ export async function readMissingReport<P>(call: Caller, packageId: string): Pro
   if (!versionId) return null;
   const [detail, pkg] = await Promise.all([
     call<{ missing: MissingJson[] }>(`/admin/pricing/price-versions/${versionId}`),
-    call<P & Record<string, unknown>>(`/admin/catalogue/packages/${packageId}`),
+    call<Record<string, unknown>>(`/admin/catalogue/packages/${packageId}`),
   ]);
   if (detail.status !== 200 || pkg.status !== 200 || !Array.isArray(detail.body.missing)) return null;
-  return { missing: detail.body.missing, pkg: pkg.body as P };
+  return { missing: detail.body.missing, pkg: pkg.body };
 }
 
 /** Runs `work` on every item, at most `limit` at a time, keeping the order; a thrown error becomes null. */

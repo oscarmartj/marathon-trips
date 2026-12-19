@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   cellEdited, chooseDraft, droppedOnSave, editedCells, formDirty, initPriceForm, itemBody, itemDirty, mergeCells, priceFormSaved, priceFormSubmission, publishBlock,
-  reconcilePriceForm, saveItemPrices, typeInto, withHiddenNights, type Caller, type PriceForm,
+  reconcilePriceForm, rejectedCells, saveItemPrices, typeInto, withHiddenNights, type Caller, type PriceForm,
 } from './package-setup';
 import { extraCell, participationCell, ratesToCells, roomCell, type Cells, type RatesJson, type SetRatesBody, type VersionRow } from './pricing-panel';
 
@@ -191,6 +191,45 @@ describe('saveItemPrices', () => {
     await saveItemPrices(f.call, args({ [participationCell('supporter', null)]: '0.00' }));
     const sent = f.calls.find((c) => c.method === 'PUT')!.body as { participationRates: unknown[] };
     expect(sent.participationRates).toContainEqual({ participationType: 'supporter', raceDistanceId: null, amountPerPersonMinor: '0' });
+  });
+
+  // ---- Task 19.fix-9: the supporter's free price, saved with the grid; the API's refusal shown on its row ----
+
+  it('the supporter\'s shown 0 saved by the grid while another tab saved 25 for it: stale, nothing written', async () => {
+    const s = participationCell('supporter', null);
+    const f = fakeApi({ [PKG]: pkgReply(), [`GET ${LIST}`]: [withDraft], 'GET /admin/pricing/price-versions/d': [{ status: 200, body: detail('d', rates({ participationRates: [...rates().participationRates, { participationType: 'supporter', raceDistanceId: null, amountPerPersonMinor: '2500' }] })) }] });
+    // The grid saw no supporter price (base ''), showed 0.00 and sends it with the entry price that was typed.
+    const out = await saveItemPrices(f.call, args({ [participationCell('runner_with_entry', 'd1')]: '500', [s]: '0.00' }, { [participationCell('runner_with_entry', 'd1')]: '450.00', [s]: '' }));
+    expect(out).toMatchObject({ ok: false, reason: 'stale' });
+    expect(f.calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('the grid\'s save sends the shown supporter 0 together with what was typed', async () => {
+    const f = draftFlow({ status: 200, body: {} });
+    await saveItemPrices(f.call, args({ [participationCell('runner_with_entry', 'd1')]: '500', [participationCell('supporter', null)]: '0.00' }, { [participationCell('runner_with_entry', 'd1')]: '450.00', [participationCell('supporter', null)]: '' }));
+    const sent = f.calls.find((c) => c.method === 'PUT')!.body as { participationRates: unknown[] };
+    expect(sent.participationRates).toEqual([
+      { participationType: 'runner_with_entry', raceDistanceId: 'd1', amountPerPersonMinor: '50000' },
+      { participationType: 'supporter', raceDistanceId: null, amountPerPersonMinor: '0' },
+    ]);
+  });
+
+  it.each([
+    ['a participation amount', 'participationRates.1.amountPerPersonMinor', participationCell('supporter', null)],
+    ['a room price', 'roomRates.0.pricePerPersonMinor', roomCell('r1', 1, 'price')],
+    ['a hidden night (no extra nights): marked on the room price', 'roomRates.0.extraNightPerPersonMinor', roomCell('r1', 1, 'price')],
+  ] as const)('the API refuses %s (422 with its field): the error is on that row, one PUT', async (_n, field, cell) => {
+    const f = draftFlow({ status: 422, body: { code: 'validation_failed', message: 'Some fields are not valid', fields: [field] } });
+    const out = await saveItemPrices(f.call, args({ [participationCell('supporter', null)]: '0.00' }));
+    expect(out).toEqual({ ok: false, reason: 'cells', errors: [{ cell, reason: 'rejected' }], draftId: 'd' });
+    expect(f.calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('a 422 whose field names no row (or no field at all) stays a general error', async () => {
+    for (const body of [{ code: 'validation_failed', fields: ['version'] }, { code: 'validation_failed', fields: ['participationRates.9.amountPerPersonMinor'] }, { code: 'rate_duplicated' }]) {
+      const f = draftFlow({ status: 422, body });
+      expect(await saveItemPrices(f.call, args({ [participationCell('supporter', null)]: '0.00' }))).toMatchObject({ ok: false, reason: 'failed' });
+    }
   });
 
   it('a room price without its extra-night price sends 0 for the night, as the full editor does', async () => {
@@ -470,5 +509,32 @@ describe('purity', () => {
         expect(src, `${file} ${banned}`).not.toMatch(banned);
       }
     }
+  });
+});
+
+describe('rejectedCells (task 19.fix-9)', () => {
+  const sent: SetRatesBody = {
+    version: 1,
+    roomRates: [{ roomOptionId: 'r1', occupancy: 2, pricePerPersonMinor: '90000', extraNightPerPersonMinor: '0' }],
+    participationRates: [{ participationType: 'runner_with_entry', raceDistanceId: 'd1', amountPerPersonMinor: '45000' }, { participationType: 'supporter', raceDistanceId: null, amountPerPersonMinor: '0' }],
+    extraRates: [{ extraId: 'x1', amountMinor: '8950' }],
+  };
+  it.each([
+    [['roomRates.0.pricePerPersonMinor'], true, [roomCell('r1', 2, 'price')]],
+    [['roomRates.0.extraNightPerPersonMinor'], true, [roomCell('r1', 2, 'night')]],
+    [['roomRates.0.extraNightPerPersonMinor'], false, [roomCell('r1', 2, 'price')]],
+    [['participationRates.0.amountPerPersonMinor'], false, [participationCell('runner_with_entry', 'd1')]],
+    [['participationRates.1.amountPerPersonMinor', 'participationRates.1'], false, [participationCell('supporter', null)]],
+    [['extraRates.0.amountMinor'], false, [extraCell('x1')]],
+    [['extraRates.3.amountMinor'], false, []],
+    [['version'], false, []],
+    [['extraRates.0.amountMinor', 'reason'], false, []],
+    [[], false, []],
+  ] as const)('%j (extra nights: %s)', (fields, nights, want) => {
+    expect(rejectedCells(sent, [...fields], nights)).toEqual(want);
+  });
+  it('not a list: nothing', () => {
+    expect(rejectedCells(sent, undefined, false)).toEqual([]);
+    expect(rejectedCells(sent, 'roomRates.0', false)).toEqual([]);
   });
 });

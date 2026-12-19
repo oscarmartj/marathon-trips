@@ -239,7 +239,7 @@ export function ReviewBody({ review, labels, order, payments, missing = null, no
   const { plan } = review;
   if (plan.block) {
     const reason = plan.block.reason;
-    const aboutPrices = reason === 'pricesMissing' || (reason === 'packageMissing' && plan.block.items.some((m) => PRICE_CODES.has(m.code)));
+    const aboutPrices = reason === 'pricesMissing' || (reason === 'packageMissing' && plan.block.items.some(isPriceItem));
     const names = reason === 'pricesTyped' ? notSaved : aboutPrices ? missing ?? [] : [];
     const first = names[0];
     const offerGo = onGo && (reason === 'pricesTyped' || aboutPrices);
@@ -286,4 +286,9 @@ export function ReviewBody({ review, labels, order, payments, missing = null, no
 /** The cells typed into the grid and not saved yet, by name, in the grid's order. */
 function typedNames(grid: Grid): NamedPrice[] {
   return grid.cells.filter((c) => c in grid.pending && !grid.shown.some((x) => x.cell === c)).map((cell) => ({ cell, label: grid.labels[cell] ?? cell }));
+}
+
+/** A readiness item that publishing prices settles. */
+function isPriceItem(item: { code: string }): boolean {
+  return PRICE_CODES.has(item.code);
 }

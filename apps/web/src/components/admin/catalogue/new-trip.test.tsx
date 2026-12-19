@@ -58,6 +58,41 @@ describe('the "Go live" question', () => {
   });
 });
 
+describe('the "Go live" question names the prices in the way, with a button back to them (task 19.fix-9)', () => {
+  const supporter = { cell: 'part|supporter|-', label: 'Supporter (not racing)' };
+  const room = { cell: 'room|r1|2|price', label: 'Strand Hotel: Double room, 2 people' };
+  const blocked = (block: Review['plan']['block']) => review({ plan: { steps: [], block, live: false } });
+  const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  it('missing prices: named, singular or plural, and "Fill in" the first one, a real button outside the dialog\'s actions', () => {
+    const one = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesMissing' })} labels={labels} order={[]} payments="done" missing={[supporter]} onGo={() => undefined} />);
+    expect(words(one)).toContain('1 price is still missing. Still to price: Supporter (not racing)');
+    expect(one).not.toContain('1 prices');
+    expect(one).toMatch(/<button type="button" class="btn" data-testid="go-live-fill-in">Fill in Supporter \(not racing\)<\/button>/);
+    expect(one).not.toContain('class="actions"');
+    const two = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesMissing' })} labels={labels} order={[]} payments="done" missing={[room, supporter]} onGo={() => undefined} />);
+    expect(words(two)).toContain('2 prices are still missing.');
+    expect(two).toContain('Fill in Strand Hotel: Double room, 2 people');
+  });
+  it('the package cannot open because of prices (API codes): named the same way', () => {
+    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'packageMissing', items: [{ code: 'no_current_price_version', message: 'Publish prices' }] })} labels={labels} order={[]} payments="done" missing={[supporter]} onGo={() => undefined} />);
+    expect(words(html)).toContain('Still to price: Supporter (not racing)');
+    expect(html).toContain('Fill in Supporter (not racing)');
+    // Not about prices: no button to them.
+    const room0 = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'packageMissing', items: [{ code: 'no_room', message: 'Add a room' }] })} labels={labels} order={[]} payments="done" missing={[supporter]} onGo={() => undefined} />);
+    expect(room0).not.toContain('go-live-fill-in');
+  });
+  it('typed or shown and not saved: named, with the button to the first', () => {
+    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesTyped' })} labels={labels} order={[]} payments="done" notSaved={[supporter]} onGo={() => undefined} />);
+    expect(words(html)).toContain('Not saved yet: Supporter (not racing)');
+    expect(html).toContain('Fill in Supporter (not racing)');
+  });
+  it('no names known: "Go to Prices and deposit" (it stays in the assistant)', () => {
+    const html = renderToStaticMarkup(<ReviewBody review={blocked({ reason: 'pricesMissing' })} labels={labels} order={[]} payments="done" missing={null} onGo={() => undefined} />);
+    expect(html).toContain('>Go to Prices and deposit</button>');
+    expect(html).not.toContain('href=');
+  });
+});
+
 describe('the error summary', () => {
   it('is an alert that names how many things to fix and links each to its field', () => {
     const html = renderToStaticMarkup(<ErrorSummary problems={[{ field: 'new-trip-name', text: 'Enter the race name.' }, { field: 'new-trip-date', text: 'Enter the race date.' }]} />);

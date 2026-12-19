@@ -138,3 +138,17 @@ describe('what the website shows comes from the API', () => {
     expect(words).toMatch(/See it on the website\s+✓ Done/);
   });
 });
+
+describe('the "Prices" line names what is missing (task 19.fix-9)', () => {
+  const todo = pkg({ steps: { ...pkg().steps, prices: 'todo' }, pricesDraftDiffers: true });
+  it('on a page that holds the prices: names and a button that stays on the page', () => {
+    const html = renderToStaticMarkup(<GoLiveChecklist goLive={data(view({}, [todo]))} packageId="p1" prices={{ missing: [{ cell: 'part|supporter|-', label: 'Supporter (not racing)' }], onGo: () => undefined }} />);
+    expect(text(html)).toContain('1 price is still missing: Supporter (not racing).');
+    expect(html).toMatch(/<button type="button" class="btn btn--secondary">Fill in Supporter \(not racing\)<\/button>/);
+  });
+  it('names not known yet on the edition page: the general wording, linking to the first missing price on the package page', () => {
+    const html = renderToStaticMarkup(<GoLiveChecklist goLive={data(view({}, [todo]))} />);
+    expect(text(html)).toContain('Some prices are missing or not published yet.');
+    expect(html).toContain('href="/admin/packages/p1#grid-missing"');
+  });
+});

@@ -4,7 +4,7 @@ import type { PackageReadinessView } from '@mt/shared';
 import { cellLabels, gridPending, shownNotSaved } from '@/lib/package-editor-panel';
 import { cellEdited, initPriceForm, reconcilePriceForm, typeInto } from '@/lib/package-setup';
 import { extraCell, participationCell, roomCell, type VersionDetail, type VersionRow } from '@/lib/pricing-panel';
-import { ChangeList, PackageActionBar, discardPath } from './package-action-bar';
+import { ChangeList, MissingPrices, PackageActionBar, discardPath } from './package-action-bar';
 import { ExistingExtraChoice, NewExtraRow, PlacesField, extraFailure, extraTerms } from './package-editor-forms';
 import type { PackagePrices } from './package-setup';
 import { PriceGrid, gridGroups, type GridPackage, type PriceGridState } from './price-grid';
@@ -191,6 +191,35 @@ describe('PackageActionBar', () => {
     const html = bar({ grid: gridState(p, typeInto(initPriceForm({ [cell]: '' }, { [cell]: '' }), cell, '10')) });
     expect(text(html)).toContain('You have price changes that are not saved yet.');
     expect(html).toContain('>Publish changes<');
+  });
+
+  // Task 19.fix-9: the supporter's free price, shown and not saved, is named by the bar and makes "Publish changes" lead.
+  it('a price shown and not saved is named, "Publish changes" leads, and there is no "Discard" for it', () => {
+    const p = pkg();
+    const S = participationCell('supporter', null);
+    const suggested = new Set([S]);
+    const html = bar({ grid: gridState(p, initPriceForm({ [S]: '' }, { [S]: '0.00' }), { suggested }) });
+    expect(text(html)).toContain('1 price is shown but not saved yet: Supporter (not racing).');
+    expect(html).toMatch(/<button type="button" class="btn">Publish changes<\/button>/);
+    expect(html).not.toContain('>Discard<');
+    // With saved changes too, both are said and "Discard" is there for the saved ones.
+    const both = bar({ grid: gridState(p, initPriceForm({ [S]: '' }, { [S]: '0.00' }), { suggested }), prices: prices({ draft: draft(changed), inForce: { [roomCell('r1', 2, 'price')]: '900.00' } }) });
+    expect(text(both)).toContain('1 unpublished price change. 1 price is shown but not saved yet: Supporter (not racing).');
+    expect(both).toContain('>Discard<');
+  });
+});
+
+describe('MissingPrices: the publish question when prices are missing (task 19.fix-9)', () => {
+  it('names them, singular or plural, with a real button to the first', () => {
+    const one = renderToStaticMarkup(<MissingPrices count={1} names={[{ cell: 'part|supporter|-', label: 'Supporter (not racing)' }]} onGo={() => undefined} />);
+    expect(text(one)).toContain('1 price is still missing. Fill it in before publishing. Still to price: Supporter (not racing)');
+    expect(one).not.toContain('1 prices');
+    expect(one).toMatch(/<button type="button" class="btn">Fill in Supporter \(not racing\)<\/button>/);
+    const two = renderToStaticMarkup(<MissingPrices count={2} names={[{ cell: 'a', label: 'A' }, { cell: 'b', label: 'B' }]} onGo={() => undefined} />);
+    expect(text(two)).toContain('2 prices are still missing. Fill them in before publishing.');
+    expect(two).toContain('Fill in A');
+    // The API's count without names: said, and no button that goes nowhere.
+    expect(renderToStaticMarkup(<MissingPrices count={3} names={[]} onGo={() => undefined} />)).not.toContain('<button');
   });
 });
 

@@ -3,10 +3,11 @@ import { join } from 'node:path';
 import { ROOM_TYPES } from '@mt/shared';
 import { describe, expect, it } from 'vitest';
 import {
-  addExtraWithPrice, addHotelInCity, barState, cellLabels, draftLabelFor, newExtraProblem, newHotelProblem, occupancyFor, roomTypePoolLabel, sameName, unpublishedChanges,
-  type BarInput,
+  addExtraWithPrice, addHotelInCity, barState, cellLabels, draftLabelFor, gridPending, mapBounded, missingPrices, namesOf, newExtraProblem, newHotelProblem, occupancyFor,
+  readMissingReport, roomTypePoolLabel, sameName, shownNotSaved, startCells, suggestedCells, suggestionAllowed, unpublishedChanges,
+  type BarInput, type SuggestionView,
 } from './package-editor-panel';
-import { initPriceForm, priceFormSubmission, reconcilePriceForm, saveItemPrices, typeInto, type Caller } from './package-setup';
+import { cellEdited, initPriceForm, priceFormSaved, priceFormSubmission, reconcilePriceForm, saveItemPrices, typeInto, type Caller } from './package-setup';
 import { extraCell, participationCell, roomCell, type RatesJson, type VersionRow } from './pricing-panel';
 
 // Task 19.6 (plan docs/plans/19.6.md): the package editor's defaults, its sticky bar, the count of unpublished price
@@ -112,9 +113,183 @@ describe('barState: one main action, always there', () => {
     ['draft with changes keeps "Open for booking" beside', { unpublished: 2 }, { message: 'unpublished', primary: 'publish', secondary: ['discard', 'open'] }],
     ['without price rights, changes are not offered', { unpublished: 2, canEditPrices: false }, { message: 'notReady', primary: 'open', secondary: [] }],
     ['closed counts as not open', { saleStatus: 'closed', canOpenNow: true, missingCount: 0 }, { message: 'ready', primary: 'open', secondary: [] }],
+    // Task 19.fix-9: a price shown and not saved (the supporter's free price) is named and makes "Publish changes" lead.
+    ['draft, only a shown price: publish leads, no "Discard" (it would only show it again)', { shown: 1, shownNames: 'Supporter (not racing)' }, { message: 'shownOne', primary: 'publish', secondary: ['open'] }],
+    ['closed, only a shown price', { saleStatus: 'closed', shown: 1, shownNames: 'Supporter (not racing)' }, { message: 'shownOne', primary: 'publish', secondary: ['open'] }],
+    ['open, only a shown price', { saleStatus: 'open', missingCount: 0, shown: 1, shownNames: 'Supporter (not racing)' }, { message: 'shownOne', primary: 'publish', secondary: [] }],
+    ['two shown', { shown: 2, shownNames: 'A; B' }, { message: 'shown', primary: 'publish', secondary: ['open'] }],
+    ['unpublished changes and a shown price: both said, "Discard" for the changes', { unpublished: 2, shown: 1, shownNames: 'Supporter (not racing)' }, { message: 'unpublished', primary: 'publish', secondary: ['discard', 'open'] }],
+    ['typed and a shown price', { typed: 1, shown: 1, shownNames: 'Supporter (not racing)' }, { message: 'typed', primary: 'publish', secondary: ['discard', 'open'] }],
+    ['without price rights, a shown price is not offered', { shown: 1, shownNames: 'Supporter (not racing)', canEditPrices: false }, { message: 'notReady', primary: 'open', secondary: [] }],
   ] as const)('%s', (_n, over, want) => {
     const s = barState({ ...base, ...over });
     expect({ message: s.message, primary: s.primary, secondary: s.secondary }).toEqual(want);
+  });
+  it('a shown price is named: as the message alone, or as a second sentence beside other changes', () => {
+    expect(barState({ ...base, shown: 1, shownNames: 'Supporter (not racing)' }).values).toEqual({ count: 1, names: 'Supporter (not racing)' });
+    expect(barState({ ...base, unpublished: 2, shown: 1, shownNames: 'Supporter (not racing)' }).notice).toEqual({ key: 'shownOne', values: { count: 1, names: 'Supporter (not racing)' } });
+    expect(barState({ ...base, unpublished: 2 }).notice).toBeUndefined();
+  });
+});
+
+// ---- Task 19.fix-9: the supporter's free price is what the grid shows and what a save writes ----
+
+describe('the supporter\'s free price (task 19.fix-9)', () => {
+  const S = participationCell('supporter', null);
+  const E = participationCell('runner_with_entry', 'd1');
+  /** The grid's cells for one room of a given size, with or without supporters and extra nights (as gridGroups orders them). */
+  const cellsOf = (max: number, supporter: boolean, nights: boolean) => [
+    ...Array.from({ length: max }, (_v, i) => roomCell('r1', i + 1, 'price')),
+    ...(nights ? Array.from({ length: max }, (_v, i) => roomCell('r1', i + 1, 'night')) : []),
+    E,
+    ...(supporter ? [S] : []),
+  ];
+  const typeAll = (form: ReturnType<typeof initPriceForm>, cells: readonly string[]) => cells.filter((c) => c !== S).reduce((f, c, i) => typeInto(f, c, String(100 + i)), form);
+  const table = [1, 2, 3, 4].flatMap((max) => [true, false].flatMap((supporter) => [true, false].map((nights) => [max, supporter, nights] as const)));
+
+  it.each(table)('a room for up to %i, supporters %s, extra nights %s: what shows is what a save sends', (max, supporter, nights) => {
+    const cells = cellsOf(max, supporter, nights);
+    const saved = {};
+    const suggested = suggestedCells(cells, saved, true);
+    expect([...suggested]).toEqual(supporter ? [S] : []);
+    const start = startCells(cells, saved, suggested);
+    // Loaded: only the supporter's 0.00 shows, and it is what a save would send.
+    expect(Object.entries(start).filter(([, v]) => v !== '')).toEqual(supporter ? [[S, '0.00']] : []);
+    const loaded = initPriceForm(saved, start);
+    expect(gridPending(loaded, suggested).changes).toEqual(supporter ? { [S]: '0.00' } : {});
+    expect(shownNotSaved(loaded, suggested)).toEqual(supporter ? [S] : []);
+    // The owner types the real prices only: the save sends exactly what every box shows that is not saved.
+    const typed = typeAll(loaded, cells);
+    const { changes, base } = gridPending(typed, suggested);
+    const shown = Object.fromEntries(cells.filter((c) => typed.values[c] !== '').map((c) => [c, typed.values[c]]));
+    expect(changes).toEqual(shown);
+    expect(base).toEqual({});
+    expect(cells.filter((c) => cellEdited(typed, c))).toHaveLength(cells.length - (supporter ? 1 : 0));
+    // After the save the API's prices come back: nothing is suggested or pending any more.
+    const after = Object.fromEntries(Object.entries(changes).map(([c, v]) => [c, v.includes('.') ? v : `${v}.00`]));
+    const nextSuggested = suggestedCells(cells, after, true);
+    const next = reconcilePriceForm(priceFormSaved(typed, changes), cells, after, startCells(cells, after, nextSuggested));
+    expect(nextSuggested.size).toBe(0);
+    expect(gridPending(next, nextSuggested).changes).toEqual({});
+  });
+
+  it('a saved supporter price (25.00) is neither suggested nor sent', () => {
+    const suggested = suggestedCells([E, S], { [S]: '25.00' }, true);
+    expect(suggested.size).toBe(0);
+    expect(gridPending(initPriceForm({ [S]: '25.00' }, startCells([E, S], { [S]: '25.00' }, suggested)), suggested).changes).toEqual({});
+  });
+  it('the owner empties the box: nothing is sent for it (it stays missing)', () => {
+    const suggested = suggestedCells([S], {}, true);
+    const form = typeInto(initPriceForm({}, startCells([S], {}, suggested)), S, '');
+    expect(gridPending(form, suggested).changes).toEqual({});
+    expect(shownNotSaved(form, suggested)).toEqual([]);
+  });
+  it('the owner types 15: 15 is sent', () => {
+    const suggested = suggestedCells([S], {}, true);
+    expect(gridPending(typeInto(initPriceForm({}, startCells([S], {}, suggested)), S, '15'), suggested).changes).toEqual({ [S]: '15' });
+  });
+  it('without leave to suggest, the box is empty and nothing is sent', () => {
+    const suggested = suggestedCells([S], {}, false);
+    expect(startCells([S], {}, suggested)).toEqual({ [S]: '' });
+    expect(gridPending(initPriceForm({}, startCells([S], {}, suggested)), suggested).changes).toEqual({});
+  });
+  it('the supporter priced in another tab meanwhile: the box shows that price and the suggestion goes', () => {
+    const suggested = suggestedCells([S], {}, true);
+    const form = initPriceForm({}, startCells([S], {}, suggested));
+    const after = { [S]: '25.00' };
+    const next = reconcilePriceForm(form, [S], after, startCells([S], after, suggestedCells([S], after, true)));
+    expect(next.values[S]).toBe('25.00');
+    expect(gridPending(next, suggestedCells([S], after, true)).changes).toEqual({});
+  });
+
+  const view = (over: Partial<SuggestionView> = {}): SuggestionView => ({ canEdit: true, choice: 'none', draftRead: false, currentId: null, currentRead: false, ...over });
+  it.each([
+    ['no prices at all yet', view(), true],
+    ['a fresh draft that was read', view({ choice: 'draft', draftRead: true }), true],
+    ['a fresh draft whose read failed', view({ choice: 'draft', draftRead: false }), false],
+    ['no fresh draft, the prices in force read', view({ currentId: 'pub', currentRead: true }), true],
+    ['no fresh draft, the read of the prices in force failed (review 19.fix-9, round 2)', view({ currentId: 'pub', currentRead: false }), false],
+    ['a stale draft, the prices in force read', view({ choice: 'stale', currentId: 'pub', currentRead: true }), true],
+    ['a stale draft, the prices in force not read', view({ choice: 'stale', currentId: 'pub', currentRead: false }), false],
+    ['no leave to change prices (or still loading)', view({ canEdit: false }), false],
+  ] as const)('suggestionAllowed: %s', (_n, v, want) => {
+    expect(suggestionAllowed(v)).toBe(want);
+  });
+});
+
+describe('missingPrices: the API\'s report by name (task 19.fix-9)', () => {
+  const pkgOf = (nights: boolean) => ({
+    hotels: [{ hotel: { name: 'Old Camp' }, rooms: [{ id: 'r1', name: { 'en-AU': 'Twin room' }, minOccupancy: 1, maxOccupancy: 2 }] }],
+    entryOptions: [{ raceDistance: { id: 'd1', name: { 'en-AU': 'Marathon' } } }],
+    extras: [{ id: 'x1', name: { 'en-AU': 'Cruise' } }],
+    nights,
+  });
+  const order = (nights: boolean) => [roomCell('r1', 1, 'price'), roomCell('r1', 2, 'price'), ...(nights ? [roomCell('r1', 1, 'night'), roomCell('r1', 2, 'night')] : []), participationCell('runner_with_entry', 'd1'), participationCell('supporter', null), extraCell('x1')];
+  it.each([true, false])('extra nights %s: each kind to its name and its own cell, in the grid\'s order', (nights) => {
+    const p = pkgOf(nights);
+    const report = [
+      { kind: 'extra' as const, extraId: 'x1' },
+      { kind: 'participation' as const, participationType: 'supporter', raceDistanceId: null },
+      ...(nights ? [{ kind: 'extra_night' as const, roomOptionId: 'r1', occupancy: 2 }] : []),
+      { kind: 'participation' as const, participationType: 'runner_with_entry', raceDistanceId: 'd1' },
+      { kind: 'room' as const, roomOptionId: 'r1', occupancy: 2 },
+    ];
+    expect(missingPrices(report, cellLabels(p), order(nights))).toEqual([
+      { cell: roomCell('r1', 2, 'price'), label: 'Old Camp: Twin room, 2 people' },
+      ...(nights ? [{ cell: roomCell('r1', 2, 'night'), label: 'Old Camp: Twin room, 2 people, extra night' }] : []),
+      { cell: participationCell('runner_with_entry', 'd1'), label: 'Race entry: Marathon' },
+      { cell: participationCell('supporter', null), label: 'Supporter (not racing)' },
+      { cell: extraCell('x1'), label: 'Cruise' },
+    ]);
+  });
+  it('something the grid does not show comes last, said plainly', () => {
+    const out = missingPrices([{ kind: 'extra', extraId: 'gone' }, { kind: 'participation', participationType: 'supporter', raceDistanceId: null }], cellLabels(pkgOf(false)), order(false));
+    expect(out.map((m) => m.label)).toEqual(['Supporter (not racing)', 'Something this package no longer has']);
+  });
+  it('namesOf joins with semicolons (labels hold commas)', () => {
+    expect(namesOf([{ cell: 'a', label: 'Old Camp: Twin room, 2 people' }, { cell: 'b', label: 'Cruise' }])).toBe('Old Camp: Twin room, 2 people; Cruise');
+  });
+});
+
+describe('readMissingReport and mapBounded: the edition page names missing prices (task 19.fix-9)', () => {
+  const VLIST = '/admin/pricing/packages/p/price-versions';
+  const PKGP = '/admin/catalogue/packages/p';
+  const missing = [{ kind: 'participation', participationType: 'supporter', raceDistanceId: null }];
+  it('the fresh draft\'s report, with the package to name it; only GETs', async () => {
+    const api = fakeApi({
+      [`GET ${VLIST}`]: [ok({ items: [row({ id: 'd1' })], currentId: null, lastId: null })],
+      'GET /admin/pricing/price-versions/d1': [ok({ missing })],
+      [`GET ${PKGP}`]: [ok({ id: 'p' })],
+    });
+    expect(await readMissingReport(api.call, 'p')).toEqual({ missing, pkg: { id: 'p' } });
+    expect(api.calls.every((c) => c.method === 'GET')).toBe(true);
+  });
+  it('no fresh draft: the prices in force', async () => {
+    const pub = row({ id: 'pub', status: 'published', publishedAt: '2027-02-01T00:00:00Z' });
+    const api = fakeApi({ [`GET ${VLIST}`]: [ok({ items: [pub], currentId: 'pub', lastId: 'pub' })], 'GET /admin/pricing/price-versions/pub': [ok({ missing: [] })], [`GET ${PKGP}`]: [ok({})] });
+    expect(await readMissingReport(api.call, 'p')).toEqual({ missing: [], pkg: {} });
+  });
+  it.each([
+    ['prices not readable (403)', { [`GET ${VLIST}`]: [ok({}, 403)] }],
+    ['no version at all', { [`GET ${VLIST}`]: [ok({ items: [], currentId: null, lastId: null })] }],
+    ['the version read fails', { [`GET ${VLIST}`]: [ok({ items: [row({ id: 'd1' })], currentId: null, lastId: null })], 'GET /admin/pricing/price-versions/d1': [ok({}, 500)], [`GET ${PKGP}`]: [ok({})] }],
+    ['the package read fails', { [`GET ${VLIST}`]: [ok({ items: [row({ id: 'd1' })], currentId: null, lastId: null })], 'GET /admin/pricing/price-versions/d1': [ok({ missing })], [`GET ${PKGP}`]: [ok({}, 403)] }],
+  ] as const)('%s: null (the general wording stays)', async (_n, replies) => {
+    expect(await readMissingReport(fakeApi(JSON.parse(JSON.stringify(replies))).call, 'p')).toBeNull();
+  });
+  it('mapBounded keeps the order, never runs more than the limit at once, and turns a throw into null', async () => {
+    let running = 0;
+    let most = 0;
+    const out = await mapBounded([1, 2, 3, 4, 5, 6, 7], 3, async (n) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 5));
+      running -= 1;
+      if (n === 4) throw new Error('x');
+      return n * 10;
+    });
+    expect(out).toEqual([10, 20, 30, null, 50, 60, 70]);
+    expect(most).toBe(3);
   });
 });
 
@@ -396,7 +571,8 @@ describe('price grid: version conflicts (16.3 still holds for the whole grid)', 
     expect(next.changed[a]).toBeUndefined();
   });
 
-  it('the supporter suggestion is shown but never sent unless kept', () => {
+  // Task 19.fix-9: the grid now passes its suggestions (`gridPending`), tested above; without them only typing is sent.
+  it('priceFormSubmission without suggestions sends only what was typed', () => {
     const s = participationCell('supporter', null);
     const form = initPriceForm({ [s]: '' }, { [s]: '0.00' });
     expect(priceFormSubmission(form, new Set()).changes).toEqual({});

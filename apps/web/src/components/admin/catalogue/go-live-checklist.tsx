@@ -185,11 +185,12 @@ function useEditionPriceNames(view: GoLiveView | null | undefined): Readonly<Rec
     const todo = (view?.packages ?? []).filter(pricesTodo);
     if (todo.length === 0) return;
     let live = true;
-    void mapBounded(todo, 4, (p) => readMissingReport<GridPackage>(api, p.id)).then((reports) => {
+    void mapBounded(todo, 4, (p) => readMissingReport(api, p.id)).then((reports) => {
       if (!live) return;
       setNames(Object.fromEntries(todo.map((p, i) => {
         const r = reports[i];
-        return [p.id, r ? missingPrices(r.missing, cellLabels(r.pkg), gridGroups(r.pkg).cells) : null];
+        const priced = r ? (r.pkg as unknown as GridPackage) : null;
+        return [p.id, r && priced ? missingPrices(r.missing, cellLabels(priced), gridGroups(priced).cells) : null];
       })));
     });
     return () => { live = false; };
