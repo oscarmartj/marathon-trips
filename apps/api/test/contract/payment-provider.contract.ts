@@ -9,7 +9,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import { PAYMENT_METHODS } from '@mt/shared';
 import { CONTRACT_CLAUSES } from '../../src/modules/payments/core/contract-clauses';
 import type { ContractClause } from '../../src/modules/payments/core/contract-clauses';
-import { PROVIDER_ERROR_CODES, ProviderError } from '../../src/modules/payments/core/provider';
+import { BROWSER_CLIENT_SECRET, PROVIDER_ERROR_CODES, ProviderError } from '../../src/modules/payments/core/provider';
 import type { CreatePaymentInput, PaymentLookup, PaymentProvider, ProviderActivity, ProviderContext, ProviderDispute, ProviderPayment, ProviderPaymentStatus, ProviderRefund, WebhookVerification } from '../../src/modules/payments/core/provider';
 import { manifestProblems } from '../../src/modules/payments/core/registry';
 
@@ -986,6 +986,34 @@ export const CLAUSE_IMPLS: { readonly [K in ContractClause]: (h: Harness) => Pro
       expect(r.error.retryable).toBe(false);
       expect((await h.retrieve(ctx, h.byKey(input)))?.ref, 'found by our key').toBe(a.ref);
     }
+  },
+
+  /**
+   * Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, section 8): the parts of an embedded payment that need no browser,
+   * so a sandbox run checks them against the real gateway: it is made with a client secret of a mountable shape, reading
+   * it (by reference and by our key) gives the same object still waiting with a secret, and cancelling it ends it with no
+   * action left. Not applicable to an adapter that does not declare the capability.
+   */
+  async embedded_session_read_and_expire(h) {
+    const declared = h.p.manifest.capabilities.embeddedCheckout;
+    if (!declared) return;
+    const ctx = await h.ctx();
+    const input = { ...h.input(), method: declared.methods[0]!, presentation: 'embedded' as const };
+    const made = await h.create(ctx, input);
+    const secretOf = (q: { nextAction?: { type: string; clientSecret?: string } }) => (q.nextAction?.type === 'embedded' ? q.nextAction.clientSecret : undefined);
+    expect(made.status, 'waits for the customer').toBe('requires_action');
+    expect(secretOf(made), 'a client secret of a mountable shape').toMatch(BROWSER_CLIENT_SECRET);
+    const byRef = await h.retrieve(ctx, { ref: made.ref });
+    expect(byRef?.ref, 'read by reference').toBe(made.ref);
+    expect(byRef?.status, 'still waiting').toBe('requires_action');
+    expect(secretOf(byRef ?? {}), 'its secret when read').toMatch(BROWSER_CLIENT_SECRET);
+    expect((await h.retrieve(ctx, h.byKey(input)))?.ref, 'found by our key').toBe(made.ref);
+    const ended = await h.cancel(ctx, made.ref);
+    expect(ended.status, 'cancelled').toBe('cancelled');
+    expect(ended.nextAction, 'nothing left to mount').toBeUndefined();
+    const after = await h.retrieve(ctx, { ref: made.ref });
+    expect(after?.status, 'still cancelled when read').toBe('cancelled');
+    expect(after?.nextAction, 'still nothing to mount').toBeUndefined();
   },
 };
 

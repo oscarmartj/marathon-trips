@@ -46,6 +46,8 @@ export const CONTRACT_CLAUSES = [
   'embedded_action_only_if_declared',
   'redirect_unchanged_by_capability',
   'embedded_same_key_one_object',
+  // Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, section 8): without a browser, so test:sandbox runs it too.
+  'embedded_session_read_and_expire',
 ] as const;
 
 export type ContractClause = (typeof CONTRACT_CLAUSES)[number];
