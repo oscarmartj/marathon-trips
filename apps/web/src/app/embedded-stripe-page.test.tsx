@@ -120,8 +120,8 @@ describe('mounting Stripe (section 5)', () => {
     for (const locale of ['en-AU', 'es-ES'] as const) {
       const c = messageCatalogue(locale) as { embeddedPage: { stripeNote: string; errors: Record<string, string> } };
       expect(c.embeddedPage.stripeNote.length).toBeGreaterThan(10);
-      expect(c.embeddedPage.errors.componentFailed.length).toBeGreaterThan(10);
-      expect(c.embeddedPage.errors.componentUnavailable.length).toBeGreaterThan(10);
+      expect(c.embeddedPage.errors.componentFailed!.length).toBeGreaterThan(10);
+      expect(c.embeddedPage.errors.componentUnavailable!.length).toBeGreaterThan(10);
     }
   });
 });

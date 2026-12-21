@@ -158,4 +158,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_1969 = create();
   // Paying inside the site with the payment simulator (embedded-checkout.spec.ts, task 20.1): an owner.
   process.env.E2E_STAFF_2010 = create();
+  // Stripe's embedded payment page under its real policy, Stripe.js replaced (embedded-stripe.spec.ts, task 20.3): an owner.
+  process.env.E2E_STAFF_2030 = create();
 }
