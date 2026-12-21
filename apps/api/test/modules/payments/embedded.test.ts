@@ -162,7 +162,9 @@ describe('the read for the browser (C3)', () => {
     const other = await payingCustomer(t);
     expect((await read(s.reference, { component: 'simulator' }, other)).status).toBe(404);
     // Strict body: an unknown component or any other key is a 422.
-    expect((await read(s.reference, { component: 'stripe' })).status).toBe(422);
+    // Task 20.3: `stripe` is a known component now, so asking it for a simulator attempt is the other page's 404.
+    expect((await read(s.reference, { component: 'stripe' })).status).toBe(404);
+    expect((await read(s.reference, { component: 'paypal' })).status).toBe(422);
     expect((await read(s.reference, { component: 'simulator', amountMinor: '1' })).status).toBe(422);
   });
 
