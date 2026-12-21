@@ -26,6 +26,7 @@ export const SETUP_NOTE_CODES = [
   'enabled_at_provider_unknown',
   'test_only',
   'dispute_events_required',
+  'embedded_needs_publishable_key',
 ] as const;
 export type SetupNoteCode = (typeof SETUP_NOTE_CODES)[number];
 
@@ -77,6 +78,7 @@ export const SETUP_NOTE_SOURCES: Readonly<Record<SetupNoteCode, readonly { file:
     { file: 'docs/adding-a-payment-adapter.md', fragment: '**todos** los eventos de disputas (todo lo que lleve `dispute`, `chargeback` o `reversal`)' },
     { file: 'docs/plans/4.5-refunds-disputes.md', fragment: '**No second payout through a retry.**' },
   ],
+  embedded_needs_publishable_key: [{ file: 'apps/api/src/modules/payments/adapters/stripe/stripe.ts', fragment: "Optional: without it the account keeps Stripe's own page and its switch cannot be turned on." }],
 };
 
 /** What a step asks the person to copy: a credential field (into our panel), the webhook URL (to the provider), the secret. */
@@ -146,6 +148,8 @@ export const GATEWAY_SETUP_GUIDES: readonly GatewaySetupGuide[] = [
       { id: 'openAccount', linkIds: ['restrictedBusinesses', 'pricing', 'payouts'] },
       { id: 'askWrittenConfirmation', linkIds: ['restrictedBusinesses'], notes: ['travel_restricted', 'written_confirmation_required'] },
       { id: 'copyTestSecretKey', linkIds: ['testing'], copies: ['field:secretKey'] },
+      // Task 20.3: optional, only to let customers pay inside the site.
+      { id: 'copyTestPublishableKey', linkIds: ['testing'], copies: ['field:publishableKey'], notes: ['embedded_needs_publishable_key'] },
       { id: 'createWebhookEndpoint', copies: ['webhookUrl'], notes: ['link_not_yet_documented', 'dispute_events_required'] },
       { id: 'copyWebhookSecret', copies: ['webhookSecret'], notes: NO_LINK },
       { id: 'runSandboxSuite' },

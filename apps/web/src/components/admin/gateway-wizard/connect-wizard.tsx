@@ -69,7 +69,7 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
   const guide = item.guide;
   const manual = item.adapterKey === 'manual';
   // Task 20.2 (R5): the panel's own words for each field, with the provider's name for it where it differs.
-  const fields = item.credentialFields.map((f) => ({ key: f.key, label: fieldLabel(item.adapterKey, f.key), term: fieldTerm(item.adapterKey, f.key) }));
+  const fields = item.credentialFields.map((f) => ({ key: f.key, label: fieldLabel(item.adapterKey, f.key), term: fieldTerm(item.adapterKey, f.key), optional: f.optional === true }));
   const secretLabel = item.webhookSecret === 'entered' ? fieldLabel(item.adapterKey, 'webhookSecret') : t('admin.gatewaySetup.secrets.webhookSecretTitle');
   const secretTerm = fieldTerm(item.adapterKey, 'webhookSecret');
   const currency = onlyCurrency(adapter?.currencies);
@@ -230,7 +230,7 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
                   <div className="field" key={f.key}>
                     <label htmlFor={`create-${f.key}`}>{f.label}</label>
                     {f.term ? <p className="field__hint">{t('admin.gatewaySetup.fieldLabels.providerCalls')} <q data-provider-term>{f.term}</q></p> : null}
-                    <input id={`create-${f.key}`} name={`create-${f.key}`} type="password" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} required maxLength={500}
+                    <input id={`create-${f.key}`} name={`create-${f.key}`} type="password" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} required={!f.optional} maxLength={500}
                       aria-invalid={e ? true : undefined} aria-describedby={e ? `create-${f.key}-error` : undefined} />
                     {e ? <p className="form-error" id={`create-${f.key}-error`} data-live-looking={e.liveLooking ? 'true' : undefined}>{e.message}</p> : null}
                   </div>

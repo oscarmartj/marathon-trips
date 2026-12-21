@@ -31,7 +31,8 @@ export interface SetupGuideItem {
   testOnly: boolean;
   creatable: boolean;
   creatableReason: string | null;
-  credentialFields: Array<{ key: string; label: string }>;
+  /** Task 20.3: `optional` (Stripe's publishable key) may be left empty when the account is created. */
+  credentialFields: Array<{ key: string; label: string; optional?: true }>;
   webhookSecret: 'entered' | 'generated';
   guide: GuideView | null;
   methods: MethodStatusView[];

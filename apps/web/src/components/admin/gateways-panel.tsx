@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, type ApiResult } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { formatMoment } from '@/lib/business-time';
-import { actionsFor, capabilitiesText, creatableText, credentialsFrom, lostText, statusText, testResultText, warningText } from '@/lib/gateways-panel';
+import { actionsFor, capabilitiesText, creatableText, credentialsFrom, embeddedSwitchView, lostText, statusText, testResultText, warningText } from '@/lib/gateways-panel';
 import type { AccountStatus, AccountView, AdapterView, Warning } from '@/lib/gateways-panel';
 import { gatewaySetupGuide } from '@mt/shared';
 import { ACCOUNTS_CHANGED, RULES_CHANGED } from '@/lib/payment-setup-events';
@@ -28,7 +28,7 @@ function problem(r: ApiResult, adapterKey?: string): string {
     return t('admin.gateways.errors.credentials_invalid', { fields });
   }
   if (code === 'connection_test_failed') return t('admin.gateways.errors.connection_test_failed', { result: testResultText(String(r.body.connectionTest ?? '')) });
-  if (['connection_test_required', 'archive_blocked', 'status_transition_not_allowed', 'version_conflict', 'live_mode_not_available'].includes(code)) return t(`admin.gateways.errors.${code}`);
+  if (['connection_test_required', 'archive_blocked', 'status_transition_not_allowed', 'version_conflict', 'live_mode_not_available', 'publishable_key_missing', 'embedded_checkout_unsupported', 'provider_account_retired'].includes(code)) return t(`admin.gateways.errors.${code}`);
   return errorMessage(r);
 }
 
@@ -191,6 +191,16 @@ export function GatewaysPanel({ canManageRules = false }: { canManageRules?: boo
     } else setError(problem(r));
   }
 
+  /** Task 20.3: the account's "pay inside the site" switch (payments.providerAccount.manage, authenticator code, audited). */
+  async function setEmbedded(a: AccountView, enabled: boolean) {
+    const r = await run(() => api(`/admin/payments/provider-accounts/${a.id}/embedded-checkout`, { method: 'PUT', body: { enabled, version: a.version } }));
+    if (r.status === 200) {
+      setError(null);
+      setNotice(`${a.displayName}: ${t(enabled ? 'admin.gateways.embedded.turnedOn' : 'admin.gateways.embedded.turnedOff')}`);
+      await load();
+    } else setError(problem(r));
+  }
+
   async function newUrl(a: AccountView) {
     const r = await run(() => api(`/admin/payments/provider-accounts/${a.id}/webhook-url`, { method: 'POST', body: { version: a.version } }));
     if (r.status === 200) {
@@ -274,12 +284,16 @@ export function GatewaysPanel({ canManageRules = false }: { canManageRules?: boo
                 const adapter = adapterOf(a.adapterKey);
                 const facts = rules ? offerFacts(a, rules[a.id]) : null;
                 const toOffer = offerable(adapter, rules?.[a.id]?.methods);
+                const inSite = embeddedSwitchView(a);
                 return (
                   <tr key={a.id} data-testid={`account-${a.id}`}>
                     <td>
                       {a.displayName}
                       {/* Task 20.2: whether customers are offered it (not the status cell, whose words are the status alone). */}
                       {facts ? <p className="field__hint" data-offer={facts}>{t(`admin.gateways.offer.${facts}`)}</p> : null}
+                      {/* Task 20.3: where its customers pay, and why to keep it for a test of your own until task 20.4. */}
+                      {inSite ? <p className="field__hint" data-embedded={inSite.on ? 'on' : 'off'}>{inSite.where}</p> : null}
+                      {inSite ? <p className="field__hint" role="note">{inSite.warning}</p> : null}
                     </td>
                     <td>
                       {adapter?.displayName ?? a.adapterKey} ({t(`admin.gateways.adapterStatus.${['verified', 'experimental', 'planned'].includes(a.adapterStatus) ? a.adapterStatus : 'unknown'}`)})
@@ -313,6 +327,11 @@ export function GatewaysPanel({ canManageRules = false }: { canManageRules?: boo
                         {facts === 'notOffered' && canManageRules && toOffer.length > 0 ? (
                           <button className="link-button" type="button" onClick={() => void offer(a, toOffer)}>
                             {t('admin.gatewaySetup.offer.button', { methods: methodList(toOffer) })}
+                          </button>
+                        ) : null}
+                        {inSite ? (
+                          <button className="link-button" type="button" onClick={() => void setEmbedded(a, !inSite.on)}>
+                            {inSite.action}
                           </button>
                         ) : null}
                         {adapter && adapter.credentialFields.length > 0 ? (
@@ -381,7 +400,7 @@ export function GatewaysPanel({ canManageRules = false }: { canManageRules?: boo
               </select>
             </div>
             <Field label={t('admin.gateways.create.name')} id="accountName" required maxLength={100} />
-            {selected?.credentialFields.map((f) => <SecretField key={f.key} adapterKey={selected.key} fieldKey={f.key} id={`new-${f.key}`} required />)}
+            {selected?.credentialFields.map((f) => <SecretField key={f.key} adapterKey={selected.key} fieldKey={f.key} id={`new-${f.key}`} required={f.optional !== true} />)}
             <div className="actions">
               <button className="btn" type="submit">
                 {t('admin.gateways.create.submit')}

@@ -12,8 +12,11 @@ export interface AdapterView {
   testOnly: boolean;
   methods: string[];
   currencies: string[];
-  credentialFields: Array<{ key: string; label: string }>;
+  /** Task 20.3: `optional` (Stripe's publishable key) may be left empty when the account is created. */
+  credentialFields: Array<{ key: string; label: string; optional?: true }>;
   webhookSecret: { source: 'entered'; label: string } | { source: 'generated' };
+  /** Task 20.3: whether an account of this adapter can let customers pay inside the site. */
+  embeddedCheckout?: boolean;
   creatable: boolean;
   creatableReason: string | null;
   /** Task 9.1: what the adapter can do, from its manifest; null for a planned entry. */
@@ -45,6 +48,9 @@ export interface AccountView {
   lastWebhookRejection: { at: string; reason: string } | null;
   adapterStatus: string;
   allowedTransitions: AccountStatus[];
+  /** Task 20.3 (phase 20, 20.3 criterion 8): the account's switch, and whether its adapter has one. */
+  embeddedCheckout?: boolean;
+  embeddedCheckoutAvailable?: boolean;
 }
 
 export type Warning = { code: string; accountId?: string; country?: string; reason?: string };
@@ -106,4 +112,20 @@ export function credentialsFrom(form: FormData, fields: ReadonlyArray<{ key: str
     if (v !== '') out[f.key] = v;
   }
   return out;
+}
+
+/**
+ * Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, sections 4 and 16, point 2): where the customers of an account pay,
+ * and the one change offered, from what the API says. Null when its gateway cannot take payments inside the site, or the
+ * account no longer takes payments. The warning says that, until the fallback of task 20.4, it is for a test of one's own.
+ */
+export function embeddedSwitchView(a: Pick<AccountView, 'status' | 'embeddedCheckout' | 'embeddedCheckoutAvailable'>): { on: boolean; where: string; action: string; warning: string } | null {
+  if (a.embeddedCheckoutAvailable !== true || a.status === 'retired' || a.status === 'archived') return null;
+  const on = a.embeddedCheckout === true;
+  return {
+    on,
+    where: t(on ? 'admin.gateways.embedded.whereInside' : 'admin.gateways.embedded.whereProvider'),
+    action: t(on ? 'admin.gateways.embedded.turnOff' : 'admin.gateways.embedded.turnOn'),
+    warning: t('admin.gateways.embedded.noFallbackYet'),
+  };
 }
