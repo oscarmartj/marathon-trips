@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { STRIPE_JS_URL } from '@mt/shared';
 import { business } from '@mt/shared/brand';
 import { PageHeader } from '@/components/page-header';
 import { EmbeddedStripePayment } from '@/components/pay/embedded-stripe';
@@ -36,7 +37,7 @@ export default async function Page({ params }: Props) {
         {/* Stripe's form has no way back of its own, so ours comes first. A plain link (not a prefetching <Link>): the
             checkout page has its own policy, loaded with the document. */}
         <p><a href={lp(`/checkout/${encodeURIComponent(ref)}`)}>{t('embeddedPage.backToCheckout')}</a></p>
-        {decision === 'show' ? <EmbeddedStripePayment reference={ref} /> : null}
+        {decision === 'show' ? <EmbeddedStripePayment reference={ref} scriptUrl={STRIPE_JS_URL} /> : null}
         {decision === 'signedOut' ? (
           <>
             <p>{t('embeddedPage.signedOutBody')}</p>

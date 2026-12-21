@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { STRIPE_JS_URL } from '@mt/shared';
 import type { EmbeddedPaymentView } from '@mt/shared';
 import { Status } from '@/components/auth/field';
 import { api } from '@/lib/api-client';
@@ -20,7 +19,9 @@ type Loaded = { kind: 'loading' } | { kind: 'error'; key: string } | { kind: 'ok
  * details stay inside Stripe's frames. The session's client secret stays in memory and goes only to Stripe.js. After a
  * payment Stripe takes the customer to the return page, which asks the API: this page never says a payment was received.
  */
-export function EmbeddedStripePayment({ reference }: { reference: string }) {
+// Types only from @mt/shared: a value import would bring the validation library into the page, whose start-up probe of
+// `new Function` the page's policy refuses (the e2e of task 20.3 watches for that). The script URL comes from the page.
+export function EmbeddedStripePayment({ reference, scriptUrl }: { reference: string; scriptUrl: string }) {
   const [state, setState] = useState<Loaded>({ kind: 'loading' });
   const container = useRef<HTMLDivElement>(null);
 
@@ -49,7 +50,7 @@ export function EmbeddedStripePayment({ reference }: { reference: string }) {
     let cancelled = false;
     let unmount: (() => void) | undefined;
     mountStripeCheckout({
-      load: () => loadScriptOnce(STRIPE_JS_URL),
+      load: () => loadScriptOnce(scriptUrl),
       stripe: () => (window as unknown as { Stripe?: StripeFactory }).Stripe,
       container: container.current,
     }, mount).then((done) => {
@@ -63,7 +64,7 @@ export function EmbeddedStripePayment({ reference }: { reference: string }) {
       cancelled = true;
       unmount?.();
     };
-  }, [mount]);
+  }, [mount, scriptUrl]);
 
   const booking = lp(`/account/bookings/${encodeURIComponent(reference)}`);
   const result = lp(`/payments/return?ref=${encodeURIComponent(reference)}`);

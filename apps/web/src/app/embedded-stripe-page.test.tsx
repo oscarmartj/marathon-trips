@@ -63,7 +63,7 @@ describe("Stripe's embedded page (server render)", () => {
   });
 
   it('the_component_starts_by_loading_and_claims_nothing', () => {
-    const html = renderToStaticMarkup(<EmbeddedStripePayment reference="MT-4YRAQQ" />);
+    const html = renderToStaticMarkup(<EmbeddedStripePayment reference="MT-4YRAQQ" scriptUrl="https://js.stripe.com/endive/stripe.js" />);
     expect(html).toContain('Getting your payment ready');
     expect(html.toLowerCase()).not.toMatch(/\bpaid\b|received/);
     expect(html).not.toContain('<script');
@@ -112,7 +112,12 @@ describe('mounting Stripe (section 5)', () => {
     }
     expect(src).toContain('fetchClientSecret: () => Promise.resolve(mount.clientSecret)');
     // Stripe.js comes from the shared constant (js.stripe.com), never from a bundle.
-    expect(src).toContain('loadScriptOnce(STRIPE_JS_URL)');
+    expect(src).toContain('loadScriptOnce(scriptUrl)');
+    const page = readFileSync(join(__dirname, '[locale]/pay/embedded/stripe/[ref]/page.tsx'), 'utf8');
+    expect(page).toContain('scriptUrl={STRIPE_JS_URL}');
+    // The client component imports only types from @mt/shared (a value would bring zod and its eval probe to the page).
+    const component = readFileSync(join(__dirname, '../components/pay/embedded-stripe.tsx'), 'utf8');
+    expect(component).not.toMatch(/^import \{[^}]*\} from '@mt\/shared';$/m);
     expect(src).not.toMatch(/@stripe\/stripe-js/);
   });
 
