@@ -18,11 +18,11 @@ import { SettingsService } from '../../../platform/flags/flags.service';
 import { BookingInstantApproval, readBookingForPayments } from '../../bookings';
 import type { BookingForPayments, LockedBooking } from '../../bookings';
 import { LIVE_STATUSES, LockedPayment, PAYMENT_EVENTS, PaymentStateMachine, lockPayment } from './attempt-state';
-import { ACCOUNT_PUBLIC_SELECT, ProviderGateway } from './gateway';
+import { ACCOUNT_PUBLIC_SELECT, ProviderGateway, embeddedKeyReady } from './gateway';
 import { allocate } from './allocation';
 import { payable, netCollectedSource } from './payable';
 import type { ProviderPayment } from './provider';
-import { ProviderError } from './provider';
+import { BROWSER_CLIENT_SECRET, ProviderError } from './provider';
 import { CoverageFailedError } from './coverage.service';
 import { PaymentRouting } from './routing';
 import { embedsMethod } from './registry';
@@ -72,7 +72,7 @@ function mapLoadError(err: unknown): unknown {
 export type DriveAction = { type: 'redirect'; url: string } | { type: 'embedded'; component: EmbeddedComponent; clientSecret: string };
 
 /** Task 20.1: the shape of a browser secret we pass on (a gateway's client secret, the simulator's checkout token). */
-const CLIENT_SECRET = /^[A-Za-z0-9_-]{16,512}$/;
+const CLIENT_SECRET = BROWSER_CLIENT_SECRET;
 
 /**
  * Task 20.1 (plan 20.1, section 2, review change 4): the canonical idempotency body of a checkout start. `presentation`
@@ -488,8 +488,9 @@ export class PaymentAttemptsService {
         remote = await this.gateway.call(p.providerAccountId, 'create', (provider, ctx) => provider.createPayment(ctx, {
           amount: { amountMinor: p.amountMinor, currency: p.currency }, method: p.method, idempotencyKey: p.idempotencyKey,
           metadata: { paymentId: p.id, bookingId: p.bookingId }, returnUrl: this.returnUrlOf(p), customerCountry: p.payerCustomer.countryOfResidence,
-          // Always the row's (plan 3.3, 12.5): every retry under this key sends the same parameters.
-          createdAt: p.createdAt, presentation,
+          // Always the row's (plan 3.3, 12.5): every retry under this key sends the same parameters. Task 20.3: never an
+          // embedded object without the browser key its component mounts with (plan 20.3, section 1, second lock).
+          createdAt: p.createdAt, presentation: presentation === 'embedded' && embeddedKeyReady(provider.manifest, ctx) ? 'embedded' : 'redirect',
         }));
       } catch (err) {
         if (!(err instanceof ProviderError)) throw this.forCustomer(err);
@@ -514,6 +515,18 @@ export class PaymentAttemptsService {
     const ok = await this.record(p.id, remote, 'api');
     const action = remote.nextAction;
     const manifest = this.gateway.registry.get(p.adapterKey)?.manifest;
+    // Task 20.3 (plan 20.3, section 16, point 7): an attempt that asked to be embedded, for a method the adapter embeds,
+    // whose object waits for the customer with no action at all (an embedded session without a usable client secret)
+    // cannot be paid here: staff are told and the customer gets a 503, never a page with nothing to mount. A hosted object
+    // found by key keeps its redirect (payment_not_embedded). The attempt's own expiry cancels the object later.
+    if (ok && !action && remote.status === 'requires_action' && p.paymentLinkId === null && p.presentation === 'embedded' && embedsMethod(manifest, p.method)) {
+      await this.prisma.$transaction((tx) => this.tasks.createSystemIn(tx, {
+        title: 'A payment inside the site could not be shown to the customer',
+        description: 'The payment gateway answered without what the payment page needs. The customer was asked to try again later; the attempt ends on its own when it expires. Check the account with the gateway.',
+        entityType: 'Payment', entityId: p.id, sourceRef: `payments:embedded-unmountable:${p.id}`,
+      }));
+      throw providerUnavailable();
+    }
     if (!ok || !action || !manifest) return undefined;
     if (action.type === 'embedded') {
       // Task 20.1: only for an attempt that asked for it, of the adapter's own component, with a secret of a sane shape.
@@ -554,20 +567,26 @@ export class PaymentAttemptsService {
     const action = await this.drive(live.id);
     // The object is on the gateway's own page (the switch was off when it was made): nothing to mount here.
     if (action?.type === 'redirect') throw conflict('payment_not_embedded', 'This payment continues on the payment provider\'s page. Go back to checkout.');
-    const row = await this.prisma.payment.findUniqueOrThrow({ where: { id: live.id }, select: { status: true, amountMinor: true, currency: true } });
-    return {
-      status: row.status, amountMinor: row.amountMinor.toString(), currency: row.currency, component,
-      ...(action?.type === 'embedded' && row.status === 'requires_action' ? { mount: this.mountOf(action) } : {}),
-    };
+    const row = await this.prisma.payment.findUniqueOrThrow({ where: { id: live.id }, select: { status: true, amountMinor: true, currency: true, providerAccountId: true } });
+    const mount = action?.type === 'embedded' && row.status === 'requires_action' ? await this.mountOf(action, row.providerAccountId) : undefined;
+    return { status: row.status, amountMinor: row.amountMinor.toString(), currency: row.currency, component, ...(mount ? { mount } : {}) };
   }
 
   /** Task 20.1: what a component mounts. The simulator's frame is ours, served through the web origin's /api proxy. */
-  private mountOf(action: Extract<DriveAction, { type: 'embedded' }>): NonNullable<EmbeddedPaymentView['mount']> {
+  private async mountOf(action: Extract<DriveAction, { type: 'embedded' }>, accountId: string): Promise<NonNullable<EmbeddedPaymentView['mount']>> {
     // Exhaustive by component (code review, point 3): a new component fails to compile here until it says how it is
     // mounted, so a gateway's client secret can never end up in a URL under /api by default.
     switch (action.component) {
       case 'simulator':
         return { component: 'simulator', frameUrl: `${new URL(this.config.WEB_ORIGIN).origin}${SIMULATOR_EMBEDDED_FRAME_PATH}${action.clientSecret}` };
+      case 'stripe': {
+        // Task 20.3 (plan 20.3, section 5): Stripe.js mounts with the session's client secret and the account's
+        // publishable key, both only in this answer's body (no-store), never in a URL. Without the key (not reachable
+        // through the switch, which needs it) the payment cannot be shown here: 409, no secret.
+        const publishableKey = await this.gateway.exposedCredential(accountId, 'embedded_page');
+        if (!publishableKey) throw conflict('embedded_component_unavailable', 'This payment cannot be shown on this page. Go back to checkout or contact us.');
+        return { component: 'stripe', clientSecret: action.clientSecret, publishableKey };
+      }
       default: {
         const unknown: never = action.component;
         throw new Error(`no mount for embedded component ${String(unknown)}`);

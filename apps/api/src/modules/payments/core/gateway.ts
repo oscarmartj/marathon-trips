@@ -253,6 +253,19 @@ export class ProviderGateway {
     }
   }
 
+  /**
+   * Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, sections 1 and 5): the value of the account's one credential the
+   * gateway designs for the browser with this exposure (Stripe's publishable key), if it is stored and matches its
+   * pattern; otherwise null. Never any other field. Read under the rules of a `retrieve` (no call is made).
+   */
+  async exposedCredential(accountId: string, exposure: 'embedded_page'): Promise<string | null> {
+    const account = await this.prisma.providerAccount.findUnique({ where: { id: accountId }, select: ACCOUNT_PUBLIC_SELECT });
+    if (!account) throw new ApiError(409, 'provider_account_missing', 'The payment account no longer exists');
+    const provider = await this.allow(account, 'retrieve');
+    const { ctx } = await this.context(account);
+    return exposedValue(provider.manifest, ctx, exposure);
+  }
+
   signatureHeaders(adapterKey: string): readonly string[] {
     return this.registry.get(adapterKey)?.signatureHeaders ?? [];
   }
@@ -290,4 +303,20 @@ export class ProviderGateway {
       : this.box.decrypt(secrets.webhookSecretCiphertext, secrets.webhookKeyVersion, webhookSecretAad(account.id));
     return { accountId: account.id, mode: account.mode, credentials: Object.freeze(credentials), webhookSecret };
   }
+}
+
+/** Task 20.3: a credential of `ctx` marked with `exposure` in the manifest, if present and of the right shape; else null. */
+export function exposedValue(manifest: AdapterManifest, ctx: Pick<ProviderContext, 'credentials'>, exposure: 'embedded_page'): string | null {
+  const field = manifest.account.fields.find((f) => f.exposure === exposure);
+  if (!field) return null;
+  const value = ctx.credentials[field.key];
+  return typeof value === 'string' && new RegExp(field.pattern).test(value) ? value : null;
+}
+
+/**
+ * Task 20.3 (plan 20.3, section 2): whether an embedded object may be created now. An adapter whose component needs a
+ * browser key (an `embedded_page` field) needs it stored and well formed; one without such a field (the simulator) may.
+ */
+export function embeddedKeyReady(manifest: AdapterManifest, ctx: Pick<ProviderContext, 'credentials'>): boolean {
+  return !manifest.account.fields.some((f) => f.exposure === 'embedded_page') || exposedValue(manifest, ctx, 'embedded_page') !== null;
 }

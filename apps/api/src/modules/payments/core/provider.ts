@@ -124,8 +124,16 @@ export interface CredentialField {
   /**
    * Task 4.4 (plan 4.4, D4): a key the gateway designs for the browser (Pin's publishable key). Still encrypted and never
    * returned by the panel; only the card page of an open session of that account receives it. Only with `cardFields`.
+   * Task 20.3: `embedded_page`, the key the embedded component mounts with (Stripe's publishable key); only the read route
+   * of the booking's owner receives it, with a mount. Only with `capabilities.embeddedCheckout` of a provider component.
    */
-  exposure?: 'card_page';
+  exposure?: 'card_page' | 'embedded_page';
+  /**
+   * Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, section 1): the field may be left out when the account is created
+   * (Stripe's publishable key, needed only to pay inside the site). Only on an `embedded_page` field (registry rule), so
+   * no secret key can become optional by accident.
+   */
+  optional?: true;
   /**
    * Checked by manifestProblems (plan 4.1, section 2): `valid` must match the pattern, and every `rejected` one (a live key,
    * another kind of key) must not. Built in code, never a real key.
@@ -351,6 +359,12 @@ export interface ProviderSettlementLine {
   amountMinor: bigint;
   feeMinor: bigint;
 }
+
+/**
+ * Task 20.1/20.3: the shape of a client secret a gateway hands to the browser of the booking's owner (a Checkout
+ * Session's `client_secret`). Anything else is never mounted.
+ */
+export const BROWSER_CLIENT_SECRET = /^[A-Za-z0-9_-]{16,512}$/;
 
 export const PROVIDER_ERROR_CODES = ['provider_unavailable', 'provider_timeout', 'provider_busy', 'provider_rejected', 'provider_auth_failed', 'provider_not_found'] as const;
 export type ProviderErrorCode = (typeof PROVIDER_ERROR_CODES)[number];

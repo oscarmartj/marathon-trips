@@ -66,6 +66,8 @@ class FakeAccount {
   readonly faults: number[] = [];
   readonly nextRefund: Array<Refund['status']> = [];
   createCalls = 0;
+  /** Task 20.3: an embedded session comes back without its client secret (an odd answer the core must not hide). */
+  withholdClientSecret = false;
 }
 
 const id = (prefix: string) => `${prefix}_test_${randomBytes(12).toString('hex')}`;
@@ -196,7 +198,14 @@ export class FakeStripe {
     const now = this.seconds();
     if (f.mode !== 'payment' || currency !== 'aud' || !Number.isSafeInteger(amount) || amount < 50 || amount > 99_999_999) return error(400, 'invalid_request_error');
     if (!Number.isSafeInteger(expiresAt) || expiresAt < now + 30 * 60 || expiresAt > now + 24 * 3600) return error(400, 'invalid_request_error', 'parameter_invalid_integer');
-    if (typeof f.success_url !== 'string' || typeof f.cancel_url !== 'string') return error(400, 'invalid_request_error');
+    // Task 20.3 (docs.stripe.com/api/checkout/sessions/create, read 2026-12-21): ui_mode is hosted_page (default) or
+    // embedded_page; the names before 2026-03-25.dahlia (hosted, embedded, custom) fail. success_url and cancel_url are
+    // not allowed with embedded_page, which needs return_url; redirect_on_completion is always, if_required or never.
+    const uiMode = f.ui_mode ?? 'hosted_page';
+    if (uiMode !== 'hosted_page' && uiMode !== 'embedded_page') return error(400, 'invalid_request_error', 'parameter_invalid_string');
+    if (uiMode === 'hosted_page' && (typeof f.success_url !== 'string' || typeof f.cancel_url !== 'string' || f.return_url !== undefined || f.redirect_on_completion !== undefined)) return error(400, 'invalid_request_error');
+    if (uiMode === 'embedded_page' && (typeof f.return_url !== 'string' || f.success_url !== undefined || f.cancel_url !== undefined)) return error(400, 'invalid_request_error');
+    if (f.redirect_on_completion !== undefined && !['always', 'if_required', 'never'].includes(String(f.redirect_on_completion))) return error(400, 'invalid_request_error');
     // Task 9.3: pay-later types are kept on the session (A11); Stripe refuses a mix with cards, an unknown type, or a type
     // whose documented range does not hold the amount (A2, A13). Card sessions are unchanged.
     const types = Object.values((f.payment_method_types as Obj | undefined) ?? {}).map(String);
@@ -208,11 +217,16 @@ export class FakeStripe {
     const s: Session = {
       id: id('cs'), object: 'checkout.session', status: 'open', payment_status: 'unpaid', amount_total: amount, currency, payment_intent: null,
       metadata: { ...((f.metadata as Record<string, string>) ?? {}) }, client_reference_id: f.client_reference_id ?? null, created: now, expires_at: expiresAt,
-      livemode: false, mode: 'payment', success_url: f.success_url, url: '',
+      livemode: false, mode: 'payment', success_url: f.success_url ?? null, url: '', ui_mode: uiMode, return_url: f.return_url ?? null,
+      client_secret: null,
       pi_metadata: { ...(((f.payment_intent_data as Obj | undefined)?.metadata as Record<string, string>) ?? {}) },
     };
     if (payLater) s.payment_method_types = types;
-    s.url = `https://checkout.stripe.com/c/pay/${s.id}`;
+    if (uiMode === 'embedded_page') {
+      // An embedded session has no url, only the secret Stripe.js mounts with (a test fault can withhold it).
+      s.url = null;
+      s.client_secret = acc.withholdClientSecret ? null : `${s.id}_secret_${randomBytes(12).toString('hex')}`;
+    } else s.url = `https://checkout.stripe.com/c/pay/${s.id}`;
     acc.sessions.set(s.id, s);
     return json(200, this.view(acc, s, false));
   }
@@ -306,6 +320,19 @@ export class FakeStripe {
     this.charge(key, pi, s);
     this.expireIfDue(s);
     if (s.status === 'open') Object.assign(s, { status: 'complete', payment_status: 'paid' });
+  }
+
+  /** Task 20.3: a card that asks for 3-D Secure: the PaymentIntent waits for the customer, the session stays open. */
+  challenge(key: string, sessionId: string): string {
+    return this.startAtProvider(key, sessionId);
+  }
+
+  /** Task 20.3: a payment Stripe is still processing: the session is complete and unpaid, its PaymentIntent processing. */
+  processing(key: string, sessionId: string): void {
+    const s = this.openSession(key, sessionId);
+    const pi: Intent = { id: id('pi'), object: 'payment_intent', status: 'processing', amount: s.amount_total, currency: s.currency, metadata: { ...(s.pi_metadata as Record<string, string>) }, livemode: false };
+    this.account(key).intents.set(pi.id, pi);
+    Object.assign(s, { status: 'complete', payment_status: 'unpaid', payment_intent: pi.id });
   }
 
   /** A declined card (4000 0000 0000 0002): Checkout shows the error and the session stays open. */

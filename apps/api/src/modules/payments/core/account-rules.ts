@@ -65,7 +65,8 @@ export function checkCredentials(setup: AccountSetup, input: unknown, opts: { pa
     if (valueProblem(value, f.pattern)) bad.add(key);
     else values[key] = value as string;
   }
-  if (!opts.partial) for (const key of fields.keys()) if (!(key in input)) bad.add(key);
+  // Task 20.3: an optional field (Stripe's publishable key) may be left out of a new account; if sent, it is checked.
+  if (!opts.partial) for (const [key, f] of fields) if (!(key in input) && f.optional !== true) bad.add(key);
   if (opts.partial && Object.keys(input).length === 0) bad.add('credentials');
   return bad.size > 0 ? { ok: false, fields: [...bad].sort() } : { ok: true, values };
 }

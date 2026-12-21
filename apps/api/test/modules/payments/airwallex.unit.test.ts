@@ -544,10 +544,12 @@ describe('code review of 9.2 (points 1 to 5)', () => {
  * otherwise exactly as they were, so the hash is taken without that one field.
  */
 function withoutInstantConfirmation(manifest: AdapterManifest): AdapterManifest {
+  if (manifest.key === 'stripe') return withoutStripeEmbedded(manifest);
   if (manifest.key !== 'simulator') {
     expect(manifest.capabilities.instantConfirmation).toBeUndefined();
-    // Task 20.1: no other adapter declares the embedded capability either.
+    // Task 20.1: no other adapter declares the embedded capability either (task 20.3: but Stripe, taken out below).
     expect(manifest.capabilities.embeddedCheckout).toBeUndefined();
+    expect(manifest.account.fields.some((f) => f.exposure === 'embedded_page' || f.optional)).toBe(false);
     return manifest;
   }
   expect(manifest.capabilities.instantConfirmation).toEqual(['card', 'apple_pay', 'google_pay']);
@@ -555,4 +557,21 @@ function withoutInstantConfirmation(manifest: AdapterManifest): AdapterManifest 
   expect(manifest.capabilities.embeddedCheckout).toEqual({ component: 'simulator', methods: ['card'] });
   const { instantConfirmation: _added, embeddedCheckout: _added20, ...capabilities } = manifest.capabilities;
   return { ...manifest, capabilities };
+}
+
+/**
+ * Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, section 1) added to Stripe's manifest only its embedded capability
+ * and its optional publishable key (checked here, value by value): taken out, the hash literal is unchanged.
+ */
+function withoutStripeEmbedded(manifest: AdapterManifest): AdapterManifest {
+  expect(manifest.capabilities.instantConfirmation).toBeUndefined();
+  expect(manifest.capabilities.embeddedCheckout).toEqual({ component: 'stripe', methods: ['card'] });
+  const added = manifest.account.fields.filter((f) => f.key === 'publishableKey');
+  expect(added).toEqual([{
+    key: 'publishableKey', label: 'Publishable key (test mode, pk_test_…), only to take payments inside the site', pattern: '^pk_test_[A-Za-z0-9]{10,250}$',
+    exposure: 'embedded_page', optional: true,
+    samples: { valid: `pk_test_${'x'.repeat(24)}`, rejected: [`pk_live_${'x'.repeat(24)}`, `sk_test_${'x'.repeat(24)}`, `rk_test_${'x'.repeat(24)}`, `sk_live_${'x'.repeat(24)}`, `whsec_${'x'.repeat(24)}`] },
+  }]);
+  const { embeddedCheckout: _added20, ...capabilities } = manifest.capabilities;
+  return { ...manifest, capabilities, account: { ...manifest.account, fields: manifest.account.fields.filter((f) => f.key !== 'publishableKey') } };
 }

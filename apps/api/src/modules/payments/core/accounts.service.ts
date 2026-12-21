@@ -28,6 +28,8 @@ const withLiveLooking = (details: Record<string, unknown>, fields: string[]): Re
 export const ACCOUNT_VIEW_SELECT = {
   id: true, adapterKey: true, displayName: true, mode: true, status: true, lastConnectionTestAt: true, lastConnectionTestResult: true, createdAt: true,
   version: true, pauseReasonCode: true, credentialsChangedAt: true, webhookKeyVersion: true,
+  // Task 20.3 (criterion 8): whether customers pay this account inside the site (not a secret; outside the credentials).
+  embeddedCheckout: true,
 } as const;
 
 /**

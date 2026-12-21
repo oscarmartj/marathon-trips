@@ -8,6 +8,21 @@
 /** A closed list. Matched against decoded member names, at any depth. */
 export const BROWSER_SECRET_KEYS: readonly string[] = ['client_secret'];
 
+/**
+ * Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, section 16, point 1): adapters that do not embed anything but may
+ * receive the events of an account that does. Stripe's pay-later adapter can share its Stripe account with the card one
+ * (docs/adding-a-payment-adapter.md, "Stripe pago aplazado"), so a `checkout.session.*` event of an embedded card session
+ * can reach its endpoint. A closed list in code, not a manifest flag, so the manifests (and their pinned hashes) stay as
+ * they are; a test requires every adapter on Stripe's checkout origin to be covered.
+ */
+export const BROWSER_SECRET_FAMILY_KEYS: readonly string[] = ['stripe_bnpl'];
+
+/** Whether the stored copy of this adapter's events goes without browser secrets (with the hash of the original). */
+export function redactsBrowserSecrets(manifest: { key: string; capabilities: { embeddedCheckout?: unknown } } | undefined): boolean {
+  if (!manifest) return false;
+  return manifest.capabilities.embeddedCheckout !== undefined || BROWSER_SECRET_FAMILY_KEYS.includes(manifest.key);
+}
+
 export type Redaction =
   /** Nothing to remove: store the body as received. */
   | { kind: 'none' }

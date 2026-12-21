@@ -31,7 +31,7 @@ export function checkoutPaymentBody(method: PaymentMethod): { method: PaymentMet
 }
 
 /** Task 20.1: the components a page exists for (`/pay/embedded/<component>/<reference>`); the same list as the shared one. */
-export const EMBEDDED_PAGE_COMPONENTS: readonly EmbeddedComponent[] = ['simulator'];
+export const EMBEDDED_PAGE_COMPONENTS: readonly EmbeddedComponent[] = ['simulator', 'stripe'];
 
 /**
  * Task 20.1: our own embedded payment page for this booking, from the API's `nextAction.url`, or null. Only this site's

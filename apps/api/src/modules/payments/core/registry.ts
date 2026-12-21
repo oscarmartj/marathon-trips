@@ -89,6 +89,9 @@ export function embeddedManifestProblems(m: AdapterManifest): string[] {
   if (new Set(e.methods).size !== e.methods.length) problems.push(`${m.key}: embedded methods must be unique`);
   if (e.component === 'simulator' && !m.testOnly) problems.push(`${m.key}: the simulator's embedded component is for a test-only adapter`);
   if (m.capabilities.preCardSession) problems.push(`${m.key}: a card session page cannot declare embedded checkout`);
+  // Task 20.3 (plan 20.3, section 1): a provider's component mounts with a key the gateway designs for the browser.
+  const browserKeys = (m.account?.fields ?? []).filter((f) => f.exposure === 'embedded_page');
+  if (e.component !== 'simulator' && browserKeys.length !== 1) problems.push(`${m.key}: an embedded provider component needs exactly one embedded_page key`);
   return problems;
 }
 
@@ -116,9 +119,17 @@ export function cardFieldsProblems(m: AdapterManifest): string[] {
   if (m.capabilities.preCardSession && !f) problems.push(`${m.key}: preCardSession needs card fields`);
   if (m.capabilities.refundEventOurId && !m.capabilities.preCardSession) problems.push(`${m.key}: refundEventOurId needs preCardSession`);
   const exposed = (m.account?.fields ?? []).filter((x) => x.exposure !== undefined);
-  if (exposed.length > 0 && !f) problems.push(`${m.key}: a browser-exposed key needs card fields`);
+  if (exposed.some((x) => x.exposure === 'card_page') && !f) problems.push(`${m.key}: a browser-exposed key needs card fields`);
   if (exposed.length > 1) problems.push(`${m.key}: at most one browser-exposed key`);
-  for (const x of exposed) if (x.exposure !== 'card_page') problems.push(`${m.key}: unknown exposure of ${x.key}`);
+  // Task 20.3 (plan 20.3, section 1): the embedded component's key only with a provider's embedded component.
+  const e = m.capabilities.embeddedCheckout;
+  for (const x of exposed) {
+    if (x.exposure === 'embedded_page') {
+      if (!e || e.component === 'simulator') problems.push(`${m.key}: an embedded_page key needs a provider's embedded checkout`);
+    } else if (x.exposure !== 'card_page') problems.push(`${m.key}: unknown exposure of ${x.key}`);
+  }
+  // Only the embedded component's key may be left out of a new account: never a secret.
+  for (const x of m.account?.fields ?? []) if (x.optional !== undefined && (x.optional !== true || x.exposure !== 'embedded_page')) problems.push(`${m.key}: only an embedded_page key may be optional (${x.key})`);
   return problems;
 }
 
