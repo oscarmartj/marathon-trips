@@ -2,9 +2,9 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EMBEDDED_COMPONENTS, EMBEDDED_PAGE_ORIGINS, embeddedPaymentViewSchema, paymentAttemptViewSchema, startPaymentSchema } from '@mt/shared';
+import { CARD_PAGE_FRAME_ORIGINS, EMBEDDED_COMPONENTS, EMBEDDED_PAGE_ORIGINS, SECURE_FIELDS_PAGE_ORIGINS, STRIPE_JS_URL, embeddedPaymentViewSchema, paymentAttemptViewSchema, startPaymentSchema } from '@mt/shared';
 import { checkoutPaymentBody, EMBEDDED_PAGE_COMPONENTS, safeEmbeddedPage } from './checkout';
-import { contentSecurityPolicy, PAYMENT_PAGE_ORIGINS, paymentPage, usesEmbeddedSimulator, usesNonce } from './csp';
+import { contentSecurityPolicy, PAYMENT_PAGE_ORIGINS, paymentPage, usesEmbeddedSimulator, usesEmbeddedStripe, usesNonce } from './csp';
 import { embeddedPageDecision, embeddedPageErrorKey, safeSimulatorFrame } from './embedded-page';
 import { messageCatalogue } from './i18n';
 
@@ -25,7 +25,7 @@ const BEFORE = {
 };
 
 const directive = (csp: string, name: string): string[] => (csp.split('; ').find((d) => d.startsWith(`${name} `)) ?? '').split(' ').slice(1);
-const PAGES = { card: '/pay/card/cs_0123456789abcdef0123456789abcdef', secure_fields: '/pay/secure-fields/cs_0123456789abcdef0123456789abcdef', embedded_simulator: '/pay/embedded/simulator/MT-4YRAQQ' } as const;
+const PAGES = { card: '/pay/card/cs_0123456789abcdef0123456789abcdef', secure_fields: '/pay/secure-fields/cs_0123456789abcdef0123456789abcdef', embedded_simulator: '/pay/embedded/simulator/MT-4YRAQQ', embedded_stripe: '/pay/embedded/stripe/MT-4YRAQQ' } as const;
 const cspFor = (path: string, dev = false) => contentSecurityPolicy({ nonce: N, dev, paymentPage: paymentPage(path) });
 
 describe('page policies (C4)', () => {
@@ -53,15 +53,43 @@ describe('page policies (C4)', () => {
     expect(PAYMENT_PAGE_ORIGINS.embedded_simulator).toBe(EMBEDDED_PAGE_ORIGINS.simulator);
   });
 
+  // Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, section 7): Stripe's page, Stripe's official origins only.
+  it('the_embedded_stripe_page_allows_stripes_official_origins_and_nothing_else', () => {
+    const p = PAGES.embedded_stripe;
+    const csp = cspFor(p);
+    expect([usesEmbeddedStripe(p), usesNonce(p), paymentPage(p)]).toEqual([true, true, 'embedded_stripe']);
+    expect(PAYMENT_PAGE_ORIGINS.embedded_stripe).toBe(EMBEDDED_PAGE_ORIGINS.stripe);
+    expect(directive(csp, 'script-src')).toEqual(["'self'", `'nonce-${N}'`, "'strict-dynamic'", 'https://js.stripe.com', 'https://*.js.stripe.com', 'https://checkout.stripe.com']);
+    expect(directive(csp, 'frame-src')).toEqual(['https://js.stripe.com', 'https://*.js.stripe.com', 'https://hooks.stripe.com', 'https://checkout.stripe.com']);
+    expect(directive(csp, 'connect-src')).toEqual(["'self'", 'https://api.stripe.com', 'https://checkout.stripe.com']);
+    // Negative, directive by directive: no 'self' frame, no other gateway, no Link, no Google Maps, no wildcard beyond js.stripe.com.
+    expect(directive(csp, 'frame-src')).not.toContain("'self'");
+    for (const name of ['script-src', 'frame-src', 'connect-src'] as const) {
+      const list = directive(csp, name);
+      for (const o of [...CARD_PAGE_FRAME_ORIGINS, ...SECURE_FIELDS_PAGE_ORIGINS, 'https://link.com', 'https://*.link.com', 'https://maps.googleapis.com', 'https://*.stripe.com', 'https:', '*']) expect(list, `${name} ${o}`).not.toContain(o);
+    }
+    expect(directive(csp, 'frame-ancestors')).toEqual(["'none'"]);
+    expect(directive(csp, 'form-action')).toEqual(["'self'"]);
+    // Stripe.js is served from an origin of the page's script-src.
+    expect(PAYMENT_PAGE_ORIGINS.embedded_stripe.script).toContain(new URL(STRIPE_JS_URL).origin);
+    expect(STRIPE_JS_URL).toBe('https://js.stripe.com/endive/stripe.js');
+    // No other page gets any Stripe origin, and without a nonce it is no payment page.
+    for (const k of ['card', 'secure_fields', 'embedded_simulator'] as const) {
+      for (const name of ['script-src', 'frame-src', 'connect-src'] as const) for (const o of ['https://js.stripe.com', 'https://*.js.stripe.com', 'https://hooks.stripe.com', 'https://checkout.stripe.com', 'https://api.stripe.com']) expect(directive(cspFor(PAGES[k]), name), `${k} ${name}`).not.toContain(o);
+    }
+    expect(contentSecurityPolicy({ dev: false, paymentPage: 'embedded_stripe' })).toBe(BEFORE.prod.cardNoNonce);
+  });
+
   it('every_other_page_keeps_frame_src_none', () => {
-    for (const path of ['/', '/checkout/MT-4YRAQQ', '/payments/return', '/pay', '/pay/embedded', '/pay/embedded/simulator', '/pay/embedded/simulator/MT-4YRAQQ/more', '/pay/embedded/stripe/MT-4YRAQQ', '/account', '/admin', '/races']) {
+    for (const path of ['/', '/checkout/MT-4YRAQQ', '/payments/return', '/pay', '/pay/embedded', '/pay/embedded/simulator', '/pay/embedded/simulator/MT-4YRAQQ/more', '/pay/embedded/stripe', '/pay/embedded/stripe/MT-4YRAQQ/more', '/account', '/admin', '/races']) {
       expect(paymentPage(path), path).toBeNull();
       expect(directive(contentSecurityPolicy({ nonce: N, dev: false, paymentPage: paymentPage(path) }), 'frame-src'), path).toEqual(["'none'"]);
     }
     expect(BEFORE.prod.plain).toBe(contentSecurityPolicy({ nonce: N, dev: false }));
   });
 
-  it('the_three_payment_routes_admit_no_origin_of_each_other (script, frame, connect)', () => {
+  // Task 20.3: the fourth payment route (Stripe) is in PAGES, so the same cross checks cover the four.
+  it('the_four_payment_routes_admit_no_origin_of_each_other (script, frame, connect)', () => {
     const kinds = Object.keys(PAGES) as Array<keyof typeof PAGES>;
     for (const a of kinds) {
       const csp = cspFor(PAGES[a]);
@@ -101,6 +129,7 @@ describe('the checkout asks to pay inside the site, and goes there with a full p
 
   it.each([
     ['http://localhost:3000/pay/embedded/simulator/MT-4YRAQQ', '/pay/embedded/simulator/MT-4YRAQQ'],
+    ['http://localhost:3000/pay/embedded/stripe/MT-4YRAQQ', '/pay/embedded/stripe/MT-4YRAQQ'],
   ])('embedded_page_allows %s', (url, expected) => expect(safeEmbeddedPage(url, 'MT-4YRAQQ', 'http://localhost:3000')).toBe(expected));
 
   it.each([
@@ -142,12 +171,22 @@ describe('the checkout asks to pay inside the site, and goes there with a full p
     const ok = { status: 'requires_action', method: 'card', amountMinor: '100', currency: 'AUD', nextAction: { type: 'embedded', component: 'simulator', url: 'http://localhost:3000/pay/embedded/simulator/MT-4YRAQQ' } };
     expect(paymentAttemptViewSchema.safeParse(ok).success).toBe(true);
     expect(paymentAttemptViewSchema.safeParse({ ...ok, nextAction: { ...ok.nextAction, clientSecret: 'x'.repeat(20) } }).success).toBe(false);
-    expect(paymentAttemptViewSchema.safeParse({ ...ok, nextAction: { type: 'embedded', component: 'stripe', url: ok.nextAction.url } }).success).toBe(false);
+    // Task 20.3: `stripe` is a known component now; any other name is still refused.
+    expect(paymentAttemptViewSchema.safeParse({ ...ok, nextAction: { type: 'embedded', component: 'stripe', url: ok.nextAction.url } }).success).toBe(true);
+    expect(paymentAttemptViewSchema.safeParse({ ...ok, nextAction: { type: 'embedded', component: 'paypal', url: ok.nextAction.url } }).success).toBe(false);
+    expect(paymentAttemptViewSchema.safeParse({ ...ok, nextAction: { type: 'embedded', component: 'stripe', url: ok.nextAction.url, clientSecret: `cs_test_${'a'.repeat(20)}` } }).success).toBe(false);
     expect(paymentAttemptViewSchema.safeParse({ ...ok, nextAction: { type: 'redirect', url: 'https://x.example/a', secret: 's' } }).success).toBe(false);
     const view = { status: 'requires_action', amountMinor: '100', currency: 'AUD', component: 'simulator', mount: { component: 'simulator', frameUrl: 'http://localhost:3000/api/payments/simulator/embedded/abc' } };
     expect(embeddedPaymentViewSchema.safeParse(view).success).toBe(true);
     expect(embeddedPaymentViewSchema.safeParse({ ...view, apiKey: 'sim_test_x' }).success).toBe(false);
     expect(embeddedPaymentViewSchema.safeParse({ ...view, mount: { ...view.mount, webhookSecret: 'w' } }).success).toBe(false);
+    // Task 20.3: Stripe's mount carries exactly the session's client secret and the publishable key; nothing else, no live key.
+    const stripe = { status: 'requires_action', amountMinor: '100', currency: 'AUD', component: 'stripe', mount: { component: 'stripe', clientSecret: `cs_test_${'a'.repeat(20)}_secret_${'b'.repeat(10)}`, publishableKey: `pk_test_${'c'.repeat(24)}` } };
+    expect(embeddedPaymentViewSchema.safeParse(stripe).success).toBe(true);
+    expect(embeddedPaymentViewSchema.safeParse({ ...stripe, mount: { ...stripe.mount, secretKey: `sk_test_${'d'.repeat(24)}` } }).success).toBe(false);
+    expect(embeddedPaymentViewSchema.safeParse({ ...stripe, mount: { ...stripe.mount, publishableKey: `pk_live_${'c'.repeat(24)}` } }).success).toBe(false);
+    expect(embeddedPaymentViewSchema.safeParse({ ...stripe, mount: { ...stripe.mount, clientSecret: 'https://x.example/?s=1' } }).success).toBe(false);
+    expect(embeddedPaymentViewSchema.safeParse({ ...stripe, mount: { component: 'stripe', clientSecret: stripe.mount.clientSecret } }).success).toBe(false);
   });
 });
 

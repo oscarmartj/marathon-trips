@@ -18,7 +18,10 @@ import { VIDEO_FRAME_ORIGINS } from './race-media';
  * Task 20.1: the simulator's embedded payment page (`/pay/embedded/simulator/…`) frames our own origin only
  * (`frame-src 'self'`): the simulator's frame is served by the API through /api, has no script, and exists only in
  * development, test and ci. It is the written exception to "a payment script is always loaded from the provider's origin"
- * (plan docs/plans/20.1-embedded-payment-common.md, section 8): it loads no script at all. Task 20.3 adds Stripe's page.
+ * (plan docs/plans/20.1-embedded-payment-common.md, section 8): it loads no script at all.
+ * Task 20.3: Stripe's embedded Checkout page (`/pay/embedded/stripe/…`) allows Stripe's official origins only
+ * (EMBEDDED_PAGE_ORIGINS.stripe, sources in docs/research/payment-providers.md): Stripe.js from js.stripe.com, its frames
+ * and its API. Nothing of the other payment pages, and they nothing of it.
  * Task 15.2c: a race page (`/races/<slug>`, nothing below it) may frame the two video players, YouTube's no-cookie host and
  * Vimeo's player, and nothing else; a player is only put in the page after the person presses play. The allowance does not
  * depend on catalogue.video_embeds (the proxy reads no flags): with the flag off the API returns no video, so it is unused.
@@ -27,13 +30,14 @@ import { VIDEO_FRAME_ORIGINS } from './race-media';
  * Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, section 4): the payment pages, one kind per route, each
  * with its own origins and nothing of the others'. Chosen by path only (`paymentPage`), never from data.
  */
-export type PaymentPageKind = 'card' | 'secure_fields' | 'embedded_simulator';
+export type PaymentPageKind = 'card' | 'secure_fields' | 'embedded_simulator' | 'embedded_stripe';
 
 /** The origins of each payment page's policy, by directive. Card and Secure Fields keep exactly their task 4.4/9.1 lists. */
 export const PAYMENT_PAGE_ORIGINS: Readonly<Record<PaymentPageKind, { script: readonly string[]; frame: readonly string[]; connect: readonly string[] }>> = {
   card: { script: CARD_PAGE_FRAME_ORIGINS, frame: CARD_PAGE_FRAME_ORIGINS, connect: [] },
   secure_fields: { script: SECURE_FIELDS_PAGE_ORIGINS, frame: SECURE_FIELDS_PAGE_ORIGINS, connect: SECURE_FIELDS_PAGE_ORIGINS },
   embedded_simulator: EMBEDDED_PAGE_ORIGINS.simulator,
+  embedded_stripe: EMBEDDED_PAGE_ORIGINS.stripe,
 };
 
 export function contentSecurityPolicy(opts: { nonce?: string; dev: boolean; cardFields?: boolean; secureFields?: boolean; raceVideos?: boolean; paymentPage?: PaymentPageKind | null }): string {
@@ -65,7 +69,7 @@ export function contentSecurityPolicy(opts: { nonce?: string; dev: boolean; card
 }
 
 /** Paths (without a language prefix) rendered on every request: they get the nonce policy. */
-const DYNAMIC_PAGES = [/^\/admin(\/.*)?$/, /^\/account$/, /^\/account\/bookings\/.+$/, /^\/trips\/requests\/.+$/, /^\/quotes\/.+$/, /^\/waitlist\/.+$/, /^\/checkout\/.+$/, /^\/pay\/card\/[^/]+$/, /^\/pay\/secure-fields\/[^/]+$/, /^\/pay\/embedded\/simulator\/[^/]+$/];
+const DYNAMIC_PAGES = [/^\/admin(\/.*)?$/, /^\/account$/, /^\/account\/bookings\/.+$/, /^\/trips\/requests\/.+$/, /^\/quotes\/.+$/, /^\/waitlist\/.+$/, /^\/checkout\/.+$/, /^\/pay\/card\/[^/]+$/, /^\/pay\/secure-fields\/[^/]+$/, /^\/pay\/embedded\/simulator\/[^/]+$/, /^\/pay\/embedded\/stripe\/[^/]+$/];
 /** Task 4.4: the card page, whose policy also allows the gateway's hosted fields. */
 const CARD_PAGE = /^\/pay\/card\/[^/]+$/;
 
@@ -89,11 +93,20 @@ export function usesEmbeddedSimulator(pathWithoutLocale: string): boolean {
   return EMBEDDED_SIMULATOR_PAGE.test(p);
 }
 
+/** Task 20.3: Stripe's embedded Checkout page, whose policy allows Stripe's origins only. */
+const EMBEDDED_STRIPE_PAGE = /^\/pay\/embedded\/stripe\/[^/]+$/;
+
+export function usesEmbeddedStripe(pathWithoutLocale: string): boolean {
+  const p = pathWithoutLocale.length > 1 ? pathWithoutLocale.replace(/\/$/, '') : pathWithoutLocale;
+  return EMBEDDED_STRIPE_PAGE.test(p);
+}
+
 /** Task 20.1: which payment page a path is, if any (one kind per route; the proxy reads no data). */
 export function paymentPage(pathWithoutLocale: string): PaymentPageKind | null {
   if (usesCardFields(pathWithoutLocale)) return 'card';
   if (usesSecureFields(pathWithoutLocale)) return 'secure_fields';
   if (usesEmbeddedSimulator(pathWithoutLocale)) return 'embedded_simulator';
+  if (usesEmbeddedStripe(pathWithoutLocale)) return 'embedded_stripe';
   return null;
 }
 

@@ -1241,8 +1241,11 @@
       "tooMany": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
       "unavailable": "El servicio de pagos no responde. Inténtalo de nuevo en un momento.",
       "network": "No pudimos conectar con el servidor. Revisa tu conexión y vuelve a intentarlo.",
-      "generic": "Algo ha fallado. Empieza de nuevo desde tu reserva."
-    }
+      "generic": "Algo ha fallado. Empieza de nuevo desde tu reserva.",
+      "componentFailed": "No se ha podido cargar el formulario de pago. Vuelve al pago e inténtalo de nuevo, o contacta con nosotros.",
+      "componentUnavailable": "Este pago no se puede mostrar en esta página. Vuelve al pago o contacta con nosotros."
+    },
+    "stripeNote": "Los datos de la tarjeta se escriben en el formulario de nuestro proveedor de pagos, Stripe, aquí abajo, y van directamente a Stripe."
   },
   "apiDocs": {
     "title": "API de {brand}",
