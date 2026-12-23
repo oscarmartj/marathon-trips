@@ -119,6 +119,16 @@ describe('create (plan 9.3, 6.2)', () => {
     expect(new Map(form).get('line_items[0][price_data][unit_amount]')).toBe('300000');
   });
 
+  it('asked_to_embed_it_still_sends_a_hosted_session (task 20.3, C4): success_url and cancel_url, no ui_mode', async () => {
+    const { provider, ctx, input, seen } = setup();
+    const i = input({ presentation: 'embedded' });
+    const p = await provider.createPayment(ctx, i);
+    const form = new Map(seen.find((r) => r.method === 'POST' && r.path === '/v1/checkout/sessions')!.form!);
+    expect([form.get('success_url'), form.get('cancel_url')]).toEqual([i.returnUrl, i.returnUrl]);
+    for (const k of ['ui_mode', 'return_url', 'redirect_on_completion']) expect(form.has(k), k).toBe(false);
+    expect(p.nextAction?.type).toBe('redirect');
+  });
+
   it('the card adapter builds exactly the card session (its path did not change)', async () => {
     const fake = new FakeStripe();
     const seen: StripeRequest[] = [];

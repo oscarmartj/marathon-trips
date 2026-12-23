@@ -121,6 +121,49 @@ describe('Stripe adapter against the fake', () => {
     expect([...map.keys()].some((k) => /email|name\]$|phone|address/.test(k) && k !== 'line_items[0][price_data][product_data][name]')).toBe(false);
   });
 
+  // Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, section 2; code review, point 2): both lists written out in full.
+  // The hosted one is what `main` at 4d8b6cc2 (before task 20.3) sent for this input; not built by the code under test.
+  it('session_params_are_exactly_these: the hosted list as before task 20.3, and the embedded one', () => {
+    const base = { amount: { amountMinor: 25_000n, currency: 'AUD' }, method: 'card' as const, idempotencyKey: 'booking:b:attempt:1', metadata: { paymentId: 'p', bookingId: 'b' }, returnUrl: 'https://x.test/r', customerCountry: 'AU', createdAt: new Date('2026-11-19T00:00:00Z') };
+    expect(sessionParams(base)).toEqual([
+      ['mode', 'payment'],
+      ['line_items[0][quantity]', '1'],
+      ['line_items[0][price_data][currency]', 'aud'],
+      ['line_items[0][price_data][unit_amount]', '25000'],
+      ['line_items[0][price_data][product_data][name]', 'Booking payment'],
+      ['payment_method_types[0]', 'card'],
+      ['success_url', 'https://x.test/r'],
+      ['cancel_url', 'https://x.test/r'],
+      ['client_reference_id', 'p'],
+      ['expires_at', '1795049100'],
+      ['metadata[mt_payment_id]', 'p'],
+      ['metadata[mt_booking_id]', 'b'],
+      ['metadata[mt_idempotency_key]', 'booking:b:attempt:1'],
+      ['payment_intent_data[metadata][mt_payment_id]', 'p'],
+      ['payment_intent_data[metadata][mt_booking_id]', 'b'],
+      ['payment_intent_data[metadata][mt_idempotency_key]', 'booking:b:attempt:1'],
+    ]);
+    expect(sessionParams(base, true)).toEqual([
+      ['mode', 'payment'],
+      ['line_items[0][quantity]', '1'],
+      ['line_items[0][price_data][currency]', 'aud'],
+      ['line_items[0][price_data][unit_amount]', '25000'],
+      ['line_items[0][price_data][product_data][name]', 'Booking payment'],
+      ['payment_method_types[0]', 'card'],
+      ['ui_mode', 'embedded_page'],
+      ['return_url', 'https://x.test/r'],
+      ['redirect_on_completion', 'always'],
+      ['client_reference_id', 'p'],
+      ['expires_at', '1795049100'],
+      ['metadata[mt_payment_id]', 'p'],
+      ['metadata[mt_booking_id]', 'b'],
+      ['metadata[mt_idempotency_key]', 'booking:b:attempt:1'],
+      ['payment_intent_data[metadata][mt_payment_id]', 'p'],
+      ['payment_intent_data[metadata][mt_booking_id]', 'b'],
+      ['payment_intent_data[metadata][mt_idempotency_key]', 'booking:b:attempt:1'],
+    ]);
+  });
+
   it('stripe_live_key_refused_before_network', async () => {
     const { provider, ctx, input, seen } = setup();
     for (const k of [`sk_live_${randomBytes(12).toString('hex')}`, `rk_live_${randomBytes(12).toString('hex')}`, 'not-a-key']) {
