@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { PAYMENT_IN_PROGRESS_REASONS, startPaymentSchema } from '@mt/shared';
 import type { PaymentPlanView } from '@mt/shared';
 import { messageCatalogue, t } from './i18n';
-import { carryOnBody, checkoutStartBody, createKeyring, offeredMethods, providerPageBody, restartBody, startErrorKey, startOutcome, transferBody, transferMethods } from './payment-start';
+import { carryOnBody, checkoutStartBody, createKeyring, createStarter, offerAfter, offeredMethods, providerPageBody, restartBody, startErrorKey, startOutcome, transferBody, transferMethods } from './payment-start';
 
 const REF = 'MT-4YRAQQ';
 const HERE = { origin: 'http://localhost:3000', hostname: 'localhost' };
@@ -76,5 +76,100 @@ describe('the answers', () => {
     // Nobody is told to wait a moment for what the gateway never confirmed.
     expect(t('checkout.errors.unconfirmed', { contact: 'x' })).not.toMatch(/moment|minute/i);
     expect(t('checkout.errors.startLimit', { contact: 'x' })).toMatch(/hour/);
+  });
+});
+
+describe('a page that starts payments (code review, points 1, 4 and 7)', () => {
+  type Answer = { status: number; body: { code?: string; reason?: string; nextAction?: unknown; manual?: unknown } };
+  const plan = (liveAttempt: Live | null, methods: PaymentPlanView['methods'] = ['card', 'payid_transfer']) => ({ methods, liveAttempt }) as unknown as PaymentPlanView;
+  /** A server that answers in order, and what it was sent. */
+  function page(answers: Answer[], plans: Array<PaymentPlanView | null | Error> = []) {
+    let n = 0;
+    const sent: Array<{ body: unknown; key: string }> = [];
+    let reads = 0;
+    const start = createStarter<Answer>({
+      keys: createKeyring(() => `key-${(n += 1)}`),
+      send: async (body, key) => {
+        sent.push({ body, key });
+        return answers[sent.length - 1]!;
+      },
+      readPlan: async () => {
+        const p = plans[reads++];
+        if (p instanceof Error) throw p;
+        return p ?? null;
+      },
+    });
+    return { start, sent, reads: () => reads };
+  }
+  const card = checkoutStartBody('card', null);
+  const transfer = checkoutStartBody('payid_transfer', null);
+  const unavailable: Answer = { status: 503, body: { code: 'provider_unavailable' } };
+
+  it('a_transfer_and_then_the_balance_from_the_same_page: a fresh key and the plan read again', async () => {
+    const after = plan(null);
+    const p = page([{ status: 201, body: { manual: {} } }, { status: 201, body: { manual: {} } }], [after, after]);
+    expect((await p.start(transfer)).plan).toBe(after);
+    await p.start(transfer);
+    expect(p.sent.map((s) => s.key)).toEqual(['key-1', 'key-2']);
+    expect(p.reads()).toBe(2);
+  });
+
+  it.each<[string, Answer]>([
+    ['settled or closed, with nowhere to go', { status: 201, body: {} }],
+    ['recorded meanwhile', { status: 409, body: { code: 'payment_already_recorded' } }],
+    ['the live payment cannot go on (stored under the key, it would answer the same for ever)', { status: 409, body: { code: 'payment_attempt_in_progress' } }],
+  ])('a_request_that_is_over_gives_up_its_key: %s', async (_name, answer) => {
+    const p = page([answer, answer]);
+    await p.start(card);
+    await p.start(card);
+    expect(p.sent.map((s) => s.key)).toEqual(['key-1', 'key-2']);
+  });
+
+  it.each<[string, Answer]>([
+    ['on its way to the payment page', { status: 201, body: { nextAction: { type: 'redirect', url: 'https://x.example/' } } }],
+    ['the provider is down', unavailable],
+    ['too many starts', { status: 429, body: { code: 'rate_limited' } }],
+  ])('a_request_that_may_still_be_the_same_keeps_its_key: %s', async (_name, answer) => {
+    const p = page([answer, answer]);
+    await p.start(card);
+    await p.start(card);
+    expect(p.sent.map((s) => s.key)).toEqual(['key-1', 'key-1']);
+  });
+
+  it('a_lost_answer_keeps_its_key', async () => {
+    const keys: string[] = [];
+    let n = 0;
+    const start = createStarter({ keys: createKeyring(() => `key-${(n += 1)}`), send: async (_b, key) => { keys.push(key); throw new TypeError('failed to fetch'); } });
+    await expect(start(card)).rejects.toThrow('failed to fetch');
+    await expect(start(card)).rejects.toThrow('failed to fetch');
+    expect(keys).toEqual(['key-1', 'key-1']);
+  });
+
+  it('refused_over_a_stale_key_then_told_why: the second try is a new request, and it can close the payment that waits', async () => {
+    const waits = plan(live({ resumable: false }));
+    const p = page([{ status: 409, body: { code: 'payment_attempt_in_progress' } }, { status: 409, body: { code: 'payment_attempt_in_progress', reason: 'waiting' } }], [waits, waits]);
+    expect((await p.start(card)).offer).toBeNull();
+    const second = await p.start(card);
+    expect([second.offer, second.plan]).toEqual(['restart', waits]);
+    expect(p.sent[1]!.key).not.toBe(p.sent[0]!.key);
+  });
+
+  it('a_503_in_checkout_offers_the_providers_page when the payment is one of our page\'s, with the fallback\'s body', async () => {
+    const ours = plan(live({ embeddedComponent: 'stripe', hostedComponent: null }));
+    const p = page([unavailable, unavailable], [ours, ours]);
+    const r = await p.start(card);
+    expect([r.offer, r.plan]).toEqual(['providerPage', ours]);
+    await p.start(providerPageBody(ours.liveAttempt!.method));
+    expect(p.sent[1]!.body).toEqual({ method: 'card', presentation: 'redirect', replaceLiveAttempt: true });
+    expect(p.sent[1]!.key).not.toBe(p.sent[0]!.key);
+  });
+
+  it('and nothing when that could not help: no payment of our page, one on its way, its method closed, no plan, another answer', async () => {
+    const ours = live({ embeddedComponent: 'stripe' });
+    for (const next of [plan(null), plan(live({ embeddedComponent: null })), plan({ ...ours, status: 'pending' }), plan(ours, ['payid_transfer']), null, new Error('network')]) {
+      expect((await page([unavailable], [next]).start(card)).offer).toBeNull();
+    }
+    for (const reason of ['processing', 'closing', 'unconfirmed']) expect(offerAfter({ status: 409, body: { code: 'payment_attempt_in_progress', reason } }, plan(ours))).toBeNull();
+    expect(offerAfter({ status: 429, body: {} }, plan(ours))).toBeNull();
   });
 });

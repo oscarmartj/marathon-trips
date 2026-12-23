@@ -11,12 +11,16 @@ import { formatDate } from '@/lib/catalogue-format';
 import { acceptTermsBody, checkoutErrorKey, formatInstant, safeEmbeddedPage, safeRedirect } from '@/lib/checkout';
 import { contactLine } from '@/lib/contact';
 import { t, lp } from '@/lib/i18n';
-import { checkoutStartBody, createKeyring, offeredMethods, restartBody, startErrorKey } from '@/lib/payment-start';
+import { checkoutStartBody, createStarter, offeredMethods, providerPageBody, restartBody, startErrorKey } from '@/lib/payment-start';
+import type { StartOffer } from '@/lib/payment-start';
 import { useReloadOnReturn } from '@/lib/use-reload-on-return';
 import { TransferInstructions } from './transfer-instructions';
 
 /** The terms in paragraphs: blank lines separate them, as in the content manager. */
 const paragraphs = (body: string): string[] => body.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+
+/** The answer of a start, as far as this page reads it. */
+type Started = { status: string; reason?: string; nextAction?: { type: string; url: string }; manual?: ManualInstructionsView };
 
 /**
  * Checkout (task 3.5): the plan as the API holds it, the methods the API says are open for the customer's country, the
@@ -35,20 +39,27 @@ export function CheckoutForm({ plan: initialPlan, initialTerms }: { plan: Paymen
   const [busy, setBusy] = useState(false);
   // The bank transfer details the API holds for this booking, from the plan or from the request just made.
   const [manual, setManual] = useState<ManualInstructionsView | null>(plan.manualIntent);
-  // One key per exact request: a retry of the same choice is the same payment, another choice is a new one.
-  const [keys] = useState(() => createKeyring());
-  // Whether the refusal can be settled by closing the payment that waits (the API's reason `waiting`).
-  const [canRestart, setCanRestart] = useState(false);
+  // Each exact request keeps its key until it is over; the plan is read again when an answer leaves it out of date.
+  const [send] = useState(() => createStarter({
+    send: async (body, key) => {
+      const path = `/booking-requests/${encodeURIComponent(initialPlan.reference)}/payments`;
+      return api<Started>(path, { method: 'POST', body, headers: { 'Idempotency-Key': key } });
+    },
+    readPlan: async () => {
+      const r = await api<PaymentPlanView>(`/booking-requests/${encodeURIComponent(initialPlan.reference)}/payment-plan`);
+      return r.status === 200 && Array.isArray(r.body.items) ? (r.body as PaymentPlanView) : null;
+    },
+  }));
+  // What the last refusal can be settled with: closing the payment that waits, or paying it on the provider's page.
+  const [offer, setOffer] = useState<StartOffer>(null);
+  const problem = useRef<HTMLDivElement>(null);
   const going = useRef(false);
   useReloadOnReturn();
 
   const fail = (key: string) => setError(t(`checkout.errors.${key}`, { contact: contactLine() }));
 
-  /** The plan as it is now: what waits, what is due and which methods are open. A failed read keeps the one shown. */
-  async function reloadPlan(): Promise<void> {
-    const r = await api<PaymentPlanView>(`/booking-requests/${encodeURIComponent(plan.reference)}/payment-plan`).catch(() => null);
-    if (r?.status !== 200 || !Array.isArray(r.body.items)) return;
-    const next = r.body as PaymentPlanView;
+  /** The plan as it is now: what waits, what is due and which methods are open. */
+  function show(next: PaymentPlanView): void {
     setPlan(next);
     // A method no longer offered is not left chosen where nobody can see it.
     const offered = offeredMethods(next);
@@ -63,12 +74,13 @@ export function CheckoutForm({ plan: initialPlan, initialTerms }: { plan: Paymen
     }
   }
 
-  async function pay(restart = false) {
+  async function pay(how: 'choice' | 'restart' | 'providerPage' = 'choice') {
     // A ref, not the state: two clicks in one frame are one request.
     if (going.current) return;
     setError(null);
-    setCanRestart(false);
-    if (!method) return fail('chooseMethod');
+    setOffer(null);
+    const paying = how === 'providerPage' ? plan.liveAttempt?.method : method;
+    if (!paying) return fail('chooseMethod');
     if (!accepted) return fail('acceptFirst');
     going.current = true;
     setBusy(true);
@@ -82,17 +94,13 @@ export function CheckoutForm({ plan: initialPlan, initialTerms }: { plan: Paymen
         }
         setTerms({ ...terms, acceptedAt: a.body.acceptedAt });
       }
-      const body = restart ? restartBody(method) : checkoutStartBody(method, plan.liveAttempt);
-      const r = await api<{ status: string; reason?: string; nextAction?: { type: string; url: string }; manual?: ManualInstructionsView }>(`/booking-requests/${encodeURIComponent(plan.reference)}/payments`, {
-        method: 'POST', body, headers: { 'Idempotency-Key': keys.keyFor(body) },
-      });
+      const body = how === 'restart' ? restartBody(paying) : how === 'providerPage' ? providerPageBody(paying) : checkoutStartBody(paying, plan.liveAttempt);
+      const { answer: r, plan: next, offer: settle } = await send(body);
+      if (next) show(next);
       if (r.status === 201) {
         // A transfer has no page to go to: show where to send the money and stay here.
         if (r.body.manual) {
           setManual(r.body.manual);
-          // That request is over: the next payment from this page, the balance say, is a new one on a fresh plan.
-          keys.reset();
-          await reloadPlan();
           return;
         }
         // Task 20.1: inside the site, on our page for the gateway's component. A full page load, never a client-side
@@ -113,7 +121,6 @@ export function CheckoutForm({ plan: initialPlan, initialTerms }: { plan: Paymen
         }
         // No page to go to (the payment is already settled or closed): the return page says where it stands.
         if (!r.body.nextAction) {
-          keys.reset();
           window.location.assign(lp(`/payments/return?ref=${encodeURIComponent(plan.reference)}`));
           return;
         }
@@ -122,20 +129,19 @@ export function CheckoutForm({ plan: initialPlan, initialTerms }: { plan: Paymen
       }
       // Money came in meanwhile: never "try again" here, the return page says so and leads back to what is left to pay.
       if (r.body.code === 'payment_already_recorded') {
-        keys.reset();
         window.location.assign(lp(`/payments/return?ref=${encodeURIComponent(plan.reference)}`));
         return;
       }
       if (r.body.code === 'terms_not_accepted') await reloadTerms().then(() => setAccepted(false));
-      if (r.body.code === 'payment_attempt_in_progress' || r.body.code === 'no_payment_method_available') await reloadPlan();
-      const key = startErrorKey(r.status, r.body);
-      setCanRestart(key === 'waiting');
-      fail(key);
+      setOffer(settle);
+      fail(startErrorKey(r.status, r.body));
     } catch {
       fail('network');
     } finally {
       going.current = false;
       setBusy(false);
+      // The button that was pressed may be gone with its offer: the message about it takes the focus.
+      if (how !== 'choice') problem.current?.focus();
     }
   }
 
@@ -211,9 +217,9 @@ export function CheckoutForm({ plan: initialPlan, initialTerms }: { plan: Paymen
         {terms.acceptedAt ? <p>{t('checkout.termsAccepted', { when: formatInstant(terms.acceptedAt) })}</p> : null}
       </section>
 
-      <div id="checkout-status">
+      <div id="checkout-status" ref={problem} tabIndex={-1} className="focus-landing">
         <Status message={error} />
-        {canRestart && !busy ? <p><button className="btn btn--plain" type="button" onClick={() => void pay(true)}>{t('checkout.closeAndRestart')}</button></p> : null}
+        {offer && !busy ? <p><button className="btn btn--plain" type="button" onClick={() => void pay(offer)}>{t(offer === 'restart' ? 'checkout.closeAndRestart' : 'embeddedPage.ways.provider')}</button></p> : null}
         {busy ? <p className="notice" role="status">{t('checkout.paying')}</p> : null}
       </div>
       <p>

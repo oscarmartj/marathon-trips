@@ -28,7 +28,7 @@ const STUB_STRIPE_JS = `window.Stripe = function (pk) {
   return { createEmbeddedCheckoutPage: async function (opts) {
     const secret = await opts.fetchClientSecret();
     window.__stripeSeen = { pk: pk, secret: secret, keys: Object.keys(opts) };
-    return { mount: function (el) { const f = document.createElement('iframe'); f.title = 'Stripe test form'; f.src = 'https://js.stripe.com/e2e-frame.html'; el.appendChild(f); }, destroy: function () {} };
+    return { mount: function (el) { const f = document.createElement('iframe'); f.title = 'Stripe test form'; f.src = 'https://js.stripe.com/e2e-frame.html'; el.appendChild(f); }, destroy: function () { window.__order.push('form destroyed'); } };
   } };
 };`;
 
@@ -149,6 +149,13 @@ test('stripe_embedded_page_under_its_policy', async ({ page, browser }) => {
   p.on('request', (r) => asked.push(r.url()));
   await p.addInitScript(() => {
     (window as unknown as { __csp: string[] }).__csp = [];
+    // What happens first when the customer leaves the form: it is destroyed, then the request goes (code review, point 6).
+    const order: string[] = ((window as unknown as { __order: string[] }).__order = []);
+    const send = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (/\/payments$/.test(String(input))) order.push('start sent');
+      return send(input, init);
+    };
     document.addEventListener('securitypolicyviolation', (e) => (window as unknown as { __csp: string[] }).__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
   });
   await p.route('https://js.stripe.com/endive/stripe.js', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: STUB_STRIPE_JS }));
@@ -195,6 +202,12 @@ test('stripe_embedded_page_under_its_policy', async ({ page, browser }) => {
   await p.goto(`/pay/embedded/stripe/${ref}`);
   await expect(p.frameLocator('iframe[title="Card payment"]').getByRole('heading', { name: 'Stripe test form' })).toBeVisible();
 
+  const starts: Array<{ body: unknown; key: string | undefined }> = [];
+  await p.route(`**/api/booking-requests/${ref}/payments`, async (r) => {
+    starts.push({ body: r.request().postDataJSON(), key: r.request().headers()['idempotency-key'] });
+    await r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 'provider_unavailable', message: 'x' }) });
+  });
+
   // Stripe.js blocked: the page says so and offers the provider's page. The request is answered here (nothing reaches
   // Stripe): what it asks for, once for two clicks, is what the plan says, and its key is a fresh one.
   await p.route('https://js.stripe.com/endive/stripe.js', (r) => r.abort());
@@ -204,11 +217,18 @@ test('stripe_embedded_page_under_its_policy', async ({ page, browser }) => {
   const rules = (await call('get', '/admin/payments/routing-rules')).body.items as Array<{ id: string; providerAccountId: string; version: number }>;
   for (const r of rules.filter((x) => x.providerAccountId === simulatorId)) await call('post', `/admin/payments/routing-rules/${r.id}/delete`, { version: r.version, confirmCoverageLoss: true });
   await call('post', '/admin/payments/routing-rules', { providerAccountId: simulatorId, method: 'card', countries: null, currency: 'AUD', minAmountMinor: DEPOSIT_MINOR, maxAmountMinor: DEPOSIT_MINOR, priority: 1, enabled: true });
-  const starts: Array<{ body: unknown; key: string | undefined }> = [];
-  await p.route(`**/api/booking-requests/${ref}/payments`, async (r) => {
-    starts.push({ body: r.request().postDataJSON(), key: r.request().headers()['idempotency-key'] });
-    await r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 'provider_unavailable', message: 'x' }) });
-  });
+  // First with the form working: leaving it destroys it before anything is asked, and a refusal takes the focus.
+  await p.route('https://js.stripe.com/endive/stripe.js', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: STUB_STRIPE_JS }));
+  await p.goto(`/pay/embedded/stripe/${ref}`);
+  await expect(p.frameLocator('iframe[title="Stripe test form"]').getByRole('heading', { name: 'Stripe test form' })).toBeVisible();
+  await p.getByRole('button', { name: "Pay on the payment provider's page" }).click();
+  await expect(p.getByRole('alert').filter({ hasText: 'The payment service is not answering.' })).toBeVisible();
+  expect(await p.evaluate(() => (window as unknown as { __order: string[] }).__order)).toEqual(['form destroyed', 'start sent']);
+  // The focus is on the message itself, not left on the page's body with the button that went.
+  expect(await p.evaluate(() => (document.activeElement === document.body ? 'body' : (document.activeElement?.textContent ?? '').trim()))).toBe('The payment service is not answering. Try again in a moment.');
+  expect(starts).toHaveLength(1);
+  starts.length = 0;
+  await p.route('https://js.stripe.com/endive/stripe.js', (r) => r.abort());
   await p.goto(`/pay/embedded/stripe/${ref}`);
   await expect(p.getByRole('alert').filter({ hasText: 'The payment form could not load.' })).toBeVisible();
   const providerPage = p.getByRole('button', { name: "Pay on the payment provider's page" });
@@ -217,6 +237,21 @@ test('stripe_embedded_page_under_its_policy', async ({ page, browser }) => {
   expect(starts.length).toBeGreaterThanOrEqual(1);
   for (const s of starts) expect(s).toEqual({ body: { method: 'card', presentation: 'redirect', replaceLiveAttempt: true }, key: starts[0]!.key });
   expect(starts[0]!.key).toMatch(/^[0-9a-f-]{36}$/);
+  // Checkout after the same 503 (code review, point 1): it reads the plan again and offers the provider's page itself.
+  starts.length = 0;
+  await p.goto(`/checkout/${ref}`);
+  const terms20 = p.getByRole('checkbox', { name: /I have read and accept the booking terms/ });
+  if (!(await terms20.isChecked())) await terms20.check();
+  await p.getByRole('radio', { name: 'Credit or debit card' }).check();
+  await p.getByRole('button', { name: 'Pay now' }).click();
+  await expect(p.getByRole('alert').filter({ hasText: 'The payment service is not answering.' })).toBeVisible();
+  await p.getByRole('button', { name: "Pay on the payment provider's page" }).click();
+  await expect.poll(() => starts.length).toBe(2);
+  expect(starts.map((s) => s.body)).toEqual([{ method: 'card', presentation: 'embedded' }, { method: 'card', presentation: 'redirect', replaceLiveAttempt: true }]);
+  expect(starts[1]!.key).not.toBe(starts[0]!.key);
+  await expect.poll(() => p.evaluate(() => document.activeElement?.id)).toBe('checkout-status');
+  await p.goto(`/pay/embedded/stripe/${ref}`);
+
   // Still a way on, with the form gone; and the real API, asked by nobody, still holds the first payment.
   await expect(providerPage).toBeEnabled();
   await expect(p.locator('iframe')).toHaveCount(0);

@@ -245,6 +245,18 @@ test('embedded_fallback_returns_and_balance', async ({ page, browser }) => {
   await three.page.goto(`/checkout/${ref3}`);
   await payNow(three.page);
   await expect(three.page).toHaveURL(EMBEDDED(ref3));
+  // Brought back frozen by the browser's back button: both pages load themselves again.
+  for (const at of [`/checkout/${ref3}`, `/pay/embedded/simulator/${ref3}`]) {
+    await three.page.goto(at);
+    // A mark of this document: it is gone once the page has been loaded again. (Asked until the page is listening.)
+    await three.page.evaluate(() => void ((window as unknown as { __frozen?: boolean }).__frozen = true));
+    await expect.poll(() => three.page.evaluate(() => {
+      const frozen = (window as unknown as { __frozen?: boolean }).__frozen === true;
+      if (frozen) window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      return frozen;
+    }).catch(() => true), { timeout: 20_000 }).toBe(false);
+    await three.page.waitForLoadState();
+  }
   const other = await three.context.newPage();
   await other.goto(`/pay/embedded/simulator/${ref3}`);
   await expect(frameOf(other).getByRole('heading', { level: 1, name: 'Test card payment' })).toBeVisible();

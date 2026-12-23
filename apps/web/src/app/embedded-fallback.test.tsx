@@ -14,6 +14,7 @@ import { canCarryOn, REFRESH_MAX_TRIES } from '@/lib/checkout';
 import { EMBEDDED_LOAD_TIMEOUT_MS, WAYS, embeddedPageDecision, embeddedPageErrorKey, frameHasPage, referenceInEmbeddedPath, titleFrames, viewState, waysFor, withinDeadline } from '@/lib/embedded-page';
 import type { Way } from '@/lib/embedded-page';
 import { messageCatalogue } from '@/lib/i18n';
+import { reloadOnReturn } from '@/lib/use-reload-on-return';
 
 const REF = 'MT-4YRAQQ';
 vi.mock('next/headers', () => ({ cookies: async () => ({ toString: () => 'mt_session=abc' }) }));
@@ -67,6 +68,7 @@ describe('each state and what it offers (review point 6)', () => {
     ['start.waiting', ['checkout'], /still open/],
     ['start.closing', ['checkout', 'contact'], /ran out of time/],
     ['start.unconfirmed', ['retry', 'contact'], /could be charged twice/],
+    ['start.instantUnavailable', ['retry', 'contact', 'booking'], /isn't enough time left/],
     ['start.startLimit', ['retry', 'contact'], /in an hour/],
     ['start.terms_not_accepted', ['checkout'], /accept the booking terms/],
     ['start.no_payment_method_available', ['checkout', 'retry', 'contact'], /not available/],
@@ -130,6 +132,11 @@ describe('each state and what it offers (review point 6)', () => {
     expect(press('notEmbedded', ['card'], /provider's page/)).toEqual({ method: 'card', presentation: 'embedded' });
     expect(press('stuck', ['manual_other'], /^Pay by/)).toEqual({ method: 'manual_other', replaceLiveAttempt: true });
     expect(press('stuck', ['payid_transfer'], /^Pay by/)).toEqual({ method: 'payid_transfer', replaceLiveAttempt: true });
+  });
+
+  it('says the payment is closed first only where a button closes it: not beside the one that carries on (code review, point 3)', () => {
+    expect(text(panel('notEmbedded'))).not.toMatch(/close this payment/i);
+    for (const state of ['mounted', 'componentFailed', 'stuck', 'unavailable']) expect(text(panel(state)), state).toMatch(/We close this payment first/);
   });
 
   it('one live region from the first render, the amount as the API sent it, buttons off while one is on its way', () => {
@@ -274,13 +281,20 @@ describe('checkout with a payment that waits (section 3.4)', () => {
     expect(['requires_action', 'created', 'pending', 'succeeded', 'failed', null].map((s) => canCarryOn(view(s), REFRESH_MAX_TRIES))).toEqual([true, true, false, false, false, false]);
     expect(canCarryOn(view('requires_action'), REFRESH_MAX_TRIES - 1)).toBe(false);
   });
+});
 
-  it('a new request after one that is over: keys and plan are renewed, and money recorded meanwhile goes to the result page', () => {
-    const src = readFileSync(join(__dirname, '../components/checkout/checkout-form.tsx'), 'utf8');
-    expect(src).toMatch(/setManual\(r\.body\.manual\);[^}]*keys\.reset\(\);\s*await reloadPlan\(\);/);
-    expect(src).toMatch(/if \(!r\.body\.nextAction\) \{\s*keys\.reset\(\);/);
-    expect(src).toMatch(/payment_already_recorded'\) \{\s*keys\.reset\(\);\s*window\.location\.assign\(lp\(`\/payments\/return/);
-    for (const f of ['../components/checkout/checkout-form.tsx', '../components/pay/embedded-payment.tsx']) expect(readFileSync(join(__dirname, f), 'utf8')).toContain('useReloadOnReturn();');
+describe('a page the browser brings back (section 3.6)', () => {
+  it('is loaded again if it was frozen, not on a normal load, and no longer once the page is left', () => {
+    const page = Object.assign(new EventTarget(), { location: { reload: vi.fn() } });
+    const show = (persisted: boolean) => page.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }));
+    const stop = reloadOnReturn(page as unknown as Parameters<typeof reloadOnReturn>[0]);
+    show(false);
+    expect(page.location.reload).not.toHaveBeenCalled();
+    show(true);
+    expect(page.location.reload).toHaveBeenCalledTimes(1);
+    stop();
+    show(true);
+    expect(page.location.reload).toHaveBeenCalledTimes(1);
   });
 });
 

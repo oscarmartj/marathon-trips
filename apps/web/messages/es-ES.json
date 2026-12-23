@@ -377,7 +377,8 @@
       "closing": "Tu último pago caducó y lo estamos cerrando con el proveedor de pagos. Inténtalo de nuevo en unos minutos. Si sigue igual, escríbenos: {contact}.",
       "unconfirmed": "Todavía no podemos empezar otro pago: el proveedor de pagos no ha confirmado que el último esté cerrado y podrían cobrarte dos veces. Vuelve a intentar el último pago con el mismo método o escríbenos: {contact}.",
       "startLimit": "Has empezado muchos pagos en la última hora y todavía no podemos empezar otro. Inténtalo dentro de una hora o escríbenos: {contact}.",
-      "underReview": "Estamos revisando esta reserva. Escríbenos antes de pagar: {contact}."
+      "underReview": "Estamos revisando esta reserva. Escríbenos antes de pagar: {contact}.",
+      "instantUnavailable": "Ya no queda tiempo en esta solicitud para empezar otro pago. Todavía puedes terminar el que está esperando. Si no, revisaremos tu solicitud; si tienes dudas, escríbenos: {contact}."
     },
     "detailsNote": "Los datos de pago se escriben en el formulario seguro del proveedor de pagos, en esta web o en su página. Nunca los vemos ni los guardamos.",
     "closeAndRestart": "Cerrar ese pago y empezar de nuevo"

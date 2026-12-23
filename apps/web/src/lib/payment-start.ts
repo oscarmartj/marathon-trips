@@ -55,7 +55,47 @@ export function startErrorKey(status: number, body: { code?: string; reason?: un
   if (body.code === 'payment_attempt_in_progress' && typeof body.reason === 'string' && ['processing', 'waiting', 'closing', 'unconfirmed'].includes(body.reason)) return body.reason;
   if (body.code === 'booking_payment_under_review') return 'underReview';
   if (body.code === 'idempotency_in_progress') return 'busy';
+  if (body.code === 'instant_booking_unavailable') return 'instantUnavailable';
   return checkoutErrorKey(status, body.code);
+}
+
+type StartAnswer = { status: number; body: { code?: string; reason?: unknown; nextAction?: unknown; manual?: unknown } };
+
+/** What a refused start offers in checkout: close the payment that waits, or pay it on the provider's page. */
+export type StartOffer = 'restart' | 'providerPage' | null;
+
+/**
+ * Whether the request is over: its answer will not change by sending it again with the same key. A stored start whose
+ * payment can no longer go on answers 409 for ever under its key, so a refusal over the live payment ends it too. Not a
+ * lost answer or a 503: those are repeated with the same key, and are the same payment.
+ */
+const isOver = ({ status, body }: StartAnswer): boolean =>
+  (status === 201 && (!!body.manual || !body.nextAction)) || body.code === 'payment_already_recorded' || body.code === 'payment_attempt_in_progress';
+
+/** Whether the plan on the page is out of date after this answer. */
+const staleAfter = ({ status, body }: StartAnswer): boolean =>
+  (status === 201 && !!body.manual) || status === 503 || ['payment_attempt_in_progress', 'no_payment_method_available', 'instant_booking_unavailable'].includes(body.code ?? '');
+
+/** What to offer after a refusal, from the plan read after it. */
+export function offerAfter(answer: StartAnswer, plan: Pick<PaymentPlanView, 'methods' | 'liveAttempt'> | null): StartOffer {
+  if (answer.status === 409 && startErrorKey(answer.status, answer.body) === 'waiting') return 'restart';
+  const live = plan?.liveAttempt;
+  // Our page for this payment cannot be reached from here (its form cannot be shown), and that page has the fallback.
+  return answer.status === 503 && live && live.status !== 'pending' && live.embeddedComponent && plan.methods.includes(live.method) ? 'providerPage' : null;
+}
+
+/**
+ * Sends the starts of one page: each exact request keeps its key until it is over, the plan is read again when the answer
+ * leaves the one shown out of date, and the offer follows from both.
+ */
+export function createStarter<R extends StartAnswer>(deps: { send: (body: StartBody, key: string) => Promise<R>; readPlan?: () => Promise<PaymentPlanView | null>; keys?: ReturnType<typeof createKeyring> }): (body: StartBody) => Promise<{ answer: R; plan: PaymentPlanView | null; offer: StartOffer }> {
+  const keys = deps.keys ?? createKeyring();
+  return async (body) => {
+    const answer = await deps.send(body, keys.keyFor(body));
+    if (isOver(answer)) keys.reset();
+    const plan = deps.readPlan && staleAfter(answer) ? await deps.readPlan().catch(() => null) : null;
+    return { answer, plan, offer: offerAfter(answer, plan) };
+  };
 }
 
 export type StartOutcome = { kind: 'leave'; url: string } | { kind: 'page'; path: string } | { kind: 'checkout' } | { kind: 'result' } | { kind: 'error'; key: string };

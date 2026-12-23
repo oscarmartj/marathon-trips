@@ -61,6 +61,8 @@ export const WAYS: Readonly<Record<string, readonly Way[]>> = {
   'start.processing': ['result'],
   'start.waiting': ['checkout'],
   'start.closing': ['checkout', 'contact'],
+  // No time left for another payment: the one that waits is still there, and its form with it.
+  'start.instantUnavailable': ['retry', 'contact', 'booking'],
   'start.unconfirmed': ['retry', 'contact'],
   'start.startLimit': ['retry', 'contact'],
   'start.terms_not_accepted': ['checkout'],

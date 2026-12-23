@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
+import { flushSync } from 'react-dom';
 import type { EmbeddedComponent, EmbeddedPaymentView, PaymentMethod } from '@mt/shared';
 import { Status } from '@/components/auth/field';
 import { api } from '@/lib/api-client';
@@ -9,7 +10,7 @@ import { formatMoney } from '@/lib/builder';
 import { contactLine } from '@/lib/contact';
 import { embeddedPageErrorKey, viewState, waysFor } from '@/lib/embedded-page';
 import { t, lp } from '@/lib/i18n';
-import { carryOnBody, createKeyring, providerPageBody, startOutcome, transferBody, transferMethods } from '@/lib/payment-start';
+import { carryOnBody, createStarter, providerPageBody, startOutcome, transferBody, transferMethods } from '@/lib/payment-start';
 import type { StartBody } from '@/lib/payment-start';
 import { useReloadOnReturn } from '@/lib/use-reload-on-return';
 
@@ -38,7 +39,8 @@ export function EmbeddedPayment<M>({ reference, component, method, methods, pars
   const [now, setNow] = useState<Loaded<M> | null>(null);
   const [busy, setBusy] = useState(false);
   const going = useRef(false);
-  const [keys] = useState(() => createKeyring());
+  const [send] = useState(() => createStarter({ send: (body, key) => api(`/booking-requests/${encodeURIComponent(reference)}/payments`, { method: 'POST', body, headers: { 'Idempotency-Key': key } }) }));
+  const problem = useRef<HTMLDivElement>(null);
   useReloadOnReturn();
 
   useEffect(() => {
@@ -67,12 +69,22 @@ export function EmbeddedPayment<M>({ reference, component, method, methods, pars
     // A ref, not the state: two clicks in one frame are one request.
     if (going.current) return;
     going.current = true;
-    setBusy(true);
-    // The form goes first, so nobody pays in it while its payment is being closed.
-    setNow((n) => ({ state: 'leaving', ...(n?.view ? { view: n.view } : {}) }));
-    const stay = (key: string) => setNow((n) => ({ state: `start.${key}`, ...(n?.view ? { view: n.view } : {}) }));
+    // The form goes first, and is gone before the request leaves (flushSync), so nobody pays in it while its payment is
+    // being closed.
+    flushSync(() => {
+      setBusy(true);
+      setNow((n) => ({ state: 'leaving', ...(n?.view ? { view: n.view } : {}) }));
+    });
+    const stay = (key: string) => {
+      flushSync(() => {
+        setBusy(false);
+        setNow((n) => ({ state: `start.${key}`, ...(n?.view ? { view: n.view } : {}) }));
+      });
+      // The button that was pressed went with the form: the message takes its focus (criterion C6).
+      problem.current?.focus();
+    };
     try {
-      const r = await api(`/booking-requests/${encodeURIComponent(reference)}/payments`, { method: 'POST', body, headers: { 'Idempotency-Key': keys.keyFor(body) } });
+      const { answer: r } = await send(body);
       const to = startOutcome(r.status, r.body, reference);
       // Full page loads: each payment page has a policy of its own, set with its document.
       if (to.kind === 'leave') return window.location.assign(to.url);
@@ -92,7 +104,7 @@ export function EmbeddedPayment<M>({ reference, component, method, methods, pars
     <EmbeddedPaymentPanel
       reference={reference} state={now?.state ?? 'loading'} view={now?.view} busy={busy} method={method} methods={methods} note={note}
       form={now?.state === 'mounted' && now.mount ? form(now.mount, failed) : null}
-      start={(body) => void start(body)} retry={() => window.location.reload()}
+      problem={problem} start={(body) => void start(body)} retry={() => window.location.reload()}
     />
   );
 }
@@ -102,8 +114,8 @@ const WAITS: Readonly<Record<string, string>> = {
 };
 
 /** What the page shows in each state (a key of WAYS, `loading` or `leaving`): rendered on its own in the tests. */
-export function EmbeddedPaymentPanel({ reference, state, view, busy, method, methods, note, form, start, retry }: {
-  reference: string; state: string; view?: EmbeddedPaymentView; busy: boolean; method: PaymentMethod; methods: readonly PaymentMethod[]; note: string; form: ReactNode;
+export function EmbeddedPaymentPanel({ reference, state, view, busy, method, methods, note, form, problem, start, retry }: {
+  reference: string; state: string; view?: EmbeddedPaymentView; busy: boolean; method: PaymentMethod; methods: readonly PaymentMethod[]; note: string; form: ReactNode; problem?: Ref<HTMLDivElement>;
   start: (body: StartBody) => void; retry: () => void;
 }) {
   const contact = contactLine();
@@ -119,7 +131,8 @@ export function EmbeddedPaymentPanel({ reference, state, view, busy, method, met
     <div className="stack">
       {/* One region from the first render, so each change of state is read out (WCAG 4.1.3). */}
       <div role="status" aria-live="polite">{WAITS[state] ? <p className="notice">{t(WAITS[state], { contact })}</p> : null}</div>
-      <Status message={error} />
+      {/* Focusable by the page only: a failed way to pay leaves the focus here. */}
+      <div ref={problem} tabIndex={-1} className="focus-landing"><Status message={error} /></div>
       {view && state !== 'pending' && state !== 'settled' && state !== 'ended' ? <p><strong>{t('embeddedPage.amount', { amount: formatMoney(view.amountMinor, view.currency) })}</strong></p> : null}
       {form ? (
         <>
@@ -133,7 +146,7 @@ export function EmbeddedPaymentPanel({ reference, state, view, busy, method, met
       {provider || transfers.length > 0 || has('checkout') ? (
         <section className="stack" aria-labelledby="other-ways-heading">
           <h2 id="other-ways-heading">{t(state === 'ended' || state === 'notOpen' ? 'embeddedPage.ways.againHeading' : 'embeddedPage.ways.heading')}</h2>
-          {provider || transfers.length > 0 ? <p>{t(state === 'mounted' ? 'embeddedPage.ways.intro' : 'embeddedPage.ways.oneAtATime')}</p> : null}
+          {state !== 'notEmbedded' && (provider || transfers.length > 0) ? <p>{t(state === 'mounted' ? 'embeddedPage.ways.intro' : 'embeddedPage.ways.oneAtATime')}</p> : null}
           <ul className="payment-ways">
             {provider ? <li><button className="btn btn--plain" type="button" disabled={busy} onClick={() => start(state === 'notEmbedded' ? carryOnBody(method) : providerPageBody(method))}>{t('embeddedPage.ways.provider')}</button></li> : null}
             {transfers.map((m) => (
