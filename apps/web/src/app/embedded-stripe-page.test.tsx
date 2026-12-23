@@ -63,7 +63,7 @@ describe("Stripe's embedded page (server render)", () => {
   });
 
   it('is_never_indexed_and_sends_no_referrer', async () => {
-    const m = await generateMetadata({ params: Promise.resolve({ ref: 'MT-4YRAQQ' }) });
+    const m = await generateMetadata({});
     expect(m.robots).toEqual({ index: false, follow: false });
     expect(m.referrer).toBe('no-referrer');
   });
