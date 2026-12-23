@@ -51,11 +51,12 @@ export type ReplaceOutcome = 'replaced' | 'recorded' | 'unresolved';
 
 /**
  * Transaction A found a live attempt the customer asked to replace; nothing was written. Task 20.4 (plan 20.4, sections
- * 2.2 and 2.3): `maybeHosted`, the same payment asked for on the gateway's page, where its object may already be; `served`,
- * whether an account could take the new method now, so nothing alive is closed for a payment that cannot be made.
+ * 2.2 and 2.3): `maybeHosted`, the same payment asked for on the gateway's page, where its object may already be; `refusal`,
+ * why the new payment could not be made now (no account takes the method, or a booking request has no time left for a new
+ * attempt), so nothing alive is closed for a payment that cannot follow; null when it can.
  */
 class ReplacementNeeded extends Error {
-  constructor(readonly paymentId: string, readonly collectedMinor: bigint, readonly maybeHosted: boolean, readonly served: boolean) {
+  constructor(readonly paymentId: string, readonly collectedMinor: bigint, readonly maybeHosted: boolean, readonly refusal: ApiError | null) {
     super('replacement needed');
   }
 }
@@ -373,7 +374,7 @@ export class PaymentAttemptsService {
       // Task 20.4: first, never cancel a hosted object to make the same one (criterion C9); then, never close a payment
       // for one that nothing could take.
       if (err.maybeHosted && (await this.isHosted(err.paymentId))) return err.paymentId;
-      if (!err.served) throw conflict('no_payment_method_available', 'This payment method is not available for this booking right now');
+      if (err.refusal) throw err.refusal;
       let outcome: ReplaceOutcome;
       try {
         outcome = await this.replacer(err.paymentId);
@@ -456,7 +457,11 @@ export class PaymentAttemptsService {
           // P2: replaced only on request, never a pending debit, and once only (plan 3.2, section 4).
           if (body.replaceLiveAttempt && !again && current.status !== 'pending') {
             const served = await this.routing.methods(tx, { currency: b.currency, country: b.residenceCountry, amountMinor: due.amountMinor, instantOnly: instant !== null });
-            throw new ReplacementNeeded(current.id, collected, samePayment, served.includes(body.method));
+            // A request pays inside its own time: a payment already open may be finished, but a new one has to fit (10.4).
+            const fits = instant === null || (await this.instantItems(tx, b, false, expiryMinutes)) !== null;
+            const refusal = !fits ? conflict('instant_booking_unavailable', 'This booking cannot be confirmed straight away. We will review your request.', { reason: 'request_expired' })
+              : served.includes(body.method) ? null : conflict('no_payment_method_available', 'This payment method is not available for this booking right now');
+            throw new ReplacementNeeded(current.id, collected, samePayment, refusal);
           }
           throw inProgress(viaLink ? null : current.status === 'pending' ? 'processing' : 'waiting', 'A payment for this booking is already in progress');
         }

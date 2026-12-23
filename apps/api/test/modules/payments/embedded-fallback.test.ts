@@ -8,6 +8,7 @@ import { PAYMENT_IN_PROGRESS_REASONS, paymentPlanViewSchema } from '@mt/shared';
 import { MailService } from '../../../src/platform/mail/mail.service';
 import { ProviderAccountsService } from '../../../src/modules/payments';
 import { PaymentAttemptSyncService } from '../../../src/modules/payments/core/attempt-sync.service';
+import { ProviderGateway } from '../../../src/modules/payments/core/gateway';
 import { PaymentRouting } from '../../../src/modules/payments/core/routing';
 import { STATE_HEADERS, TestApp, WEB_ORIGIN, makeApp } from '../../support/auth';
 import { cleanBookingEvents } from '../../support/bookings';
@@ -407,14 +408,35 @@ describe('never twice (section 4)', () => {
   });
 
   it('gateway_down_keeps_the_live_payment (case 18): when looking, when reading to cancel and when cancelling', async () => {
-    const steps: Array<() => void> = [
-      () => sim.failNextRetrieve(acc.id, 'unavailable'),
-      () => sim.failNextCancel(acc.id),
+    const gateway = t.app.get(ProviderGateway);
+    const call = gateway.call.bind(gateway);
+    const asked: string[][] = [];
+    const steps: Array<[string[], () => void]> = [
+      // Looking whether it is already hosted.
+      [['retrieve'], () => sim.failNextRetrieve(acc.id, 'unavailable')],
+      // Reading it again just before cancelling: the first read goes through, the second fails.
+      [['retrieve', 'retrieve'], () => {
+        let reads = 0;
+        vi.mocked(gateway.call).mockImplementation(async (account, op, fn) => {
+          asked.at(-1)!.push(op);
+          if (op === 'retrieve' && (reads += 1) === 2) sim.failNextRetrieve(acc.id, 'unavailable');
+          return call(account, op, fn);
+        });
+      }],
+      [['retrieve', 'retrieve', 'cancel'], () => sim.failNextCancel(acc.id)],
     ];
-    for (const fail of steps) {
+    for (const [calls, fail] of steps) {
       const s = await inside();
+      const spy = vi.spyOn(gateway, 'call').mockImplementation(async (account, op, fn) => {
+        asked.at(-1)!.push(op);
+        return call(account, op, fn);
+      });
+      asked.push([]);
       fail();
       const r = await c.pay(s.reference, FALLBACK);
+      spy.mockRestore();
+      // It failed where this step says, and nothing was asked of the gateway after that.
+      expect(asked.at(-1)).toEqual(calls);
       expect([r.status, r.body.code]).toEqual([503, 'provider_unavailable']);
       expect((await paymentsOf(s.bookingId)).map((p) => p.status)).toEqual(['requires_action']);
       expect((await c.pay(s.reference, FALLBACK)).status).toBe(201);

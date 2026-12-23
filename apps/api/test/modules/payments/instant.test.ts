@@ -106,6 +106,28 @@ async function collect(paymentId: string, status: 'succeeded' | 'failed' = 'succ
 }
 
 describe('starting to pay a request (plan 10.4, section 5, steps 2 to 4)', () => {
+  // Task 20.4 (code review, point 2): a new attempt must end before the request stops holding its places. With less time
+  // than that left, the payment already open is the only one the customer can finish: it is never closed for another.
+  it('not_replaced_when_a_new_attempt_no_longer_fits (task 20.4): 409, nothing cancelled, and the open one can still be paid', async () => {
+    const r = await request(await instantWorld());
+    const first = await payDeposit(r);
+    await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = now() + interval '30 minutes' WHERE id = $1::uuid`, r.bookingId);
+    const cancels = sim.effectiveCancels(acc.id);
+    const res = await r.c.pay(r.reference, { method: 'apple_pay', replaceLiveAttempt: true });
+    expect([res.status, res.body.code, res.body.reason]).toEqual([409, 'instant_booking_unavailable', 'request_expired']);
+    expect(sim.effectiveCancels(acc.id)).toBe(cancels);
+    expect((await paymentsOf(r.bookingId)).map((p) => [p.id, p.status])).toEqual([[first.id, 'requires_action']]);
+    const again = await r.c.pay(r.reference, { method: 'card' });
+    expect([again.status, again.body.nextAction?.type]).toEqual([201, 'redirect']);
+    await collect(first.id);
+    expect((await booking(r.bookingId)).status).not.toBe('requested');
+    // With time enough it is replaced as always.
+    const w = await request(await instantWorld());
+    await payDeposit(w);
+    expect((await w.c.pay(w.reference, { method: 'apple_pay', replaceLiveAttempt: true })).status).toBe(201);
+    expect((await paymentsOf(w.bookingId)).map((p) => p.status)).toEqual(['cancelled', 'requires_action']);
+  });
+
   it('instant_plan_view: an instant request is payable with the plan approval would make; a plain one is not', async () => {
     const w = await instantWorld();
     const r = await request(w);

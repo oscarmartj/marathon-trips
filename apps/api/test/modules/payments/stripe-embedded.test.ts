@@ -496,6 +496,22 @@ describe('failure paths of the read (plan 20.3, section 16, point 3)', () => {
     expect(session(p!.providerPaymentRef!).status).toBe('expired');
   });
 
+  it('from_checkout_to_the_fallback_after_a_503 (code review, point 1): the same bodies checkout sends, and the plan says where to go', async () => {
+    fake.account(acc.key).withholdClientSecret = true;
+    const b = await booking();
+    const fromCheckout = { method: 'card', presentation: 'embedded' };
+    // Checkout never reaches the page with the fallback, and asking again changes nothing.
+    for (let i = 0; i < 2; i++) expect((await c.pay(b.reference, fromCheckout)).status).toBe(503);
+    // What checkout reads next: the payment is one of our page's, still open, and its method can be paid another way.
+    const plan = (await c.plan(b.reference)).body;
+    expect(plan).toMatchObject({ payable: true, liveAttempt: { method: 'card', status: 'requires_action', embeddedComponent: 'stripe' } });
+    expect(plan.methods).toContain('card');
+    const r = await c.pay(b.reference, { method: 'card', presentation: 'redirect', replaceLiveAttempt: true });
+    expect([r.status, r.body.nextAction?.type]).toEqual([201, 'redirect']);
+    const rows = await paymentsOf(b.bookingId);
+    expect(rows.map((p) => [p.status, session(p.providerPaymentRef!).status])).toEqual([['cancelled', 'expired'], ['requires_action', 'open']]);
+  });
+
   it('a_session_already_on_stripes_page_is_never_expired_for_another, its answer lost or not (C9)', async () => {
     await t.prisma.providerAccount.update({ where: { id: acc.id }, data: { embeddedCheckout: false } });
     const before = expireCalls;
