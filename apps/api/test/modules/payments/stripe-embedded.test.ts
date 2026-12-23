@@ -11,6 +11,7 @@ import { ProviderAccountsService } from '../../../src/modules/payments';
 import { BROWSER_SECRET_FAMILY_KEYS, redactsBrowserSecrets } from '../../../src/modules/payments/core/browser-secrets';
 import { credentialsAad, exposedValue, webhookSecretAad } from '../../../src/modules/payments/core/gateway';
 import { PaymentWebhooksService, webhookPathTokenHash } from '../../../src/modules/payments/core/webhooks.service';
+import { coverageLostTaskRef } from '../../../src/modules/payments/core/refunds.service';
 import { PaymentAdapterRegistry } from '../../../src/modules/payments/core/registry';
 import { ProviderError } from '../../../src/modules/payments/core/provider';
 import type { CreatePaymentInput, PaymentProvider } from '../../../src/modules/payments/core/provider';
@@ -364,6 +365,32 @@ describe('failure paths of the read (plan 20.3, section 16, point 3)', () => {
     expect([r.status, r.body.code]).toEqual([409, 'approval_expired']);
     expect(JSON.stringify(r.body)).not.toContain(s.read.body.mount.clientSecret);
     expect(JSON.stringify(r.body)).not.toContain(PK);
+  });
+
+  it('a_booking_under_payment_review: 409 with no secret, and no session is made for an attempt that had none', async () => {
+    // One attempt already has its session (there is a secret to leak); the other never reached Stripe (a read would make it).
+    const mounted = await embedded();
+    const fresh = await booking();
+    fake.account(acc.key).faults.push(429);
+    expect((await c.pay(fresh.reference, { method: 'card', presentation: 'embedded' })).status).toBe(503);
+    expect((await paymentsOf(fresh.bookingId))[0]!.providerPaymentRef).toBeNull();
+    for (const b of [mounted, fresh]) {
+      await t.prisma.task.create({ data: { title: 'Payment review (test)', entityType: 'Booking', entityId: b.bookingId, source: 'system', sourceRef: coverageLostTaskRef(b.bookingId) } });
+    }
+    const before = { creates: fake.account(acc.key).createCalls, sessions: fake.account(acc.key).sessions.size };
+    for (const b of [mounted, fresh]) {
+      const r = await read(b.reference);
+      expect([r.status, r.body.code]).toEqual([409, 'booking_payment_under_review']);
+      expect(Object.keys(r.body).sort()).toEqual(['code', 'message']);
+      const body = JSON.stringify(r.body);
+      expect(body).not.toContain(mounted.read.body.mount.clientSecret);
+      expect(body).not.toContain('pk_test_');
+    }
+    expect({ creates: fake.account(acc.key).createCalls, sessions: fake.account(acc.key).sessions.size }).toEqual(before);
+    // The review was the only reason: once it is closed, the same attempt gets its one session and mounts.
+    await t.prisma.task.updateMany({ where: { sourceRef: coverageLostTaskRef(fresh.bookingId) }, data: { status: 'done' } });
+    expect((await read(fresh.reference)).body.mount?.component).toBe('stripe');
+    expect(fake.account(acc.key).createCalls).toBe(before.creates + 1);
   });
 
   it('the_other_components_page: simulator on a Stripe attempt is a 404', async () => {
