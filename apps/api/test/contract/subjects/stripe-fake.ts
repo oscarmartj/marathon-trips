@@ -68,6 +68,8 @@ class FakeAccount {
   createCalls = 0;
   /** Task 20.3: an embedded session comes back without its client secret (an odd answer the core must not hide). */
   withholdClientSecret = false;
+  /** Task 20.3: an embedded session comes back under the name before 2026-03-25.dahlia (`embedded`), with its secret and no url. */
+  legacyUiMode = false;
 }
 
 const id = (prefix: string) => `${prefix}_test_${randomBytes(12).toString('hex')}`;
@@ -226,6 +228,7 @@ export class FakeStripe {
       // An embedded session has no url, only the secret Stripe.js mounts with (a test fault can withhold it).
       s.url = null;
       s.client_secret = acc.withholdClientSecret ? null : `${s.id}_secret_${randomBytes(12).toString('hex')}`;
+      if (acc.legacyUiMode) s.ui_mode = 'embedded';
     } else s.url = `https://checkout.stripe.com/c/pay/${s.id}`;
     acc.sessions.set(s.id, s);
     return json(200, this.view(acc, s, false));

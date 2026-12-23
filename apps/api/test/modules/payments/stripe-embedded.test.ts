@@ -96,6 +96,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await t.prisma.providerAccount.update({ where: { id: acc.id }, data: { embeddedCheckout: true, status: 'active' } });
   fake.account(acc.key).withholdClientSecret = false;
+  fake.account(acc.key).legacyUiMode = false;
 });
 
 const paymentsOf = (bookingId: string) => t.prisma.payment.findMany({ where: { bookingId }, orderBy: { attemptNumber: 'asc' } });
@@ -435,6 +436,21 @@ describe('failure paths of the read (plan 20.3, section 16, point 3)', () => {
     const [p] = await paymentsOf(b.bookingId);
     expect(p!.status).toBe('requires_action');
     expect(await t.prisma.task.count({ where: { sourceRef: `payments:embedded-unmountable:${p!.id}`, status: 'open' } })).toBe(1);
+  });
+
+  it('a_session_that_comes_back_with_another_ui_mode_and_no_url: 503 and one task, its secret never handed out', async () => {
+    fake.account(acc.key).legacyUiMode = true;
+    const b = await booking();
+    const start = await c.pay(b.reference, { method: 'card', presentation: 'embedded' });
+    const [p] = await paymentsOf(b.bookingId);
+    const cs = session(p!.providerPaymentRef!);
+    expect([cs.ui_mode, cs.url, typeof cs.client_secret]).toEqual(['embedded', null, 'string']);
+    const answers = [start, await read(b.reference), await read(b.reference)];
+    expect(answers.map((r) => [r.status, r.body.code])).toEqual(Array.from({ length: 3 }, () => [503, 'provider_unavailable']));
+    expect(JSON.stringify(answers.map((r) => r.body))).not.toContain(cs.client_secret as string);
+    expect((await paymentsOf(b.bookingId)).map((x) => x.status)).toEqual(['requires_action']);
+    // Three failures, one task (not closed and opened again either).
+    expect(await t.prisma.task.count({ where: { sourceRef: `payments:embedded-unmountable:${p!.id}` } })).toBe(1);
   });
 
   it('exposed_value_never_gives_a_field_without_its_exposure', () => {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { notFound } from 'next/navigation';
-import Page from './[locale]/pay/embedded/stripe/[ref]/page';
+import Page, { generateMetadata } from './[locale]/pay/embedded/stripe/[ref]/page';
 import { EmbeddedStripePayment } from '@/components/pay/embedded-stripe';
 import { embeddedPageErrorKey, mountStripeCheckout, safeStripeMount } from '@/lib/embedded-page';
 import type { StripeFactory } from '@/lib/embedded-page';
@@ -60,6 +60,12 @@ describe("Stripe's embedded page (server render)", () => {
       await expect(render()).rejects.toThrow('NEXT_NOT_FOUND');
     }
     expect(notFound).toHaveBeenCalled();
+  });
+
+  it('is_never_indexed_and_sends_no_referrer', async () => {
+    const m = await generateMetadata({ params: Promise.resolve({ ref: 'MT-4YRAQQ' }) });
+    expect(m.robots).toEqual({ index: false, follow: false });
+    expect(m.referrer).toBe('no-referrer');
   });
 
   it('the_component_starts_by_loading_and_claims_nothing', () => {
