@@ -16,7 +16,7 @@ import { Tx, fromDate, toDate } from './support';
 type ScheduleQuery = z.infer<typeof supplierScheduleQuerySchema>;
 
 export const SUPPLIERS_MODULE = 'suppliers';
-const REF = {
+export const REF = {
   upcoming: (costItemId: string, generation: number, dueDate: string) => `suppliers:payment_upcoming:${costItemId}:g${generation}:${dueDate}`,
   overdue: (costItemId: string, generation: number, dueDate: string) => `suppliers:payment_overdue:${costItemId}:g${generation}:${dueDate}`,
   releasePassed: (allotmentId: string, releaseDate: string) => `suppliers:release_passed:${allotmentId}:${releaseDate}`,

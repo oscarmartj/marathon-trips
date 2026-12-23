@@ -171,6 +171,8 @@ describe('reconciliation against the simulator (plan 4.6, 2.3)', () => {
     await t.app.get(SettlementsService).importAccount(a.id, 'test', today(), call as never);
     expect(await t.app.get(SettlementsService).matchPending(a.id, 'test')).toEqual([]);
     expect((await clearingFindings(a)).map((f) => f.kind)).toContain('missing_fee_posting');
+    // A run that lists none of them says that it left some out (task 20.fix-1).
+    expect((await t.app.get(PaymentLedgerCheckService).checkPage({ limit: 1, perKind: 0 })).capped).toContain('missing_fee_posting');
     expect((await run(a)).status).toBe('matched');
     expect(await clearingFindings(a)).toEqual([]);
 
@@ -206,6 +208,7 @@ describe('reconciliation against the simulator (plan 4.6, 2.3)', () => {
     });
     const kinds = (await clearingFindings(a)).map((f) => f.kind);
     expect(kinds).toContain('fee_without_line');
+    expect((await t.app.get(PaymentLedgerCheckService).checkPage({ limit: 1, perKind: 0 })).capped).toContain('fee_without_line');
     expect(kinds).toContain('clearing');
   });
 

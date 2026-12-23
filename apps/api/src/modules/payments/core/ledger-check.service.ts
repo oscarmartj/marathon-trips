@@ -1,8 +1,11 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
+import { NIL_UUID } from '../../../platform/audit/audit.service';
 import { TasksService } from '../../../platform/common/tasks/tasks.service';
 import type { AppConfig } from '../../../platform/config/config';
 import { APP_CONFIG, PrismaService } from '../../../platform/database/prisma.service';
+import { safeError } from '../../../platform/errors/safe-error';
 import { JobsService } from '../../../platform/jobs/jobs.service';
 import { QUEUES } from '../../../platform/jobs/queues';
 import { allocate } from './allocation';
@@ -23,6 +26,47 @@ export interface LedgerFinding {
   entityId: string;
 }
 
+/**
+ * How each kind is written in its task's reference. The audit only takes codes of up to 80 characters, so three kinds use
+ * a shorter code (task 20.fix-1). Never change the others: open tasks are found by their exact reference.
+ */
+export const LEDGER_CHECK_REF: Record<LedgerFindingKind, string> = {
+  missing_payment_posting: 'missing_payment',
+  missing_refund_posting: 'missing_refund',
+  missing_supplier_payment_posting: 'missing_supplier',
+  missing_chargeback: 'missing_chargeback',
+  missing_fee_posting: 'missing_fee_posting',
+  fee_without_line: 'fee_without_line',
+  booking_total: 'booking_total',
+  booking_split: 'booking_split',
+  clearing: 'clearing',
+  empty_transaction: 'empty_transaction',
+};
+
+/** One open task per finding. */
+export const ledgerCheckRef = (f: Pick<LedgerFinding, 'kind' | 'entityId'>): string => `payments:ledger_check:${LEDGER_CHECK_REF[f.kind]}:${f.entityId}`;
+/** One open task per kind whose list was cut short. */
+export const ledgerCappedRef = (kind: LedgerFindingKind): string => `payments:ledger_check:capped:${LEDGER_CHECK_REF[kind]}`;
+/** One open task per exact list of findings that could not be reported: another list is another task. */
+export const ledgerUnreportedRef = (list: ReadonlyArray<Pick<LedgerFinding, 'kind' | 'entityId'>>): string =>
+  `payments:ledger_check:unreported:${createHash('sha256').update(list.map((f) => `${f.kind}:${f.entityId}`).sort().join('\n')).digest('hex').slice(0, 40)}`;
+
+/** Tasks about the check itself, not about a record. */
+const ABOUT_THE_CHECK = { entityType: 'LedgerCheck', entityId: NIL_UUID } as const;
+/** Findings named in one summary: its description stays under the 5000 characters the task editor accepts. */
+export const UNREPORTED_PER_TASK = 100;
+/** After this many failures in a row the check asks whether tasks can be written at all. */
+export const FAILURES_BEFORE_PROBE = 5;
+/** Fees and supplier payments listed per run and kind, and transactions without entries: by id, without a cursor. */
+export const MAX_PER_KIND = 500;
+const MAX_EMPTY = 100;
+
+interface Unreported {
+  finding: LedgerFinding;
+  code: string;
+  error: unknown;
+}
+
 /** Bookings examined per run, in id order from where the last run stopped (a cursor that wraps round). */
 export const MAX_BOOKINGS = 5000;
 const LEDGER_CHECK_CURSOR = PAYMENT_SETTINGS.ledgerCheckCursor;
@@ -31,6 +75,8 @@ export interface LedgerCheckPage {
   findings: LedgerFinding[];
   /** The last booking examined when the page was full (the next run continues after it); null when it reached the end. */
   next: string | null;
+  /** Kinds with more findings than one run lists: the rest is not in `findings`. */
+  capped?: LedgerFindingKind[];
 }
 
 /**
@@ -60,24 +106,93 @@ export class PaymentLedgerCheckService implements OnApplicationBootstrap {
 
   /**
    * Runs the check and opens a task per finding. Bookings are taken in id order from the stored cursor, MAX_BOOKINGS at a
-   * time, so with many bookings every one is checked in turn. `bookingIds` and `limit` narrow it (tests).
+   * time, so with many bookings every one is checked in turn. `bookingIds`, `limit` and `perKind` narrow it (tests).
+   *
+   * A finding whose task cannot be opened never hides the others (task 20.fix-1): it is logged, named in a summary task,
+   * and looked for again. Only when that summary cannot be opened either does the run fail and check the same page again.
    */
-  async run(opts: { bookingIds?: string[]; limit?: number } = {}): Promise<LedgerFinding[]> {
+  async run(opts: { bookingIds?: string[]; limit?: number; perKind?: number } = {}): Promise<LedgerFinding[]> {
     // A run narrowed to some bookings (tests) neither reads nor moves the cursor.
     const narrowed = !!opts.bookingIds;
     const after = narrowed ? '' : await this.settings.get<string>(LEDGER_CHECK_CURSOR.key, LEDGER_CHECK_CURSOR.fallback);
-    const { findings, next } = await this.checkPage({ ...opts, after: after || null });
-    for (const f of findings) {
-      await this.prisma.$transaction((tx) => this.tasks.createSystemIn(tx, {
-        title: `Payment ledger check: ${f.kind.replace(/_/g, ' ')}`,
-        description: `The daily ledger check found a difference (${f.kind}) for ${f.entityType} ${f.entityId}. Nothing was changed; check the payments and the ledger.`,
-        entityType: f.entityType, entityId: f.entityId, sourceRef: `payments:ledger_check:${f.kind}:${f.entityId}`,
-      }));
+    const { findings, next, capped = [] } = await this.checkPage({ ...opts, after: after || null });
+    const unreported = await this.report(findings);
+    try {
+      await this.reportUnreported(unreported);
+      for (const kind of capped) await this.reportCapped(kind);
+    } catch (err) {
+      // The first cause says more than the summary's own failure.
+      throw unreported[0]?.error ?? err;
     }
-    // Only once every task exists (task 4.1, from 3.3's review): a run that fails half-way checks the same page again.
+    // Only once every finding has its task or is named in a summary (task 4.1, from 3.3's review; task 20.fix-1).
     if (!narrowed) await this.settings.set(LEDGER_CHECK_CURSOR.key, next ?? '');
     if (findings.length > 0) this.logger.warn(`ledger check: ${findings.length} finding(s)`);
     return findings;
+  }
+
+  /** One task per finding, each in its own transaction. Returns those that could not be opened. */
+  private async report(findings: readonly LedgerFinding[]): Promise<Unreported[]> {
+    const unreported: Unreported[] = [];
+    let inARow = 0;
+    for (const f of findings) {
+      try {
+        await this.prisma.$transaction((tx) => this.tasks.createSystemIn(tx, {
+          title: `Payment ledger check: ${f.kind.replace(/_/g, ' ')}`,
+          description: `The daily ledger check found a difference (${f.kind}) for ${f.entityType} ${f.entityId}. Nothing was changed; check the payments and the ledger.`,
+          entityType: f.entityType, entityId: f.entityId, sourceRef: ledgerCheckRef(f),
+        }));
+        inARow = 0;
+      } catch (error) {
+        const { code } = safeError(error);
+        unreported.push({ finding: f, code, error });
+        this.logger.error(`ledger check: no task for ${f.kind} ${f.entityType} ${f.entityId} (${code})`);
+        inARow += 1;
+        if (inARow % FAILURES_BEFORE_PROBE === 0 && !(await this.canWriteTasks())) throw unreported[0]!.error;
+      }
+    }
+    return unreported;
+  }
+
+  /**
+   * Whether a task can be written now: writes one and rolls it back. It tells a database that is down (each finding would
+   * wait for its timeout, past the job's own limit) from findings that are refused one by one, which must not stop the run.
+   */
+  private async canWriteTasks(): Promise<boolean> {
+    const undo = new Error('ledger_check_probe');
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await this.tasks.createSystemIn(tx, { title: 'Payment ledger check', ...ABOUT_THE_CHECK, sourceRef: 'payments:ledger_check:probe' });
+        throw undo;
+      });
+    } catch (err) {
+      return err === undo;
+    }
+    return true;
+  }
+
+  /** Summary tasks naming every finding without a task, by kind. Codes and ids only, never the error's text. */
+  private async reportUnreported(unreported: readonly Unreported[]): Promise<void> {
+    for (const kind of new Set(unreported.map((u) => u.finding.kind))) {
+      const all = unreported.filter((u) => u.finding.kind === kind).sort((a, b) => (a.finding.entityId < b.finding.entityId ? -1 : 1));
+      for (let i = 0; i < all.length; i += UNREPORTED_PER_TASK) {
+        const part = all.slice(i, i + UNREPORTED_PER_TASK);
+        const codes = [...new Set(part.map((u) => u.code.slice(0, 60)))].slice(0, 3).join(', ');
+        await this.prisma.$transaction((tx) => this.tasks.createSystemIn(tx, {
+          title: `Payment ledger check: could not report ${part.length} of ${kind.replace(/_/g, ' ')}`,
+          description: `The daily ledger check found these differences (${kind}) but could not open a task for each one (${codes}). Nothing was changed; check the payments and the ledger. ${part[0]!.finding.entityType}: ${part.map((u) => u.finding.entityId).join(', ')}`,
+          ...ABOUT_THE_CHECK, sourceRef: ledgerUnreportedRef(part.map((u) => u.finding)),
+        }));
+      }
+    }
+  }
+
+  private async reportCapped(kind: LedgerFindingKind): Promise<void> {
+    this.logger.error(`ledger check: more ${kind} findings than one run lists`);
+    await this.prisma.$transaction((tx) => this.tasks.createSystemIn(tx, {
+      title: `Payment ledger check: more ${kind.replace(/_/g, ' ')} differences than it can list`,
+      description: `The daily ledger check found more differences of one kind (${kind}) than it lists in a run. Those listed have their tasks; the rest appear only once the first ones are resolved. Nothing was changed.`,
+      ...ABOUT_THE_CHECK, sourceRef: ledgerCappedRef(kind),
+    }));
   }
 
   /** The findings for the first page of bookings (tests narrow it to their own bookings). */
@@ -86,14 +201,22 @@ export class PaymentLedgerCheckService implements OnApplicationBootstrap {
   }
 
   /** One page of the check, read in one consistent snapshot: bookings after `after`, at most `limit`. */
-  checkPage(opts: { bookingIds?: string[]; after?: string | null; limit?: number } = {}): Promise<LedgerCheckPage> {
+  checkPage(opts: { bookingIds?: string[]; after?: string | null; limit?: number; perKind?: number } = {}): Promise<LedgerCheckPage> {
     const mode = this.gateway.mode;
     const only = opts.bookingIds ?? null;
     const after = opts.after ?? null;
     const limit = opts.limit ?? MAX_BOOKINGS;
+    const perKind = opts.perKind ?? MAX_PER_KIND;
+    const perEmpty = Math.min(perKind, MAX_EMPTY);
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SET TRANSACTION READ ONLY`;
       const out: LedgerFinding[] = [];
+      const capped: LedgerFindingKind[] = [];
+      // These lists have no cursor: one more row than is listed says that some were left out.
+      const list = (kind: LedgerFindingKind, entityType: LedgerFinding['entityType'], rows: Array<{ id: string }>, max: number) => {
+        for (const r of rows.slice(0, max)) out.push({ kind, entityType, entityId: r.id });
+        if (rows.length > max) capped.push(kind);
+      };
       const missingPayments = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT p.id::text AS id FROM payments p
         WHERE p.status = 'succeeded' AND p.mode = ${mode}::"PaymentMode" AND (${only}::uuid[] IS NULL OR p."bookingId" = ANY(${only}::uuid[]))
@@ -171,8 +294,8 @@ export class PaymentLedgerCheckService implements OnApplicationBootstrap {
           SELECT l.id::text AS id FROM settlement_lines l JOIN settlement_line_matches m ON m."lineId" = l.id
           WHERE l.mode = ${mode}::"PaymentMode" AND l."feeMinor" <> 0
             AND NOT EXISTS (SELECT 1 FROM ledger_transactions t WHERE t."idempotencyKey" = 'fee:' || l.id::text)
-          ORDER BY l.id LIMIT 500`;
-        for (const r of missingFees) out.push({ kind: 'missing_fee_posting', entityType: 'SettlementLine', entityId: r.id });
+          ORDER BY l.id LIMIT ${perKind + 1}`;
+        list('missing_fee_posting', 'SettlementLine', missingFees, perKind);
         // A fee posting must match its line: same amount, same gateway account, a matched line.
         const strayFees = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT t.id::text AS id FROM ledger_transactions t
@@ -181,21 +304,21 @@ export class PaymentLedgerCheckService implements OnApplicationBootstrap {
             WHERE t."idempotencyKey" = 'fee:' || l.id::text AND m."bookingId" = t."bookingId"
               AND (SELECT e."amountMinor" FROM ledger_entries e WHERE e."transactionId" = t.id AND e."accountCode" = 'payment_fees') = l."feeMinor"
               AND (SELECT e."amountMinor" FROM ledger_entries e WHERE e."transactionId" = t.id AND e."accountCode" = 'provider_clearing:' || s."providerAccountId"::text) = -l."feeMinor")
-          ORDER BY t.id LIMIT 500`;
-        for (const r of strayFees) out.push({ kind: 'fee_without_line', entityType: 'LedgerTransaction', entityId: r.id });
+          ORDER BY t.id LIMIT ${perKind + 1}`;
+        list('fee_without_line', 'LedgerTransaction', strayFees, perKind);
         // Task 6.2: booking-less supplier postings are never part of a booking's balances above; they are checked here.
         const missingSupplier = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT sp.id::text AS id FROM supplier_payments sp
           WHERE sp.mode = ${mode}::"PaymentMode"
             AND (NOT EXISTS (SELECT 1 FROM ledger_transactions t WHERE t."idempotencyKey" = 'supplier_payment:' || sp.id::text AND t."supplierPaymentId" = sp.id)
                  OR (sp.status = 'voided' AND NOT EXISTS (SELECT 1 FROM ledger_transactions t WHERE t."idempotencyKey" = 'supplier_payment:' || sp.id::text || ':voided' AND t."supplierPaymentId" = sp.id)))
-          ORDER BY sp.id LIMIT 500`;
-        for (const r of missingSupplier) out.push({ kind: 'missing_supplier_payment_posting', entityType: 'SupplierPayment', entityId: r.id });
+          ORDER BY sp.id LIMIT ${perKind + 1}`;
+        list('missing_supplier_payment_posting', 'SupplierPayment', missingSupplier, perKind);
         const empty = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT t.id::text AS id FROM ledger_transactions t WHERE NOT EXISTS (SELECT 1 FROM ledger_entries e WHERE e."transactionId" = t.id) ORDER BY t.id LIMIT 100`;
-        for (const r of empty) out.push({ kind: 'empty_transaction', entityType: 'LedgerTransaction', entityId: r.id });
+          SELECT t.id::text AS id FROM ledger_transactions t WHERE NOT EXISTS (SELECT 1 FROM ledger_entries e WHERE e."transactionId" = t.id) ORDER BY t.id LIMIT ${perEmpty + 1}`;
+        list('empty_transaction', 'LedgerTransaction', empty, perEmpty);
       }
-      return { findings: out, next: bookings.length === limit ? bookings[bookings.length - 1]!.id : null };
+      return { findings: out, next: bookings.length === limit ? bookings[bookings.length - 1]!.id : null, capped };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000, maxWait: 10_000 });
   }
 }

@@ -516,6 +516,25 @@ describe('routing rules in the panel (plan section 8)', () => {
     expect(disable.body.backupsServing).toEqual([backup.body.id]);
   });
 
+  it('disabling_a_primary_with_several_backups: allowed, and the audit names every backup (task 20.fix-1)', async () => {
+    const [A, ...rest] = await accounts(4);
+    const backups: string[] = [];
+    for (const [i, b] of rest.entries()) {
+      const primary = await cardRule(A!.id);
+      const made = await admin.post(RULES, { providerAccountId: b!.id, method: 'card', countries: null, currency: 'AUD', priority: 100 + i, enabled: true, fallbackForRuleId: primary.id });
+      expect(made.status).toBe(201);
+      backups.push(made.body.id as string);
+      const off = await admin.patch(`${RULES}/${primary.id}`, { version: primary.version, enabled: false });
+      expect(off.status, `${backups.length} backups: ${JSON.stringify(off.body)}`).toBe(200);
+      expect([...(off.body.backupsServing as string[])].sort()).toEqual([...backups].sort());
+      const log = await t.prisma.auditLog.findFirstOrThrow({ where: { entityId: primary.id, action: 'payments.routingRule.updated' }, orderBy: { occurredAt: 'desc' } });
+      const changes = log.changes as { backupsServing: { after: string[] }; enabled: unknown };
+      expect([...changes.backupsServing.after].sort()).toEqual([...backups].sort());
+      expect(changes.enabled).toEqual({ before: true, after: false });
+      expect((await admin.patch(`${RULES}/${primary.id}`, { version: off.body.version, enabled: true })).status).toBe(200);
+    }
+  });
+
   it('concurrent_rule_deletes_warn_once', async () => {
     const [A, B] = await accounts(2);
     const ra = await cardRule(A!.id);
@@ -599,8 +618,12 @@ describe('routing rules, more (review B1)', () => {
     const ghost = randomUUID();
     const { id: _i, createdAt: _c, updatedAt: _u, webhookPathTokenHash: _w, ...copy } = base;
     await t.prisma.providerAccount.create({ data: { ...copy, id: ghost, adapterKey: 'ghost_adapter', displayName: 'Ghost', webhookPathTokenHash: randomUUID().replace(/-/g, '').padEnd(64, '0') } });
+    // `manual_off` needs the transfer not offered, which is a setting of the shared database: off here, put back at the end.
+    const transfer = await t.prisma.paymentMethodConfig.findUnique({ where: { method: 'payid_transfer' }, select: { enabled: true } });
+    const offerTransfer = (enabled: boolean) => t.prisma.paymentMethodConfig.updateMany({ where: { method: 'payid_transfer' }, data: { enabled } });
     const insert = (accountId: string, over: Record<string, unknown>) => t.prisma.routingRule.create({ data: { providerAccountId: accountId, method: 'card', countries: [], anyCountry: true, currency: 'AUD', priority: 100, ...over } });
     try {
+      await offerTransfer(false);
       const aCard = await cardRule(A!.id);
       await insert(A!.id, { enabled: false });
       await insert(A!.id, { currency: 'NZD' });
@@ -623,6 +646,7 @@ describe('routing rules, more (review B1)', () => {
         'above_max', 'account_not_active', 'adapter_blocked', 'below_min', 'country', 'currency', 'disabled', 'manual_off', 'method', 'outside_adapter', 'primary_not_matching', 'primary_serving', 'unreachable',
       ]);
     } finally {
+      if (transfer) await offerTransfer(transfer.enabled);
       await t.prisma.providerAccount.update({ where: { id: ghost }, data: { status: 'paused', pauseReasonCode: 'staff' } });
       await t.prisma.providerAccount.update({ where: { id: manual.id }, data: { status: 'paused', pauseReasonCode: 'staff' } });
     }

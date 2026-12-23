@@ -133,6 +133,17 @@ describe('ledger rules in the database (plan 3.3, 1.1 and 12.2)', () => {
     const b = await postedBooking();
     const db = await connect('app');
     await db.query(`INSERT INTO ledger_accounts (id, code, kind, currency, mode) VALUES (gen_random_uuid(), 'customer_overpayments', 'liability', 'AUD', 'test') ON CONFLICT DO NOTHING`);
+    // Accounts are never deleted, so the currency without accounts is one that this database has not used yet.
+    const accountsIn = async (currency: string) => (await db.query(`SELECT code FROM ledger_accounts WHERE currency = $1 AND mode = 'test' AND code IN ('customer_funds', 'customer_overpayments') ORDER BY code`, [currency])).rows.map((r: { code: string }) => r.code);
+    expect(await accountsIn('AUD')).toEqual(['customer_funds', 'customer_overpayments']);
+    let other = '';
+    for (const currency of ['NZD', 'USD', 'EUR', 'GBP', 'JPY', 'CAD', 'CHF', 'SEK', 'NOK', 'DKK', 'SGD', 'ZAR']) {
+      if ((await accountsIn(currency)).length === 0) {
+        other = currency;
+        break;
+      }
+    }
+    expect(other, 'a currency without customer accounts').not.toBe('');
     const ins = (over: { mode?: string; bookingId?: string; paymentId?: string | null }) => {
       const id = randomUUID();
       const paymentId = over.paymentId === undefined ? a.p.id : over.paymentId;
@@ -150,13 +161,14 @@ describe('ledger rules in the database (plan 3.3, 1.1 and 12.2)', () => {
       // ledger_entry_mode_must_match_account_and_transaction: a live entry in a test transaction.
       x = ins({});
       expect(await txError(db, [x.sql, entry(x.id, 'customer_funds', 100, 'live'), entry(x.id, 'customer_overpayments', -100, 'live')]), 'entry mode').toBe('23503');
-      // ledger_entry_currency_must_match_account: an NZD entry where only the AUD account exists.
+      // ledger_entry_currency_must_match_account: an entry in a currency without accounts, while the AUD ones exist.
       x = ins({ paymentId: null });
-      expect(await txError(db, [x.sql, entry(x.id, 'customer_funds', 100, 'test', 'NZD'), entry(x.id, 'customer_overpayments', -100, 'test', 'NZD')]), 'entry currency').toBe('23503');
-      // payment_ledger_entries_in_payment_currency: NZD accounts exist, but a payment in AUD posts in AUD.
-      await db.query(`INSERT INTO ledger_accounts (id, code, kind, currency, mode) VALUES (gen_random_uuid(), 'customer_funds', 'liability', 'NZD', 'test'), (gen_random_uuid(), 'customer_overpayments', 'liability', 'NZD', 'test') ON CONFLICT DO NOTHING`);
+      expect(await txError(db, [x.sql, entry(x.id, 'customer_funds', 100, 'test', other), entry(x.id, 'customer_overpayments', -100, 'test', other)]), 'entry currency').toBe('23503');
+      // payment_ledger_entries_in_payment_currency: its accounts exist (in this transaction, undone with it), but a payment in AUD posts in AUD.
+      const newAccounts = [`INSERT INTO ledger_accounts (id, code, kind, currency, mode) VALUES (gen_random_uuid(), 'customer_funds', 'liability', $1, 'test'), (gen_random_uuid(), 'customer_overpayments', 'liability', $1, 'test')`, [other]] as [string, unknown[]];
       x = ins({});
-      expect(await txError(db, [x.sql, entry(x.id, 'customer_funds', 100, 'test', 'NZD'), entry(x.id, 'customer_overpayments', -100, 'test', 'NZD')]), 'payment currency').toBe('23514');
+      expect(await txError(db, [newAccounts, x.sql, entry(x.id, 'customer_funds', 100, 'test', other), entry(x.id, 'customer_overpayments', -100, 'test', other)]), 'payment currency').toBe('23514');
+      expect(await accountsIn(other)).toEqual([]);
       // An entry with another booking than its transaction.
       x = ins({ paymentId: null });
       expect(await txError(db, [x.sql, entry(x.id, 'customer_funds', 100, 'test', 'AUD', b.bookingId), entry(x.id, 'customer_overpayments', -100, 'test', 'AUD', b.bookingId)]), 'entry booking').toBe('23514');
