@@ -26,7 +26,8 @@ function stubPlan(status: number, liveAttempt: unknown = null) {
 const live = (embeddedComponent: string | null) => ({ status: 'requires_action', method: 'card', amountMinor: '100', currency: 'AUD', embeddedComponent });
 const render = async (ref = 'MT-4YRAQQ') => renderToStaticMarkup(await Page({ params: Promise.resolve({ ref }) }));
 
-const SECRET = `cs_test_${'a'.repeat(24)}_secret_${'b'.repeat(12)}`;
+/** The shape Stripe sends (task 20.4; invented value): the session's id, `_secret_` and percent-encoded base64. */
+const SECRET = `cs_test_${'a'.repeat(24)}_secret_${encodeURIComponent(`fidkdWxOYHwn${'++//Kzav'.repeat(30)}Pw==`)}`;
 const PK = `pk_test_${'c'.repeat(24)}`;
 
 beforeEach(() => {
@@ -80,7 +81,7 @@ describe('mounting Stripe (section 5)', () => {
   it('safe_mount_takes_only_the_two_shapes', () => {
     expect(safeStripeMount({ component: 'stripe', clientSecret: SECRET, publishableKey: PK })).toEqual({ clientSecret: SECRET, publishableKey: PK });
     for (const bad of [null, 'x', { component: 'simulator', clientSecret: SECRET, publishableKey: PK }, { component: 'stripe', clientSecret: 'short', publishableKey: PK },
-      { component: 'stripe', clientSecret: `${SECRET}?x=1`, publishableKey: PK }, { component: 'stripe', clientSecret: SECRET, publishableKey: `pk_live_${'c'.repeat(24)}` }, { component: 'stripe', clientSecret: SECRET }]) {
+      { component: 'stripe', clientSecret: `${SECRET}"><script>`, publishableKey: PK }, { component: 'stripe', clientSecret: `${SECRET} x`, publishableKey: PK }, { component: 'stripe', clientSecret: SECRET, publishableKey: `pk_live_${'c'.repeat(24)}` }, { component: 'stripe', clientSecret: SECRET }]) {
       expect(safeStripeMount(bad)).toBeNull();
     }
   });

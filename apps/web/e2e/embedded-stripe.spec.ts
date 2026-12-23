@@ -16,7 +16,11 @@ const text = (s: string) => ({ 'en-AU': s });
 const apiDir = join(__dirname, '..', '..', 'api');
 // This spec never pays: its attempt is made by scripts/e2e-stripe-attempt.ts on an account no route reaches.
 const DEPOSIT_MINOR = '41203';
-const SECRET = `cs_test_e2e${'a'.repeat(20)}_secret_${'b'.repeat(16)}`;
+// The shape Stripe sends (task 20.4; invented value): percent-encoded base64, a few hundred characters.
+const SECRET_TAIL = encodeURIComponent(`fidkdWxOYHwn${'++//Kzav'.repeat(30)}Pw==`);
+const SECRET = `cs_test_e2e${'a'.repeat(20)}_secret_${SECRET_TAIL}`;
+// As it came, decoded or encoded once more: an address could carry any of the three.
+const SECRET_FORMS = [SECRET_TAIL, decodeURIComponent(SECRET_TAIL), encodeURIComponent(SECRET_TAIL)];
 const PK = `pk_test_e2e${'c'.repeat(24)}`;
 // A stand-in for Stripe.js, served at its real address by page.route: it records what it was given and frames a page
 // of Stripe's origin (also served by page.route). Nothing reaches Stripe.
@@ -167,6 +171,9 @@ test('stripe_embedded_page_under_its_policy', async ({ page, browser }) => {
   // Stripe.js (the stand-in) loaded under the page's policy and framed Stripe's origin.
   await expect(p.frameLocator('iframe[title="Stripe test form"]').getByRole('heading', { name: 'Stripe test form' })).toBeVisible();
   expect(await p.evaluate(() => (window as unknown as { __stripeSeen: unknown }).__stripeSeen)).toEqual({ pk: PK, secret: SECRET, keys: ['fetchClientSecret'] });
+  // Byte for byte: nothing on the way decoded it or encoded it again.
+  expect(await p.evaluate(() => (window as unknown as { __stripeSeen: { secret: string } }).__stripeSeen.secret)).toBe(SECRET);
+  expect(SECRET).toMatch(/%2B.*%2F.*%3D%3D$/);
   // No card field of ours; a way back that is a plain link.
   await expect(p.locator('input[type="text"], input[type="number"], input[type="tel"]')).toHaveCount(0);
   await expect(p.getByRole('link', { name: 'Back to checkout' })).toHaveAttribute('href', `/checkout/${ref}`);
@@ -175,7 +182,7 @@ test('stripe_embedded_page_under_its_policy', async ({ page, browser }) => {
   await p.evaluate(() => fetch('https://link.com/e2e').catch(() => undefined));
   await expect.poll(() => p.evaluate(() => (window as unknown as { __csp: string[] }).__csp.join(' '))).toContain('connect-src');
   // The client secret is in no address the page asked for, ours or anyone's.
-  expect(asked.filter((u) => u.includes(SECRET) || u.includes(PK))).toEqual([]);
+  expect(asked.filter((u) => SECRET_FORMS.some((f) => u.includes(f)) || u.includes(PK))).toEqual([]);
   expect(asked.some((u) => u === 'https://js.stripe.com/endive/stripe.js')).toBe(true);
 
   // ---- Task 20.4 (plan docs/plans/20.4-embedded-fallback.md, sections 3.2, 3.3 and 3.8) ----

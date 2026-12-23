@@ -1,3 +1,4 @@
+import { BROWSER_SECRET_PATTERN } from '../browser-secret';
 import { z } from 'zod';
 import { cancellationPolicyPublicViewSchema } from './cancellations';
 
@@ -149,7 +150,7 @@ export const embeddedPaymentViewSchema = z.strictObject({
   mount: z.discriminatedUnion('component', [
     z.strictObject({ component: z.literal('simulator'), frameUrl: z.string().url() }),
     // Task 20.3: what Stripe.js mounts the embedded Checkout with. Never put in a URL (plan 20.3, section 5).
-    z.strictObject({ component: z.literal('stripe'), clientSecret: z.string().regex(/^[A-Za-z0-9_-]{16,512}$/), publishableKey: z.string().regex(/^pk_test_[A-Za-z0-9]{10,250}$/) }),
+    z.strictObject({ component: z.literal('stripe'), clientSecret: z.string().regex(BROWSER_SECRET_PATTERN), publishableKey: z.string().regex(/^pk_test_[A-Za-z0-9]{10,250}$/) }),
   ]).optional(),
 });
 export type EmbeddedPaymentView = z.infer<typeof embeddedPaymentViewSchema>;

@@ -90,8 +90,10 @@ function mapLoadError(err: unknown): unknown {
  */
 export type DriveAction = { type: 'redirect'; url: string } | { type: 'embedded'; component: EmbeddedComponent; clientSecret: string };
 
-/** Task 20.1: the shape of a browser secret we pass on (a gateway's client secret, the simulator's checkout token). */
+/** Task 20.1: a browser secret we pass on (a gateway's client secret, opaque; the simulator's checkout token). */
 const CLIENT_SECRET = BROWSER_CLIENT_SECRET;
+/** The simulator's token is a piece of our own frame's address, so it keeps the strict shape its page checks too. */
+const SIMULATOR_TOKEN = /^[A-Za-z0-9_-]{16,512}$/;
 
 /**
  * Task 20.1 (plan 20.1, section 2, review change 4): the canonical idempotency body of a checkout start. `presentation`
@@ -657,6 +659,7 @@ export class PaymentAttemptsService {
     // mounted, so a gateway's client secret can never end up in a URL under /api by default.
     switch (action.component) {
       case 'simulator':
+        if (!SIMULATOR_TOKEN.test(action.clientSecret)) throw providerUnavailable();
         return { component: 'simulator', frameUrl: `${new URL(this.config.WEB_ORIGIN).origin}${SIMULATOR_EMBEDDED_FRAME_PATH}${action.clientSecret}` };
       case 'stripe': {
         // Task 20.3 (plan 20.3, section 5): Stripe.js mounts with the session's client secret and the account's

@@ -23,6 +23,7 @@ import { pricedWorld } from '../../support/pricing';
 import { PayingCustomer, approvedBooking, cleanPayments, onlyAccount, payingCustomer, paymentsStaff, sendWebhook } from '../../support/payments';
 import type { SimAccount } from '../../support/payments';
 import { FakeStripe } from '../../contract/subjects/stripe-fake';
+import { secretForms, secretLeaks } from '../../support/secret-forms';
 import { ledgerOf } from '../../support/ledger';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -225,13 +226,17 @@ describe('the embedded session (C2, C4)', () => {
     const cs = session(s.ref);
     expect([cs.ui_mode, cs.return_url, cs.success_url, cs.url]).toEqual(['embedded_page', `${WEB_ORIGIN}/payments/return?ref=${s.reference}`, null, null]);
     const secret = cs.client_secret as string;
-    expect(secret).toMatch(/^cs_test_[0-9a-f]+_secret_[0-9a-f]+$/);
+    // The shape Stripe sends (task 20.4): percent-encoded base64, a few hundred characters; passed on byte for byte.
+    expect(secret).toMatch(/^cs_test_[0-9a-f]+_secret_(?:[A-Za-z0-9]|%2B|%2F|%3D){250,}$/);
+    for (const c of ['%2B', '%2F', '%3D']) expect(secret).toContain(c);
+    // The search below can find it in each of its forms (it would be worthless otherwise).
+    for (const [form, v] of Object.entries(secretForms(secret))) expect(secretLeaks(`GET /x?s=${v} 200`, secret), form).toContain(form);
     expect(s.start.body.nextAction).toEqual({ type: 'embedded', component: 'stripe', url: `${WEB_ORIGIN}/pay/embedded/stripe/${s.reference}` });
-    expect(JSON.stringify(s.start.body)).not.toContain(secret);
+    expect(secretLeaks(JSON.stringify([s.start.body, s.start.headers]), secret)).toEqual([]);
     expect(s.read.body).toMatchObject({ status: 'requires_action', component: 'stripe', mount: { component: 'stripe', clientSecret: secret, publishableKey: PK } });
     expect(Object.keys(s.read.body.mount).sort()).toEqual(['clientSecret', 'component', 'publishableKey']);
     expect(s.read.headers['cache-control']).toContain('no-store');
-    expect(logged.join('\n')).not.toContain(secret);
+    expect(secretLeaks(logged.join('\n'), secret)).toEqual([]);
     expect(logged.join('\n')).not.toContain(PK);
     // The core asked for it, once; a second read is the same session and the same secret.
     expect(creates.filter((i) => i.metadata.paymentId === s.paymentId).map((i) => i.presentation)).toEqual(['embedded']);
@@ -245,11 +250,12 @@ describe('the embedded session (C2, C4)', () => {
     expect((await paymentsOf(s.bookingId))[0]!.status).toBe('succeeded');
     // The stored event goes without the browser secret, with the hash of what arrived; nothing else keeps it.
     const ev = await t.prisma.webhookEvent.findUniqueOrThrow({ where: { providerAccountId_providerEventId: { providerAccountId: acc.id, providerEventId: w.eventId } } });
-    expect(Buffer.from(ev.rawBody!).toString('utf8')).not.toContain(secret);
+    expect(secretLeaks(Buffer.from(ev.rawBody!).toString('utf8'), secret)).toEqual([]);
     expect(ev.rawBodySha256).toBe(createHash('sha256').update(w.body).digest('hex'));
     const audits = await t.prisma.auditLog.findMany({ where: { entityId: s.paymentId } });
     const outbox = await t.prisma.outboxEvent.findMany({ where: { aggregateId: s.paymentId } });
-    expect(JSON.stringify([audits, outbox], (_k, v) => (typeof v === 'bigint' ? v.toString() : v))).not.toContain(secret);
+    const idempotency = await t.prisma.idempotencyRecord.findMany({ where: { resourceId: s.paymentId } });
+    expect(secretLeaks(JSON.stringify([audits, outbox, idempotency, { ...ev, rawBody: null }], (_k, v) => (typeof v === 'bigint' ? v.toString() : v)), secret)).toEqual([]);
     expect((await read(s.reference)).status).toBe(409);
   });
 
@@ -365,7 +371,7 @@ describe('failure paths of the read (plan 20.3, section 16, point 3)', () => {
     expect([r.status, r.body.mount]).toEqual([200, undefined]);
     const body = JSON.stringify(r.body);
     expect(body).not.toContain(PK);
-    expect(body).not.toContain(s.read.body.mount.clientSecret);
+    expect(secretLeaks(body, s.read.body.mount.clientSecret)).toEqual([]);
   });
 
   it('a_booking_that_cannot_pay: 409 with no secret', async () => {
@@ -373,7 +379,7 @@ describe('failure paths of the read (plan 20.3, section 16, point 3)', () => {
     await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "approvalExpiresAt" = clock_timestamp() - interval '1 minute' WHERE id = $1::uuid`, s.bookingId);
     const r = await read(s.reference);
     expect([r.status, r.body.code]).toEqual([409, 'approval_expired']);
-    expect(JSON.stringify(r.body)).not.toContain(s.read.body.mount.clientSecret);
+    expect(secretLeaks(JSON.stringify(r.body), s.read.body.mount.clientSecret)).toEqual([]);
     expect(JSON.stringify(r.body)).not.toContain(PK);
   });
 
@@ -393,7 +399,7 @@ describe('failure paths of the read (plan 20.3, section 16, point 3)', () => {
       expect([r.status, r.body.code]).toEqual([409, 'booking_payment_under_review']);
       expect(Object.keys(r.body).sort()).toEqual(['code', 'message']);
       const body = JSON.stringify(r.body);
-      expect(body).not.toContain(mounted.read.body.mount.clientSecret);
+      expect(secretLeaks(body, mounted.read.body.mount.clientSecret)).toEqual([]);
       expect(body).not.toContain('pk_test_');
     }
     expect({ creates: fake.account(acc.key).createCalls, sessions: fake.account(acc.key).sessions.size }).toEqual(before);
@@ -429,7 +435,7 @@ describe('failure paths of the read (plan 20.3, section 16, point 3)', () => {
     try {
       const r = await read(s.reference);
       expect([r.status, r.body.code]).toEqual([409, 'embedded_component_unavailable']);
-      expect(JSON.stringify(r.body)).not.toContain(s.read.body.mount.clientSecret);
+      expect(secretLeaks(JSON.stringify(r.body), s.read.body.mount.clientSecret)).toEqual([]);
     } finally {
       await storeCredentials(acc.id, { secretKey: acc.key, publishableKey: PK });
     }
@@ -457,6 +463,7 @@ describe('failure paths of the read (plan 20.3, section 16, point 3)', () => {
     const answers = [start, await read(b.reference), await read(b.reference)];
     expect(answers.map((r) => [r.status, r.body.code])).toEqual(Array.from({ length: 3 }, () => [503, 'provider_unavailable']));
     expect(JSON.stringify(answers.map((r) => r.body))).not.toContain(cs.client_secret as string);
+    expect(secretLeaks(JSON.stringify(answers.map((r) => [r.body, r.headers])), cs.client_secret as string)).toEqual([]);
     expect((await paymentsOf(b.bookingId)).map((x) => x.status)).toEqual(['requires_action']);
     // Three failures, one task (not closed and opened again either).
     expect(await t.prisma.task.count({ where: { sourceRef: `payments:embedded-unmountable:${p!.id}` } })).toBe(1);
@@ -633,7 +640,7 @@ describe('pay later (C4, review point 1)', () => {
     expect((await sendWebhook(t, bnpl, forged)).status).toBe(400);
     expect((await sendWebhook(t, bnpl, w)).status).toBe(200);
     const ev = await t.prisma.webhookEvent.findUniqueOrThrow({ where: { providerAccountId_providerEventId: { providerAccountId: bnpl.id, providerEventId: w.eventId } } });
-    expect(Buffer.from(ev.rawBody!).toString('utf8')).not.toContain(secret);
+    expect(secretLeaks(Buffer.from(ev.rawBody!).toString('utf8'), secret)).toEqual([]);
     expect(Buffer.from(ev.rawBody!)).toEqual(redactedBody);
     expect(ev.rawBodySha256).toBe(createHash('sha256').update(w.body).digest('hex'));
     // A hosted session's event (client_secret null): stored as received, no hash.

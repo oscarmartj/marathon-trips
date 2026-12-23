@@ -1,6 +1,7 @@
 // Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, sections 3 and 4): pure helpers of the embedded payment
 // page, tested without a browser. Types only from @mt/shared, so the validation library stays out of the bundle. The
 // page shows what the API returns and never computes an amount or says a payment was received.
+import { isBrowserSecret } from '@mt/shared/browser-secret';
 import type { EmbeddedComponent, PaymentPlanView } from '@mt/shared';
 import { isBookingReference } from './checkout';
 
@@ -162,7 +163,6 @@ export function embeddedPageErrorKey(status: number, code: string | undefined): 
 
 // ---- Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, section 5): Stripe's embedded Checkout ----
 
-const STRIPE_CLIENT_SECRET = /^[A-Za-z0-9_-]{16,512}$/;
 const STRIPE_PUBLISHABLE_KEY = /^pk_test_[A-Za-z0-9]{10,250}$/;
 
 /** What Stripe.js mounts with, from the read route's `mount`, or null if either value has another shape. */
@@ -170,7 +170,8 @@ export function safeStripeMount(mount: unknown): { clientSecret: string; publish
   if (typeof mount !== 'object' || mount === null) return null;
   const m = mount as Record<string, unknown>;
   if (m.component !== 'stripe' || typeof m.clientSecret !== 'string' || typeof m.publishableKey !== 'string') return null;
-  if (!STRIPE_CLIENT_SECRET.test(m.clientSecret) || !STRIPE_PUBLISHABLE_KEY.test(m.publishableKey)) return null;
+  // The secret is opaque (task 20.4): checked only for what is unsafe to carry, and given to Stripe.js as it came.
+  if (!isBrowserSecret(m.clientSecret) || !STRIPE_PUBLISHABLE_KEY.test(m.publishableKey)) return null;
   return { clientSecret: m.clientSecret, publishableKey: m.publishableKey };
 }
 

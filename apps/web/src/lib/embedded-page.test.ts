@@ -181,11 +181,12 @@ describe('the checkout asks to pay inside the site, and goes there with a full p
     expect(embeddedPaymentViewSchema.safeParse({ ...view, apiKey: 'sim_test_x' }).success).toBe(false);
     expect(embeddedPaymentViewSchema.safeParse({ ...view, mount: { ...view.mount, webhookSecret: 'w' } }).success).toBe(false);
     // Task 20.3: Stripe's mount carries exactly the session's client secret and the publishable key; nothing else, no live key.
-    const stripe = { status: 'requires_action', amountMinor: '100', currency: 'AUD', component: 'stripe', mount: { component: 'stripe', clientSecret: `cs_test_${'a'.repeat(20)}_secret_${'b'.repeat(10)}`, publishableKey: `pk_test_${'c'.repeat(24)}` } };
+    const stripe = { status: 'requires_action', amountMinor: '100', currency: 'AUD', component: 'stripe', mount: { component: 'stripe', clientSecret: `cs_test_${'a'.repeat(20)}_secret_${encodeURIComponent(`${'++//Kzav'.repeat(30)}Pw==`)}`, publishableKey: `pk_test_${'c'.repeat(24)}` } };
     expect(embeddedPaymentViewSchema.safeParse(stripe).success).toBe(true);
     expect(embeddedPaymentViewSchema.safeParse({ ...stripe, mount: { ...stripe.mount, secretKey: `sk_test_${'d'.repeat(24)}` } }).success).toBe(false);
     expect(embeddedPaymentViewSchema.safeParse({ ...stripe, mount: { ...stripe.mount, publishableKey: `pk_live_${'c'.repeat(24)}` } }).success).toBe(false);
-    expect(embeddedPaymentViewSchema.safeParse({ ...stripe, mount: { ...stripe.mount, clientSecret: 'https://x.example/?s=1' } }).success).toBe(false);
+    expect(embeddedPaymentViewSchema.safeParse({ ...stripe, mount: { ...stripe.mount, clientSecret: 'https://x.example/ s=1' } }).success).toBe(false);
+    expect(embeddedPaymentViewSchema.safeParse({ ...stripe, mount: { ...stripe.mount, clientSecret: `"${'x'.repeat(30)}` } }).success).toBe(false);
     expect(embeddedPaymentViewSchema.safeParse({ ...stripe, mount: { component: 'stripe', clientSecret: stripe.mount.clientSecret } }).success).toBe(false);
   });
 });
