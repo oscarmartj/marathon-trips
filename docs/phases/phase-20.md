@@ -84,7 +84,7 @@
 ### 20.fix-1 El control diario del libro abre todos sus avisos (alto; Opus; plan revisado antes del código)
 Va antes de 20.close. Plan en `docs/plans/20.fix-1-ledger-check-tasks.md`. El control avisa y nunca corrige; los apuntes del libro son solo de añadir.
 1. **Todos los tipos avisan.** `run()` abre un aviso, y solo uno, para cada tipo de hallazgo, incluidos el pago, el reembolso y el pago a proveedor sin apunte. Dos ejecuciones no duplican, y tampoco duplican los avisos ya abiertos con las referencias actuales.
-2. **Un fallo no tapa a los demás.** Si un hallazgo no se puede avisar, los demás se avisan, el cursor avanza y el que falló queda visible y se vuelve a intentar. Si no se puede avisar de nada, la ejecución falla y el cursor no se mueve.
+2. **Un fallo no tapa a los demás.** Si un hallazgo no se puede avisar, los demás se avisan, el cursor avanza y el que falló queda visible y se vuelve a intentar. Solo si tampoco se puede abrir el aviso resumen que nombra a los que fallaron, la ejecución falla y el cursor no se mueve. Si un tipo tiene más hallazgos de los que se listan, también se avisa.
 3. **El límite de la auditoría no se afloja.** Sigue admitiendo solo códigos de 80 caracteres como máximo.
 4. **Barrido y guardián.** Ninguna referencia ni lista que llegue al contexto de auditoría pasa del límite con valores reales, y una prueba falla si alguien añade una que pase.
 5. **Pruebas que no dependen de la base.** Las cuatro señaladas en el plan pasan en una base nueva y también en la segunda pasada, sin perder ninguna comprobación.
