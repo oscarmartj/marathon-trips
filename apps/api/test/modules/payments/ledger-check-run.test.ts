@@ -184,7 +184,14 @@ describe('a finding whose task cannot be opened never hides the others (task 20.
     await svc.run();
     page([two]);
     await svc.run();
-    expect([(await openRef(ledgerUnreportedRef([one]))).length, (await openRef(ledgerUnreportedRef([two]))).length]).toEqual([1, 1]);
+    expect(ledgerUnreportedRef([one])).not.toBe(ledgerUnreportedRef([two]));
+    for (const f of [one, two]) {
+      const open = await openRef(ledgerUnreportedRef([f]));
+      expect(open).toHaveLength(1);
+      expect(open[0]!.description).toContain(f.entityId);
+    }
+    // The order they were found in does not matter.
+    expect(ledgerUnreportedRef([one, two])).toBe(ledgerUnreportedRef([two, one]));
   });
 
   it('many failures of the kind with the longest name: every id is in a summary, and each summary can be closed from the editor', async () => {
