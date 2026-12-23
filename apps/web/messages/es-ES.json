@@ -347,7 +347,11 @@
     },
     "attempt": {
       "open": "Tienes un pago esperándote. Elige el mismo método y continúa a la página de pago para completarlo.",
-      "pending": "Se está procesando un pago de esta reserva. Si vuelves a pagar ahora, puede que se rechace; comprueba tu reserva dentro de un momento."
+      "pending": "Un pago de esta reserva se está procesando. No hace falta que pagues otra vez: mira el resultado en un momento.",
+      "hosted": "Ya tienes un pago esperando en la página del proveedor de pagos. Elige el mismo método y continúa para terminarlo allí.",
+      "switch": "Si eliges otro método, antes cerramos ese pago.",
+      "stuck": "Un pago anterior de esta reserva sigue abierto y no se puede continuar desde aquí. Al pagar, quizá te pidamos cerrarlo antes.",
+      "this": "(el pago que está esperando)"
     },
     "errors": {
       "acceptFirst": "Marca la casilla para aceptar las condiciones de reserva antes de pagar.",
@@ -367,8 +371,16 @@
       "tooMany": "Demasiados intentos. Espera un poco e inténtalo de nuevo.",
       "busy": "Hay mucha gente haciendo esto a la vez. Inténtalo de nuevo dentro de un momento.",
       "badRedirect": "No hemos podido abrir la página de pago. No se ha cobrado nada. Inténtalo de nuevo en breve.",
-      "generic": "Algo ha ido mal. No se ha cobrado nada. Inténtalo de nuevo en breve."
-    }
+      "generic": "Algo ha ido mal. No se ha cobrado nada. Inténtalo de nuevo en breve.",
+      "processing": "Un pago de esta reserva se está procesando, así que no podemos empezar otro. Mira el resultado en un momento.",
+      "waiting": "Otro pago de esta reserva sigue abierto. Puedes cerrarlo y empezar de nuevo.",
+      "closing": "Tu último pago caducó y lo estamos cerrando con el proveedor de pagos. Inténtalo de nuevo en unos minutos. Si sigue igual, escríbenos: {contact}.",
+      "unconfirmed": "Todavía no podemos empezar otro pago: el proveedor de pagos no ha confirmado que el último esté cerrado y podrían cobrarte dos veces. Vuelve a intentar el último pago con el mismo método o escríbenos: {contact}.",
+      "startLimit": "Has empezado muchos pagos en la última hora y todavía no podemos empezar otro. Inténtalo dentro de una hora o escríbenos: {contact}.",
+      "underReview": "Estamos revisando esta reserva. Escríbenos antes de pagar: {contact}."
+    },
+    "detailsNote": "Los datos de pago se escriben en el formulario seguro del proveedor de pagos, en esta web o en su página. Nunca los vemos ni los guardamos.",
+    "closeAndRestart": "Cerrar ese pago y empezar de nuevo"
   },
   "about": {
     "title": "Sobre {brand}",
@@ -736,7 +748,9 @@
     "network": "No hemos podido conectar con nuestro servidor. Comprueba tu conexión e inténtalo de nuevo.",
     "noscript": "Esta página necesita JavaScript para comprobar tu pago. Abre tu reserva para ver en qué estado está.",
     "delayed": "Tu pago se está procesando. Vuelve a consultar tu reserva en breve.",
-    "unavailable": "El servicio de pago todavía no responde. No se ha perdido nada. Vuelve a comprobarlo dentro de un momento."
+    "unavailable": "El servicio de pago todavía no responde. No se ha perdido nada. Vuelve a comprobarlo dentro de un momento.",
+    "notFinished": "Este pago no está terminado. Si saliste de la página de pago sin pagar, puedes continuarlo desde la página de pago.",
+    "carryOn": "Continuar desde la página de pago"
   },
   "account": {
     "title": "Tu cuenta",
@@ -1234,18 +1248,38 @@
       "signedOut": "Tu sesión ha terminado. Inicia sesión para pagar.",
       "notFound": "No encontramos este pago. Empieza de nuevo desde tu reserva.",
       "notOpen": "Este pago ya no está abierto. Mira tu reserva para ver en qué punto está.",
-      "notEmbedded": "Este pago continúa en la página del proveedor de pagos. Vuelve a la página de pago.",
+      "notEmbedded": "Este pago continúa en la página del proveedor de pagos.",
       "notPayable": "Esta reserva no puede recibir un pago ahora mismo. Revisa tu reserva.",
       "underReview": "Estamos revisando esta reserva. Escríbenos antes de pagar.",
-      "notAvailable": "Este pago no puede continuar ahora mismo. Inténtalo más tarde.",
+      "notAvailable": "Este pago no puede continuar ahora mismo. Puedes intentarlo de nuevo o pagar de otra forma.",
       "tooMany": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
       "unavailable": "El servicio de pagos no responde. Inténtalo de nuevo en un momento.",
       "network": "No pudimos conectar con el servidor. Revisa tu conexión y vuelve a intentarlo.",
       "generic": "Algo ha fallado. Empieza de nuevo desde tu reserva.",
-      "componentFailed": "No se ha podido cargar el formulario de pago. Vuelve al pago e inténtalo de nuevo, o contacta con nosotros.",
-      "componentUnavailable": "Este pago no se puede mostrar en esta página. Vuelve al pago o contacta con nosotros."
+      "componentFailed": "No se ha podido cargar el formulario de pago. Puedes intentarlo de nuevo o pagar de otra forma.",
+      "componentUnavailable": "Este pago no se puede mostrar en esta página. Puedes pagar de otra forma."
     },
-    "stripeNote": "Los datos de la tarjeta se escriben en el formulario de nuestro proveedor de pagos, Stripe, aquí abajo, y van directamente a Stripe."
+    "stripeNote": "Los datos de la tarjeta se escriben en el formulario de nuestro proveedor de pagos, Stripe, aquí abajo, y van directamente a Stripe.",
+    "leaving": "Te llevamos a otra forma de pago…",
+    "stuck": "Este pago no se puede mostrar ahora mismo. Puedes pagar de otra forma.",
+    "ended": "Este pago ha terminado. Puedes empezar otro desde la página de pago.",
+    "elsewhere": "Este pago continúa en la página del proveedor de pagos.",
+    "carryOn": "Continuar desde la página de pago",
+    "notHereTitle": "Este pago no está aquí",
+    "notHereIntro": "Puede que haya pasado a otra página o que haya terminado. La página de pago muestra lo que está abierto en tu reserva.",
+    "yourBookings": "Tus reservas",
+    "ways": {
+      "heading": "Otras formas de pagar",
+      "againHeading": "Paga tu reserva",
+      "intro": "Si el formulario no aparece o no funciona, elige otra forma. Antes cerramos este pago, así que solo hay uno abierto.",
+      "oneAtATime": "Antes cerramos este pago, así que solo hay uno abierto.",
+      "provider": "Pagar en la página del proveedor de pagos",
+      "transfer": "Pagar con {method}",
+      "checkout": "Elegir otra forma de pagar",
+      "again": "Ir a la página de pago",
+      "retry": "Volver a cargar el formulario",
+      "contact": "¿Necesitas ayuda? Escríbenos: {contact}."
+    }
   },
   "apiDocs": {
     "title": "API de {brand}",

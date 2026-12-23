@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PaymentRefreshView } from '@mt/shared';
 import { Status } from '@/components/auth/field';
 import { api } from '@/lib/api-client';
-import { REFRESH_EVERY_MS, REFRESH_MAX_TRIES, outcomeOf, refreshErrorOf } from '@/lib/checkout';
+import { REFRESH_EVERY_MS, REFRESH_MAX_TRIES, canCarryOn, outcomeOf, refreshErrorOf } from '@/lib/checkout';
 import type { RefreshError } from '@/lib/checkout';
 import { t, lp } from '@/lib/i18n';
 
@@ -77,6 +77,13 @@ export function PaymentReturn({ reference }: { reference: string }) {
         </div>
       </dl>
       {outcome === 'processing' && tries >= REFRESH_MAX_TRIES ? <p><button className="btn" type="button" disabled={checking} onClick={() => { setTries(0); void check(); }}>{t('paymentReturn.checkAgain')}</button></p> : null}
+      {/* Task 20.4: they came back without paying (the provider's own "back"): the payment is still open, from checkout. */}
+      {canCarryOn(answer.view, tries) ? (
+        <>
+          <p>{t('paymentReturn.notFinished')}</p>
+          <p><Link className="btn" href={lp(`/checkout/${encodeURIComponent(reference)}`)}>{t('paymentReturn.carryOn')}</Link></p>
+        </>
+      ) : null}
       {outcome === 'failed' || outcome === 'none' ? <p><Link className="btn" href={lp(`/checkout/${encodeURIComponent(reference)}`)}>{t('paymentReturn.tryAgain')}</Link></p> : null}
       <p><Link href={booking}>{t('paymentReturn.viewBooking')}</Link></p>
     </div>

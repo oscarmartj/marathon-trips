@@ -349,6 +349,11 @@ describe('never twice (section 4)', () => {
     expect((await read(s.reference)).body).toMatchObject({ status: 'pending' });
     expect((await read(s.reference)).body.mount).toBeUndefined();
     expect((await paymentsOf(s.bookingId)).map((p) => p.status)).toEqual(['pending']);
+    // Our record alone is enough: even if the gateway took it back to waiting, it is not cancelled from here.
+    sim.settle(acc.id, s.ref, 'requires_action');
+    const cancels = sim.effectiveCancels(acc.id);
+    expect(why(await c.pay(s.reference, FALLBACK))).toEqual([409, 'payment_attempt_in_progress', 'processing']);
+    expect(sim.effectiveCancels(acc.id)).toBe(cancels);
   });
 
   it('paid_meanwhile_is_recorded_not_charged_again (case 12)', async () => {

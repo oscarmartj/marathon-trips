@@ -138,12 +138,14 @@ describe('mounting Stripe (section 5)', () => {
 });
 
 describe("the panel's switch (criterion 8, review point 2)", () => {
-  it('shows_where_customers_pay_and_the_one_change, with the warning until task 20.4; nothing for other gateways or ended accounts', () => {
+  it('shows_where_customers_pay_and_the_one_change, with what is offered if the form fails (task 20.4); nothing for other gateways or ended accounts', () => {
     const off = embeddedSwitchView({ status: 'active', embeddedCheckout: false, embeddedCheckoutAvailable: true })!;
     expect(off.on).toBe(false);
     expect(off.where).toBe("Customers pay on the payment gateway's own page.");
     expect(off.action).toBe('Let customers pay inside this site');
-    expect(off.warning).toMatch(/only to try a test payment yourself/);
+    // Task 20.4: the fallback exists, so the panel no longer says to keep the switch for a test of one's own.
+    expect(off.note).toMatch(/offers the gateway's own page instead/);
+    expect(off.note).not.toMatch(/only to try a test payment yourself|not yet another way/);
     const on = embeddedSwitchView({ status: 'paused', embeddedCheckout: true, embeddedCheckoutAvailable: true })!;
     expect([on.on, on.where, on.action]).toEqual([true, 'Customers pay inside this site.', "Send customers to the gateway's page again"]);
     expect(embeddedSwitchView({ status: 'active', embeddedCheckout: false, embeddedCheckoutAvailable: false })).toBeNull();
