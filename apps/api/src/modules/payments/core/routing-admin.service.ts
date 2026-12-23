@@ -114,7 +114,9 @@ export class RoutingRulesAdminService {
       const backups = !draft.enabled && row.enabled ? (await tx.routingRule.findMany({ where: { fallbackForRuleId: id, enabled: true }, select: { id: true } })).map((b) => b.id) : [];
       await this.audit.record(tx, {
         actor, action: 'payments.routingRule.updated', entityType: 'RoutingRule', entityId: id, model: 'RoutingRule',
-        before: auditView(row), after: auditView({ providerAccountId: row.providerAccountId, ...draft }), context: { lostCount: lost.length, ...(backups.length ? { backupsServing: backups.join(',') } : {}) },
+        before: auditView(row), after: { ...auditView({ providerAccountId: row.providerAccountId, ...draft }), ...(backups.length ? { backupsServing: backups } : {}) },
+        // A list of ids does not fit the context, which takes one short code per key (task 20.fix-1).
+        fieldClasses: { backupsServing: 'nopii' }, context: { lostCount: lost.length },
       });
       return { id, version: row.version + 1, lost, backupsServing: backups };
     });
