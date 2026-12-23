@@ -28,6 +28,7 @@
 | 20.2 | Panel: "Can customers pay?" en Today y en la lista de salida a la venta, páginas de pasarelas en lenguaje llano, y asistente de conexión con la prueba de cobro explicada. | | Alto | | Pendiente |
 | 20.3 | Stripe dentro de la web: clave publicable, interruptor por cuenta, Checkout incrustado y CSP de Stripe en su ruta. Sin encenderlo por defecto. | | Alto | 20.1, 20.2 | Pendiente |
 | 20.4 | Fallos y vueltas: respaldo si el componente no carga, recarga, dos pestañas, intento caducado, saldo de la zona de cliente por la misma página, accesibilidad, e2e y valor por defecto de las cuentas nuevas. | | Alto | 20.3 | Pendiente |
+| 20.fix-1 | El control diario del libro abre el aviso de cada hallazgo (hoy tres tipos superan el límite de la auditoría y detienen el control) y un hallazgo que falla no tapa a los demás. | | Alto | — | Pendiente |
 | 20.close | Cierre de fase 20 y documentos de cierre. | | Bajo | todas | Pendiente |
 
 **Modelo:** riesgo bajo y medio, Sonnet con esfuerzo medio; riesgo alto y arquitectura, Opus con esfuerzo alto, plan en `docs/plans/` revisado por un Opus independiente antes del código y revisor Opus antes de fusionar. Todas las tareas de la fase tocan pagos: ninguna se fusiona sin revisor.
@@ -79,6 +80,14 @@
 7. **e2e.** Con el simulador incrustado: pago correcto, rechazo, paso extra, script bloqueado (`route.abort`) con respaldo, recarga a mitad, intento caducado y "pay your balance".
 8. **Sin importes en el navegador.** La página solo pinta los campos `*Minor` y totales que devuelve la API, con el formateador existente; una prueba estática falla si hay aritmética sobre ellos.
 9. **Aviso de 20.1.** `effectivePresentation` no mira el interruptor: el respaldo (`redirect` con `replaceLiveAttempt`) sobre una cuenta cuyo objeto ya es alojado (interruptor apagado al crearlo) cancela una sesión alojada para crear otra igual; el respaldo debe evitarlo (p. ej., si la lectura dio `payment_not_embedded`, ir a la página del proveedor del intento vivo sin sustituirlo).
+
+### 20.fix-1 El control diario del libro abre todos sus avisos (alto; Opus; plan revisado antes del código)
+Va antes de 20.close. Plan en `docs/plans/20.fix-1-ledger-check-tasks.md`. El control avisa y nunca corrige; los apuntes del libro son solo de añadir.
+1. **Todos los tipos avisan.** `run()` abre un aviso, y solo uno, para cada tipo de hallazgo, incluidos el pago, el reembolso y el pago a proveedor sin apunte. Dos ejecuciones no duplican, y tampoco duplican los avisos ya abiertos con las referencias actuales.
+2. **Un fallo no tapa a los demás.** Si un hallazgo no se puede avisar, los demás se avisan, el cursor avanza y el que falló queda visible y se vuelve a intentar. Si no se puede avisar de nada, la ejecución falla y el cursor no se mueve.
+3. **El límite de la auditoría no se afloja.** Sigue admitiendo solo códigos de 80 caracteres como máximo.
+4. **Barrido y guardián.** Ninguna referencia ni lista que llegue al contexto de auditoría pasa del límite con valores reales, y una prueba falla si alguien añade una que pase.
+5. **Pruebas que no dependen de la base.** Las cuatro señaladas en el plan pasan en una base nueva y también en la segunda pasada, sin perder ninguna comprobación.
 
 ### 20.close
 Cierre de fase según `docs/autonomous.md`: batería completa sobre `main`, repaso de cada criterio, tareas de corrección `20.fix-N` si no se cumple alguno, y actualización de `docs/STATE.md`, `docs/BLOCKED.md`, `docs/FINAL-REVIEW.md` y `docs/decisions.md`.
