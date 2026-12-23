@@ -106,6 +106,32 @@ describe('each state and what it offers (review point 6)', () => {
     expect(other).not.toContain('PayID');
   });
 
+  it('each button asks for exactly what it says: the fallback, the payment already there, and the transfer the plan has', () => {
+    const press = (state: string, methods: PaymentMethod[], label: RegExp): unknown => {
+      const start = vi.fn();
+      // The panel has no state of its own, so its tree can be read and its buttons pressed without a browser.
+      const buttons: Array<{ text: string; onClick: () => void }> = [];
+      const walk = (n: unknown): void => {
+        if (Array.isArray(n)) return n.forEach(walk);
+        const el = n as { type?: unknown; props?: { children?: unknown; onClick?: () => void } } | null;
+        if (!el?.props) return;
+        if (el.type === 'button') buttons.push({ text: String(el.props.children), onClick: el.props.onClick! });
+        walk(el.props.children);
+      };
+      walk(EmbeddedPaymentPanel({ reference: REF, state, busy: false, method: 'card', methods, note: '', form: null, start, retry: () => undefined }));
+      const found = buttons.filter((b) => label.test(b.text));
+      expect(found).toHaveLength(1);
+      found[0]!.onClick();
+      expect(start).toHaveBeenCalledTimes(1);
+      return start.mock.calls[0]![0];
+    };
+    for (const state of ['mounted', 'componentFailed', 'unavailable']) expect(press(state, ['card'], /provider's page/)).toEqual({ method: 'card', presentation: 'redirect', replaceLiveAttempt: true });
+    // Already on the provider's page: carried on, with nothing that could close it (C9).
+    expect(press('notEmbedded', ['card'], /provider's page/)).toEqual({ method: 'card', presentation: 'embedded' });
+    expect(press('stuck', ['manual_other'], /^Pay by/)).toEqual({ method: 'manual_other', replaceLiveAttempt: true });
+    expect(press('stuck', ['payid_transfer'], /^Pay by/)).toEqual({ method: 'payid_transfer', replaceLiveAttempt: true });
+  });
+
   it('one live region from the first render, the amount as the API sent it, buttons off while one is on its way', () => {
     for (const state of ['loading', 'leaving', ...Object.keys(WAYS)]) expect(panel(state).match(/role="status" aria-live="polite"/g), state).toHaveLength(1);
     expect(waysOn(panel('leaving'))).toEqual([]);
