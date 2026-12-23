@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { SIMULATOR_EMBEDDED_FRAME_PATH } from '@mt/shared';
-import type { AccountPaymentRecord, EmbeddedComponent, EmbeddedPaymentView, PaymentAttemptView, PaymentMethod, PaymentNextAction, PaymentPlanView, PaymentPresentation, StartPayment } from '@mt/shared';
+import type { AccountPaymentRecord, EmbeddedComponent, EmbeddedPaymentView, PaymentAttemptView, PaymentInProgressReason, PaymentMethod, PaymentNextAction, PaymentPlanView, PaymentPresentation, StartPayment } from '@mt/shared';
 import type { Prisma } from '../../../generated/prisma/client';
 import { AuditService } from '../../../platform/audit/audit.service';
 import type { AuditActor } from '../../../platform/audit/audit.service';
@@ -36,6 +36,12 @@ import { planItems } from './schedule';
 
 type Tx = Prisma.TransactionClient;
 
+/** What the plan view reads of the booking's live attempt. */
+const LIVE_VIEW_SELECT = {
+  status: true, method: true, amountMinor: true, currency: true, adapterKey: true, presentation: true, paymentLinkId: true, providerAccountId: true, pendingExpiresAt: true,
+} as const satisfies Prisma.PaymentSelect;
+type LiveRow = Prisma.PaymentGetPayload<{ select: typeof LIVE_VIEW_SELECT }>;
+
 export { PAYABLE_STATES, PAYMENT_TX_OPTIONS };
 
 const ENDED_WITHOUT_MONEY: readonly string[] = ['failed', 'cancelled', 'expired'];
@@ -43,12 +49,25 @@ const ENDED_WITHOUT_MONEY: readonly string[] = ['failed', 'cancelled', 'expired'
 /** The outcome of replacing a live attempt (plan 3.2, section 4). */
 export type ReplaceOutcome = 'replaced' | 'recorded' | 'unresolved';
 
-/** Transaction A found a live attempt the customer asked to replace; nothing was written. */
+/**
+ * Transaction A found a live attempt the customer asked to replace; nothing was written. Task 20.4 (plan 20.4, sections
+ * 2.2 and 2.3): `maybeHosted`, the same payment asked for on the gateway's page, where its object may already be; `served`,
+ * whether an account could take the new method now, so nothing alive is closed for a payment that cannot be made.
+ */
 class ReplacementNeeded extends Error {
-  constructor(readonly paymentId: string, readonly collectedMinor: bigint) {
+  constructor(readonly paymentId: string, readonly collectedMinor: bigint, readonly maybeHosted: boolean, readonly served: boolean) {
     super('replacement needed');
   }
 }
+
+/**
+ * Task 20.4 (plan 20.4, section 2.4): the booking's live payment stops a new one, and why, from a closed list the
+ * customer's page has words for. Without a reason for a payment link and for the gateway wrapper's own refusals.
+ */
+const inProgress = (reason: PaymentInProgressReason | null, message: string) => conflict('payment_attempt_in_progress', message, reason ? { reason } : {});
+
+/** A live attempt past its expiry and not swept yet: not resumable; why it still blocks (task 20.4). */
+interface ExpiredLive { expiredLive: string; reason: PaymentInProgressReason }
 
 /** The idempotency record's answer when a replacement revealed money already in. */
 const ALREADY_RECORDED = 'PaymentAlreadyRecorded';
@@ -126,13 +145,16 @@ export class PaymentAttemptsService {
     const paid = new Map(split.items.map((i) => [i.sequence, i.paidMinor]));
     // At the amount of the next item (plan 4.2, 2.1): a larger `upToSequence` may still find no method (limits).
     const methods = await this.routing.methods(this.prisma, { currency: b.currency, country: b.residenceCountry, amountMinor: p.next?.amountMinor ?? null });
-    const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: { status: true, method: true, amountMinor: true, currency: true, adapterKey: true, presentation: true, paymentLinkId: true } });
+    const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: LIVE_VIEW_SELECT });
     const intent = await this.prisma.payment.findFirst({ where: { bookingId: b.id, origin: 'manual_intent', status: 'created' }, select: { method: true, amountMinor: true, currency: true, pendingExpiresAt: true } });
     const manualIntent = intent ? await this.manual.instructionsFor(this.prisma, { method: intent.method, amountMinor: intent.amountMinor, currency: intent.currency, reference: b.reference, expiresAt: intent.pendingExpiresAt }) : null;
+    const resumable = live !== null && p.next !== null && (await this.resumable(live, p.next.amountMinor));
     const reason = b.status === 'balance_paid' ? 'nothing_to_pay' : !PAYABLE_STATES.includes(b.status) ? 'booking_not_payable'
       : b.status === 'approved' && b.approvalExpiresAt && b.approvalExpiresAt.getTime() <= Date.now() ? 'approval_expired'
         : !p.next ? 'nothing_to_pay'
-          : methods.length === 0 ? 'no_payment_method_available' : undefined;
+          // Task 20.4 (plan 20.4, section 2.5): a payment already waiting can be finished whatever the rules or the
+          // gateway's health say now, so the customer is never shut out of it.
+          : methods.length === 0 && !resumable ? 'no_payment_method_available' : undefined;
     return {
       reference: b.reference, currency: b.currency, payable: reason === undefined, ...(reason ? { notPayableReason: reason } : {}),
       items: items.map((i) => ({ kind: i.kind, sequence: i.sequence, amountMinor: i.amountMinor.toString(), dueDate: i.dueDate.toISOString().slice(0, 10), paidMinor: (paid.get(i.sequence) ?? 0n).toString() })),
@@ -141,7 +163,7 @@ export class PaymentAttemptsService {
       depositDueBy: b.status === 'approved' && b.approvalExpiresAt ? b.approvalExpiresAt.toISOString() : null,
       nextPayable: p.next ? { sequence: p.next.sequence, amountMinor: p.next.amountMinor.toString() } : null,
       methods,
-      liveAttempt: live ? { status: live.status, method: live.method, amountMinor: live.amountMinor.toString(), currency: live.currency, embeddedComponent: this.embeddedComponentOf(live) } : null,
+      liveAttempt: live ? this.liveView(live, resumable) : null,
       manualIntent,
     };
   }
@@ -154,7 +176,7 @@ export class PaymentAttemptsService {
   private async instantPlanView(b: BookingForPayments): Promise<PaymentPlanView | null> {
     const db = this.prisma as unknown as Tx;
     const minutes = await this.settings.get(PAYMENT_SETTINGS.attemptExpiryMinutes.key, PAYMENT_SETTINGS.attemptExpiryMinutes.fallback);
-    const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: { status: true, method: true, amountMinor: true, currency: true, adapterKey: true, presentation: true, paymentLinkId: true } });
+    const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: LIVE_VIEW_SELECT });
     // With an attempt live, the plan stays visible (it may be resumed) whatever time is left.
     const preview = await this.instantItems(db, b, false, live ? 0 : minutes);
     if (!preview) return null;
@@ -170,7 +192,7 @@ export class PaymentAttemptsService {
       items: items.map((i) => ({ kind: i.kind, sequence: i.sequence, amountMinor: i.amountMinor.toString(), dueDate: i.dueDate, paidMinor: (paid.get(i.sequence) ?? 0n).toString() })),
       collectedMinor: p.collectedMinor.toString(), outstandingMinor: p.outstandingMinor.toString(), overpaidMinor: split.overpaidMinor.toString(),
       depositDueBy: null, nextPayable: { sequence: p.next.sequence, amountMinor: p.next.amountMinor.toString() }, methods,
-      liveAttempt: live ? { status: live.status, method: live.method as PaymentMethod, amountMinor: live.amountMinor.toString(), currency: live.currency, embeddedComponent: this.embeddedComponentOf(live) } : null,
+      liveAttempt: live ? this.liveView(live, await this.resumable(live, p.next.amountMinor)) : null,
       manualIntent: null,
     };
   }
@@ -289,6 +311,45 @@ export class PaymentAttemptsService {
     return this.gateway.registry.get(live.adapterKey)?.manifest.capabilities.embeddedCheckout?.component ?? null;
   }
 
+  /**
+   * Task 20.4 (plan 20.4, section 2.5): the component whose page would have paid this attempt, when checkout asked for the
+   * gateway's own page instead (the fallback), or null. A routing hint, as `embeddedComponent`: never a secret.
+   */
+  private hostedComponentOf(live: LiveRow): EmbeddedComponent | null {
+    const manifest = this.gateway.registry.get(live.adapterKey)?.manifest;
+    if (live.paymentLinkId !== null || live.presentation !== 'redirect' || !embedsMethod(manifest, live.method)) return null;
+    return manifest?.capabilities.embeddedCheckout?.component ?? null;
+  }
+
+  /** Task 20.4: whether checkout can carry on with this live attempt as it is (the rule of transaction A, read only). */
+  private async resumable(live: LiveRow, dueMinor: bigint): Promise<boolean> {
+    if (live.paymentLinkId !== null || live.status === 'pending' || live.amountMinor !== dueMinor || live.pendingExpiresAt.getTime() <= Date.now()) return false;
+    return this.routing.canResumeOn(await this.prisma.providerAccount.findUnique({ where: { id: live.providerAccountId }, select: ACCOUNT_PUBLIC_SELECT }));
+  }
+
+  private liveView(live: LiveRow, resumable: boolean): NonNullable<PaymentPlanView['liveAttempt']> {
+    return {
+      status: live.status, method: live.method as PaymentMethod, amountMinor: live.amountMinor.toString(), currency: live.currency,
+      embeddedComponent: this.embeddedComponentOf(live), hostedComponent: this.hostedComponentOf(live), resumable,
+    };
+  }
+
+  /**
+   * Task 20.4 (plan 20.4, section 2.2): whether a live attempt's object is already on the gateway's own page. Found as
+   * the cancellation finds it (by reference, or by our key when the answer of its creation was lost). It reads only, and
+   * never through drive(), which refuses an embedded object it cannot show: the very case the fallback is for.
+   */
+  private async isHosted(paymentId: string): Promise<boolean> {
+    const p = await this.prisma.payment.findUniqueOrThrow({ where: { id: paymentId }, select: { providerAccountId: true, providerPaymentRef: true, idempotencyKey: true, createdAt: true } });
+    try {
+      const remote = await this.gateway.call(p.providerAccountId, 'retrieve', (provider, ctx) =>
+        provider.retrievePayment(ctx, p.providerPaymentRef ? { ref: p.providerPaymentRef } : { idempotencyKey: p.idempotencyKey, createdAt: p.createdAt }));
+      return remote?.status === 'requires_action' && remote.nextAction?.type === 'redirect';
+    } catch (err) {
+      throw this.forCustomer(err);
+    }
+  }
+
   /** The sync service's replacement of a live attempt (registered by it: the two services need each other). */
   private replacer?: (paymentId: string) => Promise<ReplaceOutcome>;
 
@@ -306,7 +367,11 @@ export class PaymentAttemptsService {
       return await this.createOrResume(bookingId, body, actor, undefined, viaLink);
     } catch (err) {
       if (!(err instanceof ReplacementNeeded)) throw err;
-      if (!this.replacer) throw conflict('payment_attempt_in_progress', 'A payment for this booking is already in progress');
+      if (!this.replacer) throw inProgress('waiting', 'A payment for this booking is already in progress');
+      // Task 20.4: first, never cancel a hosted object to make the same one (criterion C9); then, never close a payment
+      // for one that nothing could take.
+      if (err.maybeHosted && (await this.isHosted(err.paymentId))) return err.paymentId;
+      if (!err.served) throw conflict('no_payment_method_available', 'This payment method is not available for this booking right now');
       let outcome: ReplaceOutcome;
       try {
         outcome = await this.replacer(err.paymentId);
@@ -314,7 +379,11 @@ export class PaymentAttemptsService {
         throw this.forCustomer(e);
       }
       if (outcome === 'recorded') throw alreadyRecorded();
-      if (outcome !== 'replaced') throw conflict('payment_attempt_in_progress', 'A payment for this booking is still being processed. Try again shortly.');
+      if (outcome !== 'replaced') {
+        const now = await this.prisma.payment.findUniqueOrThrow({ where: { id: err.paymentId }, select: { status: true } });
+        // Another request (a second tab) closed it first: it ended without money, so this one goes on as if it had.
+        if (!ENDED_WITHOUT_MONEY.includes(now.status)) throw inProgress(now.status === 'pending' ? 'processing' : 'unconfirmed', 'A payment for this booking is still being processed. Try again shortly.');
+      }
       return this.createOrResume(bookingId, body, actor, { expectCollected: err.collectedMinor }, viaLink);
     }
   }
@@ -324,9 +393,9 @@ export class PaymentAttemptsService {
     // Task 20.1: what the customer asked for; a link always pays on the gateway's page (5.1 G2 is not reopened).
     const asked: PaymentPresentation = viaLink === null && body.presentation === 'embedded' ? 'embedded' : 'redirect';
     const expiryMinutes = await this.settings.get(PAYMENT_SETTINGS.attemptExpiryMinutes.key, PAYMENT_SETTINGS.attemptExpiryMinutes.fallback);
-    let result: string | { expiredLive: string };
+    let result: string | ExpiredLive;
     try {
-      result = await runTransaction(this.prisma, async (tx): Promise<string | { expiredLive: string }> => {
+      result = await runTransaction(this.prisma, async (tx): Promise<string | ExpiredLive> => {
         const b = await readBookingForPayments(tx, { id: bookingId }, true);
         if (!b) throw notFound();
         const [{ at }] = await tx.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at` as [{ at: Date }];
@@ -356,14 +425,17 @@ export class PaymentAttemptsService {
         const due = payable(items, collected, body.upToSequence).next;
         if (!due) throw conflict('nothing_to_pay', 'There is nothing to pay on this booking right now');
 
-        const live = await tx.$queryRaw<Array<{ id: string; status: string; method: string; amountMinor: bigint; pendingExpiresAt: Date; providerAccountId: string; paymentLinkId: string | null; adapterKey: string; presentation: PaymentPresentation }>>`
-          SELECT id::text AS id, status::text AS status, method::text AS method, "amountMinor", "pendingExpiresAt", "providerAccountId"::text AS "providerAccountId",
+        const live = await tx.$queryRaw<Array<{ id: string; status: string; method: string; amountMinor: bigint; pendingExpiresAt: Date; providerAccountId: string; providerPaymentRef: string | null; paymentLinkId: string | null; adapterKey: string; presentation: PaymentPresentation }>>`
+          SELECT id::text AS id, status::text AS status, method::text AS method, "amountMinor", "pendingExpiresAt", "providerAccountId"::text AS "providerAccountId", "providerPaymentRef",
                  "paymentLinkId"::text AS "paymentLinkId", "adapterKey", presentation::text AS presentation
           FROM payments WHERE "liveBookingId" = ${b.id}::uuid FOR UPDATE`;
         const current = live[0];
         if (current) {
           // Past its expiry but not swept yet: not resumable; its sweep is queued after this transaction (plan 3.1, 14.9).
-          if (current.pendingExpiresAt.getTime() <= at.getTime()) return { expiredLive: current.id };
+          if (current.pendingExpiresAt.getTime() <= at.getTime()) {
+            // One the gateway never confirmed it holds cannot be closed on its own (plan 3.1, 14.3): never "in a moment".
+            return { expiredLive: current.id, reason: current.status === 'pending' ? 'processing' : current.providerPaymentRef === null ? 'unconfirmed' : 'closing' };
+          }
           // Resumed only with the same account (still able to take charges), method and amount (plan 3.1, 5.1). Whatever
           // the routing rules or the gateway's health say now: a retry keeps its key on its account (plan 4.2, 4.3).
           const currentAccount = await tx.providerAccount.findUnique({ where: { id: current.providerAccountId }, select: ACCOUNT_PUBLIC_SELECT });
@@ -373,11 +445,18 @@ export class PaymentAttemptsService {
           const samePath = (current.paymentLinkId ?? null) === viaLink;
           // Task 20.1 (review change 4): the same effective presentation, so an adapter that cannot embed this method
           // resumes whatever was asked, and an attempt stored before 20.1 (`redirect`) is resumed by an `embedded` request.
-          const samePresentation = this.effectivePresentation(current.adapterKey, current.method, current.presentation) === this.effectivePresentation(current.adapterKey, body.method, asked);
-          if (samePath && samePresentation && current.status !== 'pending' && sameAccount && current.method === body.method && current.amountMinor === due.amountMinor) return current.id;
+          // Task 20.4 (plan 20.4, section 2.1): `embedded` is a wish and `redirect` a demand. A payment that went to the
+          // gateway's page (the fallback) is carried on there, never cancelled to go back to the form that failed.
+          const had = this.effectivePresentation(current.adapterKey, current.method, current.presentation);
+          const samePresentation = had === 'redirect' || had === this.effectivePresentation(current.adapterKey, body.method, asked);
+          const samePayment = samePath && current.status !== 'pending' && sameAccount && current.method === body.method && current.amountMinor === due.amountMinor;
+          if (samePayment && samePresentation) return current.id;
           // P2: replaced only on request, never a pending debit, and once only (plan 3.2, section 4).
-          if (body.replaceLiveAttempt && !again && current.status !== 'pending') throw new ReplacementNeeded(current.id, collected);
-          throw conflict('payment_attempt_in_progress', 'A payment for this booking is already in progress');
+          if (body.replaceLiveAttempt && !again && current.status !== 'pending') {
+            const served = await this.routing.methods(tx, { currency: b.currency, country: b.residenceCountry, amountMinor: due.amountMinor, instantOnly: instant !== null });
+            throw new ReplacementNeeded(current.id, collected, samePayment, served.includes(body.method));
+          }
+          throw inProgress(viaLink ? null : current.status === 'pending' ? 'processing' : 'waiting', 'A payment for this booking is already in progress');
         }
 
         // A new attempt: the rules choose its account for the server's due amount (plan 4.2, section 2); a half-open
@@ -443,7 +522,7 @@ export class PaymentAttemptsService {
     }
     if (typeof result === 'string') return result;
     await this.jobs.send(QUEUES.paymentsAttempts, { paymentId: result.expiredLive, action: 'expire' }, { singletonKey: `expire:${result.expiredLive}` });
-    throw conflict('payment_attempt_in_progress', 'A payment for this booking is still being processed. Try again shortly.');
+    throw inProgress(viaLink ? null : result.reason, 'A payment for this booking is still being processed. Try again shortly.');
   }
 
   /** Back to the page of the path the attempt was started on: a link's holder may have no session (review G2). */

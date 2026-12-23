@@ -123,6 +123,15 @@ export const paymentAttemptViewSchema = z.object({
 export type PaymentAttemptView = z.infer<typeof paymentAttemptViewSchema>;
 export type PaymentNextAction = NonNullable<PaymentAttemptView['nextAction']>;
 
+/**
+ * Task 20.4 (plan docs/plans/20.4-embedded-fallback.md, section 2.4): why the booking's live payment stops a new one, in the
+ * `reason` of the 409 `payment_attempt_in_progress` of POST /booking-requests/:reference/payments. `processing`: the money
+ * may be on its way; `waiting`: it waits for the customer and this request did not ask to replace it; `closing`: it ran out
+ * of time and is being closed; `unconfirmed`: the gateway has not confirmed it is closed, so nobody can say it is not paid.
+ */
+export const PAYMENT_IN_PROGRESS_REASONS = ['processing', 'waiting', 'closing', 'unconfirmed'] as const;
+export type PaymentInProgressReason = (typeof PAYMENT_IN_PROGRESS_REASONS)[number];
+
 /** Task 20.1: body of POST /booking-requests/:reference/payments/embedded: the component of the page that asks. */
 export const embeddedPaymentRequestSchema = z.strictObject({ component: z.enum(EMBEDDED_COMPONENTS) });
 export type EmbeddedPaymentRequest = z.infer<typeof embeddedPaymentRequestSchema>;
@@ -165,6 +174,13 @@ export const paymentPlanViewSchema = z.object({
      * is paid on the gateway's page. A routing hint for the embedded page (its 404), never a secret.
      */
     embeddedComponent: z.enum(EMBEDDED_COMPONENTS).nullable().optional(),
+    /**
+     * Task 20.4 (plan docs/plans/20.4-embedded-fallback.md, section 2.5): the component whose page would have paid it, when
+     * checkout asked for the gateway's own page instead (the fallback). That page then points back to checkout.
+     */
+    hostedComponent: z.enum(EMBEDDED_COMPONENTS).nullable().optional(),
+    /** Task 20.4: checkout can carry on with this payment as it is, even when its method takes no new payment now. */
+    resumable: z.boolean().optional(),
   }).nullable(),
   /** The open request to pay by bank transfer, if any (task 3.4). */
   manualIntent: manualInstructionsViewSchema.nullable(),

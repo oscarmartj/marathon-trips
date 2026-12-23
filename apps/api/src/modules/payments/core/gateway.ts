@@ -320,3 +320,12 @@ export function exposedValue(manifest: AdapterManifest, ctx: Pick<ProviderContex
 export function embeddedKeyReady(manifest: AdapterManifest, ctx: Pick<ProviderContext, 'credentials'>): boolean {
   return !manifest.account.fields.some((f) => f.exposure === 'embedded_page') || exposedValue(manifest, ctx, 'embedded_page') !== null;
 }
+
+/**
+ * Task 20.4 (plan docs/plans/20.4-embedded-fallback.md, section 2.6): whether a new account starts with its customers
+ * paying inside the site: only when its gateway mounts with a browser key and the account is made with a well formed one.
+ * Never the simulator (no such key: its switch stays off until someone turns it on), and never an account that exists.
+ */
+export function bornEmbedded(manifest: AdapterManifest, credentials: Readonly<Record<string, string>>): boolean {
+  return !!manifest.capabilities.embeddedCheckout && exposedValue(manifest, { credentials }, 'embedded_page') !== null;
+}

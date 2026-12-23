@@ -9,7 +9,7 @@ import type { StripeTransport } from '../../../src/modules/payments/adapters/str
 import { StripeBnplProvider, stripeBnplManifest } from '../../../src/modules/payments/adapters/stripe/bnpl';
 import { ProviderAccountsService } from '../../../src/modules/payments';
 import { BROWSER_SECRET_FAMILY_KEYS, redactsBrowserSecrets } from '../../../src/modules/payments/core/browser-secrets';
-import { credentialsAad, exposedValue, webhookSecretAad } from '../../../src/modules/payments/core/gateway';
+import { bornEmbedded, credentialsAad, exposedValue, webhookSecretAad } from '../../../src/modules/payments/core/gateway';
 import { PaymentWebhooksService, webhookPathTokenHash } from '../../../src/modules/payments/core/webhooks.service';
 import { coverageLostTaskRef } from '../../../src/modules/payments/core/refunds.service';
 import { PaymentAdapterRegistry } from '../../../src/modules/payments/core/registry';
@@ -36,7 +36,16 @@ let c: PayingCustomer;
 const fake = new FakeStripe();
 /** The next session create reaches the fake, then its answer is lost. */
 let loseNextCreateAnswer = false;
+/** The next session create never reaches the fake. */
+let dropNextCreate = false;
+/** Calls that expire a session at Stripe (task 20.4). */
+let expireCalls = 0;
 const transport: StripeTransport = async (req) => {
+  if (req.method === 'POST' && req.path.endsWith('/expire')) expireCalls += 1;
+  if (dropNextCreate && req.method === 'POST' && req.path === '/v1/checkout/sessions') {
+    dropNextCreate = false;
+    throw new ProviderError('provider_timeout', true);
+  }
   const res = await fake.transport(req);
   if (loseNextCreateAnswer && req.method === 'POST' && req.path === '/v1/checkout/sessions') {
     loseNextCreateAnswer = false;
@@ -451,6 +460,126 @@ describe('failure paths of the read (plan 20.3, section 16, point 3)', () => {
     expect((await paymentsOf(b.bookingId)).map((x) => x.status)).toEqual(['requires_action']);
     // Three failures, one task (not closed and opened again either).
     expect(await t.prisma.task.count({ where: { sourceRef: `payments:embedded-unmountable:${p!.id}` } })).toBe(1);
+  });
+
+  // ---- Task 20.4 (plan docs/plans/20.4-embedded-fallback.md, sections 2.2, 2.6 and 6.2) ----
+
+  it('the_fallback_goes_to_stripes_page: the embedded session is expired first, one open session is left', async () => {
+    const s = await embedded();
+    const before = expireCalls;
+    const r = await c.pay(s.reference, { method: 'card', presentation: 'redirect', replaceLiveAttempt: true });
+    expect([r.status, r.body.nextAction.type]).toEqual([201, 'redirect']);
+    expect(r.body.nextAction.url).toMatch(/^https:\/\/checkout\.stripe\.com\//);
+    const rows = await paymentsOf(s.bookingId);
+    expect(rows.map((p) => [p.status, p.presentation, session(p.providerPaymentRef!).ui_mode, session(p.providerPaymentRef!).status]))
+      .toEqual([['cancelled', 'embedded', 'embedded_page', 'expired'], ['requires_action', 'redirect', 'hosted_page', 'open']]);
+    expect(expireCalls - before).toBe(1);
+  });
+
+  it('the_fallback_works_for_a_session_that_cannot_be_shown (no client secret): the very case drive() answers with a 503', async () => {
+    fake.account(acc.key).withholdClientSecret = true;
+    const b = await booking();
+    expect((await c.pay(b.reference, { method: 'card', presentation: 'embedded' })).status).toBe(503);
+    fake.account(acc.key).withholdClientSecret = false;
+    fake.account(acc.key).legacyUiMode = false;
+    const [p] = await paymentsOf(b.bookingId);
+    session(p!.providerPaymentRef!).client_secret = null;
+    const r = await c.pay(b.reference, { method: 'card', presentation: 'redirect', replaceLiveAttempt: true });
+    expect([r.status, r.body.nextAction?.type]).toEqual([201, 'redirect']);
+    expect(session(p!.providerPaymentRef!).status).toBe('expired');
+  });
+
+  it('a_session_already_on_stripes_page_is_never_expired_for_another, its answer lost or not (C9)', async () => {
+    await t.prisma.providerAccount.update({ where: { id: acc.id }, data: { embeddedCheckout: false } });
+    const before = expireCalls;
+    for (const lost of [false, true]) {
+      const b = await booking();
+      loseNextCreateAnswer = lost;
+      expect((await c.pay(b.reference, { method: 'card', presentation: 'embedded' })).status).toBe(lost ? 503 : 201);
+      const sessions = fake.account(acc.key).sessions.size;
+      const r = await c.pay(b.reference, { method: 'card', presentation: 'redirect', replaceLiveAttempt: true });
+      expect([r.status, r.body.nextAction?.type]).toEqual([201, 'redirect']);
+      expect(fake.account(acc.key).sessions.size).toBe(sessions);
+      expect((await paymentsOf(b.bookingId)).map((p) => p.status)).toEqual(['requires_action']);
+    }
+    expect(expireCalls).toBe(before);
+  });
+
+  it('the_session_runs_out_before_the_attempt (45 of 60 minutes): the page says it ended, and checkout starts another', async () => {
+    const s = await embedded();
+    fake.expire(acc.key, s.ref);
+    const r = await read(s.reference);
+    expect([r.status, r.body.status, r.body.mount]).toEqual([200, 'cancelled', undefined]);
+    const again = await c.pay(s.reference, { method: 'card', presentation: 'embedded' });
+    expect([again.status, again.body.nextAction.type]).toEqual([201, 'embedded']);
+    expect((await paymentsOf(s.bookingId)).map((p) => p.status)).toEqual(['cancelled', 'requires_action']);
+  });
+
+  it('a_creation_that_never_reached_stripe_read_after_14_minutes: nothing is made late, the attempt ends and another starts', async () => {
+    const b = await booking();
+    dropNextCreate = true;
+    expect((await c.pay(b.reference, { method: 'card', presentation: 'embedded' })).status).toBe(503);
+    const sessions = fake.account(acc.key).sessions.size;
+    const real = fake.now;
+    fake.now = () => new Date(Date.now() + 15 * 60_000);
+    try {
+      const r = await read(b.reference);
+      expect([r.status, r.body.status, r.body.mount]).toEqual([200, 'failed', undefined]);
+    } finally {
+      fake.now = real;
+    }
+    expect(fake.account(acc.key).sessions.size).toBe(sessions);
+    expect((await c.pay(b.reference, { method: 'card', presentation: 'embedded' })).status).toBe(201);
+    expect((await paymentsOf(b.bookingId)).map((p) => p.status)).toEqual(['failed', 'requires_action']);
+  });
+
+  describe('new accounts start inside the site only with the key (C5)', () => {
+    const make = async (adapterKey: string, credentials: Record<string, string>) => {
+      const r = await admin.post(ACCOUNTS, { adapterKey, displayName: `Born ${randomUUID().slice(0, 8)}`, mode: 'test', credentials });
+      expect(r.status).toBe(201);
+      const audit = await t.prisma.auditLog.findFirstOrThrow({ where: { entityId: r.body.id as string, action: 'payments.providerAccount.created' } });
+      const row = await view(r.body.id as string);
+      expect(Object.keys(r.body).sort()).toEqual(['connectionTest', 'id', 'webhookUrl']);
+      return { id: r.body.id as string, on: row.embeddedCheckout, status: row.status, audited: (audit.changes as Record<string, { after?: unknown }>).embeddedCheckout?.after };
+    };
+
+    it('stripe_from_the_panel: on with the key, off without it; either way paused, with no rule, and audited', async () => {
+      const withKey = await make('stripe', { secretKey: fake.newAccount(), publishableKey: PK });
+      expect([withKey.on, withKey.status, withKey.audited]).toEqual([true, 'paused', true]);
+      expect(await t.prisma.routingRule.count({ where: { providerAccountId: withKey.id } })).toBe(0);
+      const without = await make('stripe', { secretKey: fake.newAccount() });
+      expect([without.on, without.status]).toEqual([false, 'paused']);
+      // It can be switched off again like any other.
+      expect((await setSwitch(withKey.id, false)).body.embeddedCheckout).toBe(false);
+    });
+
+    it('adding_the_key_later_switches_nothing_on, and no other gateway, the console or the simulator starts inside', async () => {
+      const later = await make('stripe', { secretKey: fake.newAccount() });
+      expect((await putKey(later.id, PK)).status).toBe(200);
+      expect((await view(later.id)).embeddedCheckout).toBe(false);
+      expect((await make('stripe_bnpl', { secretKey: fake.newAccount() })).on).toBe(false);
+      expect((await make('simulator', {})).on).toBe(false);
+      expect((await view((await stripeAccount()).id)).embeddedCheckout).toBe(false);
+      // Pin's publishable key belongs to its own card page, never to this switch; a malformed key counts as none.
+      const registry = t.app.get(PaymentAdapterRegistry);
+      const pin = registry.get('pin_payments')!.manifest;
+      expect(bornEmbedded(pin, Object.fromEntries(pin.account.fields.map((f) => [f.key, f.samples.valid])))).toBe(false);
+      expect(bornEmbedded(stripeManifest(), { secretKey: fake.newAccount(), publishableKey: `pk_live_${'x'.repeat(24)}` })).toBe(false);
+      expect(bornEmbedded(stripeManifest(), { secretKey: fake.newAccount(), publishableKey: PK })).toBe(true);
+    });
+
+    it('accounts_that_exist_do_not_change: the column is still off by default and nothing walks the accounts', async () => {
+      const [col] = await t.prisma.$queryRawUnsafe<Array<{ d: string }>>(`SELECT column_default AS d FROM information_schema.columns WHERE table_name = 'provider_accounts' AND column_name = 'embeddedCheckout'`);
+      expect(col!.d).toBe('false');
+      const existing = await stripeAccount();
+      await storeCredentials(existing.id, { secretKey: existing.key, publishableKey: PK });
+      const again = await makeApp();
+      try {
+        expect((await view(existing.id)).embeddedCheckout).toBe(false);
+      } finally {
+        await again.app.close();
+      }
+    });
   });
 
   it('exposed_value_never_gives_a_field_without_its_exposure', () => {

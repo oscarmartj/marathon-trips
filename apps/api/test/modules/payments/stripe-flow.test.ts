@@ -243,26 +243,43 @@ describe('presentation on Stripe (task 20.1, C2)', () => {
     expect(creates.slice(before).map((i) => i.presentation)).toEqual(['redirect']);
   });
 
-  it('a_redirect_row_meets_an_embedded_request (task 20.3): 409 unless replaced; replaced into an embedded session; never a pending one', async () => {
+  // Task 20.4 (plan docs/plans/20.4-embedded-fallback.md, sections 2.1 and 6.4; changes 20.1 C2): before, a 409 without the
+  // flag and with it the hosted session expired for an embedded one, the back and forth 20.3 wrote down here for 20.4.
+  // Now a payment on Stripe's page is carried on there: the same row and session, nothing created, nothing expired.
+  it('a_redirect_row_meets_an_embedded_request (task 20.4): carried on at Stripe, with or without the flag, switch on or off; never a pending one', async () => {
     const pk = `pk_test_${'Q'.repeat(24)}`;
     const sealed = t.box.encrypt(JSON.stringify({ secretKey: acc.key, publishableKey: pk }), credentialsAad(acc.id));
     await t.prisma.$executeRawUnsafe(`UPDATE provider_accounts SET "credentialsCiphertext" = $2, "credentialsKeyVersion" = $3, "credentialsChangedAt" = clock_timestamp(), "embeddedCheckout" = true, version = version + 1 WHERE id = $1::uuid`, acc.id, sealed.ciphertext, sealed.keyVersion);
     try {
-      const old = await approvedBooking(t, admin, await pricedWorld(admin), c);
-      expect((await c.pay(old.reference, { method: 'card' })).status).toBe(201);
-      const createsBefore = fake.account(acc.key).createCalls;
-      const refused = await c.pay(old.reference, { method: 'card', presentation: 'embedded' });
-      expect([refused.status, refused.body.code]).toEqual([409, 'payment_attempt_in_progress']);
-      expect(fake.account(acc.key).createCalls).toBe(createsBefore);
-      const rows = await t.prisma.payment.findMany({ where: { bookingId: old.bookingId }, orderBy: { attemptNumber: 'asc' } });
-      expect(rows.map((r) => [r.status, r.presentation])).toEqual([['requires_action', 'redirect']]);
-      const oldSession = rows[0]!.providerPaymentRef!;
+      for (const on of [true, false]) {
+        await t.prisma.providerAccount.update({ where: { id: acc.id }, data: { embeddedCheckout: on } });
+        const old = await approvedBooking(t, admin, await pricedWorld(admin), c);
+        const first = await c.pay(old.reference, { method: 'card' });
+        expect([first.status, first.body.nextAction.type]).toEqual([201, 'redirect']);
+        const rows = await t.prisma.payment.findMany({ where: { bookingId: old.bookingId } });
+        expect(rows.map((r) => [r.status, r.presentation])).toEqual([['requires_action', 'redirect']]);
+        const [createsBefore, expiresBefore] = [fake.account(acc.key).createCalls, expireCalls];
+        for (const flag of [{}, { replaceLiveAttempt: true }]) {
+          const r = await c.pay(old.reference, { method: 'card', presentation: 'embedded', ...flag });
+          expect([r.status, r.body.nextAction]).toEqual([201, first.body.nextAction]);
+        }
+        expect([fake.account(acc.key).createCalls, expireCalls]).toEqual([createsBefore, expiresBefore]);
+        expect(await t.prisma.payment.findMany({ where: { bookingId: old.bookingId }, select: { id: true, status: true } })).toEqual([{ id: rows[0]!.id, status: 'requires_action' }]);
+        expect(fake.account(acc.key).sessions.get(rows[0]!.providerPaymentRef!)!.status).toBe('open');
+      }
 
-      const replaced = await c.pay(old.reference, { method: 'card', presentation: 'embedded', replaceLiveAttempt: true });
-      expect(replaced.status).toBe(201);
-      expect(replaced.body.nextAction.type).toBe('embedded');
-      expect(fake.account(acc.key).sessions.get(oldSession)!.status).toBe('expired');
-      const after = await t.prisma.payment.findMany({ where: { bookingId: old.bookingId }, orderBy: { attemptNumber: 'asc' } });
+      // Another method is another payment: replaced only when asked, and then card is paid inside the site.
+      await t.prisma.providerAccount.update({ where: { id: acc.id }, data: { embeddedCheckout: true } });
+      const wallet = await approvedBooking(t, admin, await pricedWorld(admin), c);
+      expect((await c.pay(wallet.reference, { method: 'apple_pay', presentation: 'embedded' })).body.nextAction.type).toBe('redirect');
+      const [w] = await t.prisma.payment.findMany({ where: { bookingId: wallet.bookingId } });
+      const refused = await c.pay(wallet.reference, { method: 'card', presentation: 'embedded' });
+      expect([refused.status, refused.body.code]).toEqual([409, 'payment_attempt_in_progress']);
+      expect(fake.account(acc.key).sessions.get(w!.providerPaymentRef!)!.status).toBe('open');
+      const replaced = await c.pay(wallet.reference, { method: 'card', presentation: 'embedded', replaceLiveAttempt: true });
+      expect([replaced.status, replaced.body.nextAction.type]).toEqual([201, 'embedded']);
+      expect(fake.account(acc.key).sessions.get(w!.providerPaymentRef!)!.status).toBe('expired');
+      const after = await t.prisma.payment.findMany({ where: { bookingId: wallet.bookingId }, orderBy: { attemptNumber: 'asc' } });
       expect(after.map((r) => r.status)).toEqual(['cancelled', 'requires_action']);
       expect(fake.account(acc.key).sessions.get(after[1]!.providerPaymentRef!)!.ui_mode).toBe('embedded_page');
 
@@ -276,14 +293,6 @@ describe('presentation on Stripe (task 20.1, C2)', () => {
       const pending = await c.pay(slow.reference, { method: 'card', presentation: 'embedded', replaceLiveAttempt: true });
       expect(pending.status).toBe(409);
       expect(expireCalls).toBe(expiresBefore);
-
-      // With the switch off both objects would be hosted, but the stored presentations differ: still a 409 (written down
-      // for task 20.4, whose fallback must avoid this, phase-20.md 20.4 C1 and C9).
-      await t.prisma.providerAccount.update({ where: { id: acc.id }, data: { embeddedCheckout: false } });
-      const off = await approvedBooking(t, admin, await pricedWorld(admin), c);
-      expect((await c.pay(off.reference, { method: 'card' })).status).toBe(201);
-      const offRefused = await c.pay(off.reference, { method: 'card', presentation: 'embedded' });
-      expect([offRefused.status, offRefused.body.code]).toEqual([409, 'payment_attempt_in_progress']);
     } finally {
       const plain = t.box.encrypt(JSON.stringify({ secretKey: acc.key }), credentialsAad(acc.id));
       await t.prisma.$executeRawUnsafe(`UPDATE provider_accounts SET "credentialsCiphertext" = $2, "credentialsKeyVersion" = $3, "credentialsChangedAt" = clock_timestamp(), "embeddedCheckout" = false, version = version + 1 WHERE id = $1::uuid`, acc.id, plain.ciphertext, plain.keyVersion);
