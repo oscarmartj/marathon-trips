@@ -248,37 +248,49 @@ describe('what it counts', () => {
     }
   });
 
+  /** Looks at up to `priceCheckLimit` packages: the page's own 20 would miss some in a database with many drafts. */
+  const priceChanges = async (priceCheckLimit: number) => {
+    const service = new NeedsYouService(t.prisma, { effectiveFor: async () => ({ keys: new Set(ALL_KEYS) }) } as never, t.app.get(FeatureFlagService), t.app.get(TermsService), t.app.get(PayReadinessService), t.app.get(KeyDatesService));
+    return (await service.view({} as never, new Date(), { priceCheckLimit })).parts.priceChanges!;
+  };
+  /** A package never priced, with a draft that has prices: a change to publish. */
+  const packageWithChange = async () => {
+    const b = await buildWorld(admin, { priced: false, travellers: true });
+    const pb = (await admin.get(`/admin/catalogue/packages/${b.pkg.id}`)).body;
+    await draftWith(admin, b.pkg.id, { ...cardFor({ roomId: pb.hotels[0].rooms[0].id, extraId: pb.extras[0].id, distanceId: b.distanceId }), participationRates: [] }, `${MARK} change`);
+  };
+
   it('price_changes_ignore_old_drafts_and_say_when_there_are_more: a draft older than the last publication is not looked at; a low limit says truncated', async () => {
-    const before = (await all()).parts.priceChanges!;
+    const before = await priceChanges(500);
+    expect(before.truncated).toBe(false);
     const a = await pricedWorld(admin, { open: false });
     const card = a.rates;
     // A draft made before that publication (old) with different prices: never used, so it is no change.
     const old = await draftWith(admin, a.pkg.id, { ...card, participationRates: [] }, `${MARK} old`);
     await t.prisma.priceVersion.update({ where: { id: old.id }, data: { createdAt: new Date(Date.now() - 3 * 86_400_000) } });
-    expect(((await all()).parts.priceChanges!).packages).toBe(before.packages);
+    expect((await priceChanges(500)).packages).toBe(before.packages);
     // Two packages with a real change; a limit of one looks at the newest draft only and says there are more.
-    const b = await buildWorld(admin, { priced: false, travellers: true });
-    const pb = (await admin.get(`/admin/catalogue/packages/${b.pkg.id}`)).body;
-    await draftWith(admin, b.pkg.id, { ...cardFor({ roomId: pb.hotels[0].rooms[0].id, extraId: pb.extras[0].id, distanceId: b.distanceId }), participationRates: [] }, `${MARK} change`);
-    const service = new NeedsYouService(t.prisma, { effectiveFor: async () => ({ keys: new Set(ALL_KEYS) }) } as never, t.app.get(FeatureFlagService), t.app.get(TermsService), t.app.get(PayReadinessService), t.app.get(KeyDatesService));
-    const limited = (await service.view({} as never, new Date(), { priceCheckLimit: 1 })).parts.priceChanges!;
-    expect(limited.truncated).toBe(true);
-    const wide = (await service.view({} as never, new Date(), { priceCheckLimit: 500 })).parts.priceChanges!;
+    await packageWithChange();
+    await packageWithChange();
+    const limited = await priceChanges(1);
+    expect([limited.packages, limited.truncated]).toEqual([1, true]);
+    const wide = await priceChanges(500);
     expect(wide.truncated).toBe(false);
-    expect(wide.packages - before.packages).toBe(1);
+    expect(wide.packages - before.packages).toBe(2);
   });
 
   it('price_changes: a draft that differs from the prices in force is counted, with its package; an empty draft is not', async () => {
-    const before = (await all()).parts.priceChanges!;
+    const before = await priceChanges(500);
     const other = await buildWorld(admin, { priced: false, travellers: true });
     const empty = (await admin.post(`/admin/pricing/packages/${other.pkg.id}/price-versions`, { label: `${MARK} empty` })).body;
-    expect(((await all()).parts.priceChanges!).packages - before.packages).toBe(0);
+    expect((await priceChanges(500)).packages - before.packages).toBe(0);
     await admin.delete(`/admin/pricing/price-versions/${empty.id}`);
     const pkg = (await admin.get(`/admin/catalogue/packages/${other.pkg.id}`)).body;
     await draftWith(admin, other.pkg.id, { ...cardFor({ roomId: pkg.hotels[0].rooms[0].id, extraId: pkg.extras[0].id, distanceId: other.distanceId }), participationRates: [] });
+    expect((await priceChanges(500)).packages - before.packages).toBe(1);
+    // And through the API: the newest draft is this one, looked at first.
     const after = (await all()).parts.priceChanges!;
-    expect(after.packages - before.packages).toBe(1);
-    expect(after.firstPackageId).not.toBeNull();
+    expect(after.firstPackageId).toBe(other.pkg.id);
     expect(typeof after.truncated).toBe('boolean');
   });
 
