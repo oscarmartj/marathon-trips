@@ -55,6 +55,8 @@ export type SubjectResolver = (tx: Prisma.TransactionClient, entityId: string, r
 
 const CONTEXT_KEY = /^[a-z][A-Za-z0-9]{0,39}$/;
 const CODE_VALUE = /^[a-z0-9_.:-]{0,80}$/i;
+/** Whether a text may be a value of the audit's context. A list of codes goes in `after` with its field class instead. */
+export const isAuditCode = (value: string): boolean => CODE_VALUE.test(value);
 
 /** JSON-safe copy: bigint as a string of digits, dates as ISO strings. */
 function plain(v: unknown): Prisma.InputJsonValue | null {
@@ -117,7 +119,7 @@ export class AuditService {
     const context: AuditContext | undefined = input.actor.stepUp ? { ...input.context, stepUp: input.actor.stepUp } : input.context;
     if (context) {
       for (const [k, v] of Object.entries(context)) {
-        if (!CONTEXT_KEY.test(k) || (typeof v === 'string' && !CODE_VALUE.test(v))) {
+        if (!CONTEXT_KEY.test(k) || (typeof v === 'string' && !isAuditCode(v))) {
           throw new AppError('audit_context_not_a_code', 'Audit context holds codes only');
         }
       }

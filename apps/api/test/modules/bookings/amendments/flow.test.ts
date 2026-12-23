@@ -3,9 +3,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { BOOKINGS_PERMISSIONS } from '../../../../src/modules/bookings';
+import { BOOKING_SETTINGS } from '../../../../src/modules/bookings/settings';
 import { PermissionRegistry } from '../../../../src/platform/access/permissions';
 import { PaymentsMaintenanceService } from '../../../../src/modules/payments/core/maintenance.service';
 import { EntityRegistry } from '../../../../src/platform/entities/entity-registry';
+import { SettingsService } from '../../../../src/platform/flags/flags.service';
 import { STATE_HEADERS, TestApp, makeApp } from '../../../support/auth';
 import { CATALOGUE_AND_PRICING, closeCatalogue, staffClient } from '../../../support/catalogue';
 import type { Client } from '../../../support/catalogue';
@@ -287,6 +289,24 @@ describe('what a change records and does', () => {
     // The audit entry has no personal data.
     const audit = await t.prisma.auditLog.findFirstOrThrow({ where: { entityId: b.bookingId, action: 'bookings.booking.amended' } });
     expect(JSON.stringify(audit)).not.toMatch(/Ada|Runner|example\.test/);
+  });
+
+  it('a_change_of_many_places_is_recorded: 35 of 36 travellers change distance, and the audit lists every place (task 20.fix-1)', async () => {
+    const world = await amendWorld(admin);
+    await t.prisma.package.update({ where: { id: world.pkgId }, data: { maxTravellers: 40 } });
+    const four = [runner(world), runner(world), runner(world), runner(world)];
+    // A group this size is above the default limit of places one customer may hold.
+    await t.app.get(SettingsService).set(BOOKING_SETTINGS.maxHeldPlaces.key, 100);
+    const b = await paidBooking(world, Array.from({ length: 9 }, () => ({ roomOptionId: world.quadId, travellers: four })))
+      .finally(() => t.prisma.setting.deleteMany({ where: { key: BOOKING_SETTINGS.maxHeldPlaces.key } }));
+    const body = await keepAll(b.bookingId);
+    const half = { participationType: 'runner_with_entry', raceDistanceId: world.halfId };
+    await amend(b.bookingId, { ...body, rooms: body.rooms.map((r) => ({ ...r, travellers: r.travellers.map((x) => (x.keepSlot === 1 ? x : { ...half, replacesSlot: x.keepSlot })) })) });
+    const audit = await t.prisma.auditLog.findFirstOrThrow({ where: { entityId: b.bookingId, action: 'bookings.booking.amended' } });
+    const changes = audit.changes as { retiredPlaces: { after: number[] }; addedPlaces: { after: number[] }; _context: Record<string, unknown> };
+    expect(changes.retiredPlaces.after).toEqual(Array.from({ length: 35 }, (_, i) => i + 2));
+    expect(changes.addedPlaces.after).toEqual(Array.from({ length: 35 }, (_, i) => i + 37));
+    expect(changes._context).toMatchObject({ changes: 'participation', initiatedBy: 'staff' });
   });
 
   it('amendment_supersedes_items_reallocates and positive_difference_paid_through_attempt_flow', async () => {

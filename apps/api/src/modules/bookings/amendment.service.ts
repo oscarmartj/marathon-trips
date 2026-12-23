@@ -238,11 +238,16 @@ export class BookingAmendmentService {
     await this.audit.record(tx, {
       actor, action: BOOKING_EVENTS.amended, entityType: 'Booking', entityId: e.bookingId, model: 'Booking',
       before: { currentSnapshotVersion: e.fromVersion, totalMinor: e.previousTotalMinor.toString(), customerId: e.customerId },
-      after: { currentSnapshotVersion: to, totalMinor: e.breakdown.totalMinor.toString(), customerId: e.customerId },
+      after: {
+        currentSnapshotVersion: to, totalMinor: e.breakdown.totalMinor.toString(), customerId: e.customerId,
+        ...(e.places.retired.length ? { retiredPlaces: e.places.retired } : {}), ...(e.places.added.length ? { addedPlaces: e.places.added.map((a) => a.slot) } : {}),
+      },
+      // Place numbers only. A list does not fit the context, which takes one short code per key (task 20.fix-1).
+      fieldClasses: { retiredPlaces: 'nopii', addedPlaces: 'nopii' },
       context: {
         amendmentId: row.id, initiatedBy: req.initiatedBy, reasonCode: e.reasonCode, changes: e.changes.join(':'), priceDifferenceMinor: e.differenceMinor.toString(),
         basisDriftMinor: e.driftMinor.toString(), outstandingMinor: money.outstandingMinor.toString(), creditPendingMinor: money.creditPendingMinor.toString(),
-        retiredPlaces: e.places.retired.join(':'), addedPlaces: e.places.added.map((a) => a.slot).join(':'), releasedPlaces: released,
+        releasedPlaces: released,
       },
     });
     await this.outbox.publish(tx, {

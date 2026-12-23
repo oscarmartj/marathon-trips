@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { classifyFields, renderFieldClasses } from '../../scripts/field-classes';
-import { AuditService, SYSTEM_ACTOR } from '../../src/platform/audit/audit.service';
+import { AuditService, SYSTEM_ACTOR, isAuditCode } from '../../src/platform/audit/audit.service';
 import { registerAuthAuditSubjects } from '../../src/platform/auth/audit-subjects';
 import { PrismaService } from '../../src/platform/database/prisma.service';
 import { EntityRegistry } from '../../src/platform/entities/entity-registry';
@@ -108,5 +108,13 @@ describe('AuditService', () => {
     ).rejects.toMatchObject({ code: 'audit_context_not_a_code' });
     const logId = await prisma.$transaction((tx) => audit.record(tx, { actor: SYSTEM_ACTOR, action: 'test.ctx', entityType: 'Test', entityId: newId(), context: { reason: 'unknown_account', attempts: 3 } }));
     expect((await rowsOf(logId)).log.changes).toEqual({ _context: { reason: 'unknown_account', attempts: 3 } });
+  });
+
+  it('context_codes_are_at_most_80_characters: the limit keeps personal data out and is not to be raised (task 20.fix-1)', async () => {
+    const write = (value: string) => prisma.$transaction((tx) => audit.record(tx, { actor: SYSTEM_ACTOR, action: 'test.ctx', entityType: 'Test', entityId: newId(), context: { value } }));
+    await expect(write('a'.repeat(80))).resolves.toEqual(expect.any(String));
+    await expect(write('a'.repeat(81))).rejects.toMatchObject({ code: 'audit_context_not_a_code' });
+    await expect(write('a,b')).rejects.toMatchObject({ code: 'audit_context_not_a_code' });
+    expect([isAuditCode('a'.repeat(80)), isAuditCode('a'.repeat(81)), isAuditCode('a,b')]).toEqual([true, false, false]);
   });
 });
