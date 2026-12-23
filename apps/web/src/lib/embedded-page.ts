@@ -40,8 +40,43 @@ export function embeddedPageErrorKey(status: number, code: string | undefined): 
   if (status === 503) return 'unavailable';
   if (code === 'payment_not_open') return 'notOpen';
   if (code === 'payment_not_embedded') return 'notEmbedded';
+  // Task 20.3: the page's component cannot be shown for this payment (no key to mount with).
+  if (code === 'embedded_component_unavailable') return 'componentUnavailable';
   if (code === 'booking_payment_under_review') return 'underReview';
   if (code === 'booking_not_payable' || code === 'approval_expired' || code === 'nothing_to_pay') return 'notPayable';
   if (status === 409) return 'notAvailable';
   return 'generic';
+}
+
+// ---- Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, section 5): Stripe's embedded Checkout ----
+
+const STRIPE_CLIENT_SECRET = /^[A-Za-z0-9_-]{16,512}$/;
+const STRIPE_PUBLISHABLE_KEY = /^pk_test_[A-Za-z0-9]{10,250}$/;
+
+/** What Stripe.js mounts with, from the read route's `mount`, or null if either value has another shape. */
+export function safeStripeMount(mount: unknown): { clientSecret: string; publishableKey: string } | null {
+  if (typeof mount !== 'object' || mount === null) return null;
+  const m = mount as Record<string, unknown>;
+  if (m.component !== 'stripe' || typeof m.clientSecret !== 'string' || typeof m.publishableKey !== 'string') return null;
+  if (!STRIPE_CLIENT_SECRET.test(m.clientSecret) || !STRIPE_PUBLISHABLE_KEY.test(m.publishableKey)) return null;
+  return { clientSecret: m.clientSecret, publishableKey: m.publishableKey };
+}
+
+/** The part of Stripe.js the page uses (docs.stripe.com/checkout/embedded/quickstart, read 2026-12-21). */
+export interface StripeEmbeddedCheckout { mount(el: HTMLElement): void; destroy(): void }
+export interface StripeJs { createEmbeddedCheckoutPage(opts: { fetchClientSecret: () => Promise<string> }): Promise<StripeEmbeddedCheckout> }
+export type StripeFactory = (publishableKey: string) => StripeJs;
+
+/**
+ * Loads Stripe.js (from js.stripe.com only, by the caller's loader) and mounts the embedded Checkout in `container`.
+ * The client secret goes to Stripe.js through `fetchClientSecret` and nowhere else: never into a URL, a request of ours,
+ * storage or the page. Returns what unmounts it.
+ */
+export async function mountStripeCheckout(deps: { load: () => Promise<void>; stripe: () => StripeFactory | undefined; container: HTMLElement }, mount: { clientSecret: string; publishableKey: string }): Promise<() => void> {
+  await deps.load();
+  const factory = deps.stripe();
+  if (typeof factory !== 'function') throw new Error('stripe.js missing');
+  const checkout = await factory(mount.publishableKey).createEmbeddedCheckoutPage({ fetchClientSecret: () => Promise.resolve(mount.clientSecret) });
+  checkout.mount(deps.container);
+  return () => checkout.destroy();
 }

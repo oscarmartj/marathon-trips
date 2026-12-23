@@ -11,9 +11,10 @@ const sim = () => new SimulatorProvider({ webOrigin: 'http://localhost:3000' }, 
 const withEmbedded = (m: AdapterManifest, e: unknown, over: Partial<AdapterManifest> = {}): AdapterManifest => ({ ...m, ...over, capabilities: { ...m.capabilities, embeddedCheckout: e as never } });
 
 describe('embeddedCheckout in the registry (C6)', () => {
-  it('only_the_simulator_declares_it, for card only, and every manifest is valid', () => {
+  // Task 20.3 (plan 20.3, section 1): Stripe declares it too, card only; nobody else does.
+  it('only_the_simulator_and_stripe_declare_it, for card only, and every manifest is valid', () => {
     const adapters = createAdapters({ webOrigin: 'http://localhost:3000' });
-    expect(adapters.filter((a) => a.manifest.capabilities.embeddedCheckout).map((a) => [a.manifest.key, a.manifest.capabilities.embeddedCheckout])).toEqual([['simulator', { component: 'simulator', methods: ['card'] }]]);
+    expect(adapters.filter((a) => a.manifest.capabilities.embeddedCheckout).map((a) => [a.manifest.key, a.manifest.capabilities.embeddedCheckout])).toEqual([['simulator', { component: 'simulator', methods: ['card'] }], ['stripe', { component: 'stripe', methods: ['card'] }]]);
     expect(manifestProblems(adapters.map((a) => a.manifest))).toEqual([]);
     expect(embedsMethod(sim().manifest, 'card')).toBe(true);
     expect(embedsMethod(sim().manifest, 'apple_pay')).toBe(false);
@@ -24,7 +25,8 @@ describe('embeddedCheckout in the registry (C6)', () => {
     const m = sim().manifest;
     const problems = (e: unknown, over: Partial<AdapterManifest> = {}) => embeddedManifestProblems(withEmbedded(m, e, over));
     expect(problems({ component: 'simulator', methods: ['card'] })).toEqual([]);
-    expect(problems({ component: 'stripe', methods: ['card'] })).toContain('simulator: unknown embedded component stripe');
+    // Task 20.3: `stripe` is now a known component, so an unknown one is any other name.
+    expect(problems({ component: 'paypal', methods: ['card'] })).toContain('simulator: unknown embedded component paypal');
     expect(problems({ component: 'simulator', methods: [] })).toContain('simulator: embedded checkout needs at least one method');
     expect(problems({ component: 'simulator', methods: ['bnpl'] })).toContain('simulator: embedded method bnpl is not one of its methods');
     expect(problems({ component: 'simulator', methods: ['apple_pay'] })).toContain('simulator: apple_pay cannot be embedded until the domain is verified');

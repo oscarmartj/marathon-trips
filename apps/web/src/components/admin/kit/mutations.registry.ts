@@ -239,6 +239,7 @@ export const MUTATIONS: readonly Mutation[] = [
   { key: 'PUT /admin/flags/:key {enabled=:enabled}', kind: 'safe', note: 'switches a feature flag; on and off undo each other' },
   { key: 'PUT /admin/payments/provider-accounts/:accountId/credentials', kind: 'safe', note: 'a form: the credentials typed replace the stored ones (a connection test follows); typed again to change' },
   { key: 'PUT /admin/payments/provider-accounts/:accountId/webhook-secret', kind: 'safe', note: "a form: the provider's secret typed replaces the stored one; typed again to change" },
+  { key: 'PUT /admin/payments/provider-accounts/:id/embedded-checkout {enabled=:on}', kind: 'safe', note: 'switches paying inside the site on or off for one account; the same button undoes it (task 20.3)' },
   { key: 'PUT /admin/payments/provider-accounts/:id/credentials', kind: 'safe', note: 'a form: the credentials typed replace the stored ones (a connection test follows); typed again to change' },
   { key: 'PUT /admin/payments/provider-accounts/:id/webhook-secret', kind: 'safe', note: "a form: the provider's secret typed replaces the stored one; typed again to change" },
   { key: 'PUT /admin/payments/refunds/:id/destination', kind: 'safe', note: 'saves where a manual refund goes (masked after)' },

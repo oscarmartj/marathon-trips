@@ -48,6 +48,8 @@ export const publicRoutes: readonly RouteDef[] = [
   { path: '/pay/secure-fields/[ref]', file: '[locale]/pay/secure-fields/[ref]/page.tsx', labelKey: 'nav.payCard' },
   // Task 20.1: paying inside the site with the payment simulator (development, test and ci only).
   { path: '/pay/embedded/simulator/[ref]', file: '[locale]/pay/embedded/simulator/[ref]/page.tsx', labelKey: 'nav.payCard' },
+  // Task 20.3: paying inside the site with Stripe's embedded Checkout.
+  { path: '/pay/embedded/stripe/[ref]', file: '[locale]/pay/embedded/stripe/[ref]/page.tsx', labelKey: 'nav.payCard' },
   { path: '/account/sign-in', file: '[locale]/account/sign-in/page.tsx', labelKey: 'nav.signIn' },
   { path: '/account/sign-in/verify', file: '[locale]/account/sign-in/verify/page.tsx', labelKey: 'nav.verifySignIn' },
   // Task 18.1: behind docs.public_api; the footer links to it only while the flag is on.

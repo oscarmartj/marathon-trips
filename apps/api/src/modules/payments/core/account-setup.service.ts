@@ -60,7 +60,7 @@ export class AccountSetupService {
       return {
         adapterKey: m.key, displayName: m.displayName, status: m.status, testOnly: m.testOnly,
         creatable: blocked === null, creatableReason: blocked, mode: 'test' as const,
-        credentialFields: m.account.fields.map((f) => ({ key: f.key, label: f.label })),
+        credentialFields: m.account.fields.map((f) => ({ key: f.key, label: f.label, ...(f.optional ? { optional: true as const } : {}) })),
         webhookSecret: m.account.webhookSecret.source,
         guide: guide ? guideView(guide) : null,
         methods: methodStatuses({ manifest: m, guide, bnpl: bnplOf(m) }),

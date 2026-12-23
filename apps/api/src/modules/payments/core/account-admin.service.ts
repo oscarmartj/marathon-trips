@@ -89,14 +89,16 @@ export class ProviderAccountsAdminService {
       return {
         key: m.key, displayName: m.displayName, status: m.status, testOnly: m.testOnly, methods: [...m.methods], currencies: [...m.currencies],
         countries: m.countries === 'any' ? 'any' : [...m.countries], refunds: m.capabilities.refunds, capabilities: catalogueCapabilities(m) as CatalogueCapabilities | null,
-        credentialFields: m.account.fields.map((f) => ({ key: f.key, label: f.label })),
+        credentialFields: m.account.fields.map((f) => ({ key: f.key, label: f.label, ...(f.optional ? { optional: true as const } : {}) })),
+        // Task 20.3: whether an account of this adapter can let customers pay inside the site (its switch).
+        embeddedCheckout: !!m.capabilities.embeddedCheckout,
         webhookSecret: m.account.webhookSecret.source === 'entered' ? { source: 'entered' as const, label: m.account.webhookSecret.label } : { source: 'generated' as const },
         creatable: blocked === null, creatableReason: blocked, mode: 'test' as const,
       };
     }).concat(PLANNED_ADAPTERS.filter((p) => !this.gateway.registry.get(p.key)).map((p) => ({
       // Catalogue entries only (task 4.2, plan section 7): nothing can be created or routed to them.
       key: p.key, displayName: p.displayName, status: 'planned' as const, testOnly: false, methods: [...p.methods], currencies: [...p.currencies],
-      countries: p.countries === 'any' ? 'any' : [...p.countries], refunds: 'none' as const, capabilities: null, credentialFields: [], webhookSecret: { source: 'generated' as const },
+      countries: p.countries === 'any' ? 'any' : [...p.countries], refunds: 'none' as const, capabilities: null, credentialFields: [], embeddedCheckout: false, webhookSecret: { source: 'generated' as const },
       creatable: false, creatableReason: 'adapter_unavailable', mode: 'test' as const,
     })));
   }
@@ -116,6 +118,7 @@ export class ProviderAccountsAdminService {
       return {
         ...rest,
         adapterStatus: m?.status ?? 'unknown', adapterTestOnly: m?.testOnly ?? true,
+        embeddedCheckoutAvailable: !!m?.capabilities.embeddedCheckout,
         webhookSecretSet: webhookKeyVersion !== null,
         connectionTestCurrent: connectionTestCurrent(r),
         lastWebhookReceivedAt: events.find((e) => e.providerAccountId === r.id)?._max.receivedAt ?? null,
@@ -192,14 +195,32 @@ export class ProviderAccountsAdminService {
    * own precondition (its publishable key) here.
    */
   async setEmbeddedCheckout(id: string, input: { version: number; enabled: boolean }, actor: AuditActor) {
+    const missingKey = Symbol('publishable_key_missing');
+    try {
+      return await this.setEmbeddedCheckoutLocked(id, input, actor, missingKey);
+    } catch (err) {
+      if (err !== missingKey) throw err;
+      // Task 20.3 (plan 20.3, section 16, point 5): audited outside the transaction that refused, so the row stays.
+      await this.prisma.$transaction((tx) => this.audit.record(tx, {
+        actor, action: 'payments.providerAccount.embeddedCheckoutRefused', entityType: 'ProviderAccount', entityId: id, context: { code: 'publishable_key_missing' },
+      }));
+      throw unprocessable('publishable_key_missing', 'Add the publishable key first: customers cannot pay inside the site without it');
+    }
+  }
+
+  private async setEmbeddedCheckoutLocked(id: string, input: { version: number; enabled: boolean }, actor: AuditActor, missingKey: symbol) {
     return runTransaction(this.prisma, async (tx) => {
       const row = await this.lockAccount(tx, id, input.version);
       const current = await tx.providerAccount.findUniqueOrThrow({ where: { id }, select: { embeddedCheckout: true } });
-      if (input.enabled && !this.gateway.registry.get(row.adapterKey)?.manifest.capabilities.embeddedCheckout) {
+      const manifest = this.gateway.registry.get(row.adapterKey)?.manifest;
+      if (input.enabled && !manifest?.capabilities.embeddedCheckout) {
         throw unprocessable('embedded_checkout_unsupported', 'Customers cannot pay inside the site with this payment gateway');
       }
       if (row.status === 'retired' || row.status === 'archived') throw conflict('provider_account_retired', 'This account no longer takes payments');
       if (current.embeddedCheckout === input.enabled) return { version: row.version, embeddedCheckout: input.enabled };
+      // Task 20.3 (plan 20.3, sections 1 and 3): a component that mounts with a browser key (Stripe's publishable key) is
+      // switched on only once the account has it. It cannot be removed afterwards, only changed.
+      if (input.enabled && manifest!.account.fields.some((f) => f.exposure === 'embedded_page') && (await this.gateway.exposedCredential(id, 'embedded_page')) === null) throw missingKey;
       await tx.providerAccount.update({ where: { id }, data: { embeddedCheckout: input.enabled, version: { increment: 1 } } });
       await this.audit.record(tx, {
         actor, action: 'payments.providerAccount.embeddedCheckoutChanged', entityType: 'ProviderAccount', entityId: id, model: 'ProviderAccount',

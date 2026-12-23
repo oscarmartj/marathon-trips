@@ -119,6 +119,16 @@ describe('create (plan 9.3, 6.2)', () => {
     expect(new Map(form).get('line_items[0][price_data][unit_amount]')).toBe('300000');
   });
 
+  it('asked_to_embed_it_still_sends_a_hosted_session (task 20.3, C4): success_url and cancel_url, no ui_mode', async () => {
+    const { provider, ctx, input, seen } = setup();
+    const i = input({ presentation: 'embedded' });
+    const p = await provider.createPayment(ctx, i);
+    const form = new Map(seen.find((r) => r.method === 'POST' && r.path === '/v1/checkout/sessions')!.form!);
+    expect([form.get('success_url'), form.get('cancel_url')]).toEqual([i.returnUrl, i.returnUrl]);
+    for (const k of ['ui_mode', 'return_url', 'redirect_on_completion']) expect(form.has(k), k).toBe(false);
+    expect(p.nextAction?.type).toBe('redirect');
+  });
+
   it('the card adapter builds exactly the card session (its path did not change)', async () => {
     const fake = new FakeStripe();
     const seen: StripeRequest[] = [];
@@ -299,10 +309,12 @@ describe('routing never offers pay later outside the adapter range (plan 9.3, 19
  * otherwise exactly as they were, so the hash is taken without that one field.
  */
 function withoutInstantConfirmation(manifest: AdapterManifest): AdapterManifest {
+  if (manifest.key === 'stripe') return withoutStripeEmbedded(manifest);
   if (manifest.key !== 'simulator') {
     expect(manifest.capabilities.instantConfirmation).toBeUndefined();
-    // Task 20.1: no other adapter declares the embedded capability either.
+    // Task 20.1: no other adapter declares the embedded capability either (task 20.3: but Stripe, taken out below).
     expect(manifest.capabilities.embeddedCheckout).toBeUndefined();
+    expect(manifest.account.fields.some((f) => f.exposure === 'embedded_page' || f.optional)).toBe(false);
     return manifest;
   }
   expect(manifest.capabilities.instantConfirmation).toEqual(['card', 'apple_pay', 'google_pay']);
@@ -310,4 +322,21 @@ function withoutInstantConfirmation(manifest: AdapterManifest): AdapterManifest 
   expect(manifest.capabilities.embeddedCheckout).toEqual({ component: 'simulator', methods: ['card'] });
   const { instantConfirmation: _added, embeddedCheckout: _added20, ...capabilities } = manifest.capabilities;
   return { ...manifest, capabilities };
+}
+
+/**
+ * Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, section 1) added to Stripe's manifest only its embedded capability
+ * and its optional publishable key (checked here, value by value): taken out, the hash literal is unchanged.
+ */
+function withoutStripeEmbedded(manifest: AdapterManifest): AdapterManifest {
+  expect(manifest.capabilities.instantConfirmation).toBeUndefined();
+  expect(manifest.capabilities.embeddedCheckout).toEqual({ component: 'stripe', methods: ['card'] });
+  const added = manifest.account.fields.filter((f) => f.key === 'publishableKey');
+  expect(added).toEqual([{
+    key: 'publishableKey', label: 'Publishable key (test mode, pk_test_…), only to take payments inside the site', pattern: '^pk_test_[A-Za-z0-9]{10,250}$',
+    exposure: 'embedded_page', optional: true,
+    samples: { valid: `pk_test_${'x'.repeat(24)}`, rejected: [`pk_live_${'x'.repeat(24)}`, `sk_test_${'x'.repeat(24)}`, `rk_test_${'x'.repeat(24)}`, `sk_live_${'x'.repeat(24)}`, `whsec_${'x'.repeat(24)}`] },
+  }]);
+  const { embeddedCheckout: _added20, ...capabilities } = manifest.capabilities;
+  return { ...manifest, capabilities, account: { ...manifest.account, fields: manifest.account.fields.filter((f) => f.key !== 'publishableKey') } };
 }

@@ -12,7 +12,7 @@ import { JobsService } from '../../../platform/jobs/jobs.service';
 import { QUEUES } from '../../../platform/jobs/queues';
 import { readBookingForPayments } from '../../bookings';
 import { PaymentStateMachine, lockPayment } from './attempt-state';
-import { redactBrowserSecrets } from './browser-secrets';
+import { redactBrowserSecrets, redactsBrowserSecrets } from './browser-secrets';
 import { CoverageFailedError } from './coverage.service';
 import { PAYMENT_TX_OPTIONS, PaymentAttemptsService } from './attempts.service';
 import { ACCOUNT_PUBLIC_SELECT, ProviderGateway } from './gateway';
@@ -107,8 +107,9 @@ export class PaymentWebhooksService {
     }
     const event = verdict.event;
     // Task 20.1 (plan 20.1, section 9): an adapter that embeds payments in our site may send the browser's secret in its
-    // events; the stored copy goes without it, with the hash of the body as received. Others are stored byte for byte.
-    const redaction = this.gateway.registry.get(account.adapterKey)?.manifest.capabilities.embeddedCheckout ? redactBrowserSecrets(rawBody) : { kind: 'none' as const };
+    // events; the stored copy goes without it, with the hash of the body as received. Task 20.3: also its family (stripe_bnpl,
+    // which may share the Stripe account). Others are stored byte for byte.
+    const redaction = redactsBrowserSecrets(this.gateway.registry.get(account.adapterKey)?.manifest) ? redactBrowserSecrets(rawBody) : { kind: 'none' as const };
     const stored = redaction.kind === 'redacted' ? redaction.body : rawBody;
     return this.prisma.$transaction(async (tx) => {
       const inserted = await tx.webhookEvent.createMany({

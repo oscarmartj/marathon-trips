@@ -2590,12 +2590,24 @@
         "status_transition_not_allowed": "That change is not possible from the current status.",
         "version_conflict": "Someone else changed this account. Reload and try again.",
         "live_mode_not_available": "Real-money accounts are not available yet.",
-        "unknownField": "an unknown field"
+        "unknownField": "an unknown field",
+        "publishable_key_missing": "Add the publishable key first (in “Change keys”). Customers cannot pay inside this site without it.",
+        "embedded_checkout_unsupported": "Customers cannot pay inside this site with this payment gateway.",
+        "provider_account_retired": "This account no longer takes payments."
       },
       "confirmEnd": "Retire or archive this payment account? Customers can no longer pay through it, and archiving cannot be undone. You will be asked for an authenticator code next.",
       "offer": {
         "notOffered": "Not offered to customers yet.",
         "offeredWhenActivated": "Customers will be offered it as soon as you activate it."
+      },
+      "embedded": {
+        "whereProvider": "Customers pay on the payment gateway's own page.",
+        "whereInside": "Customers pay inside this site.",
+        "turnOn": "Let customers pay inside this site",
+        "turnOff": "Send customers to the gateway's page again",
+        "turnedOn": "customers now pay inside this site.",
+        "turnedOff": "customers pay on the gateway's own page again.",
+        "noFallbackYet": "For now, switch this on only to try a test payment yourself. If the payment form cannot load on a customer's device, there is not yet another way offered on that page, and Apple Pay and Google Pay still open the gateway's own page."
       }
     },
     "gatewaySetup": {
@@ -2674,6 +2686,7 @@
           "openAccount": "Open a Stripe account in Australia. Check the restricted businesses list, the pricing and how payouts work before you rely on it.",
           "askWrittenConfirmation": "Ask Stripe in writing whether it accepts prepaid travel packages with a deposit and a balance, from a sole trader with an ABN. Keep the answer.",
           "copyTestSecretKey": "In test mode, copy a secret key (sk_test_…) or a restricted key (rk_test_…) and paste it into this panel.",
+          "copyTestPublishableKey": "Optional: in test mode, copy the publishable key (pk_test_…) shown next to the secret key and paste it into this panel. Only needed if customers will pay inside this site. Adding it restarts the notification and test payment checks. We only check its shape: the first test payment inside the site shows whether it belongs to the same Stripe account.",
           "createWebhookEndpoint": "In Stripe's dashboard, add this account's notification address and choose every event listed under “Technical details”, disputes included.",
           "copyWebhookSecret": "Copy the notification password Stripe shows for that address (it starts with whsec_) and paste it into this panel.",
           "runSandboxSuite": "Before this gateway can take real money, a developer checks it against Stripe's test system. Connecting an account here does not do that."
@@ -2785,7 +2798,8 @@
         "bnpl_off_by_default": "Pay later starts switched off.",
         "enabled_at_provider_unknown": "We cannot check whether this is switched on in the provider's dashboard.",
         "test_only": "The simulator is for development and testing only. It never takes real money.",
-        "dispute_events_required": "Subscribe to every dispute event too. Without them a chargeback never reaches us and a refund could be paid twice."
+        "dispute_events_required": "Subscribe to every dispute event too. Without them a chargeback never reaches us and a refund could be paid twice.",
+        "embedded_needs_publishable_key": "Without this key customers keep paying on Stripe's own page, and paying inside this site cannot be switched on."
       },
       "stepper": {
         "title": "Where this account stands",
@@ -3086,6 +3100,7 @@
         "providerCalls": "The gateway calls it",
         "stripe": {
           "secretKey": "Secret key (test mode, starts with sk_test_ or rk_test_)",
+          "publishableKey": "Publishable key (test mode, starts with pk_test_). Optional: only to let customers pay inside this site",
           "webhookSecret": "Notification password (starts with whsec_)"
         },
         "stripe_bnpl": {

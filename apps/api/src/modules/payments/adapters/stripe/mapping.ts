@@ -1,6 +1,7 @@
 // Pure parts of the Stripe adapter (plan docs/plans/3.3-stripe-adapter-ledger.md, sections 5.3 to 5.5): status and error
 // mapping, the webhook signature and the event parser. No network, no clock of their own, never Stripe's messages.
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { BROWSER_CLIENT_SECRET } from '../../core/provider';
 import type { DisputeReasonCode, NormalisedEvent, ProviderDispute, ProviderDisputeStatus, ProviderErrorCode, ProviderPayment, ProviderPaymentStatus, ProviderRefund, ProviderRefundStatus } from '../../core/provider';
 
 export const STRIPE_SIGNATURE_HEADER = 'stripe-signature';
@@ -52,15 +53,29 @@ export function sessionToPayment(o: unknown, override?: ProviderPaymentStatus): 
   const meta = isObj(o.metadata) ? o.metadata : {};
   const ours = str(meta.mt_payment_id) ?? str(o.client_reference_id);
   const url = str(o.url);
+  const action = status === 'requires_action' ? sessionAction(o, url) : undefined;
   const failure = isObj(pi) && isObj(pi.last_payment_error) ? str(pi.last_payment_error.code) : undefined;
   return {
     ref: o.id as string,
     status,
     amount: { amountMinor: amount, currency: currency.toUpperCase() },
     ...(ours ? { ourPaymentId: ours } : {}),
-    ...(status === 'requires_action' && url ? { nextAction: { type: 'redirect' as const, url } } : {}),
+    ...(action ? { nextAction: action } : {}),
     ...(status === 'failed' ? { failureCode: failure && /^[a-z0-9_]{1,64}$/.test(failure) ? failure : 'payment_failed' } : {}),
   };
+}
+
+/**
+ * Task 20.3 (plan 20.3, section 2): what the browser does with an open session. An `embedded_page` session is mounted
+ * with its client secret (never a redirect, even if a url came); a secret of an odd shape gives no action at all. Any
+ * other ui_mode, or none (sessions as before), is exactly as before: Stripe's page by its url.
+ */
+function sessionAction(o: Obj, url: string | undefined): ProviderPayment['nextAction'] {
+  if (o.ui_mode === 'embedded_page') {
+    const secret = str(o.client_secret);
+    return secret && BROWSER_CLIENT_SECRET.test(secret) ? { type: 'embedded', component: 'stripe', clientSecret: secret } : undefined;
+  }
+  return url ? { type: 'redirect', url } : undefined;
 }
 
 /** The PaymentIntent id of a session, expanded or not. */
@@ -162,7 +177,10 @@ export function parseStripeEvent(body: unknown): NormalisedEvent | null {
   const object = isObj(body.data) ? body.data.object : undefined;
   if (type in SESSION_EVENTS) {
     const payment = sessionToPayment(object, SESSION_EVENTS[type]);
-    return payment ? { ...base, kind: 'payment', payment } : null;
+    if (!payment) return null;
+    // Task 20.3: an event never mounts anything, so the browser's secret never travels in a normalised event.
+    if (payment.nextAction?.type === 'embedded') delete payment.nextAction;
+    return { ...base, kind: 'payment', payment };
   }
   if (REFUND_EVENTS.has(type)) {
     const refund = refundToProvider(object);

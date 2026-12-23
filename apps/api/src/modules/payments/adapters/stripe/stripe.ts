@@ -84,13 +84,24 @@ export function stripeManifest(): AdapterManifest {
       fields: [{
         key: 'secretKey', label: 'Secret key (test mode, sk_test_… or rk_test_…)', pattern: '^(sk|rk)_test_[A-Za-z0-9]{10,250}$',
         samples: { valid: `sk_test_${SAMPLE}`, rejected: [`sk_live_${SAMPLE}`, `rk_live_${SAMPLE}`, `pk_test_${SAMPLE}`, `pk_live_${SAMPLE}`, `whsec_${SAMPLE}`] },
+      }, {
+        // Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, section 1): Stripe.js mounts the embedded Checkout with it.
+        // Optional: without it the account keeps Stripe's own page and its switch cannot be turned on. Only its shape is
+        // checked; the first embedded test payment shows whether it belongs to the same Stripe account.
+        key: 'publishableKey', label: 'Publishable key (test mode, pk_test_…), only to take payments inside the site', pattern: '^pk_test_[A-Za-z0-9]{10,250}$',
+        exposure: 'embedded_page', optional: true,
+        samples: { valid: `pk_test_${SAMPLE}`, rejected: [`pk_live_${SAMPLE}`, `sk_test_${SAMPLE}`, `rk_test_${SAMPLE}`, `sk_live_${SAMPLE}`, `whsec_${SAMPLE}`] },
       }],
       webhookSecret: {
         source: 'entered', label: 'Webhook signing secret (whsec_…)', pattern: '^whsec_[A-Za-z0-9]{10,250}$',
         samples: { valid: `whsec_${SAMPLE}`, rejected: [`sk_test_${SAMPLE}`, `sk_live_${SAMPLE}`, `whsec_${SAMPLE}-x`, 'whsec_'] },
       },
     },
-    capabilities: { refunds: 'partial', deferredCapture: false, lookupByIdempotencyKey: true, declineOutcome: 'stays_payable', disputes: 'events' },
+    capabilities: {
+      refunds: 'partial', deferredCapture: false, lookupByIdempotencyKey: true, declineOutcome: 'stays_payable', disputes: 'events',
+      // Task 20.3: card only inside the site; Apple Pay and Google Pay stay on Stripe's page until the domain is registered.
+      embeddedCheckout: { component: 'stripe', methods: ['card'] },
+    },
   };
 }
 
@@ -173,7 +184,15 @@ export class StripeProvider implements PaymentProvider {
 
   /** Task 9.3 (plan 9.3, section 4.1): the session's parameters; the pay-later adapter changes only its methods. */
   protected sessionParams(input: CreatePaymentInput): Array<[string, string]> {
-    return sessionParams(input);
+    return sessionParams(input, this.embeds(input));
+  }
+
+  /**
+   * Task 20.3: an embedded session only when the core asks for it and this adapter's own manifest embeds the method, so
+   * the pay-later adapter (same class, no capability) never makes one even if asked.
+   */
+  protected embeds(input: CreatePaymentInput): boolean {
+    return input.presentation === 'embedded' && !!this.manifest.capabilities.embeddedCheckout?.methods.includes(input.method);
   }
 
   // ---- PaymentProvider ----
@@ -352,8 +371,13 @@ export class StripeProvider implements PaymentProvider {
   }
 }
 
-/** The parameters of a Checkout Session: all derived from the attempt row, the same on every retry of its key. */
-export function sessionParams(input: CreatePaymentInput): Array<[string, string]> {
+/**
+ * The parameters of a Checkout Session: all derived from the attempt row, the same on every retry of its key. Task 20.3
+ * (plan 20.3, section 2): `embedded` replaces success_url and cancel_url (refused by Stripe with `embedded_page`) by
+ * ui_mode, return_url and redirect_on_completion; the hosted list is unchanged byte for byte. UNVERIFIED until the
+ * sandbox run (docs.stripe.com/api/checkout/sessions/create, read 2026-12-21).
+ */
+export function sessionParams(input: CreatePaymentInput, embedded = false): Array<[string, string]> {
   const meta: Array<[string, string]> = [['mt_payment_id', input.metadata.paymentId], ['mt_booking_id', input.metadata.bookingId], ['mt_idempotency_key', input.idempotencyKey]];
   return [
     ['mode', 'payment'],
@@ -362,8 +386,9 @@ export function sessionParams(input: CreatePaymentInput): Array<[string, string]
     ['line_items[0][price_data][unit_amount]', input.amount.amountMinor.toString()],
     ['line_items[0][price_data][product_data][name]', 'Booking payment'],
     ['payment_method_types[0]', 'card'],
-    ['success_url', input.returnUrl],
-    ['cancel_url', input.returnUrl],
+    ...(embedded
+      ? [['ui_mode', 'embedded_page'], ['return_url', input.returnUrl], ['redirect_on_completion', 'always']] as Array<[string, string]>
+      : [['success_url', input.returnUrl], ['cancel_url', input.returnUrl]] as Array<[string, string]>),
     ['client_reference_id', input.metadata.paymentId],
     ['expires_at', String(Math.floor(input.createdAt.getTime() / 1000) + SESSION_LIFETIME_SECONDS)],
     ...meta.map(([k, v]): [string, string] => [`metadata[${k}]`, v]),

@@ -1,14 +1,9 @@
 import type { Metadata } from 'next';
-import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
-import type { PaymentPlanView } from '@mt/shared';
 import { business } from '@mt/shared/brand';
 import { PageHeader } from '@/components/page-header';
 import { EmbeddedSimulatorPayment } from '@/components/pay/embedded-simulator';
-import { apiBase } from '@/lib/api-proxy';
-import { isBookingReference } from '@/lib/checkout';
-import { embeddedPageDecision } from '@/lib/embedded-page';
-import type { EmbeddedPageDecision } from '@/lib/embedded-page';
+import { decideEmbeddedPage } from '@/lib/embedded-page-server';
 import { t, lp } from '@/lib/i18n';
 import { localeFromParams } from '@/lib/locale-server';
 
@@ -21,28 +16,12 @@ export async function generateMetadata({ params }: { params?: Promise<{ locale?:
 // A payment page with its own nonce-based policy that frames the simulator (task 20.1): rendered on every request.
 export const dynamic = 'force-dynamic';
 
-/**
- * Only a GET of the customer's own payment plan, with their session: never a POST from the server (no CSRF to work
- * around, and a prefetch can create nothing at the gateway). The browser asks for what to mount (plan 20.1, section 4).
- */
-async function decide(reference: string): Promise<EmbeddedPageDecision> {
-  // As the checkout page: an address that cannot be a booking, or no answer, asks to sign in (nothing is said about it).
-  if (!isBookingReference(reference)) return 'signedOut';
-  try {
-    const cookie = (await cookies()).toString();
-    if (!cookie) return 'signedOut';
-    const res = await fetch(`${apiBase()}/booking-requests/${reference}/payment-plan`, { headers: { cookie, accept: 'application/json' }, cache: 'no-store' });
-    return embeddedPageDecision('simulator', { status: res.status, ...(res.ok ? { plan: (await res.json()) as PaymentPlanView } : {}) });
-  } catch {
-    return 'signedOut';
-  }
-}
-
 /** Task 20.1: paying inside the site with the payment simulator (development, test and ci only). */
 export default async function Page({ params }: Props) {
   await localeFromParams(params);
   const { ref } = await params;
-  const decision = await decide(ref);
+  // Only a GET of the plan, never a POST from the server (lib/embedded-page-server.ts, shared with Stripe's page).
+  const decision = await decideEmbeddedPage(ref, 'simulator');
   // Another component's attempt, a hosted one, someone else's booking, an unknown one: a real 404.
   if (decision === 'notFound') notFound();
   const contact = [business.contactEmail, business.contactPhone].filter(Boolean).join(' · ');

@@ -86,7 +86,7 @@ Es el adaptador `simulator`: `testOnly`, `experimental` y sin sandbox. Su págin
 
 ## Pago incrustado (20.1)
 
-El cliente puede pagar sin salir de la web, en una página nuestra que monta el componente de la pasarela. Plan: `docs/plans/20.1-embedded-payment-common.md`. Hoy solo lo hace el simulador; Stripe llega en 20.3.
+El cliente puede pagar sin salir de la web, en una página nuestra que monta el componente de la pasarela. Plan: `docs/plans/20.1-embedded-payment-common.md`. Lo hacen el simulador y, desde 20.3, Stripe (sección "Stripe dentro de la web (20.3)").
 
 **Cómo funciona.**
 - El checkout pide `presentation: 'embedded'` (salvo transferencia). El intento guarda lo pedido en `payments.presentation`, que no cambia nunca.
@@ -110,7 +110,19 @@ El cliente puede pagar sin salir de la web, en una página nuestra que monta el 
 - Su componente es un iframe del mismo origen, `/api/payments/simulator/embedded/<token>`, HTML sin script, con `frame-ancestors 'self'` y `X-Frame-Options: SAMEORIGIN` solo en esa ruta. Permite pagar, rechazar, pedir un paso extra (pasarlo o fallarlo) y dejar caducar. Al terminar, un enlace lleva la ventana entera a `/payments/return`, que pregunta a la API.
 - **Excepción escrita a "un script de pago siempre se carga desde el origen del proveedor":** el simulador no carga ningún script. Es un adaptador solo de pruebas (el registro rechaza su componente en un adaptador que no sea `testOnly`) y no maneja datos de tarjeta.
 - Su token va en la ruta del iframe y por eso aparece en el registro de accesos de esa ruta, igual que el de su página alojada. Solo es aceptable por ser de pruebas.
-- Para probarlo a mano: una cuenta de simulador (`pnpm api:cli payments:simulator-account`) y su interruptor encendido con `PUT /admin/payments/provider-accounts/:id/embedded-checkout` (`payments.providerAccount.manage`, con paso reforzado; auditado). No hay control en el panel hasta 20.2/20.3.
+- Para probarlo a mano: una cuenta de simulador (`pnpm api:cli payments:simulator-account`) y su interruptor encendido con `PUT /admin/payments/provider-accounts/:id/embedded-checkout` (`payments.providerAccount.manage`, con paso reforzado; auditado), o con el botón de la lista de cuentas del panel (20.3).
+
+## Stripe dentro de la web (20.3)
+
+Plan: `docs/plans/20.3-stripe-embedded.md`. Fuentes y fechas: `docs/research/payment-providers.md` §4e. **Todo SIN VERIFICAR contra Stripe real** hasta `test:sandbox` y una prueba en navegador en staging.
+
+- **Clave publicable.** Campo opcional `publishableKey` (`pk_test_…`, `exposure: 'embedded_page'`), cifrado con el resto. Solo se comprueba su forma; el primer pago de prueba dentro de la web dice si es de la misma cuenta. Ponerla es un cambio de credenciales: mueve `credentialsChangedAt` y devuelve el aviso y el pago de prueba a "waiting".
+- **Interruptor.** El de 20.1 (`provider_accounts.embeddedCheckout`), en la lista de cuentas del panel con su botón (paso reforzado, auditado). Sin clave publicable, 422 `publishable_key_missing`. Hasta 20.4 no hay respaldo si el formulario no carga: encenderlo solo para una prueba propia (el panel lo dice).
+- **Sesión.** Con el interruptor encendido, la clave puesta y `presentation: 'embedded'` para `card`: `ui_mode=embedded_page`, `return_url` (nuestra página de vuelta) y `redirect_on_completion=always`, sin `success_url` ni `cancel_url`; el resto, como la alojada. El componente no tiene botón de volver: lo pone la página. Apple Pay y Google Pay siguen en la página alojada.
+- **Lo que manda es la sesión.** Una sesión `embedded_page` da la acción `embedded` con su `client_secret`; cualquier otra, la redirección de siempre. Una sesión incrustada sin `client_secret` válido da 503 y una tarea para el personal.
+- **Montaje.** `/pay/embedded/stripe/<referencia>` con su CSP; la lectura `POST …/payments/embedded` da `{ clientSecret, publishableKey }` (solo al dueño, `no-store`); el navegador carga `https://js.stripe.com/endive/stripe.js` y llama `createEmbeddedCheckoutPage({ fetchClientSecret })`. El secreto nunca va en una URL.
+- **Eventos.** Stripe y `stripe_bnpl` (que puede compartir la cuenta de Stripe: lista `BROWSER_SECRET_FAMILY_KEYS`) guardan sus eventos sin `client_secret`, con el hash del original; la firma se comprueba antes sobre el original.
+- **`test:sandbox`.** La cláusula `embedded_session_read_and_expire` (crear la sesión incrustada, que traiga el secreto, leerla y caducarla) corre sin navegador. Pagar dentro del formulario solo se puede probar en staging con navegador.
 
 ## Stripe (3.3)
 

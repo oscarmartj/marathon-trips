@@ -160,6 +160,25 @@ Leído con el cliente automático, que resume: **todo SIN VERIFICAR** hasta el s
 
 **Orden de la oleada D que sale de aquí:** 1) **Afterpay, Klarna y Zip a través de Stripe Checkout** (adaptador `stripe_bnpl`, cuenta de Stripe propia), porque tiene sandbox autoservicio y encaja en el contrato sin cambios; nace apagado y depende de que Stripe acepte viajes prepagados por escrito; 2) PayPal Pay in 4, a confirmar dentro del PayPal existente (9.3-F1); 3) BPAY como método manual propio cuando haya código de biller (9.3-F2); Alipay y WeChat Pay, solo si hay clientes que los usen (9.3-F3).
 
+## 4e. Actualización del 2026-12-21 (hilo 20.3, Stripe dentro de la web)
+
+Consultado el 2026-12-21 con el cliente automático (WebFetch). Entre paréntesis, la fecha de la copia que sirvió la herramienta. Plan y decisiones en `docs/plans/20.3-stripe-embedded.md` (§0 y §16). Todo lo que depende de la API real sigue **SIN VERIFICAR** hasta `test:sandbox` y una prueba en navegador en staging con las claves de Oscar.
+
+| Hecho | Fuente (fecha de la copia) |
+|---|---|
+| `ui_mode` de una Checkout Session: `hosted_page` (por defecto), `embedded_page`, `elements` o `form`. `success_url` y `cancel_url` no se admiten con `embedded_page`; `return_url` es obligatorio con `embedded_page` si hay métodos con redirección; `redirect_on_completion` vale `always` (por defecto), `if_required` o `never` (`never` desactiva los métodos con redirección) | https://docs.stripe.com/api/checkout/sessions/create (2026-12-19) |
+| Desde `2026-03-25.dahlia`, `hosted`/`embedded`/`custom` se sustituyen por `hosted_page`/`embedded_page`/`elements`, y usar los nombres viejos falla. Nuestra versión fijada (`2026-10-28.endive`) es posterior | https://docs.stripe.com/changelog/dahlia/2026-03-25/updates-available-checkout-session-ui-modes (2026-12-21) |
+| `client_secret` de la sesión (nulo salvo `embedded_page` o `elements`), que usa Stripe.js para montar; `url` solo con `hosted_page` | https://docs.stripe.com/api/checkout/sessions/object (2026-12-19) |
+| Cliente: `Stripe(pk)`, `stripe.createEmbeddedCheckoutPage({ fetchClientSecret })` y `checkout.mount(el)`; script `https://js.stripe.com/endive/stripe.js`; "Always load Stripe.js from js.stripe.com … Don't include the script in a bundle or host it yourself"; "Avoid placing Checkout within another iframe" | https://docs.stripe.com/checkout/embedded/quickstart (2026-12-19) |
+| `initEmbeddedCheckout` pasó a llamarse `createEmbeddedCheckoutPage` en dahlia; llamar al viejo lanza `IntegrationError` | https://docs.stripe.com/changelog/dahlia/2026-03-25/rename-init-embedded-checkout-to-create-embedded-checkout-page (2026-12-21) |
+| Stripe.js versionado por tren (`/endive/stripe.js`); conviene el mismo tren que la API del servidor | https://docs.stripe.com/sdks/stripejs-versioning (2026-12-19) |
+| CSP oficial. Stripe.js: `connect-src https://api.stripe.com` (+ `maps.googleapis.com` solo con Address Element), `frame-src https://*.js.stripe.com https://js.stripe.com https://hooks.stripe.com`, `script-src https://*.js.stripe.com https://js.stripe.com` (+ maps). Checkout: `connect-src`, `frame-src`, `script-src https://checkout.stripe.com`, `img-src https://*.stripe.com`. Link añadiría `link.com` y `*.link.com` | https://docs.stripe.com/security/guide (2026-12-20) |
+| Señales antifraude: Stripe.js envía datos a `m.stripe.com` y puede cargar hCaptcha; se desactivan con `?advancedFraudSignals=false` en el script, con más riesgo de fraude | https://docs.stripe.com/disputes/prevention/advanced-fraud-detection (2026-12-17) |
+| Apple Pay, Google Pay y Link en el formulario incrustado exigen registrar el dominio (también en pruebas); si no lo está, no aparecen | https://docs.stripe.com/payments/payment-methods/pmd-registration (2026-12-20) |
+| Nombres y duración de las cookies de Stripe.js: la política de cookies no los da; remite a su panel de consentimiento. **SIN VERIFICAR** | https://stripe.com/cookies-policy/legal (2026-12-20) |
+
+**Lo que usa el código (`EMBEDDED_PAGE_ORIGINS.stripe` en `packages/shared/src/schemas/payments.ts`):** la unión de las listas "Stripe.js" y "Checkout", sin Google Maps (no hay Address Element), sin `img-src` (ya se admiten imágenes `https:`) y sin Link ni hCaptcha (no están en esas listas; corren dentro del marco de Stripe). Si en staging la consola muestra bloqueos, se amplía en una tarea revisada, nunca a ciegas.
+
 ## 5. Pendiente de confirmar
 
 - Política de viajes de Pin Payments, eWAY, Airwallex, Square, Westpac, Windcave y GoCardless.

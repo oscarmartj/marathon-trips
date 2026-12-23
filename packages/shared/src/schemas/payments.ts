@@ -29,7 +29,7 @@ export type PaymentPresentation = (typeof PAYMENT_PRESENTATIONS)[number];
  * Task 20.1: the components a payment can be embedded with, one page each (`/pay/embedded/<component>/<reference>`),
  * each with its own Content-Security-Policy. A closed list: task 20.3 adds `stripe`.
  */
-export const EMBEDDED_COMPONENTS = ['simulator'] as const;
+export const EMBEDDED_COMPONENTS = ['simulator', 'stripe'] as const;
 export type EmbeddedComponent = (typeof EMBEDDED_COMPONENTS)[number];
 
 /**
@@ -39,7 +39,24 @@ export type EmbeddedComponent = (typeof EMBEDDED_COMPONENTS)[number];
  */
 export const EMBEDDED_PAGE_ORIGINS: Readonly<Record<EmbeddedComponent, { script: readonly string[]; frame: readonly string[]; connect: readonly string[] }>> = {
   simulator: { script: [], frame: ["'self'"], connect: [] },
+  /**
+   * Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, section 7): Stripe's official lists "Stripe.js" and "Checkout"
+   * of docs.stripe.com/security/guide, "Content Security Policy" (read 2026-12-21, copy of 2026-12-20), without Google
+   * Maps (Address Element only) and without img-src (the policy already allows https: images). Link and hCaptcha are
+   * not listed (not in those lists; they run inside Stripe's frame): checked in staging with a browser (Oscar).
+   */
+  stripe: {
+    script: ['https://js.stripe.com', 'https://*.js.stripe.com', 'https://checkout.stripe.com'],
+    frame: ['https://js.stripe.com', 'https://*.js.stripe.com', 'https://hooks.stripe.com', 'https://checkout.stripe.com'],
+    connect: ['https://api.stripe.com', 'https://checkout.stripe.com'],
+  },
 };
+
+/**
+ * Task 20.3: Stripe.js, loaded from js.stripe.com as Stripe requires (never bundled or self-hosted), at the version of
+ * the same release train as the server's pinned API version (`2026-10-28.endive`): docs.stripe.com/sdks/stripejs-versioning.
+ */
+export const STRIPE_JS_URL = 'https://js.stripe.com/endive/stripe.js';
 
 /** Task 20.1: the path of the simulator's embedded frame on the web origin (the API's, behind the /api proxy). */
 export const SIMULATOR_EMBEDDED_FRAME_PATH = '/api/payments/simulator/embedded/';
@@ -122,6 +139,8 @@ export const embeddedPaymentViewSchema = z.strictObject({
   component: z.enum(EMBEDDED_COMPONENTS),
   mount: z.discriminatedUnion('component', [
     z.strictObject({ component: z.literal('simulator'), frameUrl: z.string().url() }),
+    // Task 20.3: what Stripe.js mounts the embedded Checkout with. Never put in a URL (plan 20.3, section 5).
+    z.strictObject({ component: z.literal('stripe'), clientSecret: z.string().regex(/^[A-Za-z0-9_-]{16,512}$/), publishableKey: z.string().regex(/^pk_test_[A-Za-z0-9]{10,250}$/) }),
   ]).optional(),
 });
 export type EmbeddedPaymentView = z.infer<typeof embeddedPaymentViewSchema>;

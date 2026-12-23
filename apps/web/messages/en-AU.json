@@ -1282,8 +1282,11 @@
       "tooMany": "Too many attempts. Wait a few minutes and try again.",
       "unavailable": "The payment service is not answering. Try again in a moment.",
       "network": "We could not reach the server. Check your connection and try again.",
-      "generic": "Something went wrong. Start again from your booking."
-    }
+      "generic": "Something went wrong. Start again from your booking.",
+      "componentFailed": "The payment form could not load. Go back to checkout and try again, or contact us.",
+      "componentUnavailable": "This payment cannot be shown on this page. Go back to checkout, or contact us."
+    },
+    "stripeNote": "Card details are typed into our payment provider Stripe's form below and go straight to Stripe."
   },
   "apiDocs": {
     "title": "{brand} API",

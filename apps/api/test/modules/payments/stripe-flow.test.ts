@@ -9,6 +9,7 @@ import { ProviderAccountsService } from '../../../src/modules/payments';
 import { PaymentWebhooksService } from '../../../src/modules/payments/core/webhooks.service';
 import { PaymentAdapterRegistry } from '../../../src/modules/payments/core/registry';
 import { ProviderError } from '../../../src/modules/payments/core/provider';
+import { credentialsAad } from '../../../src/modules/payments/core/gateway';
 import type { CreatePaymentInput, PaymentProvider } from '../../../src/modules/payments/core/provider';
 import { TestApp, makeApp } from '../../support/auth';
 import { closeCatalogue } from '../../support/catalogue';
@@ -27,7 +28,10 @@ let c: PayingCustomer;
 const fake = new FakeStripe();
 /** Faults a test sets: the next session create reaches the fake, then the answer is lost. */
 let loseNextCreateAnswer = false;
+/** Task 20.3: how many session expiries (our cancellations) reached the fake. */
+let expireCalls = 0;
 const transport: StripeTransport = async (req) => {
+  if (req.method === 'POST' && /\/expire$/.test(req.path)) expireCalls += 1;
   const res = await fake.transport(req);
   if (loseNextCreateAnswer && req.method === 'POST' && req.path === '/v1/checkout/sessions') {
     loseNextCreateAnswer = false;
@@ -63,7 +67,8 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   if (registered) (t.app.get(PaymentAdapterRegistry) as unknown as { byKey: Map<string, PaymentProvider> }).byKey.set('stripe', registered);
-  await t.prisma.providerAccount.updateMany({ where: { adapterKey: 'stripe' }, data: { status: 'paused' } });
+  // Task 20.3: only active ones (a retired account, which stripe-embedded.test.ts leaves, can never be paused again).
+  await t.prisma.providerAccount.updateMany({ where: { adapterKey: 'stripe', status: 'active' }, data: { status: 'paused' } });
   await cleanPayments(t);
   await cleanBookingEvents(t);
   await closeCatalogue(t);
@@ -215,11 +220,14 @@ describe('Stripe checkout through the API (plan 3.3, 5)', () => {
   });
 });
 
-// Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, section 2, criterion C2): Stripe does not declare
-// embeddedCheckout in 20.1 (task 20.3 does), so with the switch off (and even on) it pays on Stripe's page. Asking for
-// embedded twice resumes the same attempt and the same session; it never replaces it.
+// Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, section 2, criterion C2): with the switch off Stripe pays on
+// its own page; asking for embedded twice resumes the same attempt and the same session; it never replaces it.
+// Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, sections 3 and 16 (a)): Stripe now declares embeddedCheckout for
+// card, so its effective presentation for card is what was asked. The second half of this test ("a redirect row is
+// resumed by embedded") had that premise; it is kept for Pin (pin-flow.test.ts, an adapter without the capability) and
+// replaced here by the new behaviour, asserted as strictly: a 409, a replacement only when asked, never a pending one.
 describe('presentation on Stripe (task 20.1, C2)', () => {
-  it('embedded_twice_with_the_switch_off_resumes_one_session; a_redirect_row_is_resumed_by_embedded', async () => {
+  it('embedded_twice_with_the_switch_off_resumes_one_session', async () => {
     const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
     const before = creates.length;
     const first = await c.pay(reference, { method: 'card', presentation: 'embedded' });
@@ -231,12 +239,54 @@ describe('presentation on Stripe (task 20.1, C2)', () => {
     expect(second.body.nextAction).toEqual(first.body.nextAction);
     const rows = await t.prisma.payment.findMany({ where: { bookingId } });
     expect(rows.map((r) => [r.status, r.presentation])).toEqual([['requires_action', 'embedded']]);
-    // One create at Stripe, and the core asked it for the gateway's page (Stripe cannot embed in 20.1).
+    // One create at Stripe, and the core asked it for the gateway's page (the switch is off).
     expect(creates.slice(before).map((i) => i.presentation)).toEqual(['redirect']);
+  });
 
-    const old = await approvedBooking(t, admin, await pricedWorld(admin), c);
-    expect((await c.pay(old.reference, { method: 'card' })).status).toBe(201);
-    expect((await c.pay(old.reference, { method: 'card', presentation: 'embedded' })).status).toBe(201);
-    expect((await t.prisma.payment.findMany({ where: { bookingId: old.bookingId } })).map((r) => r.presentation)).toEqual(['redirect']);
+  it('a_redirect_row_meets_an_embedded_request (task 20.3): 409 unless replaced; replaced into an embedded session; never a pending one', async () => {
+    const pk = `pk_test_${'Q'.repeat(24)}`;
+    const sealed = t.box.encrypt(JSON.stringify({ secretKey: acc.key, publishableKey: pk }), credentialsAad(acc.id));
+    await t.prisma.$executeRawUnsafe(`UPDATE provider_accounts SET "credentialsCiphertext" = $2, "credentialsKeyVersion" = $3, "credentialsChangedAt" = clock_timestamp(), "embeddedCheckout" = true, version = version + 1 WHERE id = $1::uuid`, acc.id, sealed.ciphertext, sealed.keyVersion);
+    try {
+      const old = await approvedBooking(t, admin, await pricedWorld(admin), c);
+      expect((await c.pay(old.reference, { method: 'card' })).status).toBe(201);
+      const createsBefore = fake.account(acc.key).createCalls;
+      const refused = await c.pay(old.reference, { method: 'card', presentation: 'embedded' });
+      expect([refused.status, refused.body.code]).toEqual([409, 'payment_attempt_in_progress']);
+      expect(fake.account(acc.key).createCalls).toBe(createsBefore);
+      const rows = await t.prisma.payment.findMany({ where: { bookingId: old.bookingId }, orderBy: { attemptNumber: 'asc' } });
+      expect(rows.map((r) => [r.status, r.presentation])).toEqual([['requires_action', 'redirect']]);
+      const oldSession = rows[0]!.providerPaymentRef!;
+
+      const replaced = await c.pay(old.reference, { method: 'card', presentation: 'embedded', replaceLiveAttempt: true });
+      expect(replaced.status).toBe(201);
+      expect(replaced.body.nextAction.type).toBe('embedded');
+      expect(fake.account(acc.key).sessions.get(oldSession)!.status).toBe('expired');
+      const after = await t.prisma.payment.findMany({ where: { bookingId: old.bookingId }, orderBy: { attemptNumber: 'asc' } });
+      expect(after.map((r) => r.status)).toEqual(['cancelled', 'requires_action']);
+      expect(fake.account(acc.key).sessions.get(after[1]!.providerPaymentRef!)!.ui_mode).toBe('embedded_page');
+
+      // A pending payment is never replaced, and nothing is cancelled at Stripe.
+      const slow = await approvedBooking(t, admin, await pricedWorld(admin), c);
+      expect((await c.pay(slow.reference, { method: 'card' })).status).toBe(201);
+      const [s] = await t.prisma.payment.findMany({ where: { bookingId: slow.bookingId } });
+      fake.processing(acc.key, s!.providerPaymentRef!);
+      expect(await deliverTo(acc, event(acc, s!.providerPaymentRef!))).toBe('processed');
+      const expiresBefore = expireCalls;
+      const pending = await c.pay(slow.reference, { method: 'card', presentation: 'embedded', replaceLiveAttempt: true });
+      expect(pending.status).toBe(409);
+      expect(expireCalls).toBe(expiresBefore);
+
+      // With the switch off both objects would be hosted, but the stored presentations differ: still a 409 (written down
+      // for task 20.4, whose fallback must avoid this, phase-20.md 20.4 C1 and C9).
+      await t.prisma.providerAccount.update({ where: { id: acc.id }, data: { embeddedCheckout: false } });
+      const off = await approvedBooking(t, admin, await pricedWorld(admin), c);
+      expect((await c.pay(off.reference, { method: 'card' })).status).toBe(201);
+      const offRefused = await c.pay(off.reference, { method: 'card', presentation: 'embedded' });
+      expect([offRefused.status, offRefused.body.code]).toEqual([409, 'payment_attempt_in_progress']);
+    } finally {
+      const plain = t.box.encrypt(JSON.stringify({ secretKey: acc.key }), credentialsAad(acc.id));
+      await t.prisma.$executeRawUnsafe(`UPDATE provider_accounts SET "credentialsCiphertext" = $2, "credentialsKeyVersion" = $3, "credentialsChangedAt" = clock_timestamp(), "embeddedCheckout" = false, version = version + 1 WHERE id = $1::uuid`, acc.id, plain.ciphertext, plain.keyVersion);
+    }
   });
 });
