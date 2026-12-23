@@ -63,7 +63,9 @@ export function PaymentReturn({ reference }: { reference: string }) {
       </div>
     );
   }
-  const key = outcome === 'paid' ? 'paid' : outcome === 'processing' ? 'processing' : outcome === 'failed' ? 'failed' : 'none';
+  // Task 20.4: they came back without paying (the provider's own "back"): it is not "being processed", it is not finished.
+  const unfinished = canCarryOn(answer.view, tries);
+  const key = unfinished ? 'notFinished' : outcome === 'paid' ? 'paid' : outcome === 'processing' ? 'processing' : outcome === 'failed' ? 'failed' : 'none';
   return (
     <div className="stack" aria-live="polite">
       <h2>{t(`paymentReturn.${key}Heading`)}</h2>
@@ -76,14 +78,8 @@ export function PaymentReturn({ reference }: { reference: string }) {
           <dd>{t(`bookingRequest.status.${answer.view.bookingStatus}`)}</dd>
         </div>
       </dl>
-      {outcome === 'processing' && tries >= REFRESH_MAX_TRIES ? <p><button className="btn" type="button" disabled={checking} onClick={() => { setTries(0); void check(); }}>{t('paymentReturn.checkAgain')}</button></p> : null}
-      {/* Task 20.4: they came back without paying (the provider's own "back"): the payment is still open, from checkout. */}
-      {canCarryOn(answer.view, tries) ? (
-        <>
-          <p>{t('paymentReturn.notFinished')}</p>
-          <p><Link className="btn" href={lp(`/checkout/${encodeURIComponent(reference)}`)}>{t('paymentReturn.carryOn')}</Link></p>
-        </>
-      ) : null}
+      {unfinished ? <p><Link className="btn" href={lp(`/checkout/${encodeURIComponent(reference)}`)}>{t('paymentReturn.carryOn')}</Link></p> : null}
+      {outcome === 'processing' && tries >= REFRESH_MAX_TRIES ? <p><button className={unfinished ? 'btn btn--plain' : 'btn'} type="button" disabled={checking} onClick={() => { setTries(0); void check(); }}>{t('paymentReturn.checkAgain')}</button></p> : null}
       {outcome === 'failed' || outcome === 'none' ? <p><Link className="btn" href={lp(`/checkout/${encodeURIComponent(reference)}`)}>{t('paymentReturn.tryAgain')}</Link></p> : null}
       <p><Link href={booking}>{t('paymentReturn.viewBooking')}</Link></p>
     </div>

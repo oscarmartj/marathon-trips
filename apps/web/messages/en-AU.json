@@ -790,7 +790,8 @@
     "noscript": "This page needs JavaScript to check your payment. Open your booking to see where it stands.",
     "delayed": "Your payment is being processed. Check your booking again shortly.",
     "unavailable": "The payment service is not answering yet. Nothing has been lost. Check again in a moment.",
-    "notFinished": "This payment is not finished. If you left the payment page without paying, you can carry on with it from checkout.",
+    "notFinishedHeading": "Your payment is not finished",
+    "notFinished": "The payment provider says this payment is still waiting for you. If you left without paying, carry on with it from checkout. If you did pay, check again in a moment.",
     "carryOn": "Carry on from checkout"
   },
   "account": {

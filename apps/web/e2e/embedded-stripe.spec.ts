@@ -183,15 +183,13 @@ test('stripe_embedded_page_under_its_policy', async ({ page, browser }) => {
   await expect(p.getByRole('heading', { level: 2, name: 'Other ways to pay' })).toBeVisible();
   await expect(p.getByRole('link', { name: 'Choose another way to pay' })).toHaveAttribute('href', `/checkout/${ref}`);
 
-  // A frame Stripe leaves without a title gets one; the script answering with nothing usable is a form that failed.
-  await p.unroute('https://js.stripe.com/endive/stripe.js');
+  // A frame Stripe leaves without a title gets one. (The last route added answers first: Stripe is never asked.)
   await p.route('https://js.stripe.com/endive/stripe.js', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: STUB_STRIPE_JS.replace("f.title = 'Stripe test form'; ", '') }));
   await p.goto(`/pay/embedded/stripe/${ref}`);
   await expect(p.frameLocator('iframe[title="Card payment"]').getByRole('heading', { name: 'Stripe test form' })).toBeVisible();
 
   // Stripe.js blocked: the page says so and offers the provider's page. The request is answered here (nothing reaches
   // Stripe): what it asks for, once for two clicks, is what the plan says, and its key is a fresh one.
-  await p.unroute('https://js.stripe.com/endive/stripe.js');
   await p.route('https://js.stripe.com/endive/stripe.js', (r) => r.abort());
   // The method is open for this booking whatever accounts other specs left: the page reads it from the API's plan.
   const made = execFileSync('pnpm', ['exec', 'tsx', 'src/cli.ts', 'payments:simulator-account', '--name', `E2E Stripe fallback ${run}`], { cwd: apiDir, env: { ...process.env, APP_ENV: process.env.APP_ENV ?? 'test' }, encoding: 'utf8' });

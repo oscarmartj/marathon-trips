@@ -749,7 +749,8 @@
     "noscript": "Esta página necesita JavaScript para comprobar tu pago. Abre tu reserva para ver en qué estado está.",
     "delayed": "Tu pago se está procesando. Vuelve a consultar tu reserva en breve.",
     "unavailable": "El servicio de pago todavía no responde. No se ha perdido nada. Vuelve a comprobarlo dentro de un momento.",
-    "notFinished": "Este pago no está terminado. Si saliste de la página de pago sin pagar, puedes continuarlo desde la página de pago.",
+    "notFinishedHeading": "Tu pago no está terminado",
+    "notFinished": "El proveedor de pagos dice que este pago todavía te está esperando. Si saliste sin pagar, continúa desde la página de pago. Si ya pagaste, vuelve a comprobarlo en un momento.",
     "carryOn": "Continuar desde la página de pago"
   },
   "account": {

@@ -37,12 +37,12 @@ export default async function Page({ params }: Props) {
         <noscript><p className="notice">{t('embeddedPage.noscript', { contact: contactLine() })}</p></noscript>
         {/* Stripe's form has no way back of its own, so ours comes first. A plain link (not a prefetching <Link>): the
             checkout page has its own policy, loaded with the document. */}
-        <p><a href={lp(`/checkout/${encodeURIComponent(ref)}`)}>{t('embeddedPage.backToCheckout')}</a></p>
+        <p><a className="link-block" href={lp(`/checkout/${encodeURIComponent(ref)}`)}>{t('embeddedPage.backToCheckout')}</a></p>
         {decision === 'show' ? <EmbeddedStripePayment reference={ref} scriptUrl={STRIPE_JS_URL} method={method} methods={methods} /> : null}
         {decision === 'signedOut' ? (
           <>
             <p>{t('embeddedPage.signedOutBody')}</p>
-            <p><a href={lp('/account/sign-in')}>{t('embeddedPage.signIn')}</a></p>
+            <p><a className="link-block" href={lp('/account/sign-in')}>{t('embeddedPage.signIn')}</a></p>
           </>
         ) : null}
         {/* Task 20.4: moved to the provider's page, by the fallback or from another tab. Checkout carries on with it there. */}

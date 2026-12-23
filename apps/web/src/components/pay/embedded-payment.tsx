@@ -139,12 +139,12 @@ export function EmbeddedPaymentPanel({ reference, state, view, busy, method, met
             {transfers.map((m) => (
               <li key={m}><button className="btn btn--plain" type="button" disabled={busy} onClick={() => start(transferBody(m))}>{t('embeddedPage.ways.transfer', { method: t(`checkout.methods.${m}`) })}</button></li>
             ))}
-            {has('checkout') ? <li><a href={lp(`/checkout/${encodeURIComponent(reference)}`)}>{t(state === 'ended' || state === 'notOpen' ? 'embeddedPage.ways.again' : 'embeddedPage.ways.checkout')}</a></li> : null}
+            {has('checkout') ? <li><a className="link-block" href={lp(`/checkout/${encodeURIComponent(reference)}`)}>{t(state === 'ended' || state === 'notOpen' ? 'embeddedPage.ways.again' : 'embeddedPage.ways.checkout')}</a></li> : null}
           </ul>
         </section>
       ) : null}
-      {has('booking') ? <p><a href={booking}>{t('embeddedPage.viewBooking')}</a></p> : null}
-      {has('signIn') ? <p><a href={lp('/account/sign-in')}>{t('embeddedPage.signIn')}</a></p> : null}
+      {has('booking') ? <p><a className="link-block" href={booking}>{t('embeddedPage.viewBooking')}</a></p> : null}
+      {has('signIn') ? <p><a className="link-block" href={lp('/account/sign-in')}>{t('embeddedPage.signIn')}</a></p> : null}
       {has('contact') ? <p>{t('embeddedPage.ways.contact', { contact })}</p> : null}
     </div>
   );

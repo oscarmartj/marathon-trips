@@ -13,7 +13,7 @@ export function EmbeddedNotFoundLinks() {
   return (
     <>
       {reference ? <p><a className="btn" href={lp(`/checkout/${encodeURIComponent(reference)}`)}>{t('embeddedPage.backToCheckout')}</a></p> : null}
-      <p><a href={lp('/account')}>{t('embeddedPage.yourBookings')}</a></p>
+      <p><a className="link-block" href={lp('/account')}>{t('embeddedPage.yourBookings')}</a></p>
     </>
   );
 }

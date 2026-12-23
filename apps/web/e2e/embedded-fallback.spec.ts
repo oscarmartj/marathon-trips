@@ -197,6 +197,17 @@ test('embedded_fallback_returns_and_balance', async ({ page, browser }) => {
   await expect(two.page.locator('iframe')).toHaveCount(0);
   await expect(two.page.getByRole('button', { name: 'Try loading the form again' })).toBeVisible();
   expect(await auditPage(two.page)).toEqual([]);
+  // The title has the focus, so the first Tab is already in the page's own content, past the header.
+  await two.page.keyboard.press('Tab');
+  expect(await two.page.evaluate(() => !!document.querySelector('main')?.contains(document.activeElement))).toBe(true);
+  // The shared audit starts from the top of the document: put the keyboard there first.
+  await two.page.evaluate(() => {
+    const top = document.createElement('span');
+    top.tabIndex = -1;
+    document.body.prepend(top);
+    top.focus();
+    top.remove();
+  });
   expect(await auditKeyboard(two.page)).toEqual([]);
   expect(await auditReflow(two.page)).toEqual([]);
   // A second tab on the same page, before the payment moves.
@@ -217,7 +228,8 @@ test('embedded_fallback_returns_and_balance', async ({ page, browser }) => {
   await tab.close();
 
   await two.page.getByRole('link', { name: 'Back to the site' }).click();
-  await two.page.getByRole('link', { name: 'Carry on from checkout' }).click({ timeout: 45_000 });
+  await expect(two.page.getByRole('heading', { level: 2, name: 'Your payment is not finished' })).toBeVisible({ timeout: 45_000 });
+  await two.page.getByRole('link', { name: 'Carry on from checkout' }).click();
   await expect(two.page.getByText("A payment is already waiting for you on the payment provider's page.", { exact: false })).toBeVisible();
   await payNow(two.page);
   // The same payment on the same page: not cancelled, not sent back to the form that failed.

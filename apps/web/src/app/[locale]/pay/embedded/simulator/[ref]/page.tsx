@@ -35,7 +35,7 @@ export default async function Page({ params }: Props) {
         {decision === 'signedOut' ? (
           <>
             <p>{t('embeddedPage.signedOutBody')}</p>
-            <p><a href={lp('/account/sign-in')}>{t('embeddedPage.signIn')}</a></p>
+            <p><a className="link-block" href={lp('/account/sign-in')}>{t('embeddedPage.signIn')}</a></p>
           </>
         ) : null}
         {/* Task 20.4: moved to the provider's page, by the fallback or from another tab. Checkout carries on with it there. */}
@@ -52,7 +52,7 @@ export default async function Page({ params }: Props) {
           </>
         ) : null}
         {/* A plain link back (not a prefetching <Link>): the checkout page has its own policy, loaded with the document. */}
-        <p><a href={lp(`/checkout/${encodeURIComponent(ref)}`)}>{t('embeddedPage.backToCheckout')}</a></p>
+        <p><a className="link-block" href={lp(`/checkout/${encodeURIComponent(ref)}`)}>{t('embeddedPage.backToCheckout')}</a></p>
       </div>
     </>
   );
