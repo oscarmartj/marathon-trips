@@ -544,6 +544,35 @@ describe('database guards (section 2.3)', () => {
     }
   });
 
+  it('ledger_check_says_when_its_list_is_cut_short: one more than it lists is reported, exactly as many is not', async () => {
+    const check = t.app.get(PaymentLedgerCheckService);
+    for (let i = 0; i < 2; i++) {
+      const s = await newSupplier();
+      const c = await newCost(s.id);
+      const id = randomUUID();
+      expect(await txError(app, [
+        [`INSERT INTO supplier_payments (id, "supplierId", mode, "amountMinor", currency, "paidOn", reference, "idempotencyKey", "recordedById") VALUES ($1, $2, 'live', 760400, 'DKK', current_date, 'x', $3, $4)`, [id, s.id, `t-${id}`, admin.staff.id]],
+        [`INSERT INTO supplier_payment_items (id, "supplierPaymentId", mode, "costItemId", "amountMinor", currency) VALUES (gen_random_uuid(), $1, 'live', $2, 760400, 'DKK')`, [id, c.id]],
+        [`UPDATE cost_items SET status = 'paid', version = version + 1 WHERE id = $1`, [c.id]],
+      ])).toBeNull();
+    }
+    const spy = vi.spyOn(t.app.get(ProviderGateway), 'mode', 'get').mockReturnValue('live');
+    try {
+      const kind = 'missing_supplier_payment_posting';
+      const count = (p: Awaited<ReturnType<typeof check.checkPage>>) => p.findings.filter((f) => f.kind === kind).length;
+      const whole = await check.checkPage();
+      const total = count(whole);
+      expect(total).toBeGreaterThanOrEqual(2);
+      expect(whole.capped).not.toContain(kind);
+      const exact = await check.checkPage({ perKind: total });
+      expect([count(exact), exact.capped!.includes(kind)]).toEqual([total, false]);
+      const cut = await check.checkPage({ perKind: total - 1 });
+      expect([count(cut), cut.capped!.includes(kind)]).toEqual([total - 1, true]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('a paid cost is frozen (guard 6): no new amount, trip, supplier or currency; its description may change', async () => {
     const { c } = await recorded();
     const other = await buildWorld(admin);
