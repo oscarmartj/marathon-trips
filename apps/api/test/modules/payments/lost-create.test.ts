@@ -306,7 +306,7 @@ describe('a start repeated after the attempt ran out of time (section 4.2)', () 
     const s = await lost();
     // Another method asks to close it first: the gateway cannot confirm there is nothing to close.
     const other = await c.pay(s.reference, { method: 'apple_pay', replaceLiveAttempt: true });
-    if (other.body.code === 'payment_attempt_in_progress') expect(other.body.reason).toBe('unconfirmed');
+    expect([other.status, other.body.code, other.body.reason]).toEqual([409, 'payment_attempt_in_progress', 'unconfirmed']);
     expect((await c.pay(s.reference, { method: 'card' }, s.key)).status).toBe(201);
   });
 

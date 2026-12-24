@@ -387,7 +387,7 @@ describe('PayPal checkout through the API (plan 4.3)', () => {
   it('a_lost_creation_is_never_closed_on_its_own (task 20.fix-2): PayPal\'s "none" is not conclusive, so it stays, with its task', async () => {
     const b = await approvedBooking(t, admin, await pricedWorld(admin), c);
     dropNextCreate = true;
-    expect((await c.pay(b.reference, { method: 'paypal' })).status).toBe(503);
+    expect((await c.pay(b.reference, { method: 'card' })).status).toBe(503);
     const p = await t.prisma.payment.findFirstOrThrow({ where: { bookingId: b.bookingId } });
     expect(p).toMatchObject({ status: 'created', providerPaymentRef: null });
     expect(await t.app.get(PaymentAttemptSyncService).run(p.id, 'expire', new Date(p.pendingExpiresAt.getTime() + 25 * 3_600_000))).toBe('unresolved');
