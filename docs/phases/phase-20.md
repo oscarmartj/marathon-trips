@@ -30,7 +30,7 @@
 | 20.4 | Fallos y vueltas: respaldo si el componente no carga, recarga, dos pestañas, intento caducado, saldo de la zona de cliente por la misma página, accesibilidad, e2e y valor por defecto de las cuentas nuevas. | #185 | Alto | 20.3 | Hecha |
 | 20.fix-1 | El control diario del libro abre el aviso de cada hallazgo (hoy tres tipos superan el límite de la auditoría y detienen el control) y un hallazgo que falla no tapa a los demás. | #184 | Alto | — | Hecha |
 | 20.fix-2 | Salida segura para el pago atascado (la pasarela no respondió al crearlo y el cliente se fue), y los detalles de las revisiones de 20.4 y 20.fix-1. | #186 | Alto | 20.4 | Hecha |
-| 20.close | Cierre de fase 20 y documentos de cierre. | este PR | Bajo | todas | Hecha |
+| 20.close | Cierre de fase 20 y documentos de cierre. | #187 | Bajo | todas | Hecha |
 
 **Modelo:** riesgo bajo y medio, Sonnet con esfuerzo medio; riesgo alto y arquitectura, Opus con esfuerzo alto, plan en `docs/plans/` revisado por un Opus independiente antes del código y revisor Opus antes de fusionar. Todas las tareas de la fase tocan pagos: ninguna se fusiona sin revisor.
 
