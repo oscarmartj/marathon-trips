@@ -24,13 +24,13 @@
 
 | # | Tarea | PR | Riesgo | Depende de | Estado |
 |---|---|---|---|---|---|
-| 20.1 | Pago dentro de la web, parte común: acción `embedded` del intento, ruta que da al navegador lo que necesita, página `/pay/embedded/simulator/[ref]`, CSP propia de esa ruta, la presentación pedida guardada en el intento (migración mínima), el interruptor por cuenta, vuelta del pago y modo incrustado del simulador. | | Arquitectura | | Pendiente |
-| 20.2 | Panel: "Can customers pay?" en Today y en la lista de salida a la venta, páginas de pasarelas en lenguaje llano, y asistente de conexión con la prueba de cobro explicada. | | Alto | | Pendiente |
-| 20.3 | Stripe dentro de la web: clave publicable, interruptor por cuenta, Checkout incrustado y CSP de Stripe en su ruta. Sin encenderlo por defecto. | | Alto | 20.1, 20.2 | Pendiente |
-| 20.4 | Fallos y vueltas: respaldo si el componente no carga, recarga, dos pestañas, intento caducado, saldo de la zona de cliente por la misma página, accesibilidad, e2e y valor por defecto de las cuentas nuevas. | | Alto | 20.3 | Pendiente |
-| 20.fix-1 | El control diario del libro abre el aviso de cada hallazgo (hoy tres tipos superan el límite de la auditoría y detienen el control) y un hallazgo que falla no tapa a los demás. | | Alto | — | Pendiente |
-| 20.fix-2 | Salida segura para el pago atascado (la pasarela no respondió al crearlo y el cliente se fue), y los detalles de las revisiones de 20.4 y 20.fix-1. | | Alto | 20.4 | Pendiente |
-| 20.close | Cierre de fase 20 y documentos de cierre. | | Bajo | todas | Pendiente |
+| 20.1 | Pago dentro de la web, parte común: acción `embedded` del intento, ruta que da al navegador lo que necesita, página `/pay/embedded/simulator/[ref]`, CSP propia de esa ruta, la presentación pedida guardada en el intento (migración mínima), el interruptor por cuenta, vuelta del pago y modo incrustado del simulador. | #182 | Arquitectura |  | Hecha |
+| 20.2 | Panel: "Can customers pay?" en Today y en la lista de salida a la venta, páginas de pasarelas en lenguaje llano, y asistente de conexión con la prueba de cobro explicada. | #181 | Alto |  | Hecha |
+| 20.3 | Stripe dentro de la web: clave publicable, interruptor por cuenta, Checkout incrustado y CSP de Stripe en su ruta. Sin encenderlo por defecto. | #183 | Alto | 20.1, 20.2 | Hecha |
+| 20.4 | Fallos y vueltas: respaldo si el componente no carga, recarga, dos pestañas, intento caducado, saldo de la zona de cliente por la misma página, accesibilidad, e2e y valor por defecto de las cuentas nuevas. | #185 | Alto | 20.3 | Hecha |
+| 20.fix-1 | El control diario del libro abre el aviso de cada hallazgo (hoy tres tipos superan el límite de la auditoría y detienen el control) y un hallazgo que falla no tapa a los demás. | #184 | Alto | — | Hecha |
+| 20.fix-2 | Salida segura para el pago atascado (la pasarela no respondió al crearlo y el cliente se fue), y los detalles de las revisiones de 20.4 y 20.fix-1. | #186 | Alto | 20.4 | Hecha |
+| 20.close | Cierre de fase 20 y documentos de cierre. | #187 | Bajo | todas | Hecha |
 
 **Modelo:** riesgo bajo y medio, Sonnet con esfuerzo medio; riesgo alto y arquitectura, Opus con esfuerzo alto, plan en `docs/plans/` revisado por un Opus independiente antes del código y revisor Opus antes de fusionar. Todas las tareas de la fase tocan pagos: ninguna se fusiona sin revisor.
 
@@ -112,3 +112,7 @@ Cierre de fase según `docs/autonomous.md`: batería completa sobre `main`, repa
 5. **Mirar a mano** la página incrustada con lector de pantalla y en móvil; solo hay pruebas automáticas.
 6. **Texto de privacidad:** si el script de Stripe pone cookies en nuestro dominio y no se pueden desactivar, el texto de privacidad (que es tuyo) tiene que decirlo, como ya se hace con los vídeos.
 7. **Registro del webhook:** sigue siendo manual en el panel del proveedor (13.1c bloqueada); el asistente lo explica paso a paso.
+8. **Cuentas que ya existen:** decidir si encienden "Let customers pay inside this site". Ninguna cambia sola.
+9. **Pago nunca confirmado (20.fix-2):** con PayPal y Airwallex no se cierra solo; hay que mirar en la pasarela. Los textos nuevos de checkout (inglés y español) y del aviso "Payment attempt unresolved" esperan tu visto bueno.
+
+**Al cerrar la fase (2026-12-24):** las siete tareas están en `main`; el repaso de cada criterio está en `docs/done/20.close.md` y los pasos para probarlo, en `docs/FINAL-REVIEW.md`. Nada se ha probado contra Stripe real.

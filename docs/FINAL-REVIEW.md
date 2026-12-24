@@ -2,16 +2,78 @@
 
 Todo lo que en modo autónomo se decidió, se dejó sin verificar o necesita tus ojos. Lo actualiza el hilo de cierre de cada fase. Nada de esta lista detuvo el trabajo, pero **nada se abre al público ni cobra dinero real hasta haberla repasado.**
 
+## Prioridad al cerrar la fase 20 (2026-12-24)
+
+Fase 20 = el cliente paga con tarjeta sin salir de la web (Stripe) y el panel dice si los clientes pueden pagar. Tareas 20.1 a 20.4, 20.fix-1 y 20.fix-2 (#181 a #186), plan #179. Detalle en `docs/done/20.*.md`. **Nada de esto se ha probado contra Stripe real:** solo contra un Stripe falso y el simulador.
+
+Sigue los pasos en orden. Usa solo claves de **prueba**, nunca reales, y no las pegues en un chat ni en un archivo del repositorio.
+
+### a. Actualizar staging
+
+1. En el servidor, entra en la carpeta del repositorio y ejecuta `git checkout main` y `git pull`.
+2. Ejecuta el comando de arranque de siempre: `bash scripts/deploy/bootstrap.sh --domain <tu-dominio> --env staging`. La API aplica las migraciones al arrancar, hasta la `0053_embedded_payment`.
+3. Comprueba que la web abre, que entras en `/admin` y que los servicios salen `healthy` (`docs/deploy/guide.md`).
+
+### b. Conectar Stripe de prueba
+
+Antes necesitas en staging un paquete abierto a la venta y las condiciones (`terms`) publicadas.
+
+1. En Stripe, en modo de prueba, copia la clave secreta (`sk_test_…`) y la **publicable** (`pk_test_…`).
+2. En el panel, abre Money › Payment gateways y el asistente para conectar Stripe. Añade la cuenta con las dos claves. Con la publicable, la cuenta nueva nace cobrando dentro de la web.
+3. Copia la dirección de avisos que muestra el panel (solo se ve una vez). En Stripe, crea un webhook con esa dirección y marca **todos** los eventos de "Technical details", disputas incluidas.
+4. Copia el secreto que da Stripe para ese webhook (`whsec_…`), pégalo en "Set notification password" y guarda.
+5. Pulsa "Test connection" y después "Activate in test mode".
+6. Pulsa "Offer … to customers". Sin este paso los clientes no la ven.
+7. Haz el pago de prueba: en la web, con un cliente de prueba, pide un viaje, apruébalo en el panel si hace falta y paga con la tarjeta `4242 4242 4242 4242`, cualquier fecha futura y cualquier código.
+8. Vuelve al asistente: el paso "Test payment received" debe salir hecho. Si no, revisa en Stripe que el webhook se entregó.
+
+Si ya tenías una cuenta de Stripe en staging sin clave publicable, añádela con "Change credentials". Los pasos de aviso y de pago de prueba vuelven a "waiting". Después pulsa "Let customers pay inside this site" en la lista de pasarelas.
+
+### c. Probar el pago dentro de la web
+
+Abre antes la consola del navegador (F12) y anota cualquier error que hable de "Content Security Policy" o de algo bloqueado. Usa una reserva de prueba nueva para cada caso, o continúa la misma desde checkout.
+
+1. **Tarjeta normal** (`4242 4242 4242 4242`). Debe verse el formulario de Stripe dentro de nuestra página, con el importe encima. Al pagar, la página de vuelta debe terminar en "Payment received".
+2. **Verificación del banco** (`4000 0000 0000 3220`). Stripe debe pedir el paso extra; al superarlo, igual que el anterior. Repítelo recargando la página a mitad: nunca deben salir dos cobros en Stripe.
+3. **Tarjeta rechazada** (`4000 0000 0000 0002`). El formulario debe decir que se ha rechazado y dejar probar otra.
+4. **Formulario bloqueado:** bloquea `js.stripe.com` con las herramientas del navegador y recarga. En unos 15 segundos como máximo debe salir "The payment form could not load" con las otras formas de pagar (la página de Stripe y, si la tienes, la transferencia).
+5. **Dos pestañas** con el mismo pago: en el panel de Stripe no deben quedar dos cobros.
+
+Los tres números de tarjeta son de la página de pruebas de Stripe (https://docs.stripe.com/testing, copia del 2026-12-23).
+
+### d. Móvil y lector de pantalla
+
+Repite el caso 1 y el 4 en un móvil y con un lector de pantalla (VoiceOver o TalkBack). El título debe leerse al entrar, los avisos deben anunciarse y el formulario debe tener nombre. Solo hay pruebas automáticas.
+
+### e. Decidir sobre las cuentas que ya existen
+
+Ninguna cambia sola. Para que una cobre dentro de la web necesita la clave publicable y el botón "Let customers pay inside this site". El mismo sitio lo vuelve a apagar. Recomendación: encenderlo solo después de los pasos c y d. Apple Pay y Google Pay siguen en la página de Stripe hasta que verifiques el dominio (`docs/BLOCKED.md`).
+
+### f. Texto de privacidad
+
+El borrador de `privacy` (apartado 8.1) dice que solo usamos las cookies necesarias y ninguna de analítica ni publicidad. El script de Stripe puede poner cookies en nuestro dominio (se cree que `__stripe_mid` y `__stripe_sid`, sin verificar) y envía señales contra el fraude a Stripe. Mira en staging qué cookies aparecen (herramientas del navegador › Application › Cookies) y ajusta el texto antes de publicarlo. No se desactivaron las señales porque sube el riesgo de fraude.
+
+### Límites conocidos
+
+- **Pago nunca confirmado.** Con PayPal y Airwallex no se cierra solo, y bloquea otros pagos de esa reserva; el aviso dice qué mirar. Tampoco se cierra si hay referencia de la pasarela y esta ya no encuentra el pago.
+- La revisión diaria de esos pagos mira 7 días atrás, con las claves actuales: si son de otra cuenta, no encontraría nada. Con más de 1000 por cuenta en ese plazo, algunos pueden no leerse. El texto de un aviso ya abierto no cambia aunque cambie el pago.
+- Un cliente puede iniciar 10 pagos por hora; el siguiente se rechaza y se le da el contacto.
+- Si la política de seguridad bloquea un marco interior de Stripe, la página no lo detecta. Las otras formas de pagar siguen a la vista.
+- La clave publicable solo se comprueba por su forma: que sea de la misma cuenta se ve con el primer pago de prueba.
+- La lista de pasarelas no avisa de que cambiar las claves reinicia las comprobaciones (el asistente sí).
+- Control del libro: si sale un aviso "could not report" o "more … than it can list", hay diferencias sin aviso propio.
+- Sin JavaScript no se puede pagar; la página lo dice y da el contacto.
+
 ## Prioridad al cerrar la fase 19 (2026-12-19)
 
 Fase 19 = panel de administración para una sola persona, tras la auditoría de `docs/research/admin-audit/` (A, B, C) y su medición repetida (`D-after.md`). Tareas 19.1 a 19.9 y 19.fix-1 a 19.fix-10 (#157–#177), plan #156. Detalle en `docs/done/19.*.md`.
 
-1. **Redesplegar staging desde `main`** con migraciones hasta la 0052 (`0052_search_unaccent`: extensión `unaccent` y función `mt_fold`; `prisma migrate deploy` la aplica). Después, recorrer "New trip" de cero, registrar una transferencia en una reserva y buscar un nombre sin tilde.
+1. **Redesplegar staging desde `main`** (ahora hasta la 0053, ver la fase 20) con las migraciones de la fase 19, hasta la 0052 (`0052_search_unaccent`: extensión `unaccent` y función `mt_fold`; `prisma migrate deploy` la aplica). Después, recorrer "New trip" de cero, registrar una transferencia en una reserva y buscar un nombre sin tilde.
 2. **Los dos fallos graves de D-after, arreglados (2026-12-19):** el precio de acompañante (19.fix-9, #177: el 0 solo se rellena y se guarda en la primera entrada de precios; en los demás casos la casilla queda vacía, nombrada como falta y con el botón "Use A$0.00 (free for supporters)"; los precios que faltan se nombran en la rejilla, en los diálogos y en la lista de salida) y la distancia (19.fix-10, #176: el formulario sigue al tipo de carrera). **Revisa a mano:** una distancia ya guardada con la longitud equivocada (p. ej. una media maratón a 42,195 km) no se corrige sola. 19.fix-9 revierte la regla de 16.3 y 19.6 ("solo se guarda si se confirma") solo para esa primera entrada (`docs/decisions.md`).
 3. **Decide:** (a) si aprobar una solicitud debe seguir pidiendo confirmación (hoy sí, porque envía un correo al cliente); (b) si los datos bancarios se cifran en reposo (hoy se muestran enmascarados y se guardan sin cifrar, como antes de la fase); (c) si quieres reintentar o descartar correos fallidos (hoy se listan 14 días en Today y nada los quita).
 4. **Valores por defecto elegidos sin ti** (`docs/decisions.md`, 2026-12-19): menú de 7 grupos y etiquetas renombradas (se mantiene "Supporter"); extra nuevo por persona y para todos; "Other" para 1–2 personas; asistente con fecha provisional, sin depósito sugerido, 1–4 viajeros, sin noches extra, y "Go live" que no publica las condiciones ni activa pagos.
 5. **Límites conocidos:** una noche extra guardada a 0 se pinta "0.00" aunque la API la cuenta como falta (la misma trampa en otra fila; propuesta: pintar vacía la noche que la API cuenta como falta; tarea aparte); un borrador sin ningún precio de habitación ni de viajero y con nada en vigor vuelve a ofrecer el 0 del acompañante justo tras guardar (se ve y se nombra, y ese borrador no se puede publicar de todos modos); el componente antiguo de 16.3 (`PricesStep`/`InlinePrices`) ya no se pinta y queda sin usar; dos pestañas pueden crear dos cupos con la misma etiqueta; sin índice trigram para la búsqueda (hacerlo si crece el volumen); la portada mira los cambios de precio de los 20 paquetes más recientes; tablas con columnas generadas (previsión por meses, tarifas por ocupación) siguen anchas; la lista de salida a la venta lee como máximo 20 paquetes por edición.
-6. **Lo que la medición encontró y queda (D-after):** páginas de pasarela con texto de desarrollador, también en la transferencia manual ("Copy it now and register it with the provider"); "customers cannot book" en Today frente a "Travellers can book it" en la lista; la guía sigue en otra pantalla y su selector muestra direcciones web; dos versiones de precio con el mismo nombre el mismo día; página del paquete de 6.605 px y "Discounts, extra charges and promo codes" con 52 campos; el hotel de otra ciudad preseleccionado; el viajero principal sin nombre en la reserva y solo el recibo como documento.
+6. **Lo que la medición encontró y queda (D-after)** (los textos de las pasarelas y los de "can book" se arreglaron en 20.2): la guía sigue en otra pantalla y su selector muestra direcciones web; dos versiones de precio con el mismo nombre el mismo día; página del paquete de 6.605 px y "Discounts, extra charges and promo codes" con 52 campos; el hotel de otra ciudad preseleccionado; el viajero principal sin nombre en la reserva y solo el recibo como documento.
 7. **Sin verificar:** lector de pantalla y móvil a mano; las e2e de la fase solo se vieron pasar en CI. El puerto 4190 no sirve para la API en local (lista de puertos prohibidos de `fetch`).
 
 ## Prioridad al cerrar la fase 13 (2026-12-04)
