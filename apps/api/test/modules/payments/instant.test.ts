@@ -3,6 +3,7 @@
 // transaction that records it, instant_approve → deposit_covered → auto_confirm. Failure paths first.
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { coverageLostTaskRef } from '../../../src/modules/payments/core/refunds.service';
 import { BookingInstantApproval, BookingStateMachine } from '../../../src/modules/bookings';
 import { BookingExpiryService } from '../../../src/modules/bookings/expiry.service';
 import { CrmEmails } from '../../../src/modules/crm/emails';
@@ -106,6 +107,21 @@ async function collect(paymentId: string, status: 'succeeded' | 'failed' = 'succ
 }
 
 describe('starting to pay a request (plan 10.4, section 5, steps 2 to 4)', () => {
+  it('the_plan_says_what_the_start_answers (task 20.fix-2): under review nothing is offered, and a payment that ran out of time with its request cannot be finished', async () => {
+    const r = await request(await instantWorld());
+    await payDeposit(r);
+    await t.prisma.task.create({ data: { title: 'Payment review (test)', entityType: 'Booking', entityId: r.bookingId, source: 'system', sourceRef: coverageLostTaskRef(r.bookingId) } });
+    const plan = (await r.c.plan(r.reference)).body;
+    expect([plan.instant, plan.payable, plan.notPayableReason, plan.liveAttempt.resumable]).toEqual([true, false, 'booking_payment_under_review', false]);
+    expect((await r.c.pay(r.reference, { method: 'card' })).body.code).toBe('booking_payment_under_review');
+    await t.prisma.task.updateMany({ where: { sourceRef: coverageLostTaskRef(r.bookingId) }, data: { status: 'done' } });
+    expect((await r.c.plan(r.reference)).body).toMatchObject({ payable: true, liveAttempt: { resumable: true } });
+    await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = "requestedAt" + interval '1 millisecond' WHERE id = $1::uuid`, r.bookingId);
+    const late = await r.c.pay(r.reference, { method: 'card' });
+    expect([late.status, late.body.code, late.body.reason]).toEqual([409, 'instant_booking_unavailable', 'request_expired']);
+    expect((await r.c.plan(r.reference)).body.liveAttempt).toMatchObject({ status: 'requires_action', resumable: false });
+  });
+
   // Task 20.4 (code review, point 2): a new attempt must end before the request stops holding its places. With less time
   // than that left, the payment already open is the only one the customer can finish: it is never closed for another.
   it('not_replaced_when_a_new_attempt_no_longer_fits (task 20.4): 409, nothing cancelled, and the open one can still be paid', async () => {
@@ -117,6 +133,8 @@ describe('starting to pay a request (plan 10.4, section 5, steps 2 to 4)', () =>
     expect([res.status, res.body.code, res.body.reason]).toEqual([409, 'instant_booking_unavailable', 'request_expired']);
     expect(sim.effectiveCancels(acc.id)).toBe(cancels);
     expect((await paymentsOf(r.bookingId)).map((p) => [p.id, p.status])).toEqual([[first.id, 'requires_action']]);
+    // Task 20.fix-2 (B1): what checkout reads to say that one can still be finished.
+    expect((await r.c.plan(r.reference)).body.liveAttempt).toMatchObject({ resumable: true });
     const again = await r.c.pay(r.reference, { method: 'card' });
     expect([again.status, again.body.nextAction?.type]).toEqual([201, 'redirect']);
     await collect(first.id);
