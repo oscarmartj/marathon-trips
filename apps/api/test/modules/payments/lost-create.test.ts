@@ -69,7 +69,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await resetGatewayHealth(t);
-  // An account per test: the witness of section 4.1 is a payment of the same account.
+  // An account per test, so its health and its objects are its own.
   acc = await simulatorAccount(t);
   await onlyAccount(t, acc.id);
   nextCreate = null;
@@ -91,7 +91,7 @@ const after = (p: { createdAt: Date }, ms: number) => new Date(p.createdAt.getTi
 const openTasks = (ref: string) => t.prisma.task.count({ where: { sourceRef: ref, status: 'open', deletedAt: null } });
 const booking = async () => approvedBooking(t, admin, await pricedWorld(admin), c);
 const endAudits = (id: string) => t.prisma.auditLog.findMany({ where: { entityType: 'Payment', entityId: id, action: 'payments.payment.status_changed' } });
-const reasonOf = (a: { changes: unknown }) => (a.changes as { _context?: { reason?: string } })._context?.reason;
+const contextOf = (a: { changes: unknown }) => (a.changes as { _context?: { reason?: string; credentialsChanged?: boolean } })._context;
 const jobsOf = (id: string) => t.prisma.$queryRawUnsafe<Array<{ id: string; data: { paymentId: string; action: SyncAction } }>>(`SELECT id::text AS id, data FROM pgboss.job WHERE name = 'payments.attempts' AND data->>'paymentId' = $1`, id);
 const dropJobs = (id: string) => t.prisma.$executeRawUnsafe(`DELETE FROM pgboss.job WHERE name = 'payments.attempts' AND data->>'paymentId' = $1`, id);
 /** Takes the attempt's jobs off the queue and runs them, as the worker does. */
@@ -168,7 +168,7 @@ describe('an attempt the gateway never received ends on its own (section 4.1)', 
       expect(await row(s.p.id)).toMatchObject({ status: 'created', liveBookingId: s.bookingId });
       expect(await sync().run(s.p.id, 'expire', new Date(deadline))).toBe('applied');
       expect(await row(s.p.id)).toMatchObject({ status: 'expired', liveBookingId: null, providerPaymentRef: null });
-      expect((await endAudits(s.p.id)).map(reasonOf)).toEqual(['not_found_at_gateway']);
+      expect((await endAudits(s.p.id)).map(contextOf)).toEqual([expect.objectContaining({ reason: 'not_found_at_gateway', credentialsChanged: false })]);
       const plan = await c.plan(s.reference);
       expect([plan.body.payable, plan.body.liveAttempt]).toEqual([true, null]);
       expect((await c.pay(s.reference, { method })).status).toBe(201);
@@ -186,7 +186,7 @@ describe('an attempt the gateway never received ends on its own (section 4.1)', 
     // Found, it ends the usual way: its session ran out and there is nothing behind it.
     expect(await sync().run(s.p.id, 'expire', after(s.p, 61 * MINUTE))).toBe('applied');
     expect(await row(s.p.id)).toMatchObject({ status: 'expired', providerPaymentRef: session!.id });
-    expect((await endAudits(s.p.id)).map(reasonOf)).toEqual([undefined]);
+    expect((await endAudits(s.p.id)).map((x) => contextOf(x)?.reason)).toEqual([undefined]);
   });
 
   it('a gateway that fails, or a call our own wrapper refuses, is not a "none": nothing ends, and the task says what to do', async () => {
@@ -201,7 +201,7 @@ describe('an attempt the gateway never received ends on its own (section 4.1)', 
     spy.mockRestore();
     expect(await row(s.p.id)).toMatchObject({ status: 'created', liveBookingId: s.bookingId });
     const task = await t.prisma.task.findFirstOrThrow({ where: { sourceRef: `payments:unresolved:${s.p.id}`, status: 'open' } });
-    expect(task.description).toMatch(/ends on its own once it does/);
+    expect(task.description).toMatch(/ends on its own once the gateway answers/);
     // The gateway answers again: it ends, and the task closes.
     expect(await sync().run(s.p.id, 'expire', late)).toBe('applied');
     expect(await openTasks(`payments:unresolved:${s.p.id}`)).toBe(0);
@@ -265,47 +265,24 @@ describe('an attempt the gateway never received ends on its own (section 4.1)', 
   });
 });
 
-describe('credentials changed since (section 4.1, point 3)', () => {
-  /** A payment of the account with a reference, made before the one that is lost. */
-  async function witness() {
-    const b = await booking();
-    expect((await c.pay(b.reference, { method: 'card' })).status).toBe(201);
-  }
-
-  it('nothing shows they are of the same gateway account: it stays, with its task', async () => {
+describe('credentials changed since (section 4.1)', () => {
+  it.each([['of the same gateway account', false], ['of another gateway account', true]])('%s: it ends all the same, and the audit says they had changed', async (_name, another) => {
     const a = await stripeAccount('stripe');
     const s = await lostAtStripe('card');
-    await changeKey(a.id, a.key);
-    expect(await sync().run(s.p.id, 'expire', after(s.p, 30 * HOUR))).toBe('unresolved');
-    expect((await row(s.p.id)).status).toBe('created');
-    expect(await openTasks(`payments:unresolved:${s.p.id}`)).toBe(1);
+    await changeKey(a.id, another ? fake.newAccount() : a.key);
+    expect(await sync().run(s.p.id, 'expire', after(s.p, 3 * HOUR))).toBe('applied');
+    expect(await row(s.p.id)).toMatchObject({ status: 'expired', liveBookingId: null });
+    expect((await endAudits(s.p.id)).map(contextOf)).toEqual([expect.objectContaining({ reason: 'not_found_at_gateway', credentialsChanged: true })]);
   });
 
-  it('the keys of another gateway account do not end it; the right ones, put back, do', async () => {
+  it('a revoked key gives errors, so nothing ends; a working one, of any account, frees the booking', async () => {
     const a = await stripeAccount('stripe');
-    await witness();
     const s = await lostAtStripe('card');
-    await changeKey(a.id, fake.newAccount());
-    expect(await sync().run(s.p.id, 'expire', after(s.p, 3 * HOUR))).toBe('unresolved');
+    await changeKey(a.id, `sk_test_${randomBytes(12).toString('hex')}`);
+    await expect(sync().run(s.p.id, 'expire', after(s.p, 3 * HOUR))).rejects.toMatchObject({ code: 'provider_auth_failed' });
     expect((await row(s.p.id)).status).toBe('created');
     await changeKey(a.id, a.key);
     expect(await sync().run(s.p.id, 'expire', after(s.p, 3 * HOUR))).toBe('applied');
-    expect((await row(s.p.id)).status).toBe('expired');
-  });
-
-  it('changed while the gateway was being asked: the answer is not used', async () => {
-    const a = await stripeAccount('stripe');
-    const s = await lostAtStripe('card');
-    const gateway = t.app.get(ProviderGateway);
-    const call = gateway.call.bind(gateway);
-    const spy = vi.spyOn(gateway, 'call').mockImplementationOnce(async (accountId, op, fn) => {
-      const answer = await call(accountId, op, fn);
-      await changeKey(a.id, a.key);
-      return answer;
-    });
-    expect(await sync().run(s.p.id, 'expire', after(s.p, 3 * HOUR))).toBe('unresolved');
-    spy.mockRestore();
-    expect((await row(s.p.id)).status).toBe('created');
   });
 });
 

@@ -35,7 +35,8 @@ describe('from when', () => {
 describe('what the 24-hour task says (section 4.4)', () => {
   const say = (adapterKey: string, status: string, providerPaymentRef: string | null) => unresolvedAdvice({ adapterKey, status, providerPaymentRef });
   it('each case says what to do, and only the ones that end on their own say so', () => {
-    expect(say('stripe', 'created', null)).toMatch(/never received a page.*ends on its own.*put back ones of the same gateway account/);
+    expect(say('stripe', 'created', null)).toMatch(/never received a page.*ends on its own once the gateway answers/);
+    expect(say('stripe', 'created', null)).not.toMatch(/credentials/);
     expect(say('paypal', 'created', null)).toMatch(/never received a page.*does not end on its own/);
     expect(say('stripe', 'requires_action', 'cs_1')).toMatch(/Check at the gateway whether it was paid/);
     for (const text of [say('stripe', 'created', null), say('paypal', 'created', null), say('stripe', 'requires_action', 'cs_1')]) expect(text).toContain('bank transfer');

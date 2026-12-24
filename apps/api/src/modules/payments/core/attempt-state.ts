@@ -150,7 +150,7 @@ export class PaymentStateMachine {
     p.providerPaymentRef = ref;
   }
 
-  async apply(tx: Tx, booking: LockedBooking, p: LockedPayment, event: AttemptEvent, ctx: { source: 'api' | 'webhook' | 'sweep'; failureCode?: string; reason?: 'not_found_at_gateway' }): Promise<PaymentStatus | null> {
+  async apply(tx: Tx, booking: LockedBooking, p: LockedPayment, event: AttemptEvent, ctx: { source: 'api' | 'webhook' | 'sweep'; failureCode?: string; lostCreate?: { credentialsChanged: boolean } }): Promise<PaymentStatus | null> {
     if (p.bookingId !== booking.id) throw new AppError('payment_lock_order', 'A payment can only change with its own booking locked');
     const bookingReference = booking.reference;
     const to = nextStatus(p.status, event);
@@ -169,7 +169,7 @@ export class PaymentStateMachine {
     p.version += 1;
     await this.audit.record(tx, {
       actor: SYSTEM_ACTOR, action: 'payments.payment.status_changed', entityType: 'Payment', entityId: p.id,
-      before: { status: from }, after: { status: to }, context: { from, to, source: ctx.source, bookingId: p.bookingId, ...(ctx.reason ? { reason: ctx.reason } : {}) },
+      before: { status: from }, after: { status: to }, context: { from, to, source: ctx.source, bookingId: p.bookingId, ...(ctx.lostCreate ? { reason: 'not_found_at_gateway', credentialsChanged: ctx.lostCreate.credentialsChanged } : {}) },
     });
     if (to === 'succeeded' || to === 'failed' || to === 'voided') {
       await this.outbox.publish(tx, {

@@ -34,7 +34,7 @@ export function unresolvedAdvice(p: { adapterKey: string; status: string; provid
     return `${start}Check at the gateway whether it was paid. If the gateway is not answering, wait. If the credentials of this gateway account were changed, put back ones of the same gateway account: the attempt then ends on its own.${transfer}`;
   }
   if (LOST_CREATE[p.adapterKey]?.closes) {
-    return `${start}The customer never received a page to pay it on. If the gateway is not answering, wait: the attempt ends on its own once it does. If the credentials of this gateway account were changed, put back ones of the same gateway account.${transfer}`;
+    return `${start}The customer never received a page to pay it on. Nothing has to be done: the attempt ends on its own once the gateway answers. If it goes on, run the connection test of this gateway account.${transfer}`;
   }
   return `${start}The customer never received a page to pay it on, but this gateway cannot confirm that it holds no payment, so the attempt does not end on its own.${transfer}`;
 }
@@ -161,11 +161,9 @@ export class PaymentAttemptSyncService {
 
   private async settle(p: LiveAttempt, action: 'cancel' | 'expire', now: Date): Promise<SyncOutcome> {
     const closesAt = p.providerPaymentRef === null ? lostCreateClosesAt(p.adapterKey, p) : null;
-    // Read before the gateway is asked, so a change of credentials during the lookup is seen when the attempt is closed.
-    const askedWith = closesAt !== null && now.getTime() >= closesAt.getTime() ? await this.credentialsChangedAt(this.prisma, p.providerAccountId) : null;
     const read = await this.gw(() => this.retrieve(p));
     if (!read) {
-      if (askedWith && (await this.closeLostCreate(p, askedWith, action))) return 'applied';
+      if (closesAt !== null && now.getTime() >= closesAt.getTime() && (await this.closeLostCreate(p, action))) return 'applied';
       return this.unresolved(p.id, p.pendingExpiresAt, now);
     }
     // Task 4.3: at expiry an approved payment is finished first (never when the booking is cancelled or replaced).
@@ -182,8 +180,7 @@ export class PaymentAttemptSyncService {
    * nothing under its key. Everything is looked at again with the booking and the payment locked: a webhook may have
    * brought the reference, or another run ended it. False when it was not ended here and is still live.
    */
-  private async closeLostCreate(p: LiveAttempt, askedWith: Date, action: 'cancel' | 'expire'): Promise<boolean> {
-    if (!(await this.sameGatewayAccount(p, askedWith))) return false;
+  private async closeLostCreate(p: LiveAttempt, action: 'cancel' | 'expire'): Promise<boolean> {
     return runTransaction(this.prisma, async (tx) => {
       const b = await this.attempts.lockBookingOf(tx, p.id);
       if (!b) throw notFound();
@@ -191,29 +188,12 @@ export class PaymentAttemptSyncService {
       if (!locked) throw notFound();
       if (!LIVE_STATUSES.includes(locked.status)) return true;
       if (locked.status !== 'created' || locked.providerPaymentRef !== null) return false;
-      if ((await this.credentialsChangedAt(tx, p.providerAccountId))?.getTime() !== askedWith.getTime()) return false;
-      await this.machine.apply(tx, b, locked, action === 'cancel' ? 'cancelled' : 'expire_confirmed', { source: 'sweep', reason: 'not_found_at_gateway' });
+      // Credentials changed since the attempt was made do not stop this (lost-create.ts says why); the audit says so.
+      const account = await tx.providerAccount.findUnique({ where: { id: p.providerAccountId }, select: { credentialsChangedAt: true } });
+      const credentialsChanged = !account || account.credentialsChangedAt.getTime() > p.createdAt.getTime();
+      await this.machine.apply(tx, b, locked, action === 'cancel' ? 'cancelled' : 'expire_confirmed', { source: 'sweep', lostCreate: { credentialsChanged } });
       return true;
     }, PAYMENT_TX_OPTIONS);
-  }
-
-  private async credentialsChangedAt(db: Pick<PrismaService, 'providerAccount'>, accountId: string): Promise<Date | null> {
-    return (await db.providerAccount.findUnique({ where: { id: accountId }, select: { credentialsChangedAt: true } }))?.credentialsChangedAt ?? null;
-  }
-
-  /**
-   * Whether the gateway account asked is the one the attempt was made in: a "none" of another one says nothing. Its
-   * credentials have not changed since, or they still find the payment made nearest to it before the change. A date alone
-   * would not do: putting the right credentials back changes it too, and a revoked key is what leaves attempts like this.
-   */
-  private async sameGatewayAccount(p: LiveAttempt, changedAt: Date): Promise<boolean> {
-    if (changedAt.getTime() <= p.createdAt.getTime()) return true;
-    const [witness] = await this.prisma.$queryRaw<Array<{ ref: string }>>`
-      SELECT "providerPaymentRef" AS ref FROM payments
-      WHERE "providerAccountId" = ${p.providerAccountId}::uuid AND "providerPaymentRef" IS NOT NULL AND "createdAt" < ${changedAt}
-      ORDER BY abs(extract(epoch FROM "createdAt" - ${p.createdAt}::timestamptz)), id LIMIT 1`;
-    if (!witness) return false;
-    return (await this.gw(() => this.gateway.call(p.providerAccountId, 'retrieve', (provider, ctx) => provider.retrievePayment(ctx, { ref: witness.ref })))) !== null;
   }
 
   private async finish(paymentId: string, remote: ProviderPayment, action: 'cancel' | 'expire', expiresAt: Date, now: Date): Promise<SyncOutcome> {

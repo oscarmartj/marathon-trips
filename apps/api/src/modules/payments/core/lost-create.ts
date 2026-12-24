@@ -6,6 +6,12 @@ import { SESSION_MARGIN_MS } from './card-sessions/store';
  * reference, because the answer of its creation was lost. The object may exist, but its address was only in that answer:
  * drive() stores the reference before it gives an address to anyone, so no customer can pay it. Even so, the attempt ends
  * only once the object could no longer be paid and the gateway says it holds none under our key.
+ *
+ * What makes this safe is the first two facts: nobody was told where to pay, and the time to pay is over. The gateway's
+ * "none" is a caution on top, not the reason. So it does not matter whose credentials got it: a wrong "none", even one from
+ * another gateway account after a change of keys, hides an object nobody could have paid. Asking for unchanged credentials
+ * would protect nothing and would hold the booking for ever, because putting the right ones back is a change too, and a
+ * revoked key is just what leaves attempts like this. The audit row of the end says whether they had changed.
  */
 export type LostCreate =
   /** Ends on its own. `deadAt`: when the object, if it was made, can no longer be paid. */
