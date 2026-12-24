@@ -6,7 +6,7 @@ En modo autónomo (`docs/autonomous.md`) lo actualiza solo el hilo de cierre de 
 
 ## Ahora
 
-Fases 0 a 13 cerradas; fases 14 a 19 en `main`. Migraciones en `main`: 0001 a 0052 (`0052_search_unaccent`; la 0053 es la siguiente libre).
+Fases 0 a 13 cerradas; fases 14 a 20 en `main`. Migraciones en `main`: 0001 a 0053 (`0053_embedded_payment`; la 0054 es la siguiente libre).
 
 - **Fases 0 a 12 completas; no hay siguiente tarea automática** (`phase-12.md` no define fase 13). La 12: interruptor de `es-ES` en el panel (12.1), plantillas de correo propias y envío de prueba (12.2), borradores de `terms`, `privacy` y `complaints` (12.3) y arreglo de una prueba dependiente de la fecha (12.4). Después: datos de contacto, fecha y plazos en los textos (12.5), proveedores de privacidad por categoría (12.6) y cláusulas de `terms` tras comparar con otros operadores (12.7).
 - **Ninguna pasarela es `verified`:** sin modo real, claves reales ni cuentas externas. **Antes de cobrar:** publicar `terms` y resolver sus `[TO CONFIRM]` (ya no queda ninguno desde 12.8; falta correr la orden en el entorno real, quitar `legalReviewPending` en el panel y publicar) (orden `pnpm api:cli content:legal-drafts`, revisión legal).
@@ -32,6 +32,10 @@ Fases 0 a 13 cerradas; fases 14 a 19 en `main`. Migraciones en `main`: 0001 a 00
 - **Fase 19, arreglos finales (2026-12-19):** 19.fix-10 la distancia de la carrera sigue al tipo (#176) y 19.fix-9 el precio de acompañante es lo que se ve y los precios que faltan se nombran (#177). Quedan límites menores, ver `docs/FINAL-REVIEW.md`.
 - **Fase 19, pendiente de Oscar:** redesplegar staging desde `main` con migraciones hasta 0052 y decidir los puntos de `docs/FINAL-REVIEW.md` (fase 19).
 
+- **Fase 20 (2026-12-24):** pagar dentro de la web con Stripe (#182, #183, #185, migración 0053) y "Can customers pay?" en el panel (#181); 20.fix-1 control del libro (#184) y 20.fix-2 pago atascado (#186). Sin probar contra Stripe real.
+- Una pasarela conectada en el panel ya no cobra sola: hay que activarla y pulsar "Offer … to customers". Las cuentas nuevas de Stripe con clave publicable nacen cobrando dentro de la web; las que ya existían no cambian.
+- **Fase 20, pendiente de Oscar:** actualizar staging hasta la 0053 y probar con claves de prueba (`docs/FINAL-REVIEW.md`, fase 20). PayPal y Airwallex incrustados, fuera de la fase.
+
 - **Paso reforzado del owner (2026-12-06, #129 y #130):** el TOTP de entrada vale toda la sesión del owner, salvo personal, roles, claves de API, pasarelas, datos de cobro, destino de reembolsos y borrado de datos personales. Tras desplegar, los owners deben volver a entrar.
 
 ## Pendiente de Oscar
@@ -40,7 +44,7 @@ Fases 0 a 13 cerradas; fases 14 a 19 en `main`. Migraciones en `main`: 0001 a 00
 
 ## Hecho
 
-Fases 0 a 19 completas (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
+Fases 0 a 20 completas (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
 
 ## Sin verificar
 
