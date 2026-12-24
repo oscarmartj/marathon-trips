@@ -160,4 +160,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_2010 = create();
   // Stripe's embedded payment page under its real policy, Stripe.js replaced (embedded-stripe.spec.ts, task 20.3): an owner.
   process.env.E2E_STAFF_2030 = create();
+  // The fallback when the payment form does not load, and every way back (embedded-fallback.spec.ts, task 20.4): an owner.
+  process.env.E2E_STAFF_2040 = create();
 }

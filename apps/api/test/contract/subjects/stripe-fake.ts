@@ -90,6 +90,17 @@ function nest(pairs: ReadonlyArray<[string, string]>): Obj {
   return out;
 }
 
+/**
+ * Task 20.4: a session's client secret with the shape of a real one, which Stripe does not document: the session's id,
+ * `_secret_` and a few hundred characters of base64 with percent-encoded `+`, `/` and `=` (sources in
+ * docs/research/payment-providers.md, section 4e). It used to be plain hexadecimal, so every test passed while the code
+ * refused what Stripe sends. The first bytes make sure each of the three encoded characters is there.
+ */
+export function fakeClientSecret(sessionId: string): string {
+  const body = Buffer.concat([Buffer.from([0xfb, 0xef, 0xff]), randomBytes(220)]).toString('base64');
+  return `${sessionId}_secret_${encodeURIComponent(body)}`;
+}
+
 export class FakeStripe {
   private readonly accounts = new Map<string, FakeAccount>();
   /** The clock of the fake; tests move it to make sessions expire or a retry come late. */
@@ -227,7 +238,7 @@ export class FakeStripe {
     if (uiMode === 'embedded_page') {
       // An embedded session has no url, only the secret Stripe.js mounts with (a test fault can withhold it).
       s.url = null;
-      s.client_secret = acc.withholdClientSecret ? null : `${s.id}_secret_${randomBytes(12).toString('hex')}`;
+      s.client_secret = acc.withholdClientSecret ? null : fakeClientSecret(String(s.id));
       if (acc.legacyUiMode) s.ui_mode = 'embedded';
     } else s.url = `https://checkout.stripe.com/c/pay/${s.id}`;
     acc.sessions.set(s.id, s);

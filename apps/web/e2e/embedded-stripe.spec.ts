@@ -16,7 +16,11 @@ const text = (s: string) => ({ 'en-AU': s });
 const apiDir = join(__dirname, '..', '..', 'api');
 // This spec never pays: its attempt is made by scripts/e2e-stripe-attempt.ts on an account no route reaches.
 const DEPOSIT_MINOR = '41203';
-const SECRET = `cs_test_e2e${'a'.repeat(20)}_secret_${'b'.repeat(16)}`;
+// The shape Stripe sends (task 20.4; invented value): percent-encoded base64, a few hundred characters.
+const SECRET_TAIL = encodeURIComponent(`fidkdWxOYHwn${'++//Kzav'.repeat(30)}Pw==`);
+const SECRET = `cs_test_e2e${'a'.repeat(20)}_secret_${SECRET_TAIL}`;
+// As it came, decoded or encoded once more: an address could carry any of the three.
+const SECRET_FORMS = [SECRET_TAIL, decodeURIComponent(SECRET_TAIL), encodeURIComponent(SECRET_TAIL)];
 const PK = `pk_test_e2e${'c'.repeat(24)}`;
 // A stand-in for Stripe.js, served at its real address by page.route: it records what it was given and frames a page
 // of Stripe's origin (also served by page.route). Nothing reaches Stripe.
@@ -24,7 +28,7 @@ const STUB_STRIPE_JS = `window.Stripe = function (pk) {
   return { createEmbeddedCheckoutPage: async function (opts) {
     const secret = await opts.fetchClientSecret();
     window.__stripeSeen = { pk: pk, secret: secret, keys: Object.keys(opts) };
-    return { mount: function (el) { const f = document.createElement('iframe'); f.title = 'Stripe test form'; f.src = 'https://js.stripe.com/e2e-frame.html'; el.appendChild(f); }, destroy: function () {} };
+    return { mount: function (el) { const f = document.createElement('iframe'); f.title = 'Stripe test form'; f.src = 'https://js.stripe.com/e2e-frame.html'; el.appendChild(f); }, destroy: function () { window.__order.push('form destroyed'); } };
   } };
 };`;
 
@@ -145,6 +149,13 @@ test('stripe_embedded_page_under_its_policy', async ({ page, browser }) => {
   p.on('request', (r) => asked.push(r.url()));
   await p.addInitScript(() => {
     (window as unknown as { __csp: string[] }).__csp = [];
+    // What happens first when the customer leaves the form: it is destroyed, then the request goes (code review, point 6).
+    const order: string[] = ((window as unknown as { __order: string[] }).__order = []);
+    const send = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (/\/payments$/.test(String(input))) order.push('start sent');
+      return send(input, init);
+    };
     document.addEventListener('securitypolicyviolation', (e) => (window as unknown as { __csp: string[] }).__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
   });
   await p.route('https://js.stripe.com/endive/stripe.js', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: STUB_STRIPE_JS }));
@@ -167,6 +178,9 @@ test('stripe_embedded_page_under_its_policy', async ({ page, browser }) => {
   // Stripe.js (the stand-in) loaded under the page's policy and framed Stripe's origin.
   await expect(p.frameLocator('iframe[title="Stripe test form"]').getByRole('heading', { name: 'Stripe test form' })).toBeVisible();
   expect(await p.evaluate(() => (window as unknown as { __stripeSeen: unknown }).__stripeSeen)).toEqual({ pk: PK, secret: SECRET, keys: ['fetchClientSecret'] });
+  // Byte for byte: nothing on the way decoded it or encoded it again.
+  expect(await p.evaluate(() => (window as unknown as { __stripeSeen: { secret: string } }).__stripeSeen.secret)).toBe(SECRET);
+  expect(SECRET).toMatch(/%2B.*%2F.*%3D%3D$/);
   // No card field of ours; a way back that is a plain link.
   await expect(p.locator('input[type="text"], input[type="number"], input[type="tel"]')).toHaveCount(0);
   await expect(p.getByRole('link', { name: 'Back to checkout' })).toHaveAttribute('href', `/checkout/${ref}`);
@@ -175,8 +189,73 @@ test('stripe_embedded_page_under_its_policy', async ({ page, browser }) => {
   await p.evaluate(() => fetch('https://link.com/e2e').catch(() => undefined));
   await expect.poll(() => p.evaluate(() => (window as unknown as { __csp: string[] }).__csp.join(' '))).toContain('connect-src');
   // The client secret is in no address the page asked for, ours or anyone's.
-  expect(asked.filter((u) => u.includes(SECRET) || u.includes(PK))).toEqual([]);
+  expect(asked.filter((u) => SECRET_FORMS.some((f) => u.includes(f)) || u.includes(PK))).toEqual([]);
   expect(asked.some((u) => u === 'https://js.stripe.com/endive/stripe.js')).toBe(true);
+
+  // ---- Task 20.4 (plan docs/plans/20.4-embedded-fallback.md, sections 3.2, 3.3 and 3.8) ----
+  // The other ways to pay are there while the form works: Stripe tells nobody when it does not.
+  await expect(p.getByRole('heading', { level: 2, name: 'Other ways to pay' })).toBeVisible();
+  await expect(p.getByRole('link', { name: 'Choose another way to pay' })).toHaveAttribute('href', `/checkout/${ref}`);
+
+  // A frame Stripe leaves without a title gets one. (The last route added answers first: Stripe is never asked.)
+  await p.route('https://js.stripe.com/endive/stripe.js', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: STUB_STRIPE_JS.replace("f.title = 'Stripe test form'; ", '') }));
+  await p.goto(`/pay/embedded/stripe/${ref}`);
+  await expect(p.frameLocator('iframe[title="Card payment"]').getByRole('heading', { name: 'Stripe test form' })).toBeVisible();
+
+  const starts: Array<{ body: unknown; key: string | undefined }> = [];
+  await p.route(`**/api/booking-requests/${ref}/payments`, async (r) => {
+    starts.push({ body: r.request().postDataJSON(), key: r.request().headers()['idempotency-key'] });
+    await r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 'provider_unavailable', message: 'x' }) });
+  });
+
+  // Stripe.js blocked: the page says so and offers the provider's page. The request is answered here (nothing reaches
+  // Stripe): what it asks for, once for two clicks, is what the plan says, and its key is a fresh one.
+  await p.route('https://js.stripe.com/endive/stripe.js', (r) => r.abort());
+  // The method is open for this booking whatever accounts other specs left: the page reads it from the API's plan.
+  const made = execFileSync('pnpm', ['exec', 'tsx', 'src/cli.ts', 'payments:simulator-account', '--name', `E2E Stripe fallback ${run}`], { cwd: apiDir, env: { ...process.env, APP_ENV: process.env.APP_ENV ?? 'test' }, encoding: 'utf8' });
+  const simulatorId = /Simulator account ([0-9a-f-]{36}) created/.exec(made)![1]!;
+  const rules = (await call('get', '/admin/payments/routing-rules')).body.items as Array<{ id: string; providerAccountId: string; version: number }>;
+  for (const r of rules.filter((x) => x.providerAccountId === simulatorId)) await call('post', `/admin/payments/routing-rules/${r.id}/delete`, { version: r.version, confirmCoverageLoss: true });
+  await call('post', '/admin/payments/routing-rules', { providerAccountId: simulatorId, method: 'card', countries: null, currency: 'AUD', minAmountMinor: DEPOSIT_MINOR, maxAmountMinor: DEPOSIT_MINOR, priority: 1, enabled: true });
+  // First with the form working: leaving it destroys it before anything is asked, and a refusal takes the focus.
+  await p.route('https://js.stripe.com/endive/stripe.js', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: STUB_STRIPE_JS }));
+  await p.goto(`/pay/embedded/stripe/${ref}`);
+  await expect(p.frameLocator('iframe[title="Stripe test form"]').getByRole('heading', { name: 'Stripe test form' })).toBeVisible();
+  await p.getByRole('button', { name: "Pay on the payment provider's page" }).click();
+  await expect(p.getByRole('alert').filter({ hasText: 'The payment service is not answering.' })).toBeVisible();
+  expect(await p.evaluate(() => (window as unknown as { __order: string[] }).__order)).toEqual(['form destroyed', 'start sent']);
+  // The focus is on the message itself, not left on the page's body with the button that went.
+  expect(await p.evaluate(() => (document.activeElement === document.body ? 'body' : (document.activeElement?.textContent ?? '').trim()))).toBe('The payment service is not answering. Try again in a moment.');
+  expect(starts).toHaveLength(1);
+  starts.length = 0;
+  await p.route('https://js.stripe.com/endive/stripe.js', (r) => r.abort());
+  await p.goto(`/pay/embedded/stripe/${ref}`);
+  await expect(p.getByRole('alert').filter({ hasText: 'The payment form could not load.' })).toBeVisible();
+  const providerPage = p.getByRole('button', { name: "Pay on the payment provider's page" });
+  await providerPage.dblclick();
+  await expect(p.getByRole('alert').filter({ hasText: 'The payment service is not answering.' })).toBeVisible();
+  expect(starts.length).toBeGreaterThanOrEqual(1);
+  for (const s of starts) expect(s).toEqual({ body: { method: 'card', presentation: 'redirect', replaceLiveAttempt: true }, key: starts[0]!.key });
+  expect(starts[0]!.key).toMatch(/^[0-9a-f-]{36}$/);
+  // Checkout after the same 503 (code review, point 1): it reads the plan again and offers the provider's page itself.
+  starts.length = 0;
+  await p.goto(`/checkout/${ref}`);
+  const terms20 = p.getByRole('checkbox', { name: /I have read and accept the booking terms/ });
+  if (!(await terms20.isChecked())) await terms20.check();
+  await p.getByRole('radio', { name: 'Credit or debit card' }).check();
+  await p.getByRole('button', { name: 'Pay now' }).click();
+  await expect(p.getByRole('alert').filter({ hasText: 'The payment service is not answering.' })).toBeVisible();
+  await p.getByRole('button', { name: "Pay on the payment provider's page" }).click();
+  await expect.poll(() => starts.length).toBe(2);
+  expect(starts.map((s) => s.body)).toEqual([{ method: 'card', presentation: 'embedded' }, { method: 'card', presentation: 'redirect', replaceLiveAttempt: true }]);
+  expect(starts[1]!.key).not.toBe(starts[0]!.key);
+  await expect.poll(() => p.evaluate(() => document.activeElement?.id)).toBe('checkout-status');
+  await p.goto(`/pay/embedded/stripe/${ref}`);
+
+  // Still a way on, with the form gone; and the real API, asked by nobody, still holds the first payment.
+  await expect(providerPage).toBeEnabled();
+  await expect(p.locator('iframe')).toHaveCount(0);
+  expect((await (await shopper.context.request.get(`/api/booking-requests/${ref}/payment-plan`)).json()).liveAttempt.embeddedComponent).toBe('stripe');
 
   // The only refusal is the one asked for above.
   expect(cspViolations.filter((m) => !m.includes('link.com'))).toEqual([]);

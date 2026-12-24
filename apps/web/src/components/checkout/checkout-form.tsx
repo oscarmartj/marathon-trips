@@ -8,30 +8,63 @@ import { Status } from '@/components/auth/field';
 import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/builder';
 import { formatDate } from '@/lib/catalogue-format';
-import { acceptTermsBody, checkoutErrorKey, checkoutPaymentBody, formatInstant, newIdempotencyKey, safeEmbeddedPage, safeRedirect } from '@/lib/checkout';
+import { acceptTermsBody, checkoutErrorKey, formatInstant, safeEmbeddedPage, safeRedirect } from '@/lib/checkout';
+import { contactLine } from '@/lib/contact';
 import { t, lp } from '@/lib/i18n';
+import { checkoutStartBody, createStarter, offeredMethods, providerPageBody, restartBody, startErrorKey } from '@/lib/payment-start';
+import type { StartOffer } from '@/lib/payment-start';
+import { useReloadOnReturn } from '@/lib/use-reload-on-return';
 import { TransferInstructions } from './transfer-instructions';
 
 /** The terms in paragraphs: blank lines separate them, as in the content manager. */
 const paragraphs = (body: string): string[] => body.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
 
+/** The answer of a start, as far as this page reads it. */
+type Started = { status: string; reason?: string; nextAction?: { type: string; url: string }; manual?: ManualInstructionsView };
+
 /**
  * Checkout (task 3.5): the plan as the API holds it, the methods the API says are open for the customer's country, the
  * booking terms with their version, and one button. The page sends a method, never an amount; the provider's own page
  * takes the payment details.
+ * Task 20.4 (plan docs/plans/20.4-embedded-fallback.md, section 3.4): a payment that already waits can always be carried on, or
+ * closed for another method; one on its way is only waited for; and a refusal says why.
  */
-export function CheckoutForm({ plan, initialTerms }: { plan: PaymentPlanView; initialTerms: CheckoutTermsView }) {
+export function CheckoutForm({ plan: initialPlan, initialTerms }: { plan: PaymentPlanView; initialTerms: CheckoutTermsView }) {
+  const [plan, setPlan] = useState(initialPlan);
+  const methods = offeredMethods(plan);
   const [terms, setTerms] = useState(initialTerms);
-  const [method, setMethod] = useState<PaymentMethod | ''>(plan.liveAttempt && plan.methods.includes(plan.liveAttempt.method) ? plan.liveAttempt.method : plan.methods.includes('card') ? 'card' : (plan.methods[0] ?? ''));
+  const [method, setMethod] = useState<PaymentMethod | ''>(plan.liveAttempt && methods.includes(plan.liveAttempt.method) ? plan.liveAttempt.method : methods.includes('card') ? 'card' : (methods[0] ?? ''));
   const [accepted, setAccepted] = useState(initialTerms.acceptedAt !== null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // The bank transfer details the API holds for this booking, from the plan or from the request just made.
   const [manual, setManual] = useState<ManualInstructionsView | null>(plan.manualIntent);
-  // One key per method: a retry of the same choice is the same payment, another method is a new one.
-  const keys = useRef(new Map<string, string>());
+  // Each exact request keeps its key until it is over; the plan is read again when an answer leaves it out of date.
+  const [send] = useState(() => createStarter({
+    send: async (body, key) => {
+      const path = `/booking-requests/${encodeURIComponent(initialPlan.reference)}/payments`;
+      return api<Started>(path, { method: 'POST', body, headers: { 'Idempotency-Key': key } });
+    },
+    readPlan: async () => {
+      const r = await api<PaymentPlanView>(`/booking-requests/${encodeURIComponent(initialPlan.reference)}/payment-plan`);
+      return r.status === 200 && Array.isArray(r.body.items) ? (r.body as PaymentPlanView) : null;
+    },
+  }));
+  // What the last refusal can be settled with: closing the payment that waits, or paying it on the provider's page.
+  const [offer, setOffer] = useState<StartOffer>(null);
+  const problem = useRef<HTMLDivElement>(null);
+  const going = useRef(false);
+  useReloadOnReturn();
 
-  const fail = (key: string) => setError(t(`checkout.errors.${key}`));
+  const fail = (key: string) => setError(t(`checkout.errors.${key}`, { contact: contactLine() }));
+
+  /** The plan as it is now: what waits, what is due and which methods are open. */
+  function show(next: PaymentPlanView): void {
+    setPlan(next);
+    // A method no longer offered is not left chosen where nobody can see it.
+    const offered = offeredMethods(next);
+    setMethod((m) => (m !== '' && offered.includes(m) ? m : (offered[0] ?? '')));
+  }
 
   async function reloadTerms(): Promise<void> {
     const r = await api<CheckoutTermsView>(`/booking-requests/${encodeURIComponent(plan.reference)}/checkout-terms`);
@@ -41,11 +74,15 @@ export function CheckoutForm({ plan, initialTerms }: { plan: PaymentPlanView; in
     }
   }
 
-  async function pay() {
-    if (busy) return;
+  async function pay(how: 'choice' | 'restart' | 'providerPage' = 'choice') {
+    // A ref, not the state: two clicks in one frame are one request.
+    if (going.current) return;
     setError(null);
-    if (!method) return fail('chooseMethod');
+    setOffer(null);
+    const paying = how === 'providerPage' ? plan.liveAttempt?.method : method;
+    if (!paying) return fail('chooseMethod');
     if (!accepted) return fail('acceptFirst');
+    going.current = true;
     setBusy(true);
     try {
       if (terms.acceptedAt === null) {
@@ -57,10 +94,9 @@ export function CheckoutForm({ plan, initialTerms }: { plan: PaymentPlanView; in
         }
         setTerms({ ...terms, acceptedAt: a.body.acceptedAt });
       }
-      if (!keys.current.has(method)) keys.current.set(method, newIdempotencyKey());
-      const r = await api<{ status: string; nextAction?: { type: string; url: string }; manual?: ManualInstructionsView }>(`/booking-requests/${encodeURIComponent(plan.reference)}/payments`, {
-        method: 'POST', body: checkoutPaymentBody(method), headers: { 'Idempotency-Key': keys.current.get(method)! },
-      });
+      const body = how === 'restart' ? restartBody(paying) : how === 'providerPage' ? providerPageBody(paying) : checkoutStartBody(paying, plan.liveAttempt);
+      const { answer: r, plan: next, offer: settle } = await send(body);
+      if (next) show(next);
       if (r.status === 201) {
         // A transfer has no page to go to: show where to send the money and stay here.
         if (r.body.manual) {
@@ -91,15 +127,27 @@ export function CheckoutForm({ plan, initialTerms }: { plan: PaymentPlanView; in
         fail('badRedirect');
         return;
       }
+      // Money came in meanwhile: never "try again" here, the return page says so and leads back to what is left to pay.
+      if (r.body.code === 'payment_already_recorded') {
+        window.location.assign(lp(`/payments/return?ref=${encodeURIComponent(plan.reference)}`));
+        return;
+      }
       if (r.body.code === 'terms_not_accepted') await reloadTerms().then(() => setAccepted(false));
-      fail(checkoutErrorKey(r.status, r.body.code));
+      setOffer(settle);
+      fail(startErrorKey(r.status, r.body));
     } catch {
       fail('network');
     } finally {
+      going.current = false;
       setBusy(false);
+      // The button that was pressed may be gone with its offer: the message about it takes the focus.
+      if (how !== 'choice') problem.current?.focus();
     }
   }
 
+  const live = plan.liveAttempt;
+  const onItsWay = live?.status === 'pending';
+  const waiting = !live ? null : onItsWay ? 'pending' : live.resumable === false ? 'stuck' : live.hostedComponent ? 'hosted' : 'open';
   return (
     <form
       className="stack"
@@ -128,22 +176,26 @@ export function CheckoutForm({ plan, initialTerms }: { plan: PaymentPlanView; in
           ))}
         </dl>
         {plan.nextPayable ? <p><strong>{t('checkout.payNow', { amount: formatMoney(plan.nextPayable.amountMinor, plan.currency) })}</strong></p> : null}
-        {plan.liveAttempt ? <p className="notice" role="status">{t(plan.liveAttempt.status === 'requires_action' || plan.liveAttempt.status === 'created' ? 'checkout.attempt.open' : 'checkout.attempt.pending')}</p> : null}
+        {waiting ? <p className="notice" role="status">{t(`checkout.attempt.${waiting}`)}{waiting === 'open' || waiting === 'hosted' ? ` ${t('checkout.attempt.switch')}` : ''}</p> : null}
+        {/* Money may be on its way: nothing here starts another payment (the API would refuse it too). */}
+        {onItsWay ? <p><a className="btn" href={lp(`/payments/return?ref=${encodeURIComponent(plan.reference)}`)}>{t('embeddedPage.checkResult')}</a></p> : null}
         {plan.depositDueBy ? <p>{t('checkout.payNowUntil', { when: formatInstant(plan.depositDueBy) })}</p> : null}
       </section>
 
       {manual ? <TransferInstructions instructions={manual} /> : null}
 
+      {onItsWay ? null : (
+      <>
       <fieldset className="stack">
         <legend>{t('checkout.methodsHeading')}</legend>
         <p>{t('checkout.methodsNote')}</p>
-        {plan.methods.map((m) => (
+        {methods.map((m) => (
           <label key={m} className="choice">
             <input type="radio" name="method" value={m} checked={method === m} onChange={() => setMethod(m)} />
-            <span>{t(`checkout.methods.${m}`)}</span>
+            <span>{t(`checkout.methods.${m}`)}{live?.resumable === true && live.method === m ? ` ${t('checkout.attempt.this')}` : ''}</span>
           </label>
         ))}
-        <p>{t('checkout.hostedNote')}</p>
+        <p>{t('checkout.detailsNote')}</p>
       </fieldset>
 
       <section className="stack" aria-labelledby="terms-heading">
@@ -165,8 +217,9 @@ export function CheckoutForm({ plan, initialTerms }: { plan: PaymentPlanView; in
         {terms.acceptedAt ? <p>{t('checkout.termsAccepted', { when: formatInstant(terms.acceptedAt) })}</p> : null}
       </section>
 
-      <div id="checkout-status">
+      <div id="checkout-status" ref={problem} tabIndex={-1} className="focus-landing">
         <Status message={error} />
+        {offer && !busy ? <p><button className="btn btn--plain" type="button" onClick={() => void pay(offer)}>{t(offer === 'restart' ? 'checkout.closeAndRestart' : 'embeddedPage.ways.provider')}</button></p> : null}
         {busy ? <p className="notice" role="status">{t('checkout.paying')}</p> : null}
       </div>
       <p>
@@ -174,6 +227,8 @@ export function CheckoutForm({ plan, initialTerms }: { plan: PaymentPlanView; in
           {t('checkout.pay')}
         </button>
       </p>
+      </>
+      )}
     </form>
   );
 }

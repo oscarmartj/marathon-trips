@@ -291,9 +291,9 @@ export function GatewaysPanel({ canManageRules = false }: { canManageRules?: boo
                       {a.displayName}
                       {/* Task 20.2: whether customers are offered it (not the status cell, whose words are the status alone). */}
                       {facts ? <p className="field__hint" data-offer={facts}>{t(`admin.gateways.offer.${facts}`)}</p> : null}
-                      {/* Task 20.3: where its customers pay, and why to keep it for a test of your own until task 20.4. */}
+                      {/* Tasks 20.3 and 20.4: where its customers pay, and what they are offered if the form does not load. */}
                       {inSite ? <p className="field__hint" data-embedded={inSite.on ? 'on' : 'off'}>{inSite.where}</p> : null}
-                      {inSite ? <p className="field__hint" role="note">{inSite.warning}</p> : null}
+                      {inSite ? <p className="field__hint" role="note">{inSite.note}</p> : null}
                     </td>
                     <td>
                       {adapter?.displayName ?? a.adapterKey} ({t(`admin.gateways.adapterStatus.${['verified', 'experimental', 'planned'].includes(a.adapterStatus) ? a.adapterStatus : 'unknown'}`)})
