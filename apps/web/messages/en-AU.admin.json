@@ -2591,7 +2591,7 @@
         "version_conflict": "Someone else changed this account. Reload and try again.",
         "live_mode_not_available": "Real-money accounts are not available yet.",
         "unknownField": "an unknown field",
-        "publishable_key_missing": "Add the publishable key first (in “Change keys”). Customers cannot pay inside this site without it.",
+        "publishable_key_missing": "Add the publishable key first (in “Change credentials”). Customers cannot pay inside this site without it.",
         "embedded_checkout_unsupported": "Customers cannot pay inside this site with this payment gateway.",
         "provider_account_retired": "This account no longer takes payments."
       },

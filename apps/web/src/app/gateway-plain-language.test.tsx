@@ -172,6 +172,12 @@ describe('plain words on the gateway pages (task 20.2, criterion 4)', () => {
   });
 });
 
+describe('an error that sends staff to a button (task 20.close)', () => {
+  it('names the button by its real label', () => {
+    expect(t('admin.gateways.errors.publishable_key_missing')).toContain(`“${t('admin.gateways.action.credentials')}”`);
+  });
+});
+
 describe('the assistant\'s order: activate, offer, then a test payment (task 20.2, criterion 5)', () => {
   const stripe = GATEWAY_SETUP_GUIDES.find((g) => g.adapterKey === 'stripe')!;
   const at = (p: (typeof POINTS)[number], canManageRules = true) =>

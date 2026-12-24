@@ -61,7 +61,6 @@ El borrador de `privacy` (apartado 8.1) dice que solo usamos las cookies necesar
 - Si la política de seguridad bloquea un marco interior de Stripe, la página no lo detecta. Las otras formas de pagar siguen a la vista.
 - La clave publicable solo se comprueba por su forma: que sea de la misma cuenta se ve con el primer pago de prueba.
 - La lista de pasarelas no avisa de que cambiar las claves reinicia las comprobaciones (el asistente sí).
-- El error que pide la clave publicable habla de "Change keys", pero el botón se llama "Change credentials". Es un texto por corregir.
 - Control del libro: si sale un aviso "could not report" o "more … than it can list", hay diferencias sin aviso propio.
 - Sin JavaScript no se puede pagar; la página lo dice y da el contacto.
 
