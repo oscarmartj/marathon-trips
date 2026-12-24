@@ -29,6 +29,7 @@
 | 20.3 | Stripe dentro de la web: clave publicable, interruptor por cuenta, Checkout incrustado y CSP de Stripe en su ruta. Sin encenderlo por defecto. | | Alto | 20.1, 20.2 | Pendiente |
 | 20.4 | Fallos y vueltas: respaldo si el componente no carga, recarga, dos pestañas, intento caducado, saldo de la zona de cliente por la misma página, accesibilidad, e2e y valor por defecto de las cuentas nuevas. | | Alto | 20.3 | Pendiente |
 | 20.fix-1 | El control diario del libro abre el aviso de cada hallazgo (hoy tres tipos superan el límite de la auditoría y detienen el control) y un hallazgo que falla no tapa a los demás. | | Alto | — | Pendiente |
+| 20.fix-2 | Salida segura para el pago atascado (la pasarela no respondió al crearlo y el cliente se fue), y los detalles de las revisiones de 20.4 y 20.fix-1. | | Alto | 20.4 | Pendiente |
 | 20.close | Cierre de fase 20 y documentos de cierre. | | Bajo | todas | Pendiente |
 
 **Modelo:** riesgo bajo y medio, Sonnet con esfuerzo medio; riesgo alto y arquitectura, Opus con esfuerzo alto, plan en `docs/plans/` revisado por un Opus independiente antes del código y revisor Opus antes de fusionar. Todas las tareas de la fase tocan pagos: ninguna se fusiona sin revisor.
@@ -88,6 +89,16 @@ Va antes de 20.close. Plan en `docs/plans/20.fix-1-ledger-check-tasks.md`. El co
 3. **El límite de la auditoría no se afloja.** Sigue admitiendo solo códigos de 80 caracteres como máximo.
 4. **Barrido y guardián.** Ninguna referencia ni lista que llegue al contexto de auditoría pasa del límite con valores reales, y una prueba falla si alguien añade una que pase.
 5. **Pruebas que no dependen de la base.** Las cuatro señaladas en el plan pasan en una base nueva y también en la segunda pasada, sin perder ninguna comprobación.
+
+### 20.fix-2 El pago atascado y los detalles de 20.4 y 20.fix-1 (alto; Opus; plan revisado antes del código)
+Va después de 20.4 y antes de 20.close. Plan en `docs/plans/20.fix-2-stuck-attempt.md`. Sin migración ni permiso nuevo.
+1. **Se libera solo cuando es seguro.** Un intento sin referencia se cierra sin ayuda solo si su objeto, aunque existiera, ya no se puede pagar y la pasarela ha negado tenerlo dos veces separadas en el tiempo. Nunca con un error de la pasarela, con credenciales cambiadas, con referencia guardada ni en `pending`. Cada adaptador tiene su decisión escrita y uno sin decisión no se cierra.
+2. **Acción del personal.** Para el resto, liberar desde la reserva a las 24 h, con permiso existente, paso reforzado, motivo y auditoría. Antes pregunta a la pasarela, y si el pago aparece no lo libera.
+3. **Nunca dos cobros ni dinero perdido.** Un intento caducado no crea objetos nuevos en la pasarela. Un cobro que llegue después del cierre se registra y avisa, por webhook o por una relectura posterior. Pruebas de los casos del plan, también con operaciones a la vez.
+4. **El cliente lo entiende.** Mientras espera, el texto dice qué hacer; después puede pagar con normalidad.
+5. **Detalles de 20.4.** Los seis puntos B del plan, cada uno con su prueba.
+6. **Detalles de 20.fix-1.** Ninguna referencia de aviso de disputa pasa del límite de la auditoría y el guardián la conoce; dos casos más del control del libro; corregida la frase sobre las plazas.
+7. **Fuentes.** La documentación dice qué fuente se leyó entera y de cuál solo se vio un extracto.
 
 ### 20.close
 Cierre de fase según `docs/autonomous.md`: batería completa sobre `main`, repaso de cada criterio, tareas de corrección `20.fix-N` si no se cumple alguno, y actualización de `docs/STATE.md`, `docs/BLOCKED.md`, `docs/FINAL-REVIEW.md` y `docs/decisions.md`.
