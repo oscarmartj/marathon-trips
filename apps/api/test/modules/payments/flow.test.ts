@@ -364,10 +364,14 @@ describe('expiry and cancellation of attempts (plan 3.1, 5.3 and 14.3)', () => {
     await expect(sync().run(p!.id, 'expire')).rejects.toMatchObject({ code: 'provider_unavailable' });
     expect(await sync().run(p!.id, 'expire')).toBe('unresolved');
     expect((await paymentsOf(bookingId))[0]!.status).toBe('created');
-    expect(await sync().run(p!.id, 'expire', new Date(Date.now() + 25 * 3_600_000))).toBe('unresolved');
+    // Task 20.fix-2: a "none" this late would end it (lost-create.test.ts), so here the gateway goes on not answering.
+    for (const hours of [25, 26]) {
+      sim.failNextRetrieve(acc.id, 'unavailable');
+      await expect(sync().run(p!.id, 'expire', new Date(Date.now() + hours * 3_600_000))).rejects.toMatchObject({ code: 'provider_unavailable' });
+      expect((await paymentsOf(bookingId))[0]!.status).toBe('created');
+      expect(await t.prisma.task.count({ where: { sourceRef: `payments:unresolved:${p!.id}` } })).toBe(1);
+    }
     expect(await t.prisma.task.count({ where: { sourceRef: `payments:unresolved:${p!.id}`, status: 'open' } })).toBe(1);
-    await sync().run(p!.id, 'expire', new Date(Date.now() + 26 * 3_600_000));
-    expect(await t.prisma.task.count({ where: { sourceRef: `payments:unresolved:${p!.id}` } })).toBe(1);
   });
 
   it('create_charge_vs_expire_concurrent: never two live attempts, never a 500', async () => {

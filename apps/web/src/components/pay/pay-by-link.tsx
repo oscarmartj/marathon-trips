@@ -9,7 +9,7 @@ import { PAY_LINK_STORAGE_KEY, payByLinkBody, payLinkErrorKey } from '@/lib/acco
 import { formatMoney } from '@/lib/builder';
 import { localisedText } from '@/lib/catalogue';
 import { formatDate } from '@/lib/catalogue-format';
-import { formatInstant, newIdempotencyKey, safeRedirect } from '@/lib/checkout';
+import { formatInstant, newIdempotencyKey, notPayableKey, safeRedirect } from '@/lib/checkout';
 import { t, lp } from '@/lib/i18n';
 
 type Loaded = { kind: 'loading' } | { kind: 'noToken' } | { kind: 'error'; key: string } | { kind: 'ok'; token: string; view: PaymentLinkView };
@@ -108,7 +108,7 @@ export function PayByLink() {
           <p><Link className="btn" href={lp('/account/sign-in')}>{t('payLink.signIn')}</Link></p>
         </div>
       ) : !v.payable ? (
-        <p className="notice" role="status">{t('checkout.notPayable.no_payment_method_available')}</p>
+        <p className="notice" role="status">{t(`checkout.notPayable.${notPayableKey(v.notPayableReason)}`)}</p>
       ) : (
         <>
           <fieldset className="stack">

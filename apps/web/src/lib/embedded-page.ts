@@ -61,9 +61,12 @@ export const WAYS: Readonly<Record<string, readonly Way[]>> = {
   'start.processing': ['result'],
   'start.waiting': ['checkout'],
   'start.closing': ['checkout', 'contact'],
-  // No time left for another payment: the one that waits is still there, and its form with it.
+  // No other payment can start; the one that waits may still be there, and its form with it.
   'start.instantUnavailable': ['retry', 'contact', 'booking'],
+  'start.instantExpired': ['retry', 'contact', 'booking'],
   'start.unconfirmed': ['retry', 'contact'],
+  // Asking again would be refused until it is closed (task 20.fix-2).
+  'start.unconfirmed_expired': ['contact', 'booking'],
   'start.startLimit': ['retry', 'contact'],
   'start.terms_not_accepted': ['checkout'],
   'start.no_payment_method_available': ['retry', 'checkout', 'contact'],

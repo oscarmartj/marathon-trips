@@ -97,7 +97,7 @@ export function checkoutErrorKey(status: number, code: string | undefined): stri
 
 /** Message key (under checkout.notPayable) for the reason the API gives when the plan cannot be paid. */
 export function notPayableKey(reason: string | undefined): string {
-  return reason && ['booking_not_payable', 'approval_expired', 'nothing_to_pay', 'no_payment_method_available'].includes(reason) ? reason : 'generic';
+  return reason && ['booking_not_payable', 'approval_expired', 'nothing_to_pay', 'no_payment_method_available', 'booking_payment_under_review'].includes(reason) ? reason : 'generic';
 }
 
 export const SETTLING = ['created', 'pending', 'requires_action'] as const;

@@ -28,6 +28,8 @@ let admin: Awaited<ReturnType<typeof paymentsStaff>>;
 let c: PayingCustomer;
 const fake = new FakePayPal();
 let loseNextCreateAnswer = false;
+/** The next order creation never reaches PayPal. */
+let dropNextCreate = false;
 /** A test sets this: every read of an order fails with a 500 (review L2). */
 let failOrderReads = false;
 /** A test sets this: the capture call answers with this HTTP status. */
@@ -35,6 +37,10 @@ let captureStatus: number | undefined;
 const transport: PayPalTransport = async (req) => {
   if (captureStatus && req.url.endsWith('/capture')) return { status: captureStatus, body: '{}' };
   if (failOrderReads && req.method === 'GET' && /\/v2\/checkout\/orders\//.test(req.url)) return { status: 500, body: '{}' };
+  if (dropNextCreate && req.method === 'POST' && req.url.endsWith('/v2/checkout/orders')) {
+    dropNextCreate = false;
+    throw new ProviderError('provider_timeout', true);
+  }
   const res = await fake.transport(req);
   if (loseNextCreateAnswer && req.method === 'POST' && req.url.endsWith('/v2/checkout/orders') && !req.body?.includes('"purchase_units":[]')) {
     loseNextCreateAnswer = false;
@@ -376,5 +382,17 @@ describe('PayPal checkout through the API (plan 4.3)', () => {
     const p = await t.prisma.payment.findFirstOrThrow({ where: { bookingId } });
     expect(await t.prisma.payment.count({ where: { bookingId } })).toBe(1);
     expect(again.body.nextAction.url).toContain(p.providerPaymentRef!);
+  });
+
+  it('a_lost_creation_is_never_closed_on_its_own (task 20.fix-2): PayPal\'s "none" is not conclusive, so it stays, with its task', async () => {
+    const b = await approvedBooking(t, admin, await pricedWorld(admin), c);
+    dropNextCreate = true;
+    expect((await c.pay(b.reference, { method: 'paypal' })).status).toBe(503);
+    const p = await t.prisma.payment.findFirstOrThrow({ where: { bookingId: b.bookingId } });
+    expect(p).toMatchObject({ status: 'created', providerPaymentRef: null });
+    expect(await t.app.get(PaymentAttemptSyncService).run(p.id, 'expire', new Date(p.pendingExpiresAt.getTime() + 25 * 3_600_000))).toBe('unresolved');
+    expect(await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ status: 'created', liveBookingId: b.bookingId });
+    const task = await t.prisma.task.findFirstOrThrow({ where: { sourceRef: `payments:unresolved:${p.id}`, status: 'open' } });
+    expect(task.description).toMatch(/does not end on its own.*bank transfer/);
   });
 });

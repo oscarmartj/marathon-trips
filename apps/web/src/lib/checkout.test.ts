@@ -87,7 +87,9 @@ describe('references and messages', () => {
     }
     expect(checkoutErrorKey(500, 'something_new')).toBe('generic');
     const reasons = (messageCatalogue().checkout as { notPayable: Record<string, string> }).notPayable;
-    for (const r of ['booking_not_payable', 'approval_expired', 'nothing_to_pay', 'no_payment_method_available', undefined, 'unknown']) expect(reasons[notPayableKey(r)]).toBeTruthy();
+    for (const r of ['booking_not_payable', 'approval_expired', 'nothing_to_pay', 'no_payment_method_available', 'booking_payment_under_review', undefined, 'unknown']) expect(reasons[notPayableKey(r)]).toBeTruthy();
+    // Task 20.fix-2: a review says so, instead of the general sentence.
+    expect(notPayableKey('booking_payment_under_review')).toBe('booking_payment_under_review');
   });
 
   it('no payment method has a surcharge or an official-partner claim in its words', () => {

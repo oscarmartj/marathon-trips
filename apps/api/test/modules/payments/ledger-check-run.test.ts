@@ -176,6 +176,21 @@ describe('a finding whose task cannot be opened never hides the others (task 20.
     for (const text of [JSON.stringify(summary), JSON.stringify(log.mock.calls)]) expect(text).not.toMatch(/jane|example\.test|already exists/);
   });
 
+  it('two kinds that fail in one run are two summaries, each with its own findings and none of the other\'s (task 20.fix-2)', async () => {
+    const [a, b, a2] = [finding('booking_total'), finding('missing_refund_posting'), finding('booking_total')];
+    const next = randomUUID();
+    page([a, b, a2], next);
+    errors();
+    failing((ref) => [a, b, a2].some((f) => ref === ledgerCheckRef(f)));
+    await svc.run();
+    const [totals, refunds] = [await openRef(ledgerUnreportedRef([a, a2])), await openRef(ledgerUnreportedRef([b]))];
+    expect([totals.length, refunds.length]).toEqual([1, 1]);
+    for (const id of [a.entityId, a2.entityId]) expect([totals[0]!.description!.includes(id), refunds[0]!.description!.includes(id)]).toEqual([true, false]);
+    expect([totals[0]!.description!.includes(b.entityId), refunds[0]!.description!.includes(b.entityId)]).toEqual([false, true]);
+    expect([totals[0]!.title, refunds[0]!.title].map((x) => /could not report (\d) of/.exec(x)?.[1])).toEqual(['2', '1']);
+    expect(await cursor()).toBe(next);
+  });
+
   it('two lists of the same size are two summaries', async () => {
     const [one, two] = [finding('clearing'), finding('clearing')];
     errors();
@@ -272,5 +287,21 @@ describe('a list cut short is reported (task 20.fix-1)', () => {
     const open = await openRef(ledgerCappedRef(kind));
     expect(open).toHaveLength(1);
     expect([open[0]!.entityType, open[0]!.entityId]).toEqual(['LedgerCheck', NIL_UUID]);
+  });
+
+  it('when that task cannot be opened the run fails and the cursor stays, but the findings listed have theirs (task 20.fix-2)', async () => {
+    const kind = 'missing_fee_posting';
+    await t.prisma.task.updateMany({ where: { sourceRef: ledgerCappedRef(kind), status: 'open' }, data: { status: 'done' } });
+    const listed = finding(kind);
+    page([listed], randomUUID(), { capped: [kind] });
+    errors();
+    const spy = failing((ref) => ref === ledgerCappedRef(kind), () => new Error('the cut list'));
+    await expect(svc.run()).rejects.toThrow('the cut list');
+    expect(await cursor()).toBe(cursorBefore);
+    expect(await openTasks(listed.entityId)).toHaveLength(1);
+    spy.mockRestore();
+    await svc.run();
+    expect(await openRef(ledgerCappedRef(kind))).toHaveLength(1);
+    expect(await openTasks(listed.entityId)).toHaveLength(1);
   });
 });

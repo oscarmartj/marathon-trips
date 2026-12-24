@@ -69,6 +69,12 @@ async function lockDispute(tx: Tx, p: LockedPayment, id: string): Promise<Locked
 }
 
 export const disputeTaskRef = (id: string) => `payments:dispute:${id}`;
+const EVENT_ID = /^[0-9a-f-]{36}$/;
+/**
+ * The task of a dispute reported with two outcomes, one per event. A webhook's event is its row's id; the reconciliation's
+ * (`sweep:<dispute>:<date>:<run>`) is longer than the audit takes in a code, so it is written as a digest (task 20.fix-2).
+ */
+export const disputeReviewRef = (eventId: string) => `payments:dispute_review:${EVENT_ID.test(eventId) ? eventId : `sweep:${sha256Hex(eventId).slice(0, 40)}`}`;
 
 export type DisputeOutcome = { kind: 'processed'; disputeId: string } | { kind: 'refused'; code: string };
 
@@ -122,7 +128,7 @@ export class PaymentDisputesService {
         await this.tasks.createSystemIn(tx, {
           title: `Dispute on booking ${b.reference} reported two different outcomes`,
           description: `The payment gateway now reports this dispute as ${remote.status}, after ${d.status}. Nothing was changed; check the dispute at the gateway.`,
-          entityType: 'Dispute', entityId: d.id, sourceRef: `payments:dispute_review:${eventId}`,
+          entityType: 'Dispute', entityId: d.id, sourceRef: disputeReviewRef(eventId),
         });
       }
     }

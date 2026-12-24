@@ -1,8 +1,11 @@
 // Task 20.4 (plan docs/plans/20.4-embedded-fallback.md, sections 3.3 and 3.4): what checkout and the embedded payment page
 // ask the API for, and what they do with its answer. Pure functions, tested without a browser. Types only from
 // @mt/shared. Nothing here holds an amount: the API works out what is due and refuses a body that carries one.
-import type { PaymentMethod, PaymentPlanView } from '@mt/shared';
+import type { PaymentInProgressReason, PaymentMethod, PaymentPlanView } from '@mt/shared';
 import { checkoutErrorKey, checkoutPaymentBody, isTransferMethod, newIdempotencyKey, safeEmbeddedPage, safeRedirect, startPaymentBody } from './checkout';
+
+/** The API's PAYMENT_IN_PROGRESS_REASONS (a test asks for each): written here so the validation library stays out of the page. */
+const PROGRESS_KEYS: readonly string[] = ['processing', 'waiting', 'closing', 'unconfirmed', 'unconfirmed_expired'] satisfies PaymentInProgressReason[];
 
 export type StartBody = { method: PaymentMethod; presentation?: 'embedded' | 'redirect'; replaceLiveAttempt?: true };
 type Live = PaymentPlanView['liveAttempt'];
@@ -35,13 +38,15 @@ export const transferMethods = (methods: readonly PaymentMethod[]): PaymentMetho
 /**
  * One idempotency key per exact body (so per method and presentation, and with or without the flag): a second click or a
  * retry after a lost answer is the same request, and no key is ever used with another body (422). `reset` once a request
- * is over, so the next payment from the same page is a new one.
+ * is over, so the next payment from the same page is a new one. A body that asks to close the payment that waits forgets the
+ * others (task 20.fix-2): that payment is what they would bring back, and once closed they answer nothing useful.
  */
 export function createKeyring(make: () => string = newIdempotencyKey): { keyFor: (body: StartBody) => string; reset: () => void } {
   const keys = new Map<string, string>();
   return {
     keyFor(body) {
       const id = [body.method, body.presentation ?? 'redirect', body.replaceLiveAttempt === true].join('|');
+      if (body.replaceLiveAttempt) for (const other of [...keys.keys()]) if (other !== id) keys.delete(other);
       if (!keys.has(id)) keys.set(id, make());
       return keys.get(id)!;
     },
@@ -49,13 +54,17 @@ export function createKeyring(make: () => string = newIdempotencyKey): { keyFor:
   };
 }
 
-/** Message key (under checkout.errors) for a refused start. Those of a live payment say why, from the API's reason. */
-export function startErrorKey(status: number, body: { code?: string; reason?: unknown }): string {
+/**
+ * Message key (under checkout.errors) for a refused start. Those of a live payment say why, from the API's reason. `plan`:
+ * the one read after the refusal, if it was: only with it can a message say that a payment is still waiting.
+ */
+export function startErrorKey(status: number, body: { code?: string; reason?: unknown }, plan: Pick<PaymentPlanView, 'liveAttempt'> | null = null): string {
   if (status === 429) return 'startLimit';
-  if (body.code === 'payment_attempt_in_progress' && typeof body.reason === 'string' && ['processing', 'waiting', 'closing', 'unconfirmed'].includes(body.reason)) return body.reason;
+  if (body.code === 'payment_attempt_in_progress' && typeof body.reason === 'string' && PROGRESS_KEYS.includes(body.reason)) return body.reason;
   if (body.code === 'booking_payment_under_review') return 'underReview';
   if (body.code === 'idempotency_in_progress') return 'busy';
-  if (body.code === 'instant_booking_unavailable') return 'instantUnavailable';
+  // Out of time is one reason of several, and the payment that waits may have run out of time with the request.
+  if (body.code === 'instant_booking_unavailable') return body.reason !== 'request_expired' ? 'instantUnavailable' : plan?.liveAttempt?.resumable === true ? 'instantWaiting' : 'instantExpired';
   return checkoutErrorKey(status, body.code);
 }
 
@@ -81,7 +90,8 @@ export function offerAfter(answer: StartAnswer, plan: Pick<PaymentPlanView, 'met
   if (answer.status === 409 && startErrorKey(answer.status, answer.body) === 'waiting') return 'restart';
   const live = plan?.liveAttempt;
   // Our page for this payment cannot be reached from here (its form cannot be shown), and that page has the fallback.
-  return answer.status === 503 && live && live.status !== 'pending' && live.embeddedComponent && plan.methods.includes(live.method) ? 'providerPage' : null;
+  // Only when the provider did not answer: any other 503 may be about money that is already in (task 20.fix-2).
+  return answer.status === 503 && answer.body.code === 'provider_unavailable' && live && live.status !== 'pending' && live.embeddedComponent && plan.methods.includes(live.method) ? 'providerPage' : null;
 }
 
 /**
