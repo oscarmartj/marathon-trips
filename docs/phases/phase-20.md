@@ -92,10 +92,10 @@ Va antes de 20.close. Plan en `docs/plans/20.fix-1-ledger-check-tasks.md`. El co
 
 ### 20.fix-2 El pago atascado y los detalles de 20.4 y 20.fix-1 (alto; Opus; plan revisado antes del código)
 Va después de 20.4 y antes de 20.close. Plan en `docs/plans/20.fix-2-stuck-attempt.md`. Sin migración ni permiso nuevo.
-1. **Se libera solo cuando es seguro.** Un intento sin referencia se cierra sin ayuda solo si su objeto, aunque existiera, ya no se puede pagar y la pasarela ha negado tenerlo dos veces separadas en el tiempo. Nunca con un error de la pasarela, con credenciales cambiadas, con referencia guardada ni en `pending`. Cada adaptador tiene su decisión escrita y uno sin decisión no se cierra.
-2. **Acción del personal.** Para el resto, liberar desde la reserva a las 24 h, con permiso existente, paso reforzado, motivo y auditoría. Antes pregunta a la pasarela, y si el pago aparece no lo libera.
-3. **Nunca dos cobros ni dinero perdido.** Un intento caducado no crea objetos nuevos en la pasarela. Un cobro que llegue después del cierre se registra y avisa, por webhook o por una relectura posterior. Pruebas de los casos del plan, también con operaciones a la vez.
-4. **El cliente lo entiende.** Mientras espera, el texto dice qué hacer; después puede pagar con normalidad.
+1. **Se libera solo cuando es seguro.** Al caducar, un intento sin referencia se cierra si su objeto, aunque existiera, ya no se puede pagar y la pasarela en la que se creó responde que no lo tiene. Nunca con un error de la pasarela o del envoltorio, con credenciales de otra cuenta, con referencia guardada ni en `pending`. El cierre que ya existía (una creación que la pasarela rechaza y no encuentra pasa a `failed`) sigue igual. Cada adaptador tiene su decisión escrita y uno sin decisión no se cierra.
+2. **Lo que no se cierra lo dice.** El aviso de las 24 h explica qué hacer en cada caso.
+3. **Nunca dos cobros ni dinero perdido.** Un intento caducado no crea objetos en la pasarela ni entrega una dirección de pago. Un cobro que llegue después de cualquiera de los dos cierres se registra y avisa, por webhook o por la conciliación diaria, sin depender de un trabajo único. Pruebas de los casos del plan, también con operaciones a la vez.
+4. **El cliente lo entiende.** El texto distingue si repetir el pago sirve o no; después puede pagar con normalidad.
 5. **Detalles de 20.4.** Los seis puntos B del plan, cada uno con su prueba.
 6. **Detalles de 20.fix-1.** Ninguna referencia de aviso de disputa pasa del límite de la auditoría y el guardián la conoce; dos casos más del control del libro; corregida la frase sobre las plazas.
 7. **Fuentes.** La documentación dice qué fuente se leyó entera y de cuál solo se vio un extracto.
