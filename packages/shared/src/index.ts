@@ -34,6 +34,7 @@ export * from './schemas/organiser-exports';
 export * from './schemas/card-sessions';
 export * from './schemas/cancellations';
 export * from './schemas/finance-reports';
+export * from './browser-secret';
 export * from './locales';
 export * from './schemas/site-locales';
 export * from './payments/gateway-setup-guides';

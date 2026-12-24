@@ -117,15 +117,15 @@ export function credentialsFrom(form: FormData, fields: ReadonlyArray<{ key: str
 /**
  * Task 20.3 (plan docs/plans/20.3-stripe-embedded.md, sections 4 and 16, point 2): where the customers of an account pay,
  * and the one change offered, from what the API says. Null when its gateway cannot take payments inside the site, or the
- * account no longer takes payments. The warning says that, until the fallback of task 20.4, it is for a test of one's own.
+ * account no longer takes payments. Task 20.4: the note says what a customer is offered when the form does not load.
  */
-export function embeddedSwitchView(a: Pick<AccountView, 'status' | 'embeddedCheckout' | 'embeddedCheckoutAvailable'>): { on: boolean; where: string; action: string; warning: string } | null {
+export function embeddedSwitchView(a: Pick<AccountView, 'status' | 'embeddedCheckout' | 'embeddedCheckoutAvailable'>): { on: boolean; where: string; action: string; note: string } | null {
   if (a.embeddedCheckoutAvailable !== true || a.status === 'retired' || a.status === 'archived') return null;
   const on = a.embeddedCheckout === true;
   return {
     on,
     where: t(on ? 'admin.gateways.embedded.whereInside' : 'admin.gateways.embedded.whereProvider'),
     action: t(on ? 'admin.gateways.embedded.turnOff' : 'admin.gateways.embedded.turnOn'),
-    warning: t('admin.gateways.embedded.noFallbackYet'),
+    note: t('admin.gateways.embedded.fallbackNote'),
   };
 }

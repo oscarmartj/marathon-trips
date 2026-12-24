@@ -14,7 +14,7 @@ import { conflict, notFound, unprocessable } from '../../../platform/http/api-er
 import { runTransaction } from '../../../platform/database/transaction';
 import { checkCredentials, creationBlockReason, secretsChangeAcceptable, webhookSecretValid } from './account-rules';
 import { liveLookingFields } from './account-setup';
-import { ProviderGateway, TEST_ADAPTER_ENVS, credentialsAad, webhookSecretAad } from './gateway';
+import { ProviderGateway, TEST_ADAPTER_ENVS, bornEmbedded, credentialsAad, webhookSecretAad } from './gateway';
 import type { ConnectionTestCode } from './gateway';
 import { ManualMethodsService } from './manual-methods.service';
 import { ProviderHealthService } from './provider-health.service';
@@ -82,6 +82,8 @@ export class ProviderAccountsService {
     const id = randomUUID();
     const pathToken = randomBytes(32).toString('base64url');
     const creds = this.box.encrypt(JSON.stringify(credentials), credentialsAad(id));
+    // Task 20.4 (criterion C5): a new account with the gateway's browser key starts with payments inside the site.
+    const embeddedCheckout = bornEmbedded(manifest!, credentials);
     const secret = webhookSecret === null ? null : this.box.encrypt(webhookSecret, webhookSecretAad(id));
     await runTransaction(this.prisma, async (tx) => {
       const [{ now }] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT now() AS now` as [{ now: Date }];
@@ -91,7 +93,7 @@ export class ProviderAccountsService {
           credentialsCiphertext: creds.ciphertext, credentialsKeyVersion: creds.keyVersion,
           webhookSecretCiphertext: secret?.ciphertext ?? null, webhookKeyVersion: secret?.keyVersion ?? null,
           webhookPathTokenHash: webhookPathTokenHash(this.config.AUTH_HMAC_KEY, pathToken), createdById: actor.id ?? null,
-          credentialsChangedAt: now, lastConnectionTestAt: now, lastConnectionTestResult: result,
+          credentialsChangedAt: now, lastConnectionTestAt: now, lastConnectionTestResult: result, embeddedCheckout,
         },
         select: { adapterKey: true, createdAt: true },
       });
@@ -103,7 +105,7 @@ export class ProviderAccountsService {
       await this.audit.record(tx, {
         actor, action: 'payments.providerAccount.created', entityType: 'ProviderAccount', entityId: id, model: 'ProviderAccount',
         after: {
-          adapterKey: manifest!.key, displayName: input.displayName, mode: 'test', status: 'paused', pauseReasonCode: 'staff', lastConnectionTestResult: result,
+          adapterKey: manifest!.key, displayName: input.displayName, mode: 'test', status: 'paused', pauseReasonCode: 'staff', lastConnectionTestResult: result, embeddedCheckout,
           credentialsCiphertext: creds.ciphertext, ...(secret ? { webhookSecretCiphertext: secret.ciphertext } : {}), webhookPathTokenHash: 'x',
         },
       });
@@ -256,13 +258,16 @@ export class ProviderAccountsService {
     if (!STRIPE_WEBHOOK_SECRET.test(input.webhookSecret)) throw new AppError('stripe_webhook_secret_required', 'STRIPE_TEST_WEBHOOK_SECRET must be the endpoint signing secret (whsec_…)');
     const id = randomUUID();
     const pathToken = randomBytes(32).toString('base64url');
-    const creds = this.box.encrypt(JSON.stringify({ secretKey: input.secretKey }), credentialsAad(id));
+    const credentials = { secretKey: input.secretKey };
+    const creds = this.box.encrypt(JSON.stringify(credentials), credentialsAad(id));
+    // Task 20.4: the same rule as the panel; this command takes no publishable key, so today it is always off.
+    const embeddedCheckout = bornEmbedded(this.gateway.registry.get(STRIPE_KEY)!.manifest, credentials);
     const secret = this.box.encrypt(input.webhookSecret, webhookSecretAad(id));
     const displayName = (input.displayName ?? 'Stripe (test mode)').slice(0, 100);
     await this.prisma.$transaction(async (tx) => {
       const created = await tx.providerAccount.create({
         data: {
-          id, adapterKey: STRIPE_KEY, displayName, mode: 'test', status: 'active',
+          id, adapterKey: STRIPE_KEY, displayName, mode: 'test', status: 'active', embeddedCheckout,
           credentialsCiphertext: creds.ciphertext, credentialsKeyVersion: creds.keyVersion,
           webhookSecretCiphertext: secret.ciphertext, webhookKeyVersion: secret.keyVersion,
           webhookPathTokenHash: webhookPathTokenHash(this.config.AUTH_HMAC_KEY, pathToken), createdById: input.actor?.id ?? null,
@@ -273,7 +278,7 @@ export class ProviderAccountsService {
       await insertDefaultRules(tx, id, this.gateway.registry.get(created.adapterKey)!.manifest, created.createdAt);
       await this.audit.record(tx, {
         actor: input.actor ?? SYSTEM_ACTOR, action: 'payments.providerAccount.created', entityType: 'ProviderAccount', entityId: id, model: 'ProviderAccount',
-        after: { adapterKey: STRIPE_KEY, displayName, mode: 'test', status: 'active', credentialsCiphertext: creds.ciphertext, webhookSecretCiphertext: secret.ciphertext, webhookPathTokenHash: 'x' },
+        after: { adapterKey: STRIPE_KEY, displayName, mode: 'test', status: 'active', embeddedCheckout, credentialsCiphertext: creds.ciphertext, webhookSecretCiphertext: secret.ciphertext, webhookPathTokenHash: 'x' },
       });
     });
     return { id, webhookUrl: `${this.config.API_BASE_URL}${WEBHOOK_PATH_PREFIX}/${pathToken}` };

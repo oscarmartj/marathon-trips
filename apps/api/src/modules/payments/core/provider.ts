@@ -1,5 +1,6 @@
 // The contract every payment adapter implements (plan docs/plans/3.1-payment-provider-core.md, section 2.2).
 // An adapter only talks to its gateway: no Prisma, no settings, no environment variables, no logging, no bookings.
+import { BROWSER_SECRET_PATTERN } from '@mt/shared';
 import type { EmbeddedComponent, PaymentMethod } from '@mt/shared';
 
 /** The only way card data is handled: on the gateway's hosted page or fields. There is no type for card numbers here. */
@@ -361,10 +362,10 @@ export interface ProviderSettlementLine {
 }
 
 /**
- * Task 20.1/20.3: the shape of a client secret a gateway hands to the browser of the booking's owner (a Checkout
- * Session's `client_secret`). Anything else is never mounted.
+ * Task 20.1/20.3: a client secret a gateway hands to the browser of the booking's owner (a Checkout Session's
+ * `client_secret`). Opaque (task 20.4): the one definition of @mt/shared, which only refuses what is unsafe to carry.
  */
-export const BROWSER_CLIENT_SECRET = /^[A-Za-z0-9_-]{16,512}$/;
+export const BROWSER_CLIENT_SECRET = BROWSER_SECRET_PATTERN;
 
 export const PROVIDER_ERROR_CODES = ['provider_unavailable', 'provider_timeout', 'provider_busy', 'provider_rejected', 'provider_auth_failed', 'provider_not_found'] as const;
 export type ProviderErrorCode = (typeof PROVIDER_ERROR_CODES)[number];

@@ -2607,7 +2607,7 @@
         "turnOff": "Send customers to the gateway's page again",
         "turnedOn": "customers now pay inside this site.",
         "turnedOff": "customers pay on the gateway's own page again.",
-        "noFallbackYet": "For now, switch this on only to try a test payment yourself. If the payment form cannot load on a customer's device, there is not yet another way offered on that page, and Apple Pay and Google Pay still open the gateway's own page."
+        "fallbackNote": "When customers pay inside this site and the payment form cannot load, that page offers the gateway's own page instead, and bank transfer if you take it. Apple Pay and Google Pay always open the gateway's own page."
       }
     },
     "gatewaySetup": {
@@ -2686,7 +2686,7 @@
           "openAccount": "Open a Stripe account in Australia. Check the restricted businesses list, the pricing and how payouts work before you rely on it.",
           "askWrittenConfirmation": "Ask Stripe in writing whether it accepts prepaid travel packages with a deposit and a balance, from a sole trader with an ABN. Keep the answer.",
           "copyTestSecretKey": "In test mode, copy a secret key (sk_test_…) or a restricted key (rk_test_…) and paste it into this panel.",
-          "copyTestPublishableKey": "Optional: in test mode, copy the publishable key (pk_test_…) shown next to the secret key and paste it into this panel. Only needed if customers will pay inside this site. Adding it restarts the notification and test payment checks. We only check its shape: the first test payment inside the site shows whether it belongs to the same Stripe account.",
+          "copyTestPublishableKey": "Optional: in test mode, copy the publishable key (pk_test_…) shown next to the secret key and paste it into this panel. Only needed if customers will pay inside this site. A new account saved with it starts with customers paying inside this site, and you can switch that off in the list of accounts; an account you already have does not change until you switch it on. Adding it later restarts the notification and test payment checks. We only check its shape: the first test payment inside the site shows whether it belongs to the same Stripe account.",
           "createWebhookEndpoint": "In Stripe's dashboard, add this account's notification address and choose every event listed under “Technical details”, disputes included.",
           "copyWebhookSecret": "Copy the notification password Stripe shows for that address (it starts with whsec_) and paste it into this panel.",
           "runSandboxSuite": "Before this gateway can take real money, a developer checks it against Stripe's test system. Connecting an account here does not do that."
@@ -2799,7 +2799,7 @@
         "enabled_at_provider_unknown": "We cannot check whether this is switched on in the provider's dashboard.",
         "test_only": "The simulator is for development and testing only. It never takes real money.",
         "dispute_events_required": "Subscribe to every dispute event too. Without them a chargeback never reaches us and a refund could be paid twice.",
-        "embedded_needs_publishable_key": "Without this key customers keep paying on Stripe's own page, and paying inside this site cannot be switched on."
+        "embedded_needs_publishable_key": "Without this key customers keep paying on Stripe's own page, and paying inside this site cannot be switched on. A new account saved with it starts with that switched on."
       },
       "stepper": {
         "title": "Where this account stands",
@@ -3100,7 +3100,7 @@
         "providerCalls": "The gateway calls it",
         "stripe": {
           "secretKey": "Secret key (test mode, starts with sk_test_ or rk_test_)",
-          "publishableKey": "Publishable key (test mode, starts with pk_test_). Optional: only to let customers pay inside this site",
+          "publishableKey": "Publishable key (test mode, starts with pk_test_). Optional: with it, a new account starts with customers paying inside this site",
           "webhookSecret": "Notification password (starts with whsec_)"
         },
         "stripe_bnpl": {

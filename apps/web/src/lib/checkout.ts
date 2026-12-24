@@ -19,6 +19,7 @@ export function startPaymentBody(method: PaymentMethod): { method: PaymentMethod
 
 /** Task 20.1: methods paid by bank transfer never reach a gateway, so they never ask to be paid inside the site. */
 const TRANSFER_METHODS: readonly string[] = ['payid_transfer', 'manual_other'];
+export const isTransferMethod = (method: string): boolean => TRANSFER_METHODS.includes(method);
 
 /**
  * Task 20.1 (plan docs/plans/20.1-embedded-payment-common.md, section 1): the checkout's body. It asks to pay inside the
@@ -110,6 +111,15 @@ export function outcomeOf(view: PaymentRefreshView): PaymentOutcome {
   if (a.status === 'succeeded') return 'paid';
   if ((SETTLING as readonly string[]).includes(a.status)) return 'processing';
   return 'failed';
+}
+
+/**
+ * Task 20.4 (plan docs/plans/20.4-embedded-fallback.md, section 3.5): the return page has asked all it will and the API still
+ * says the payment waits for the customer (they came back from the provider's page without paying): checkout carries on
+ * with it. Never for a payment on its way.
+ */
+export function canCarryOn(view: PaymentRefreshView, tries: number): boolean {
+  return tries >= REFRESH_MAX_TRIES && (view.attempt?.status === 'requires_action' || view.attempt?.status === 'created');
 }
 
 /** How long the return page keeps asking while a payment settles: six more times, two seconds apart. */

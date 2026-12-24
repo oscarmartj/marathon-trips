@@ -37,6 +37,10 @@
     "./geo": {
       "types": "./dist/geo/index.d.ts",
       "default": "./dist/geo/index.js"
+    },
+    "./browser-secret": {
+      "types": "./dist/browser-secret.d.ts",
+      "default": "./dist/browser-secret.js"
     }
   },
   "typesVersions": {
