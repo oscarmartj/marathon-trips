@@ -9,6 +9,7 @@ import { PrismaCardSessionStore } from '../../../src/modules/payments/core/card-
 import { CardSessionProvider } from '../../../src/modules/payments/core/card-sessions/provider';
 import { PaymentAttemptSyncService } from '../../../src/modules/payments/core/attempt-sync.service';
 import { credentialsAad, webhookSecretAad, ProviderGateway } from '../../../src/modules/payments/core/gateway';
+import { ProviderError } from '../../../src/modules/payments/core/provider';
 import type { PaymentProvider } from '../../../src/modules/payments/core/provider';
 import { PaymentAdapterRegistry } from '../../../src/modules/payments/core/registry';
 import { insertDefaultRules } from '../../../src/modules/payments/core/routing-admin.service';
@@ -565,5 +566,31 @@ describe('presentation on Pin (task 20.1, C2)', () => {
     } finally {
       await t.prisma.providerAccount.update({ where: { id: acc.id }, data: { embeddedCheckout: false } });
     }
+  });
+
+  it('a_lost_creation_ends_and_can_never_be_charged (task 20.fix-2): at the session\'s own end plus half an hour, and a session made too late takes no card', async () => {
+    const provider = t.app.get(PaymentAdapterRegistry).get('pin_payments')!;
+    const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
+    let late: (() => Promise<{ ref: string }>) | undefined;
+    const create = vi.spyOn(provider, 'createPayment').mockImplementationOnce((ctx, input) => {
+      late = () => provider.createPayment(ctx, input);
+      return Promise.reject(new ProviderError('provider_timeout', true));
+    });
+    expect((await c.pay(reference, { method: 'card' })).status).toBe(503);
+    create.mockRestore();
+    const p = await t.prisma.payment.findFirstOrThrow({ where: { bookingId } });
+    expect(p).toMatchObject({ status: 'created', providerPaymentRef: null });
+    const deadline = p.pendingExpiresAt.getTime() + 60 * 60_000;
+    expect(await sync().run(p.id, 'expire', new Date(deadline - 1))).toBe('unresolved');
+    expect(await statusOf(p.id)).toBe('created');
+    expect(await sync().run(p.id, 'expire', new Date(deadline))).toBe('applied');
+    expect(await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ status: 'expired', liveBookingId: null, providerPaymentRef: null });
+    // The create that was thought lost goes through after all: its session exists, and its card is refused before any charge.
+    const { ref } = await late!();
+    // Nothing at all is sent to the gateway to charge or to authenticate the card.
+    const posts = () => fake.requests.filter((r) => r.method === 'POST').length;
+    const before = posts();
+    expect([(await submit(ref, fake.tokenise(acc.publishableKey, 'pay'))).status, posts()]).toEqual([409, before]);
+    expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
   });
 });

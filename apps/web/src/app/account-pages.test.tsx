@@ -1,10 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { configHeadersFor } from '@/test/next-headers';
 import { describe, expect, it } from 'vitest';
-import type { AccountBookingItem, PaymentPlanView } from '@mt/shared';
+import type { AccountBookingItem, PaymentLinkView, PaymentPlanView } from '@mt/shared';
 import { AccountBookings } from '@/components/account/account-bookings';
 import { BookingOverview, type AccountBookingDetail } from '@/components/account/booking-overview';
-import { PayByLink } from '@/components/pay/pay-by-link';
+import { PayByLink, PayByLinkPanel } from '@/components/pay/pay-by-link';
 
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const en = (s: string) => ({ 'en-AU': s });
@@ -93,6 +93,33 @@ describe('customer area pages', () => {
     const t = text(renderToStaticMarkup(<PayByLink />));
     expect(t).toContain('Checking your link');
     expect(t).not.toMatch(/\$\d/);
+  });
+
+  describe('the pay page, by what the API says of the link (task 20.fix-2)', () => {
+    const link = (over: Partial<PaymentLinkView> = {}): PaymentLinkView => ({
+      reference: 'MT-4YRAQQ', package: { name: en('Race weekend') }, race: { name: en('Fremantle Run') }, editionYear: 2027, departureDate: '2027-06-18', returnDate: '2027-06-21',
+      currency: 'AUD', amountDueMinor: '100000', payable: true, methods: ['card'], termsAccepted: true, liveAttempt: null, expiresAt: '2027-01-10T00:00:00.000Z', ...over,
+    });
+    const page = (view: PaymentLinkView) => renderToStaticMarkup(<PayByLinkPanel view={view} method="card" error={null} busy={false} choose={() => undefined} pay={() => undefined} />);
+    const pending = { status: 'pending', method: 'card' } as const;
+
+    it.each<[string, Partial<PaymentLinkView>]>([['no method open', { methods: [] }], ['a method open', {}]])('a payment on its way, %s: it says so, never that nothing was charged, and offers nothing to pay with', (_name, over) => {
+      const html = page(link({ liveAttempt: pending, ...over }));
+      expect(text(html)).toMatch(/A payment for this booking is being processed\. You don(&#x27;|')t need to pay again/);
+      expect(text(html)).not.toMatch(/nothing has been charged|cannot take online payments|before paying here/i);
+      expect(html).not.toMatch(/<button|<input|<fieldset/);
+    });
+
+    it('otherwise the form, or the reason there is none', () => {
+      expect(page(link())).toMatch(/<fieldset[\s\S]*<button[^>]*type="submit"/);
+      const waiting = page(link({ liveAttempt: { status: 'requires_action', method: 'card' } }));
+      expect(text(waiting)).toContain('already under way');
+      expect(waiting).toContain('<button');
+      const none = page(link({ payable: false, notPayableReason: 'no_payment_method_available', methods: [] }));
+      expect(text(none)).toContain('nothing has been charged');
+      expect(none).not.toContain('<button');
+      expect(text(page(link({ payable: false, notPayableReason: 'booking_payment_under_review', liveAttempt: pending })))).toContain('being reviewed');
+    });
   });
 
   it('the pay pages are not framed and send no Referer (next.config)', async () => {

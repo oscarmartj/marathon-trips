@@ -280,8 +280,9 @@ export class PaymentLinksService {
       where: { bookingId_documentSlug_locale_textDigest: { bookingId: b.id, documentSlug: terms.slug, locale: terms.locale, textDigest: terms.digest } }, select: { id: true },
     }) : null;
     const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: { status: true, method: true } });
-    // Task 20.fix-2: the reasons a start would be refused for, as in the booking's own plan.
-    const reason = (await bookingUnderPaymentReview(this.prisma, b.id, this.gateway.mode)) ? 'booking_payment_under_review' : methods.length === 0 ? 'no_payment_method_available' : undefined;
+    // Task 20.fix-2: the reasons a start would be refused for, as in the booking's own plan. A payment on its way is waited
+    // for: "no method" would say that nothing was charged beside it.
+    const reason = (await bookingUnderPaymentReview(this.prisma, b.id, this.gateway.mode)) ? 'booking_payment_under_review' : methods.length === 0 && live?.status !== 'pending' ? 'no_payment_method_available' : undefined;
     return {
       reference: b.reference,
       package: { name: pkg.package.name as Record<string, string> },

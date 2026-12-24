@@ -31,7 +31,8 @@ export function unresolvedAdvice(p: { adapterKey: string; status: string; provid
   const transfer = ' Meanwhile the customer can pay by bank transfer: record it on the booking when it arrives.';
   if (p.status === 'pending') return `${start}The payment is on its way: check at the gateway whether it was collected. It is recorded here on its own once the gateway says so. Do not ask the customer to pay again before that.`;
   if (p.providerPaymentRef !== null) {
-    return `${start}Check at the gateway whether it was paid. If the gateway is not answering, wait. If the credentials of this gateway account were changed, put back ones of the same gateway account: the attempt then ends on its own.${transfer}`;
+    // The customer did have a page to pay it on, and may have: asking for a transfer first could charge them twice.
+    return `${start}The customer received a page to pay it on. First check at the gateway whether it was paid: if it was, it is recorded here once the gateway answers. Only if the gateway shows that it was not paid and can no longer be paid (expired or cancelled there), ask the customer for a bank transfer and record it on the booking when it arrives. If the credentials of this gateway account were changed, put back ones of the same gateway account: the attempt then ends on its own.`;
   }
   if (LOST_CREATE[p.adapterKey]?.closes) {
     return `${start}The customer never received a page to pay it on. Nothing has to be done: the attempt ends on its own once the gateway answers. If it goes on, run the connection test of this gateway account.${transfer}`;

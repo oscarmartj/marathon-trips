@@ -115,11 +115,11 @@ async function lost(outcome: 'timeout' | 'timeout_after_create' = 'timeout') {
   return { ...b, key, p: p! };
 }
 /** The same, ended by the rule while the gateway does not show the object it holds. */
-async function endedWithObject() {
+async function endedWithObject(action: 'expire' | 'cancel' = 'expire') {
   const s = await lost('timeout_after_create');
   sim.failNextRetrieve(acc.id, 'not_found');
-  expect(await sync().run(s.p.id, 'expire', after(s.p, 3 * HOUR))).toBe('applied');
-  expect((await row(s.p.id)).status).toBe('expired');
+  expect(await sync().run(s.p.id, action, after(s.p, 3 * HOUR))).toBe('applied');
+  expect((await row(s.p.id)).status).toBe(action === 'cancel' ? 'cancelled' : 'expired');
   return { ...s, ref: sim.find(acc.id, { paymentId: s.p.id })!.ref };
 }
 
@@ -214,7 +214,7 @@ describe('an attempt the gateway never received ends on its own (section 4.1)', 
     sim.failNextRetrieve(acc.id, 'not_found');
     expect(await sync().run(p!.id, 'expire', after(p!, 48 * HOUR))).toBe('unresolved');
     expect(await row(p!.id)).toMatchObject({ status: 'requires_action', liveBookingId: b.bookingId });
-    expect((await t.prisma.task.findFirstOrThrow({ where: { sourceRef: `payments:unresolved:${p!.id}` } })).description).toMatch(/Check at the gateway whether it was paid/);
+    expect((await t.prisma.task.findFirstOrThrow({ where: { sourceRef: `payments:unresolved:${p!.id}` } })).description).toMatch(/First check at the gateway whether it was paid.*Only if the gateway shows that it was not paid and can no longer be paid/);
     const d = await booking();
     sim.queue(acc.id, 'pending');
     await c.pay(d.reference, { method: 'card' });
@@ -237,6 +237,14 @@ describe('an attempt the gateway never received ends on its own (section 4.1)', 
     expect(await sync().run(s.p.id, 'expire', after(s.p, 3 * HOUR))).toBe('unresolved');
     spy.mockRestore();
     expect(await row(s.p.id)).toMatchObject({ status: 'created', liveBookingId: s.bookingId, providerPaymentRef: `sim_pay_${'a'.repeat(24)}` });
+  });
+
+  it('asked to cancel after that time (its booking was cancelled), it ends as cancelled, not as expired', async () => {
+    const s = await lost();
+    expect(await sync().run(s.p.id, 'cancel', after(s.p, HOUR))).toBe('unresolved');
+    expect(await sync().run(s.p.id, 'cancel', after(s.p, 3 * HOUR))).toBe('applied');
+    expect(await row(s.p.id)).toMatchObject({ status: 'cancelled', liveBookingId: null });
+    expect((await endAudits(s.p.id)).map(contextOf)).toEqual([expect.objectContaining({ to: 'cancelled', reason: 'not_found_at_gateway' })]);
   });
 
   it('two sweeps at once: one end, one audit row', async () => {
@@ -356,8 +364,8 @@ describe('what appears after the end (section 4.3)', () => {
     expect((await ledgerOf(t, s.bookingId)).filter((l) => l.idempotencyKey === `payment:${s.p.id}:succeeded`)).toHaveLength(1);
   });
 
-  it('the webhook is lost: the daily reconciliation finds the money, posts it and flags it, once', async () => {
-    const s = await endedWithObject();
+  it.each(['expire', 'cancel'] as const)('the webhook is lost (ended by %s): the daily reconciliation finds the money, posts it and flags it, once', async (action) => {
+    const s = await endedWithObject(action);
     sim.settle(acc.id, s.ref, 'succeeded');
     await reconcile(acc.id);
     expect(await row(s.p.id)).toMatchObject({ status: 'succeeded', providerPaymentRef: s.ref });
@@ -415,7 +423,28 @@ describe('what appears after the end (section 4.3)', () => {
     expect(await openTasks(`payments:late_success:${p!.id}`)).toBe(1);
   });
 
-  it('for seven days, and one that cannot be read or recorded does not stop the others', async () => {
+  it('one the gateway cannot read does not stop the others, and the run does not call itself complete', async () => {
+    const [older, newer] = [await endedWithObject(), await endedWithObject()];
+    for (const x of [older, newer]) sim.settle(acc.id, x.ref, 'succeeded');
+    // The newest is read first.
+    sim.failNextRetrieve(acc.id, 'unavailable');
+    const run = await reconcile(acc.id);
+    expect([(await row(older.p.id)).status, (await row(newer.p.id)).status]).toEqual(['succeeded', 'expired']);
+    expect(run.errorCode).toBe('gateway_errors');
+    await reconcile(acc.id);
+    expect((await row(newer.p.id)).status).toBe('succeeded');
+  });
+
+  it('more than a run may read: it says it was cut short', async () => {
+    const [older, newer] = [await endedWithObject(), await endedWithObject()];
+    const run = async (maxObjects: number) => (await t.app.get(ReconciliationService).runAccount(acc.id, { now: new Date(Date.now() + 2 * HOUR), maxObjects }))!;
+    expect((await run(1)).errorCode).toBe('object_cap');
+    expect([(await row(older.p.id)).providerPaymentRef, (await row(newer.p.id)).providerPaymentRef]).toEqual([null, newer.ref]);
+    expect((await run(1)).errorCode).toBeNull();
+    expect((await row(older.p.id)).providerPaymentRef).toBe(older.ref);
+  });
+
+  it('for seven days, and one that cannot be recorded does not stop the others', async () => {
     const s = await endedWithObject();
     const other = await endedWithObject();
     for (const x of [s, other]) sim.settle(acc.id, x.ref, 'succeeded');

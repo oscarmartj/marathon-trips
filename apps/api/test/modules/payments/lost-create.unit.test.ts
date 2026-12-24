@@ -38,10 +38,22 @@ describe('what the 24-hour task says (section 4.4)', () => {
     expect(say('stripe', 'created', null)).toMatch(/never received a page.*ends on its own once the gateway answers/);
     expect(say('stripe', 'created', null)).not.toMatch(/credentials/);
     expect(say('paypal', 'created', null)).toMatch(/never received a page.*does not end on its own/);
-    expect(say('stripe', 'requires_action', 'cs_1')).toMatch(/Check at the gateway whether it was paid/);
-    for (const text of [say('stripe', 'created', null), say('paypal', 'created', null), say('stripe', 'requires_action', 'cs_1')]) expect(text).toContain('bank transfer');
+    // Nobody was told where to pay, so another way to pay cannot be a second payment.
+    for (const text of [say('stripe', 'created', null), say('paypal', 'created', null)]) expect(text).toContain('Meanwhile the customer can pay by bank transfer');
     // Money on its way: never another payment meanwhile.
     expect(say('stripe', 'pending', 'cs_1')).toMatch(/Do not ask the customer to pay again/);
     expect(say('stripe', 'pending', 'cs_1')).not.toContain('bank transfer');
+  });
+
+  it.each([['stripe', 'requires_action'], ['stripe', 'created'], ['paypal', 'requires_action'], ['eway', 'requires_action']])('%s, %s, with a reference: the customer had a page to pay on, so another payment is offered only once the gateway shows this one was not and cannot be', (adapterKey, status) => {
+    const text = say(adapterKey, status, 'ref_1');
+    const sentences = text.split(/(?<=\.) /);
+    const look = sentences.findIndex((x) => /^First check at the gateway whether it was paid/.test(x));
+    const offers = sentences.flatMap((x, i) => (/transfer|another way|pay again/i.test(x) ? [i] : []));
+    expect(look).toBeGreaterThan(-1);
+    // One sentence speaks of paying again. It is a condition with both halves, and it comes after the check.
+    expect(offers).toHaveLength(1);
+    expect(offers[0]).toBeGreaterThan(look);
+    expect(sentences[offers[0]!]).toMatch(/^Only if the gateway shows that it was not paid and can no longer be paid\b.*, ask the customer for a bank transfer/);
   });
 });
