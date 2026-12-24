@@ -27,7 +27,7 @@ export type SyncOutcome = 'not_live' | 'not_due' | 'applied' | 'unresolved' | 's
 
 /** What the 24-hour task asks for, by what is left to do (plan 20.fix-2, section 4.4). */
 export function unresolvedAdvice(p: { adapterKey: string; status: string; providerPaymentRef: string | null }): string {
-  const start = 'The payment gateway has not confirmed how this payment attempt ended, so the customer cannot start another one online. ';
+  const start = 'The payment gateway has not confirmed how this payment attempt ended. It still blocks new payments for the booking, so the customer cannot start another one online. ';
   const transfer = ' Meanwhile the customer can pay by bank transfer: record it on the booking when it arrives.';
   if (p.status === 'pending') return `${start}The payment is on its way: check at the gateway whether it was collected. It is recorded here on its own once the gateway says so. Do not ask the customer to pay again before that.`;
   if (p.providerPaymentRef !== null) {
