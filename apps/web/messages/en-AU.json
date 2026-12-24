@@ -343,6 +343,7 @@
       "approval_expired": "The time to pay the deposit for this booking has run out.",
       "nothing_to_pay": "There is nothing to pay on this booking right now.",
       "no_payment_method_available": "We cannot take online payments for this booking yet. Your request stands and nothing has been charged. We will contact you about how to pay.",
+      "booking_payment_under_review": "This booking is being reviewed, so it can't take a payment right now. Contact us before paying.",
       "generic": "This booking cannot take a payment right now."
     },
     "attempt": {
@@ -376,9 +377,12 @@
       "waiting": "Another payment for this booking is still open. You can close it and start again.",
       "closing": "Your last payment ran out of time and we are closing it with the payment provider. Try again in a few minutes. If it goes on, contact us: {contact}.",
       "unconfirmed": "We can't start another payment yet: the payment provider has not confirmed that your last one is closed, and you could be charged twice. Try your last payment again with the same method, or contact us: {contact}.",
+      "unconfirmed_expired": "We can't start another payment yet. Your last one ran out of time, but the payment provider has not confirmed that it is closed, and you could be charged twice. You don't need to repeat it: we are checking it. To pay another way, contact us: {contact}.",
       "startLimit": "You have started many payments in the last hour, so we can't start another one yet. Try again in an hour, or contact us: {contact}.",
       "underReview": "This booking is being reviewed. Contact us before paying: {contact}.",
-      "instantUnavailable": "There isn't enough time left on this request to start another payment. You can still finish the one that is waiting. Otherwise we will review your request. Questions? Contact us: {contact}."
+      "instantUnavailable": "This request can't be confirmed straight away any more, so we can't start a payment now. We will review it. Questions? Contact us: {contact}.",
+      "instantExpired": "There isn't enough time left on this request to start another payment. We will review it. Questions? Contact us: {contact}.",
+      "instantWaiting": "There isn't enough time left on this request to start another payment. You can still finish the one that is waiting. Otherwise we will review your request. Questions? Contact us: {contact}."
     },
     "detailsNote": "You enter your payment details in the payment provider's own secure form, on this site or on its page. We never see or store them.",
     "closeAndRestart": "Close that payment and start again"

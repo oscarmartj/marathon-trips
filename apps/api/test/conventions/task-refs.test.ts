@@ -16,7 +16,7 @@ import { createAdapters } from '../../src/modules/payments/adapters';
 import { creditTaskRef, overdueTaskRef } from '../../src/modules/payments/core/amendment-plan.service';
 import { coverageTaskRef } from '../../src/modules/payments/core/attempt-state';
 import type { CardSessionTask } from '../../src/modules/payments/core/card-sessions/store';
-import { disputeTaskRef } from '../../src/modules/payments/core/disputes.service';
+import { disputeReviewRef, disputeTaskRef } from '../../src/modules/payments/core/disputes.service';
 import { LEDGER_CHECK_REF, ledgerCappedRef, ledgerCheckRef, ledgerUnreportedRef } from '../../src/modules/payments/core/ledger-check.service';
 import type { LedgerFindingKind } from '../../src/modules/payments/core/ledger-check.service';
 import { reconciliationTaskRef } from '../../src/modules/payments/core/reconciliation.service';
@@ -59,6 +59,8 @@ const CALLS: Record<string, () => string[]> = {
   'modules/payments/core/app-refunds.service.ts refundReviewTaskRef(refundId)': () => [refundReviewTaskRef(UUID)],
   'modules/payments/core/attempt-state.ts coverageTaskRef(err.paymentId)': () => [coverageTaskRef(UUID)],
   'modules/payments/core/disputes.service.ts disputeTaskRef(d.id)': () => [disputeTaskRef(UUID)],
+  // An `eventId` is a webhook event's id, or what the reconciliation writes: for a known dispute and for a new one.
+  'modules/payments/core/disputes.service.ts disputeReviewRef(eventId)': () => [UUID, `sweep:${UUID}:${DATE}:${UUID}`, `sweep:new:${DATE}:${UUID}`].map(disputeReviewRef),
   'modules/payments/core/ledger-check.service.ts ledgerCheckRef(f)': () => KINDS.map((kind) => ledgerCheckRef({ kind, entityId: UUID })),
   'modules/payments/core/ledger-check.service.ts ledgerCappedRef(kind)': () => KINDS.map(ledgerCappedRef),
   'modules/payments/core/ledger-check.service.ts ledgerUnreportedRef(part.map((u) => u.finding))': () => [ledgerUnreportedRef(KINDS.map((kind) => ({ kind, entityId: UUID })))],

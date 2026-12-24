@@ -9,7 +9,7 @@ import { PAY_LINK_STORAGE_KEY, payByLinkBody, payLinkErrorKey } from '@/lib/acco
 import { formatMoney } from '@/lib/builder';
 import { localisedText } from '@/lib/catalogue';
 import { formatDate } from '@/lib/catalogue-format';
-import { formatInstant, newIdempotencyKey, safeRedirect } from '@/lib/checkout';
+import { formatInstant, newIdempotencyKey, notPayableKey, safeRedirect } from '@/lib/checkout';
 import { t, lp } from '@/lib/i18n';
 
 type Loaded = { kind: 'loading' } | { kind: 'noToken' } | { kind: 'error'; key: string } | { kind: 'ok'; token: string; view: PaymentLinkView };
@@ -88,9 +88,15 @@ export function PayByLink() {
       </div>
     );
   }
-  const v = state.view;
+  return <PayByLinkPanel view={state.view} method={method} error={error} busy={busy} choose={setMethod} pay={() => void pay(state.token)} />;
+}
+
+/** What the page shows for a link the API knows. It has no state of its own, so it is tested without a browser. */
+export function PayByLinkPanel({ view: v, method, error, busy, choose, pay }: { view: PaymentLinkView; method: PaymentMethod | ''; error: string | null; busy: boolean; choose: (m: PaymentMethod) => void; pay: () => void }) {
+  // Money may be on its way (task 20.fix-2): nothing here starts another payment, and the API would refuse it.
+  const onItsWay = v.liveAttempt?.status === 'pending';
   return (
-    <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); void pay(state.token); }}>
+    <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); if (!onItsWay) pay(); }}>
       <section className="stack" aria-labelledby="link-trip-heading">
         <h2 id="link-trip-heading">{t('payLink.tripHeading')}</h2>
         <dl>
@@ -100,7 +106,7 @@ export function PayByLink() {
         </dl>
         <p><strong>{t('payLink.amountDue', { amount: formatMoney(v.amountDueMinor, v.currency) })}</strong></p>
         <p>{t('payLink.validUntil', { when: formatInstant(v.expiresAt) })}</p>
-        {v.liveAttempt ? <p className="notice" role="status">{t('payLink.inProgress')}</p> : null}
+        {v.liveAttempt ? <p className="notice" role="status">{t(onItsWay ? 'checkout.attempt.pending' : 'payLink.inProgress')}</p> : null}
       </section>
       {!v.termsAccepted ? (
         <div className="stack">
@@ -108,14 +114,14 @@ export function PayByLink() {
           <p><Link className="btn" href={lp('/account/sign-in')}>{t('payLink.signIn')}</Link></p>
         </div>
       ) : !v.payable ? (
-        <p className="notice" role="status">{t('checkout.notPayable.no_payment_method_available')}</p>
-      ) : (
+        <p className="notice" role="status">{t(`checkout.notPayable.${notPayableKey(v.notPayableReason)}`)}</p>
+      ) : onItsWay ? null : (
         <>
           <fieldset className="stack">
             <legend>{t('checkout.methodsHeading')}</legend>
             {v.methods.map((m) => (
               <label key={m} className="choice">
-                <input type="radio" name="method" value={m} checked={method === m} onChange={() => setMethod(m)} />
+                <input type="radio" name="method" value={m} checked={method === m} onChange={() => choose(m)} />
                 <span>{t(`checkout.methods.${m}`)}</span>
               </label>
             ))}

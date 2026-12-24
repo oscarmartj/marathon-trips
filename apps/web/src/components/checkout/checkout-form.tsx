@@ -134,7 +134,7 @@ export function CheckoutForm({ plan: initialPlan, initialTerms }: { plan: Paymen
       }
       if (r.body.code === 'terms_not_accepted') await reloadTerms().then(() => setAccepted(false));
       setOffer(settle);
-      fail(startErrorKey(r.status, r.body));
+      fail(startErrorKey(r.status, r.body, next));
     } catch {
       fail('network');
     } finally {

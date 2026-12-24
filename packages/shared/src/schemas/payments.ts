@@ -128,9 +128,11 @@ export type PaymentNextAction = NonNullable<PaymentAttemptView['nextAction']>;
  * Task 20.4 (plan docs/plans/20.4-embedded-fallback.md, section 2.4): why the booking's live payment stops a new one, in the
  * `reason` of the 409 `payment_attempt_in_progress` of POST /booking-requests/:reference/payments. `processing`: the money
  * may be on its way; `waiting`: it waits for the customer and this request did not ask to replace it; `closing`: it ran out
- * of time and is being closed; `unconfirmed`: the gateway has not confirmed it is closed, so nobody can say it is not paid.
+ * of time and is being closed; `unconfirmed`: the gateway has not confirmed it is closed, so nobody can say it is not paid
+ * (it still has time: the same request again may finish it); `unconfirmed_expired` (task 20.fix-2): the same, and it has run
+ * out of time, so asking again changes nothing until it is closed.
  */
-export const PAYMENT_IN_PROGRESS_REASONS = ['processing', 'waiting', 'closing', 'unconfirmed'] as const;
+export const PAYMENT_IN_PROGRESS_REASONS = ['processing', 'waiting', 'closing', 'unconfirmed', 'unconfirmed_expired'] as const;
 export type PaymentInProgressReason = (typeof PAYMENT_IN_PROGRESS_REASONS)[number];
 
 /** Task 20.1: body of POST /booking-requests/:reference/payments/embedded: the component of the page that asks. */

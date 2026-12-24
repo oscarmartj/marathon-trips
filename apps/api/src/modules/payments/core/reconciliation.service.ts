@@ -11,11 +11,13 @@ import type { AppConfig } from '../../../platform/config/config';
 import { APP_CONFIG, PrismaService } from '../../../platform/database/prisma.service';
 import { OutboxService } from '../../../platform/events/outbox.service';
 import { SettingsService } from '../../../platform/flags/flags.service';
+import { safeError } from '../../../platform/errors/safe-error';
 import { ApiError, conflict, notFound, tooManyRequests } from '../../../platform/http/api-error';
 import { JobsService } from '../../../platform/jobs/jobs.service';
 import { QUEUES } from '../../../platform/jobs/queues';
 import { todayInBrisbane } from '../../bookings';
 import { PAYMENT_EVENTS } from './attempt-state';
+import { PaymentAttemptsService } from './attempts.service';
 import { DisputeSyncService } from './dispute-sync.service';
 import { ProviderGateway } from './gateway';
 import type { PaymentProvider, ProviderActivity, ProviderContext } from './provider';
@@ -37,6 +39,12 @@ export const SETTLE_MS = HOUR;
 /** A run still `running` after this died: the next run closes it as failed (review R11). */
 export const STALE_RUN_MS = 6 * HOUR;
 export const MANUAL_RUNS_PER_HOUR = 5;
+/**
+ * Task 20.fix-2 (plan 20.fix-2, section 4.3): how long after its end an attempt without a gateway reference is looked for
+ * again. Stripe sends a webhook again for up to three days (docs.stripe.com/webhooks, 2026-12-23): only after that is a
+ * lost event known to be lost, and four more days cover a few reconciliations that did not run.
+ */
+export const RECHECK_ENDED_MS = 7 * DAY;
 /** Adapters with no gateway to compare with: their reconciliation is the bank statement (out of scope). */
 const NO_GATEWAY: ReadonlySet<string> = new Set(['manual']);
 
@@ -95,6 +103,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
     @Inject(JobsService) private readonly jobs: JobsService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(PaymentRefundStateMachine) private readonly refunds: PaymentRefundStateMachine,
+    @Inject(PaymentAttemptsService) private readonly attempts: PaymentAttemptsService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -195,6 +204,11 @@ export class ReconciliationService implements OnApplicationBootstrap {
       checked += objects.checked;
       if (objects.capped) incomplete = incomplete ?? 'object_cap';
       if (objects.errors > 0) incomplete = incomplete ?? 'gateway_errors';
+      // Attempts that ended here without the gateway ever naming their object (task 20.fix-2).
+      const ended = await this.recheckEnded(accountId, mode, call, { since: new Date(now.getTime() - RECHECK_ENDED_MS), maxObjects });
+      checked += ended.checked;
+      if (ended.capped) incomplete = incomplete ?? 'object_cap';
+      if (ended.errors > 0) incomplete = incomplete ?? 'gateway_errors';
       // 4. The gateway's activity against ours.
       if (caps?.activity && provider.listActivity) {
         try {
@@ -372,6 +386,40 @@ export class ReconciliationService implements OnApplicationBootstrap {
       else if (r.fundsWithdrawn !== (d.fundsWithdrawnAt !== null) || r.fundsReinstated !== (d.fundsReinstatedAt !== null)) differences.push({ code: 'dispute_funds_differ', entityType: 'Dispute', entityId: d.id, ours: moneySide(d.amountMinor, d.currency, d.status), gateway: moneySide(r.amount.amountMinor, r.amount.currency, r.status) });
     }
     return { differences, checked, capped: capped || refunds.length > left, errors: errors.n };
+  }
+
+  /**
+   * Task 20.fix-2 (plan 20.fix-2, section 4.3): an attempt closed without a reference, by the expiry (`expired`) or by a
+   * refused creation that the gateway did not find (`failed`), is looked for once a day by its key. What appears goes
+   * through `record()`: money is posted and flagged, and an object still open is cancelled, with its task. An ended
+   * attempt whose object is still open is followed until it is not. All of it is read from the database each time, so a
+   * lost webhook or a job that gave up never hides money.
+   */
+  private async recheckEnded(accountId: string, mode: Mode, call: GatewayCaller, w: { since: Date; maxObjects: number }): Promise<{ checked: number; capped: boolean; errors: number }> {
+    const rows = await this.prisma.payment.findMany({
+      where: { providerAccountId: accountId, mode, origin: 'collection', providerPaymentRef: null, status: { in: ['expired', 'failed', 'cancelled'] }, updatedAt: { gte: w.since } },
+      select: { id: true, idempotencyKey: true, createdAt: true }, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], take: w.maxObjects + 1,
+    });
+    const errors = { n: 0 };
+    const list = rows.slice(0, w.maxObjects);
+    for (const p of list) {
+      const remote = await this.tolerant(() => call((provider, ctx) => provider.retrievePayment(ctx, { idempotencyKey: p.idempotencyKey, createdAt: p.createdAt })), errors);
+      if (!remote) continue;
+      try {
+        await this.attempts.record(p.id, remote, 'sweep');
+      } catch (err) {
+        // One that cannot be recorded (its own task says why, or it changed meanwhile) never stops the others.
+        errors.n += 1;
+        this.logger.warn(`an ended attempt found at the gateway was not recorded (${safeError(err).code})`);
+      }
+    }
+    const open = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT p.id::text AS id FROM payments p
+      WHERE p."providerAccountId" = ${accountId}::uuid AND p.mode = ${mode}::"PaymentMode" AND p."providerPaymentRef" IS NOT NULL AND p.status IN ('expired', 'failed', 'cancelled')
+        AND EXISTS (SELECT 1 FROM tasks t WHERE t."sourceRef" = 'payments:orphan:' || p.id::text AND t.status = 'open' AND t."deletedAt" IS NULL)
+      ORDER BY p.id LIMIT ${w.maxObjects}`;
+    for (const { id } of open) await this.jobs.send(QUEUES.paymentsAttempts, { paymentId: id, action: 'cancel_orphan' }, { singletonKey: `orphan:${id}` });
+    return { checked: list.length, capped: rows.length > w.maxObjects, errors: errors.n };
   }
 
   private async paymentDifference(id: string, call: GatewayCaller): Promise<Difference | null> {

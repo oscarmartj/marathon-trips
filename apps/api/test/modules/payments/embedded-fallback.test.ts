@@ -485,7 +485,7 @@ describe('why not, in a closed list (section 2.4)', () => {
     expect(why(await c.pay(b.reference, { method: 'apple_pay', replaceLiveAttempt: true }))).toEqual([409, 'payment_attempt_in_progress', 'unconfirmed']);
     const [p] = await paymentsOf(b.bookingId);
     await expireNow(p!.id);
-    expect(why(await c.pay(b.reference, INSIDE))).toEqual([409, 'payment_attempt_in_progress', 'unconfirmed']);
+    expect(why(await c.pay(b.reference, INSIDE))).toEqual([409, 'payment_attempt_in_progress', 'unconfirmed_expired']);
   });
 
   it('no object and its account in pause (review point 7): neither carried on nor replaced, and it says so', async () => {

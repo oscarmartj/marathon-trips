@@ -151,13 +151,17 @@ export class PaymentAttemptsService {
     const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: LIVE_VIEW_SELECT });
     const intent = await this.prisma.payment.findFirst({ where: { bookingId: b.id, origin: 'manual_intent', status: 'created' }, select: { method: true, amountMinor: true, currency: true, pendingExpiresAt: true } });
     const manualIntent = intent ? await this.manual.instructionsFor(this.prisma, { method: intent.method, amountMinor: intent.amountMinor, currency: intent.currency, reference: b.reference, expiresAt: intent.pendingExpiresAt }) : null;
-    const resumable = live !== null && p.next !== null && (await this.resumable(live, p.next.amountMinor));
+    // Task 20.fix-2: a booking under review takes no payment (transaction A refuses it), so the plan does not offer one.
+    const reviewed = await bookingUnderPaymentReview(this.prisma, b.id, this.gateway.mode);
+    const resumable = !reviewed && live !== null && p.next !== null && (await this.resumable(live, p.next.amountMinor));
     const reason = b.status === 'balance_paid' ? 'nothing_to_pay' : !PAYABLE_STATES.includes(b.status) ? 'booking_not_payable'
       : b.status === 'approved' && b.approvalExpiresAt && b.approvalExpiresAt.getTime() <= Date.now() ? 'approval_expired'
         : !p.next ? 'nothing_to_pay'
+          : reviewed ? 'booking_payment_under_review'
           // Task 20.4 (plan 20.4, section 2.5): a payment already waiting can be finished whatever the rules or the
           // gateway's health say now, so the customer is never shut out of it.
-          : methods.length === 0 && !resumable ? 'no_payment_method_available' : undefined;
+          // Task 20.fix-2: one on its way is waited for; "no method" would hide that there is a payment at all.
+          : methods.length === 0 && !resumable && live?.status !== 'pending' ? 'no_payment_method_available' : undefined;
     return {
       reference: b.reference, currency: b.currency, payable: reason === undefined, ...(reason ? { notPayableReason: reason } : {}),
       items: items.map((i) => ({ kind: i.kind, sequence: i.sequence, amountMinor: i.amountMinor.toString(), dueDate: i.dueDate.toISOString().slice(0, 10), paidMinor: (paid.get(i.sequence) ?? 0n).toString() })),
@@ -188,14 +192,15 @@ export class PaymentAttemptsService {
     const p = payable(items, collected);
     const methods = await this.routing.methods(this.prisma, { currency: b.currency, country: b.residenceCountry, amountMinor: p.next?.amountMinor ?? null, instantOnly: true });
     if (!p.next || (methods.length === 0 && !live)) return null;
+    const reviewed = await bookingUnderPaymentReview(this.prisma, b.id, this.gateway.mode);
     const split = allocate(items, collected);
     const paid = new Map(split.items.map((i) => [i.sequence, i.paidMinor]));
     return {
-      reference: b.reference, currency: b.currency, payable: true, instant: true,
+      reference: b.reference, currency: b.currency, payable: !reviewed, ...(reviewed ? { notPayableReason: 'booking_payment_under_review' } : {}), instant: true,
       items: items.map((i) => ({ kind: i.kind, sequence: i.sequence, amountMinor: i.amountMinor.toString(), dueDate: i.dueDate, paidMinor: (paid.get(i.sequence) ?? 0n).toString() })),
       collectedMinor: p.collectedMinor.toString(), outstandingMinor: p.outstandingMinor.toString(), overpaidMinor: split.overpaidMinor.toString(),
       depositDueBy: null, nextPayable: { sequence: p.next.sequence, amountMinor: p.next.amountMinor.toString() }, methods,
-      liveAttempt: live ? this.liveView(live, await this.resumable(live, p.next.amountMinor)) : null,
+      liveAttempt: live ? this.liveView(live, !reviewed && (await this.resumable(live, p.next.amountMinor))) : null,
       manualIntent: null,
     };
   }
@@ -436,8 +441,9 @@ export class PaymentAttemptsService {
         if (current) {
           // Past its expiry but not swept yet: not resumable; its sweep is queued after this transaction (plan 3.1, 14.9).
           if (current.pendingExpiresAt.getTime() <= at.getTime()) {
-            // One the gateway never confirmed it holds cannot be closed on its own (plan 3.1, 14.3): never "in a moment".
-            return { expiredLive: current.id, reason: current.status === 'pending' ? 'processing' : current.providerPaymentRef === null ? 'unconfirmed' : 'closing' };
+            // One the gateway never confirmed it holds takes a while to end, or never does on its own (plan 20.fix-2,
+            // section 4): never "in a moment", and never "try the same payment again", which would be refused too.
+            return { expiredLive: current.id, reason: current.status === 'pending' ? 'processing' : current.providerPaymentRef === null ? 'unconfirmed_expired' : 'closing' };
           }
           // Resumed only with the same account (still able to take charges), method and amount (plan 3.1, 5.1). Whatever
           // the routing rules or the gateway's health say now: a retry keeps its key on its account (plan 4.2, 4.3).
@@ -554,9 +560,10 @@ export class PaymentAttemptsService {
   async drive(paymentId: string): Promise<DriveAction | undefined> {
     const p = await this.prisma.payment.findUniqueOrThrow({
       where: { id: paymentId },
-      select: { id: true, bookingId: true, origin: true, paymentLinkId: true, booking: { select: { reference: true } }, status: true, adapterKey: true, providerAccountId: true, providerPaymentRef: true, idempotencyKey: true, amountMinor: true, currency: true, method: true, createdAt: true, presentation: true, payerCustomer: { select: { countryOfResidence: true } } },
+      select: { id: true, bookingId: true, origin: true, paymentLinkId: true, booking: { select: { reference: true } }, status: true, adapterKey: true, providerAccountId: true, providerPaymentRef: true, idempotencyKey: true, amountMinor: true, currency: true, method: true, createdAt: true, pendingExpiresAt: true, presentation: true, payerCustomer: { select: { countryOfResidence: true } } },
     });
     if (!LIVE_STATUSES.includes(p.status) || p.origin === 'manual_intent') return undefined;
+    if (p.providerPaymentRef === null && p.pendingExpiresAt.getTime() <= Date.now()) return this.lookUpExpired(p);
     let remote: ProviderPayment | null;
     if (p.providerPaymentRef) {
       // The object exists at the gateway: an error reading it never ends the attempt (plan 3.1, 14.3; review G1).
@@ -581,7 +588,7 @@ export class PaymentAttemptsService {
       } catch (err) {
         if (!(err instanceof ProviderError)) throw this.forCustomer(err);
         if (err.retryable) throw providerUnavailable();
-        remote = await this.lookupAfterRefusal(p.providerAccountId, p.idempotencyKey, p.createdAt);
+        remote = await this.lookUpByKey(p.providerAccountId, p.idempotencyKey, p.createdAt);
         if (remote === null) {
           // The gateway refused and holds no object under our key: nothing can be charged; a new attempt may start.
           await this.record(p.id, null, 'api', err.code);
@@ -624,6 +631,20 @@ export class PaymentAttemptsService {
     const origin = manifest.checkoutOrigin;
     if (!url || !origin || !url.startsWith(`${origin}/`)) return undefined;
     return { type: 'redirect', url };
+  }
+
+  /**
+   * Task 20.fix-2 (plan 20.fix-2, section 4.2): a retry of a start whose attempt ran out of time without a reference. It
+   * never makes an object at the gateway, so none is born after the time the closing rule counts from; one that is found
+   * is recorded and closed, and its address is given to nobody.
+   */
+  private async lookUpExpired(p: { id: string; paymentLinkId: string | null; providerAccountId: string; idempotencyKey: string; createdAt: Date }): Promise<undefined> {
+    const remote = await this.lookUpByKey(p.providerAccountId, p.idempotencyKey, p.createdAt);
+    if (remote) await this.record(p.id, remote, 'api');
+    const { status } = await this.prisma.payment.findUniqueOrThrow({ where: { id: p.id }, select: { status: true } });
+    if (!LIVE_STATUSES.includes(status)) return undefined;
+    await this.jobs.send(QUEUES.paymentsAttempts, { paymentId: p.id, action: 'expire' }, { singletonKey: `expire:${p.id}` });
+    throw inProgress(p.paymentLinkId ? null : status === 'pending' ? 'processing' : remote ? 'closing' : 'unconfirmed_expired', 'A payment for this booking is still being processed. Try again shortly.');
   }
 
   /**
@@ -720,7 +741,7 @@ export class PaymentAttemptsService {
    * gateway whether an object exists under our key. Only a clear "none" lets the attempt fail; any doubt is a 503 and
    * the attempt stays live (plan 3.1, 14.3; review G1).
    */
-  private async lookupAfterRefusal(accountId: string, idempotencyKey: string, createdAt: Date): Promise<ProviderPayment | null> {
+  private async lookUpByKey(accountId: string, idempotencyKey: string, createdAt: Date): Promise<ProviderPayment | null> {
     try {
       return await this.gateway.call(accountId, 'retrieve', (provider, ctx) => provider.retrievePayment(ctx, { idempotencyKey, createdAt }));
     } catch (err) {
