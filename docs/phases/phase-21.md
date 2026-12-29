@@ -12,7 +12,7 @@
 | 21.4 | Una edición cancelada o terminada deja de venderse (migración 0054). | #192 | Alto | — | Hecha |
 | 21.5 | Una redirección del panel nunca ocupa una página de la aplicación. | #193 | Alto | — | Hecha |
 | 21.6 | El barrido diario de disputas aplica lo que lee en Stripe. | #190 | Alto | — | Hecha |
-| 21.close | Cierre de fase 21 y documentos de cierre. | — | Bajo | todas | Hecha |
+| 21.close | Cierre de fase 21 y documentos de cierre. | #194 | Bajo | todas | Hecha |
 
 ## Criterios de aceptación
 
