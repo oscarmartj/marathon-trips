@@ -124,6 +124,7 @@ test('the old address of a renamed race leads to the new one, and a race that ex
 
   const location = async (path: string) => (await request.get(path, { maxRedirects: 0 })).headers()['location'] ?? null;
   await expect.poll(() => location(`/races/${before}?utm=mail`), { timeout: 60_000, intervals: [1_000] }).toMatch(new RegExp(`/races/${after}\\?utm=mail$`));
+  expect((await request.get(`/races/${before}`, { maxRedirects: 0 })).headers()['cache-control']).toBe('max-age=30');
   expect(await location(`/es-ES/races/${before}`)).toMatch(new RegExp(`/es-ES/races/${after}$`));
   await page.goto(`/races/${before}`);
   await expect(page.getByRole('heading', { level: 1, name: `Race ${before}` })).toBeVisible();

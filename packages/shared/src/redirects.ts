@@ -1,9 +1,10 @@
 import { SITE_LOCALES } from './locales';
+import { isSlug } from './slug';
 
 /**
  * Task 21.5: what a redirect set up in the panel may start from and lead to. The single rule for both sides: the API refuses
- * to store a redirect that breaks it, and the web app refuses to apply one that is already stored. Only `./locales` is
- * imported, so the web proxy, which runs on every request, does not pull in zod.
+ * to store a redirect that breaks it, and the web app refuses to apply one that is already stored. Only `./locales`
+ * and `./slug` are imported, so the web proxy, which runs on every request, does not pull in zod.
  */
 
 /** Pages that read a one-time token or a signed reference from the address: never redirected, and they never send a Referer. */
@@ -47,28 +48,32 @@ function decoded(value: string): string | null {
   return null;
 }
 
-/** The parts of a path as the most lenient reader would see them, in lower case and without language prefixes. Null when it cannot be read in one way only. */
+/**
+ * The parts of a path as the most lenient reader would see them, without language prefixes; one slash at the end does not
+ * count. Null when it cannot be read in one way only: a malformed or control character, a `?`, `#` or space (encoded, or it
+ * would not be in the path), an empty part or a dot segment. No address of ours or worth redirecting has any of them.
+ */
 function canonicalParts(path: string): string[] | null {
   const plain = decoded(path);
-  if (plain === null || CONTROL.test(plain)) return null;
-  const parts = plain.split(/[?#]/, 1)[0]!.split(/[\\/]+/).map((p) => p.trim().toLowerCase()).filter((p) => p !== '');
-  if (parts.some((p) => p === '.' || p === '..')) return null;
-  while (parts.length > 0 && LOCALES.has(parts[0]!)) parts.shift();
+  if (plain === null || CONTROL.test(plain) || /[\s?#]/.test(plain) || !/^[\\/]/.test(plain)) return null;
+  const parts = plain.split(/[\\/]/).slice(1);
+  if (parts[parts.length - 1] === '') parts.pop();
+  if (parts.some((p) => p === '' || p === '.' || p === '..')) return null;
+  while (parts.length > 0 && LOCALES.has(parts[0]!.toLowerCase())) parts.shift();
   return parts;
 }
 
-/** The slug when the path is the address of a race page itself (`/races/<slug>`, in any spelling or language), else null. */
+/** The slug when the path is the address of a race page itself (`/races/<slug>`, encoded or not, in any language), else null. The slug must be one a race can have. */
 export function raceSlugOfSource(path: string): string | null {
   const parts = canonicalParts(path);
-  return parts?.length === 2 && parts[0] === 'races' ? parts[1]! : null;
+  return parts?.length === 2 && parts[0] === 'races' && isSlug(parts[1]!) ? parts[1]! : null;
 }
 
 /** Whether a path belongs to the application (or cannot be read safely), so no redirect may start from it. */
 export function isReservedRedirectSource(path: string): boolean {
-  const parts = canonicalParts(path);
-  if (parts === null || parts.length === 0) return true;
-  if (FILE.test(parts[parts.length - 1]!)) return true;
   if (raceSlugOfSource(path) !== null) return false;
+  const parts = canonicalParts(path)?.map((p) => p.toLowerCase());
+  if (!parts || parts.length === 0 || FILE.test(parts[parts.length - 1]!)) return true;
   const first = parts[0]!;
   return APP_SEGMENTS.has(first) || /^[._]/.test(first) || METADATA_IMAGE.test(first);
 }

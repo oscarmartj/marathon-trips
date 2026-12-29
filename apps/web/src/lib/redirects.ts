@@ -31,7 +31,8 @@ export function findRedirect(rules: readonly RedirectRule[], pathname: string, s
   return { location, status: rule.statusCode };
 }
 
-const FRESH_MS = 30_000;
+/** How long the list is used before it is read again, and so how long a browser may keep a redirect that came from it (proxy.ts). */
+export const REDIRECTS_FRESH_MS = 30_000;
 const RETRY_MS = 10_000;
 let cache: { rules: RedirectRule[]; until: number } | null = null;
 
@@ -46,7 +47,7 @@ export async function loadRedirects(now = Date.now(), fetchFn: typeof fetch = fe
     const res = await fetchFn(`${apiBase()}/content/redirects`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(1500) });
     if (!res.ok) throw new Error(`status ${res.status}`);
     const body = (await res.json()) as { items?: RedirectRule[] };
-    cache = { rules: Array.isArray(body.items) ? body.items : [], until: now + FRESH_MS };
+    cache = { rules: Array.isArray(body.items) ? body.items : [], until: now + REDIRECTS_FRESH_MS };
   } catch {
     cache = { rules: cache?.rules ?? [], until: now + RETRY_MS };
   }

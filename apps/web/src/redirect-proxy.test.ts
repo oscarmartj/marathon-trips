@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { TOKEN_PAGES } from '@mt/shared/redirects';
-import { resetRedirectCache } from '@/lib/redirects';
+import { REDIRECTS_FRESH_MS, resetRedirectCache } from '@/lib/redirects';
 import { loadSiteLocales } from '@/lib/site-locales';
 import { proxy } from './proxy';
 
@@ -52,6 +52,17 @@ describe('a redirect that leaves the site takes nothing of the visitor with it',
     const targets = ['//elsewhere.example', '/\\elsewhere.example', '/%5Celsewhere.example', '/.//elsewhere.example', 'http://elsewhere.example', 'javascript:alert(1)', 'https://name:word@elsewhere.example', 'https:///elsewhere.example', '/a\u0001b'];
     rules(...targets.map((to, i): [string, string] => [`/bad-${i}`, to]));
     for (const [i, to] of targets.entries()) expect(await visit(`/bad-${i}`), to).toBeNull();
+  });
+});
+
+describe('how long a browser may keep a redirect', () => {
+  it('no longer than the list it came from, whatever its code and wherever it leads', async () => {
+    rules(...[301, 302, 307, 308].flatMap((code): Array<[string, string, number]> => [[`/in-${code}`, '/faq', code], [`/out-${code}`, OUTSIDE, code]]));
+    expect(REDIRECTS_FRESH_MS).toBe(30_000);
+    for (const code of [301, 302, 307, 308]) for (const from of [`/in-${code}`, `/out-${code}`, `/es-ES/in-${code}`]) {
+      const res = await proxy(new NextRequest(`http://localhost:3000${from}`));
+      expect([res.status, res.headers.get('cache-control')], from).toEqual([code, `max-age=${REDIRECTS_FRESH_MS / 1000}`]);
+    }
   });
 });
 

@@ -77,7 +77,7 @@ describe('the pages of the application can never be the source', () => {
   it('every other page, the panel, the API, build output and files', async () => {
     for (const page of OTHER_PAGES) for (const from of variants(page)) expect((await editor.create(from, '/pages/anything')).body.code, from).toBe('redirect_path_reserved');
     // The home page in each language, and addresses that cannot be read in one way only.
-    for (const from of ['/en-AU', '/es-ES/', '/x/../pay', '/x/%2e%2e/pay', '/100%', '/%2', '/x%00']) expect((await editor.create(from, '/faq')).body.code, from).toBe('redirect_path_reserved');
+    for (const from of ['/en-AU', '/es-ES/', '/x/../pay', '/x/%2e%2e/pay', '/100%', '/%2', '/x%00', '/old%20page', '/old//page', '/races/x%3F/build', '/races/x%23/request', '/races/%20/pay', '/races/Not-A-Slug', '/races/not_a_slug']) expect((await editor.create(from, '/faq')).body.code, from).toBe('redirect_path_reserved');
   });
 
   it('an existing redirect cannot be moved onto one, and a row from before this rule cannot be edited in place, only moved away or deleted', async () => {
@@ -96,7 +96,7 @@ describe('the pages of the application can never be the source', () => {
   });
 
   it('old content pages and addresses the application does not use still redirect', async () => {
-    for (const from of [`/pages/${slug('old')}`, old(), `${old()}/deeper`, `/payday-${slug('x')}`, `/accounts-${slug('x')}`, `/old%20page-${slug('x')}`]) {
+    for (const from of [`/pages/${slug('old')}`, old(), `${old()}/deeper`, `/payday-${slug('x')}`, `/accounts-${slug('x')}`, `/old+page-${slug('x')}`]) {
       expect((await editor.create(from, `/pages/${slug('new')}`)).status, from).toBe(201);
     }
   });
@@ -145,7 +145,8 @@ describe('a race whose address changed', () => {
     const draft = must(await admin.post('/admin/catalogue/races', raceBody()), 'draft race').body as { slug: string };
     for (const race of [live, draft]) for (const from of variants(`/races/${race.slug}`)) {
       const res = await editor.create(from, '/faq');
-      expect([res.status, res.body.code], from).toEqual([409, 'redirect_race_exists']);
+      // In capitals it is not the address of a race at all, so it is refused before any race is looked for.
+      expect([res.status, res.body.code], from).toEqual(from === from.toUpperCase() ? [422, 'redirect_path_reserved'] : [409, 'redirect_race_exists']);
     }
     const r = (await editor.create(old(), '/faq')).body;
     expect((await editor.update(r.id, { fromPath: `/races/${live.slug}`, version: 0 })).body.code).toBe('redirect_race_exists');
