@@ -7,7 +7,8 @@ import { TestApp, makeApp } from '../../support/auth';
 import { cleanBookingEvents } from '../../support/bookings';
 import { Client, anonymous, closeCatalogue, staffClient } from '../../support/catalogue';
 import { customerBookingIn } from '../../support/customer-portal';
-import { cleanPayments } from '../../support/payments';
+import { amendWorld, payDeposit, requestIn, retireAmendWorlds, runner, staffAmend, supporter } from '../../support/amendments';
+import { cleanPayments, onlyAccount, payingCustomer, paymentsStaff, simulatorAccount } from '../../support/payments';
 import { changeExtra, createOfferedExtra } from '../../support/race-extras';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -172,13 +173,22 @@ describe('no personal data outside the whitelist', () => {
   });
 
   it('a per-booking transfer lists everyone still in the booking; a removed place is not listed', async () => {
-    const t1 = await trip();
-    await changeExtra(t.prisma, t1.extraId, { kind: 'transfer', pricingUnit: 'per_booking' });
-    await t.prisma.bookingExtra.create({ data: { bookingId: t1.bookingId, extraId: t1.extraId, quantity: 1, travellerSlot: null } });
-    expect((await transfers(t1.packageId)).body.transfers[0].bookings[0].passengers.map((p: { slot: number }) => p.slot)).toEqual([1, 2]);
-    await t.prisma.bookingTraveller.update({ where: { bookingId_slot: { bookingId: t1.bookingId, slot: 2 } }, data: { removedInVersion: 2 } });
-    expect((await transfers(t1.packageId)).body.transfers[0].bookings[0].passengers.map((p: { slot: number }) => p.slot)).toEqual([1]);
-    expect(JSON.stringify((await rooming(t1.packageId)).body)).not.toContain('Luis');
+    const admin = await paymentsStaff(t);
+    const acc = await simulatorAccount(t);
+    await onlyAccount(t, acc.id);
+    const who = await payingCustomer(t);
+    const w = await amendWorld(admin);
+    const b = await requestIn(t, who.cookie, w, { rooms: [{ roomOptionId: w.doubleId, travellers: [runner(w), supporter] }], extras: [{ extraId: w.transferId, quantity: 1 }] });
+    await payDeposit(t, admin, acc, who, b);
+    const { customerId } = await t.prisma.booking.findUniqueOrThrow({ where: { id: b.bookingId }, select: { customerId: true } });
+    await t.prisma.traveller.createMany({ data: [{ bookingId: b.bookingId, customerId, slot: 1, givenName: 'Ana', familyName: 'Garcia' }, { bookingId: b.bookingId, customerId, slot: 2, givenName: 'Luis', familyName: 'Perez' }] });
+    expect((await transfers(w.pkgId)).body.transfers[0].bookings[0].passengers.map((p: { slot: number }) => p.slot)).toEqual([1, 2]);
+    await staffAmend(t, admin, b.bookingId, { rooms: [{ roomOptionId: w.doubleId, travellers: [{ keepSlot: 1 }] }], extras: [{ extraId: w.transferId, quantity: 1 }] });
+    expect((await transfers(w.pkgId)).body.transfers[0].bookings[0].passengers.map((p: { slot: number }) => p.slot)).toEqual([1]);
+    const after = (await rooming(w.pkgId)).body;
+    expect(JSON.stringify(after)).not.toContain('Luis');
+    expect(after.totals).toMatchObject({ rooms: 1, guests: 1 });
+    await retireAmendWorlds(t);
   });
 
   it('a place without details is listed with null names, and an erased customer shows as stored', async () => {
