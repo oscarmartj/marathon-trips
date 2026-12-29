@@ -709,10 +709,11 @@ export class SimulatorControl {
   }
 
   /** Task 4.6: the gateway's record of a payment changes behind our back (an injected difference). */
-  alterPayment(accountId: string, ref: string, change: { amountMinor?: bigint; status?: ProviderPaymentStatus }): void {
+  alterPayment(accountId: string, ref: string, change: { amountMinor?: bigint; currency?: string; status?: ProviderPaymentStatus }): void {
     const p = this.world.account(accountId).payments.get(ref);
     if (!p) throw new Error('simulator: unknown payment');
     if (change.amountMinor !== undefined) p.amount = { ...p.amount, amountMinor: change.amountMinor };
+    if (change.currency) p.amount = { ...p.amount, currency: change.currency };
     if (change.status) p.status = change.status;
   }
 
