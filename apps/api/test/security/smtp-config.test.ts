@@ -9,7 +9,7 @@ const env = (APP_ENV: string, extra: Record<string, string> = {}): Record<string
   EMAIL_HASH_KEY: key(), FILE_SIGNING_KEY: key(), AUTH_HMAC_KEY: key(), APP_ENCRYPTION_KEY: randomBytes(32).toString('base64'), ...extra,
 });
 const SMTP = { SMTP_HOST: 'smtp.example.com', SMTP_USER: 'mailer', SMTP_PASSWORD: 'a-very-secret-password', SMTP_TLS: 'starttls' };
-const live = { MAIL_MODE: 'live', ...SMTP };
+const live = { MAIL_MODE: 'live', MAIL_FROM: 'Tabiso Run <no-reply@tabisorun.com.au>', ...SMTP };
 const failure = (e: Record<string, string>): string => {
   try {
     loadConfig(e);
@@ -32,6 +32,12 @@ describe.each(['production', 'staging'])('SMTP settings in %s', (APP_ENV) => {
       expect(message).not.toContain(SMTP.SMTP_PASSWORD);
     }
   });
+
+  it.each(['', 'Tabiso Run <no-reply@example.test>', 'no-reply@example.com', 'a@mail.example.org', 'Tabiso <a@host.invalid>', 'a@localhost', 'not-an-address'])(
+    'live mail refuses a sender no provider would accept: %j', (MAIL_FROM) => {
+      const { MAIL_FROM: _omit, ...without } = env(APP_ENV, live);
+      expect(failure(MAIL_FROM ? { ...without, MAIL_FROM } : without)).toMatch(/check .*MAIL_FROM/);
+    });
 
   it('live mail refuses an unencrypted mode', () => {
     expect(failure(env(APP_ENV, { ...live, SMTP_TLS: 'none' }))).toMatch(/check .*SMTP_TLS/);

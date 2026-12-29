@@ -36,7 +36,7 @@ Para cambiar de `staging` a `production` en el mismo servidor, no reutilices la 
 
 ### Leer el correo de staging
 
-El override añade un servicio `mail` (Mailpit): ahí llegan los enlaces de entrada, avisos y demás correos de `staging`. **No publica ningún puerto y Caddy no tiene ruta hacia él**, así que desde Internet no existe; se lee con un túnel SSH. Solo reciben correo las direcciones de `example.test` y `example.com` (la lista por defecto): para probar como cliente, regístrate con, por ejemplo, `ana@example.test`.
+El override añade un servicio `mail` (Mailpit `v1.34.0`): ahí llegan los enlaces de entrada, avisos y demás correos de `staging`. **No publica ningún puerto y Caddy no tiene ruta hacia él**, así que desde Internet no existe; se lee con un túnel SSH. Solo reciben correo las direcciones de `example.test` y `example.com` (la lista por defecto): para probar como cliente, regístrate con, por ejemplo, `ana@example.test`.
 
 1. En el servidor, mira la IP interna del buzón (cambia si el contenedor se recrea):
    `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' marathon-trips-staging-mail-1`
@@ -89,7 +89,7 @@ Lo contratas tú; el repositorio no crea cuentas ni incluye claves. Con los dato
 | `MAIL_FROM` | Remitente, de un dominio que el proveedor acepte |
 | `MAIL_MODE` | `live` para enviar de verdad (solo cuenta con `APP_ENV=production`) |
 
-Con `MAIL_MODE=live`, la API no arranca si falta host, usuario o contraseña, o si `SMTP_TLS` es `none`; el registro dice qué variable, nunca su valor. El certificado del servidor se verifica siempre. Si un envío falla, la fila del correo guarda `smtp_send_failed` y el monitor lo cuenta. Comprueba el envío pidiendo un enlace de entrada a una dirección tuya.
+Con `MAIL_MODE=live`, la API no arranca si falta host, usuario o contraseña, si `SMTP_TLS` es `none` o si `MAIL_FROM` está vacío o usa un dominio reservado (`example.test`, `example.com`...); el registro dice qué variable, nunca su valor. El certificado del servidor se verifica siempre. Si un envío falla, la fila del correo guarda `smtp_send_failed` y el monitor lo cuenta. Comprueba el envío pidiendo un enlace de entrada a una dirección tuya.
 
 ## Obligatorio: IP real del cliente y puerto 4000 (de `docs/done/0.3.md`)
 

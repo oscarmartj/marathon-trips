@@ -1,3 +1,4 @@
+import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { Test } from '@nestjs/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../../src/app.module';
@@ -100,6 +101,27 @@ describe('SMTP delivery to a server that requires TLS and a password (task 21.2)
     } finally {
       await mod.close();
     }
+  }, 60_000);
+});
+
+describe('the sender the API builds signs in with the configured credentials (task 21.2)', () => {
+  // The module passes no certificate authority of its own, so the test certificate is trusted process-wide, here only.
+  const trusted = getCACertificates('default');
+  beforeAll(() => { setDefaultCACertificates([...trusted, certificate.cert]); });
+  afterAll(() => { setDefaultCACertificates(trusted); });
+
+  it.each(['starttls', 'implicit'] as const)('%s: SMTP_USER and SMTP_PASSWORD reach a server that requires them', async (mode) => {
+    server = await startFakeSmtp({ tls: { mode, certificate }, auth: AUTH });
+    for (const [name, value] of Object.entries({ SMTP_HOST: '127.0.0.1', SMTP_PORT: String(server.port), SMTP_TLS: mode, SMTP_USER: AUTH.user, SMTP_PASSWORD: AUTH.password })) vi.stubEnv(name, value);
+    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    try {
+      await mod.get<MailSender>(MAIL_SENDER).send(message);
+    } finally {
+      await mod.close();
+    }
+    const signIn = server.commands.find((c) => c.line.startsWith('AUTH PLAIN '))!;
+    expect(Buffer.from(signIn.line.slice(11), 'base64').toString('utf8').split('\0').slice(1)).toEqual([AUTH.user, AUTH.password]);
+    expect(server.received[0]).toMatchObject({ encrypted: true, user: AUTH.user });
   }, 60_000);
 });
 

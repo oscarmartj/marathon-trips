@@ -194,6 +194,9 @@ function productionRefusals(data: ParsedConfig): string[] {
   return bad;
 }
 
+/** No address at all, or one on a name reserved for tests and examples (RFC 2606, RFC 6761): no provider accepts it. */
+const RESERVED_SENDER = /^[^@]*$|@([^@>]*\.)?(test|example|invalid|localhost|example\.(com|net|org))>?\s*$/i;
+
 /**
  * Task 21.2: outside development, test and ci, live mail needs a named server, a user, a password and encryption, and a
  * password is never sent in plain text, live or not.
@@ -203,6 +206,7 @@ function smtpRefusals(data: ParsedConfig): string[] {
   if (data.MAIL_MODE === 'live') {
     for (const name of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD'] as const) if (!data[name]) bad.push(name);
   }
+  if (data.MAIL_MODE === 'live' && RESERVED_SENDER.test(data.MAIL_FROM)) bad.push('MAIL_FROM');
   if (data.SMTP_TLS === 'none' && (data.MAIL_MODE === 'live' || data.SMTP_PASSWORD)) bad.push('SMTP_TLS');
   return bad;
 }
