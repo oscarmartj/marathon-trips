@@ -11,7 +11,8 @@ const normalise = (p: string): string => (p.length > 1 ? p.replace(/\/+$/, '') |
 /**
  * The redirect for a path, or null. Trailing slashes do not matter; a rule that points at its own path is ignored. The rule the
  * API checks before it stores a redirect is checked again here (task 21.5), so a row stored before it, or by any other way,
- * never takes over a page of the application nor leads somewhere unsafe.
+ * never takes over a page of the application nor leads somewhere unsafe. Whether a public race now has the address of a
+ * `/races/<slug>` rule is the one thing decided by the API, which leaves that rule out of the list.
  */
 export function findRedirect(rules: readonly RedirectRule[], pathname: string, search = ''): { location: string; status: number } | null {
   if (isReservedRedirectSource(pathname)) return null;
@@ -23,7 +24,10 @@ export function findRedirect(rules: readonly RedirectRule[], pathname: string, s
   if (!parsed) return null;
   if (!parsed.external && normalise(target.split(/[?#]/, 1)[0]!) === path) return null;
   // The visitor's query string travels with them inside the site, unless the target sets its own. It never leaves the site.
-  const location = parsed.external || target.includes('?') || !search ? target : `${target}${search}`;
+  // It goes before the target's fragment: after it, it would be part of the fragment.
+  const hash = target.indexOf('#');
+  const [address, fragment] = hash === -1 ? [target, ''] : [target.slice(0, hash), target.slice(hash)];
+  const location = parsed.external || address.includes('?') || !search ? target : `${address}${search}${fragment}`;
   return { location, status: rule.statusCode };
 }
 

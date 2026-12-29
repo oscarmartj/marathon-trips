@@ -164,4 +164,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_2040 = create();
   // Redirects from the content manager (redirects.spec.ts, task 21.5): not an owner, so the step-up prompt appears.
   process.env.E2E_STAFF_2150 = create('--permissions', 'content.content.read,content.redirect.manage');
+  // A race whose address changes (redirects.spec.ts): an owner.
+  process.env.E2E_STAFF_2151 = create();
 }

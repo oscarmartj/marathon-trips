@@ -21,8 +21,11 @@ const routes = [...new Set(readdirSync(APP, { recursive: true, encoding: 'utf8' 
   return metadata ? [address(parts, metadata)] : [];
 }))].sort();
 
-/** The one route that may be redirected from: the pages staff write, whose old slugs need to lead to the new ones. */
-const CONTENT_PAGES = '/pages/[slug]';
+/**
+ * The routes that may be redirected from: the pages staff write and the races, whose old slugs need to lead to the new ones.
+ * The API refuses the address of a race that exists, and the web is not given a redirect a public race has taken over.
+ */
+const RENAMED = ['/pages/[slug]', '/races/[slug]'];
 
 const example = (route: string) => route.replace(/\[+(\.\.\.)?[^\]]+\]+/g, 'sample-1');
 const encodeAll = (p: string) => p.replace(/[^/]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
@@ -35,10 +38,10 @@ const redirectable = (p: string) => !isReservedRedirectSource(p) || findRedirect
 describe('the addresses the application serves', () => {
   it('are found: the reading of the route files works', () => {
     expect(routes.length).toBeGreaterThan(80);
-    expect(routes).toEqual(expect.arrayContaining(['/', '/account/sign-in/verify', '/races/[slug]/opengraph-image', '/admin/enrol', '/api/[...path]', '/robots.txt', CONTENT_PAGES, ...TOKEN_PAGES]));
+    expect(routes).toEqual(expect.arrayContaining(['/', '/account/sign-in/verify', '/races/[slug]/opengraph-image', '/admin/enrol', '/api/[...path]', '/robots.txt', ...RENAMED, ...TOKEN_PAGES]));
   });
 
-  it.each(routes.filter((r) => r !== CONTENT_PAGES))('%s cannot be redirected from, however it is written', (route) => {
+  it.each(routes.filter((r) => !RENAMED.includes(r)))('%s cannot be redirected from, however it is written', (route) => {
     for (const p of variants(example(route))) expect(redirectable(p), p).toBe(false);
   });
 
@@ -49,8 +52,8 @@ describe('the addresses the application serves', () => {
     for (const p of [...rewrites, '/health', '/_next/static/chunks/a', '/_next/image', '/favicon.ico', '/.well-known/x', '/any/file.css']) for (const v of variants(p)) expect(redirectable(v), v).toBe(false);
   });
 
-  it('only a content page can: its old address leads to the new one', () => {
-    expect(redirectable(example(CONTENT_PAGES))).toBe(true);
+  it('only a content page and a race can: the old address leads to the new one', () => {
+    for (const route of RENAMED) expect(redirectable(example(route)), route).toBe(true);
     expect(findRedirect([{ fromPath: '/pages/old', toPath: '/pages/new', statusCode: 301 }], '/pages/old/')).toEqual({ location: '/pages/new', status: 301 });
   });
 });

@@ -47,7 +47,7 @@ export class ContentAdminController {
   updateRedirect(@Param('id', uuid()) id: string, @Body(new ZodPipe(updateRedirectSchema)) b: In<typeof updateRedirectSchema>, @Req() req: ApiRequest) { return this.redirects.update(actorOf(req), req.auth, id, b); }
 
   @Delete('redirects/:id') @HttpCode(204) @RequirePermission(P.redirectManage)
-  async removeRedirect(@Param('id', uuid()) id: string, @Req() req: ApiRequest) { await this.redirects.remove(actorOf(req), id); }
+  async removeRedirect(@Param('id', uuid()) id: string, @Req() req: ApiRequest) { await this.redirects.remove(actorOf(req), req.auth, id); }
 
   // ---- Legal review ----
   @Post('pages/:id/legal-review') @HttpCode(200) @RequirePermission(P.legalReview)

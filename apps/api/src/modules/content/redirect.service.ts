@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
-import { isReservedRedirectSource, parseRedirectTarget } from '@mt/shared';
+import { isReservedRedirectSource, parseRedirectTarget, raceSlugOfSource } from '@mt/shared';
 import type { createRedirectSchema, updateRedirectSchema } from '@mt/shared';
 import { AccessService } from '../../platform/access/access.service';
 import type { AuthContext } from '../../platform/access/auth-context';
@@ -9,6 +9,7 @@ import type { AuditActor } from '../../platform/audit/audit.service';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { conflict, notFound, unprocessable } from '../../platform/http/api-error';
 import { CONTENT_PERMISSIONS } from './manifest';
+import { withNotApplied } from './redirect-rules';
 import { type Tx, assertVersion, defined, orConflict, versionConflict, view } from './support';
 
 type Actor = AuditActor & { id: string };
@@ -19,9 +20,6 @@ const MAX_HOPS = 10;
 export const normalisePath = (p: string): string => (p.length > 1 && p.endsWith('/') ? p.replace(/\/+$/, '') : p);
 /** Leads outside the site. An address the rule cannot read counts as outside: only a row from before the rule can hold one. */
 const isExternal = (target: string): boolean => parseRedirectTarget(target)?.external ?? true;
-/** Why the web app does not apply a stored redirect (one from before task 21.5), or null when it does. */
-const notApplied = (r: { fromPath: string; toPath: string }): 'path_reserved' | 'target_not_allowed' | null =>
-  isReservedRedirectSource(r.fromPath) ? 'path_reserved' : parseRedirectTarget(r.toPath) === null ? 'target_not_allowed' : null;
 const pathOf = (target: string): string | null => (target.startsWith('/') ? normalisePath(target.split(/[?#]/, 1)[0]!) : null);
 
 /**
@@ -54,7 +52,7 @@ export class RedirectService {
 
   async list() {
     const rows = await this.prisma.contentRedirect.findMany({ orderBy: [{ fromPath: 'asc' }], take: 1000 });
-    return view({ items: rows.map((r) => ({ ...r, notApplied: notApplied(r) })) });
+    return view({ items: await withNotApplied(this.prisma, rows) });
   }
 
   async get(id: string) {
@@ -68,7 +66,7 @@ export class RedirectService {
     const fromPath = normalisePath(data.fromPath);
     const row = await orConflict('redirect_exists', 'There is already a redirect from this address', () =>
       this.prisma.$transaction(async (tx) => {
-        this.assertAllowed(fromPath, data.toPath);
+        await this.assertAllowed(tx, fromPath, data.toPath);
         const by = await this.authorise(tx, actor, auth, [data.toPath]);
         await this.check(tx, null, fromPath, data.toPath, data.enabled);
         const created = await tx.contentRedirect.create({ data: { ...data, fromPath } });
@@ -88,7 +86,7 @@ export class RedirectService {
         const before = await tx.contentRedirect.findUnique({ where: { id } });
         assertVersion(before, version, 'Not found');
         const merged = { ...before, ...changes };
-        this.assertAllowed(merged.fromPath, merged.toPath);
+        await this.assertAllowed(tx, merged.fromPath, merged.toPath);
         const by = await this.authorise(tx, actor, auth, [before.toPath, merged.toPath]);
         await this.check(tx, id, merged.fromPath, merged.toPath, merged.enabled);
         const res = await tx.contentRedirect.updateMany({ where: { id, version }, data: { ...changes, version: { increment: 1 } } });
@@ -100,22 +98,27 @@ export class RedirectService {
     return this.get(id);
   }
 
-  async remove(actor: Actor, id: string, reason?: string): Promise<void> {
+  async remove(actor: Actor, auth: AuthContext | undefined, id: string, reason?: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const before = await tx.contentRedirect.findUnique({ where: { id } });
       if (!before) throw notFound('content_not_found', 'Not found');
+      // As for a change: otherwise deleting and creating again would be a way round it.
+      const by = await this.authorise(tx, actor, auth, [before.toPath]);
       await tx.contentRedirect.delete({ where: { id } });
-      await this.audit.record(tx, { actor, action: 'content.redirect.deleted', entityType: 'ContentRedirect', entityId: id, reason, before: view(before) });
+      await this.audit.record(tx, { ...by, action: 'content.redirect.deleted', entityType: 'ContentRedirect', entityId: id, reason, before: view(before) });
     });
   }
 
   /**
    * The rule shared with the web app (`packages/shared/src/redirects.ts`), on the row as it will be stored: a change to
-   * another field does not get a row from before the rule past it.
+   * another field does not get a row from before the rule past it. Nor may it start from the address of a race that exists,
+   * published or not: only one a race has left.
    */
-  private assertAllowed(fromPath: string, toPath: string): void {
+  private async assertAllowed(tx: Tx, fromPath: string, toPath: string): Promise<void> {
     if (isReservedRedirectSource(fromPath)) throw unprocessable('redirect_path_reserved', 'This address belongs to the site itself, so it cannot be redirected');
     if (parseRedirectTarget(toPath) === null) throw unprocessable('redirect_target_not_allowed', 'Use a path on this site such as /faq, or an https address without a user name or password');
+    const slug = raceSlugOfSource(fromPath);
+    if (slug !== null && (await tx.race.count({ where: { slug, deletedAt: null } })) > 0) throw conflict('redirect_race_exists', 'A race has this address now. Change the address of the race first.');
   }
 
   /**
@@ -134,7 +137,7 @@ export class RedirectService {
     if (!enabled) return;
     const others = await tx.contentRedirect.findMany({ where: { enabled: true, ...(selfId ? { id: { not: selfId } } : {}) }, select: { fromPath: true, toPath: true } });
     // A stored redirect the web app does not apply sends nobody anywhere, so it is no part of a loop or a chain.
-    const problem = redirectProblem(fromPath, toPath, others.filter((r) => notApplied(r) === null));
+    const problem = redirectProblem(fromPath, toPath, (await withNotApplied(tx, others)).filter((r) => r.notApplied === null));
     if (problem === 'loop') throw conflict('redirect_loop', 'These redirects would send visitors round in a circle');
     if (problem === 'chain') throw conflict('redirect_chain_too_long', 'These redirects form a chain that is too long. Point this one at the final address.');
   }

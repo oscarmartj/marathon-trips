@@ -32,7 +32,7 @@ describe('a stored redirect never takes over a page that receives a secret', () 
   });
 
   it('nor any other page of the application, the home page included', async () => {
-    const pages = ['/', '/races', '/races/sample', '/account', '/checkout/TR-1', '/quotes/Q-1', '/legal/terms', '/faq', '/waitlist/1'];
+    const pages = ['/', '/races', '/races/sample/build', '/races/sample/request', '/account', '/checkout/TR-1', '/quotes/Q-1', '/legal/terms', '/faq', '/waitlist/1'];
     rules(...pages.map((p): [string, string] => [p, OUTSIDE]));
     for (const p of pages) expect(await visit(p), p).toBeNull();
   });
@@ -56,6 +56,21 @@ describe('a redirect that leaves the site takes nothing of the visitor with it',
 });
 
 describe('redirects inside the site work as before', () => {
+  it('the old address of a renamed race to the new one, keeping the language and the query string; nothing below it', async () => {
+    rules(['/races/old', '/races/new'], ['/races/old/build', '/races/new']);
+    expect(await visit('/races/old?utm=mail')).toBe('http://localhost:3000/races/new?utm=mail');
+    expect(await visit('/es-ES/races/old')).toBe('http://localhost:3000/es-ES/races/new');
+    expect(await visit('/races/old/build')).toBeNull();
+  });
+
+  it('a destination with a fragment gets the query string before it, not inside it', async () => {
+    rules(['/questions', '/faq#paying'], ['/asked', '/faq?topic=1#paying'], ['/mark', '/faq#what?']);
+    expect(await visit('/questions?t=1')).toBe('http://localhost:3000/faq?t=1#paying');
+    expect(await visit('/questions')).toBe('http://localhost:3000/faq#paying');
+    expect(await visit('/asked?t=1')).toBe('http://localhost:3000/faq?topic=1#paying');
+    expect(await visit('/mark?t=1')).toBe('http://localhost:3000/faq?t=1#what?');
+  });
+
   it('old content page to new, keeping the language and the query string', async () => {
     rules(['/pages/old', '/pages/new'], ['/temp', '/races?country=AU', 302]);
     expect(await visit('/pages/old')).toBe('http://localhost:3000/pages/new');

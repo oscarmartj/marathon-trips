@@ -162,7 +162,7 @@ function operation(r: RouteDoc, input: BuildInput, c: Components): Json {
     op['x-mt-api-key-scope'] = def.apiKeyScopable === true;
     lines.push(`Staff with \`${m.key}\` (${def.description}).`);
     if (def.requiresStepUp) lines.push(def.alwaysFreshStepUp ? 'Needs an authenticator check in the last 5 minutes, even for an owner.' : 'Needs an authenticator check in the last 5 minutes.');
-    if (def.stepUpWhen && r.method !== 'DELETE') lines.push(`Needs an authenticator check in the last 5 minutes when ${def.stepUpWhen}.`);
+    if (def.stepUpWhen) lines.push(`Needs an authenticator check in the last 5 minutes when ${def.stepUpWhen}.`);
     if (def.apiKeyScopable) lines.push(`An API key with the scope \`${m.key}\` can call it.`);
     const also = ALSO_REQUIRES[r.key];
     if (also) {

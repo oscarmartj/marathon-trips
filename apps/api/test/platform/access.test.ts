@@ -183,14 +183,15 @@ describe('permissions (plan 4.3)', () => {
   // not see them. The manifest declares each one (stepUpWhen) and this has a case for each: one missing fails here.
   it('every_conditional_step_up_is_enforced: with an old TOTP check, each use the manifest describes is refused and the other uses are not', async () => {
     const path = () => `/sweep-${Math.random().toString(36).slice(2, 10)}`;
-    type Send = (body: object) => { method: 'post' | 'patch'; path: string; body: object };
+    type Send = (body: object) => { method: 'post' | 'patch' | 'delete'; path: string; body: object };
     const redirect = { from: await t.prisma.contentRedirect.create({ data: { fromPath: path(), toPath: 'https://elsewhere.example/' } }), inside: await t.prisma.contentRedirect.create({ data: { fromPath: path(), toPath: '/faq' } }) };
     const create: Send = (body) => ({ method: 'post', path: '/admin/content/redirects', body: { fromPath: path(), ...body } });
     const patch = (id: string): Send => (body) => ({ method: 'patch', path: `/admin/content/redirects/${id}`, body: { version: 0, ...body } });
+    const remove = (id: string) => ({ method: 'delete' as const, path: `/admin/content/redirects/${id}`, body: {} });
     const cases: Record<string, { refused: Array<ReturnType<Send>>; allowed: Array<ReturnType<Send>> }> = {
       'content.redirect.manage': {
-        refused: [create({ toPath: 'https://elsewhere.example/' }), patch(redirect.inside.id)({ toPath: 'https://elsewhere.example/' }), patch(redirect.from.id)({ toPath: '/faq' }), patch(redirect.from.id)({ statusCode: 302 })],
-        allowed: [create({ toPath: '/faq' }), patch(redirect.inside.id)({ toPath: '/about' })],
+        refused: [create({ toPath: 'https://elsewhere.example/' }), patch(redirect.inside.id)({ toPath: 'https://elsewhere.example/' }), patch(redirect.from.id)({ toPath: '/faq' }), patch(redirect.from.id)({ statusCode: 302 }), remove(redirect.from.id)],
+        allowed: [create({ toPath: '/faq' }), patch(redirect.inside.id)({ toPath: '/about' }), remove(redirect.inside.id)],
       },
     };
     const declared = t.app.get(PermissionRegistry).all().filter((d) => d.stepUpWhen !== undefined);

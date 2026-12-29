@@ -193,7 +193,7 @@ export function ContentManager({ kind }: { kind: AdminKind }) {
                         onDone={reload}
                       />
                     ) : null}
-                    <ActionButton danger text={t('admin.content.deleteItem', { name })} run={() => api(`/admin/content/${kind}/${r.id}`, { method: 'DELETE' })} onDone={() => { if (editing === r.id) setEditing(null); reload(); }} />
+                    <ActionButton danger text={t('admin.content.deleteItem', { name })} run={() => stepUp.run(() => api(`/admin/content/${kind}/${r.id}`, { method: 'DELETE' }))} onDone={() => { if (editing === r.id) setEditing(null); reload(); }} />
                   </span>
                 </li>
               );

@@ -230,7 +230,7 @@ describe('operations follow the code (criterion 1)', () => {
         expect(op['x-mt-step-up'], key).toBe(def.alwaysFreshStepUp ? 'always-fresh' : def.requiresStepUp ? 'recent' : 'none');
         expect(op['x-mt-permission'], key).toBe(m.key);
         // Task 21.5: a permission that needs step-up only for some requests says which.
-        if (def.stepUpWhen && r.method !== 'DELETE') expect(op.description, key).toContain(`when ${def.stepUpWhen}`);
+        if (def.stepUpWhen) expect(op.description, key).toContain(`when ${def.stepUpWhen}`);
       }
       const params = r.path.split('/').filter((s) => s.startsWith(':')).map((s) => s.slice(1)).sort();
       expect(((op.parameters ?? []) as Json[]).filter((p) => p.in === 'path').map((p) => p.name).sort(), key).toEqual(params);

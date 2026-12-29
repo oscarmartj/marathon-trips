@@ -14,8 +14,9 @@ export const TOKEN_PAGES = ['/account/sign-in/verify', '/pay', '/pay/return', '/
  * one of these needs nothing here. A new top-level page does: `apps/web/src/lib/redirect-sources.test.ts` reads the real
  * routes of the web app and fails until its first part is on this list.
  *
- * `/pages/<slug>` is left out on purpose. Those are the pages staff write in the content manager, and sending an old slug to
- * a new one is what redirects are for.
+ * Two routes can be redirected from, because their addresses are slugs staff may change and an old one has to lead somewhere:
+ * `/pages/<slug>` (`pages` is left out below) and `/races/<slug>`, exactly that and nothing under it
+ * (`isReservedRedirectSource`). The API also refuses the address of a race that exists.
  */
 const APP_SEGMENTS: ReadonlySet<string> = new Set([
   'about', 'account', 'admin', 'alerts', 'api', 'checkout', 'contact', 'docs', 'faq', 'health', 'legal', 'media', 'pay', 'payments', 'quotes', 'races', 'trips', 'unsubscribe', 'waitlist',
@@ -56,12 +57,20 @@ function canonicalParts(path: string): string[] | null {
   return parts;
 }
 
+/** The slug when the path is the address of a race page itself (`/races/<slug>`, in any spelling or language), else null. */
+export function raceSlugOfSource(path: string): string | null {
+  const parts = canonicalParts(path);
+  return parts?.length === 2 && parts[0] === 'races' ? parts[1]! : null;
+}
+
 /** Whether a path belongs to the application (or cannot be read safely), so no redirect may start from it. */
 export function isReservedRedirectSource(path: string): boolean {
   const parts = canonicalParts(path);
   if (parts === null || parts.length === 0) return true;
+  if (FILE.test(parts[parts.length - 1]!)) return true;
+  if (raceSlugOfSource(path) !== null) return false;
   const first = parts[0]!;
-  return APP_SEGMENTS.has(first) || /^[._]/.test(first) || METADATA_IMAGE.test(first) || FILE.test(parts[parts.length - 1]!);
+  return APP_SEGMENTS.has(first) || /^[._]/.test(first) || METADATA_IMAGE.test(first);
 }
 
 /** Where a redirect leads: `external` is any address outside this site's own paths. */

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { STATE_HEADERS, TestApp, clearDelay, cookieFrom, createStaff, freshCode, makeApp, signInStaff } from '../../support/auth';
-import { closeCatalogue, slug } from '../../support/catalogue';
-import { CP } from '../../support/content';
+import { closeCatalogue, raceBody, slug } from '../../support/catalogue';
+import { CP, contentAdmin, must, publishedRace } from '../../support/content';
 
 // Task 21.5: a redirect set up in the panel never takes over a page of the application, and one that leaves the site needs
 // a recent authenticator code. Everything here is asked for through the admin routes by someone who holds only
@@ -57,7 +57,7 @@ const lastAudit = (entityId: string) => t.prisma.auditLog.findFirstOrThrow({ whe
 const SECRET_PAGES = ['/account/sign-in/verify', '/pay', '/pay/return', '/alerts/confirm', '/alerts/unsubscribe', '/unsubscribe'];
 const OTHER_PAGES = [
   '/about', '/account', '/account/sign-in', '/account/bookings/TR-1', '/checkout', '/checkout/TR-1', '/contact', '/docs/api', '/faq', '/legal/terms', '/legal/privacy',
-  '/payments/return', '/pay/card/abc', '/quotes/Q-1', '/races', '/races/sample', '/races/sample/build', '/trips/requests/TR-1', '/waitlist/1',
+  '/payments/return', '/pay/card/abc', '/quotes/Q-1', '/races', '/races/sample/build', '/races/sample/request', '/races/sample/opengraph-image', '/races/sample/anything', '/races/sample.pdf', '/trips/requests/TR-1', '/waitlist/1',
   '/admin', '/admin/sign-in', '/api/health', '/health', '/_next/static/x', '/media/a/b', '/robots.txt', '/sitemap.xml', '/opengraph-image', '/.well-known/security', '/some-file.pdf',
 ];
 const encodeFirst = (p: string) => `/%${p.charCodeAt(1).toString(16)}${p.slice(2)}`;
@@ -111,6 +111,65 @@ describe('the pages of the application can never be the source', () => {
     const of = (id: string) => items.find((i) => i.id === id)?.notApplied;
     expect([of(legacy.id), of(target.id), of(fine.id)]).toEqual(['path_reserved', 'target_not_allowed', null]);
     await t.prisma.contentRedirect.deleteMany({ where: { id: { in: [legacy.id, target.id] } } });
+  });
+});
+
+describe('a race whose address changed', () => {
+  type Admin = Awaited<ReturnType<typeof contentAdmin>>;
+  let admin: Admin;
+  beforeAll(async () => {
+    admin = await contentAdmin(t);
+  });
+  /** What the web app is given to apply. */
+  const applied = async (from: string) => ((await t.http().get('/content/redirects')).body.items as Array<{ fromPath: string; toPath: string }>).find((i) => i.fromPath === from) ?? null;
+  const flagOf = async (id: string) => ((await admin.get(ROUTE)).body.items as Array<{ id: string; notApplied: string | null }>).find((i) => i.id === id)?.notApplied;
+  const rename = async (id: string, to: string) => must(await admin.patch(`/admin/catalogue/races/${id}`, { slug: to, version: (await admin.get(`/admin/catalogue/races/${id}`)).body.version }), 'rename').body;
+
+  it('its old address can lead to the new one, and only that address: nothing below it', async () => {
+    const race = await publishedRace(admin);
+    const renamed = slug('renamed');
+    expect((await t.http().get(`/catalogue/races/${race.slug}`)).status).toBe(200);
+    await rename(race.id, renamed);
+    expect((await t.http().get(`/catalogue/races/${race.slug}`)).status).toBe(404);
+    const from = `/races/${race.slug}`;
+    const made = await editor.create(from, `/races/${renamed}`);
+    expect(made.status).toBe(201);
+    expect(await applied(from)).toEqual({ fromPath: from, toPath: `/races/${renamed}`, statusCode: 301 });
+    expect(await flagOf(made.body.id)).toBeNull();
+    for (const below of ['/build', '/request', '/opengraph-image', '/anything']) for (const path of variants(`${from}${below}`)) expect((await editor.create(path, `/races/${renamed}`)).body.code, path).toBe('redirect_path_reserved');
+    expect((await editor.create('/races', `/races/${renamed}`)).body.code).toBe('redirect_path_reserved');
+  });
+
+  it('the address of a race that exists cannot be taken, however it is written, whether or not the race is published', async () => {
+    const live = await publishedRace(admin);
+    const draft = must(await admin.post('/admin/catalogue/races', raceBody()), 'draft race').body as { slug: string };
+    for (const race of [live, draft]) for (const from of variants(`/races/${race.slug}`)) {
+      const res = await editor.create(from, '/faq');
+      expect([res.status, res.body.code], from).toEqual([409, 'redirect_race_exists']);
+    }
+    const r = (await editor.create(old(), '/faq')).body;
+    expect((await editor.update(r.id, { fromPath: `/races/${live.slug}`, version: 0 })).body.code).toBe('redirect_race_exists');
+  });
+
+  it('a new race that takes the old address wins it back once it is public, and the panel says so', async () => {
+    const race = await publishedRace(admin);
+    const from = `/races/${race.slug}`;
+    await rename(race.id, slug('renamed'));
+    const made = (await editor.create(from, '/races')).body;
+    // The race now on the old address: a draft has no page yet, so visitors are still sent on until it is published.
+    const second = await publishedRace(admin);
+    const { status, version } = (await admin.get(`/admin/catalogue/races/${second.id}`)).body;
+    expect(status).toBe('published');
+    must(await admin.post(`/admin/catalogue/races/${second.id}/status`, { status: 'draft', version }), 'unpublish');
+    await rename(second.id, race.slug);
+    expect([(await applied(from))?.toPath, await flagOf(made.id)]).toEqual(['/races', null]);
+    const draft = (await admin.get(`/admin/catalogue/races/${second.id}`)).body;
+    must(await admin.post(`/admin/catalogue/races/${second.id}/status`, { status: 'published', version: draft.version }), 'publish');
+    expect((await t.http().get(`/catalogue${from}`)).status).toBe(200);
+    expect([await applied(from), await flagOf(made.id)]).toEqual([null, 'race_exists']);
+    // The new race moves on in turn: the redirect works again.
+    await rename(second.id, slug('third'));
+    expect([(await applied(from))?.toPath, await flagOf(made.id)]).toEqual(['/races', null]);
   });
 });
 
@@ -169,15 +228,28 @@ describe('leaving the site needs a recent authenticator code', () => {
     expect((await lastAudit(inside.id)).changes).toMatchObject({ toPath: { before: '/faq', after: OUTSIDE }, _context: { externalTarget: true } });
   });
 
-  it('a redirect inside the site needs no code, nor does deleting one that leaves it', async () => {
+  // Requirement of the review of 21.5: deleting used to need no code, so an outside redirect could be deleted and made again
+  // as another one without the code that changing it asks for.
+  it('deleting one that leaves the site needs it, and the audit log says so', async () => {
     await editor.enterCode();
     const out = (await editor.create(old(), OUTSIDE)).body;
+    await editor.staleCode();
+    const refused = await editor.remove(out.id);
+    expect([refused.status, refused.body.code]).toEqual([403, 'step_up_required']);
+    expect(await stored(out.fromPath)).toBe(1);
+    await editor.enterCode();
+    expect((await editor.remove(out.id)).status).toBe(204);
+    expect(await lastAudit(out.id)).toMatchObject({ action: 'content.redirect.deleted', changes: { _context: { externalTarget: true } } });
+  });
+
+  it('a redirect inside the site needs no code, to create, change or delete', async () => {
     await editor.staleCode();
     const r = await editor.create(old(), '/faq');
     expect(r.status).toBe(201);
     expect((await editor.update(r.body.id, { toPath: '/about', version: 0 })).status).toBe(200);
     expect((await lastAudit(r.body.id)).changes).not.toHaveProperty('_context');
-    expect((await editor.remove(out.id)).status).toBe(204);
+    expect((await editor.remove(r.body.id)).status).toBe(204);
+    expect((await lastAudit(r.body.id)).changes).not.toHaveProperty('_context');
   });
 
   it('an owner may rely on the code they signed in with, and the audit log says so', async () => {
