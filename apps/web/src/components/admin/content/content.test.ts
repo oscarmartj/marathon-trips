@@ -30,6 +30,10 @@ describe('content manager copy', () => {
     for (const [group, values] of [['pageKinds', PAGE_KINDS], ['tones', BANNER_TONES], ['locations', MENU_LOCATIONS], ['codes', REDIRECT_CODES]] as const) {
       for (const v of values) expect(() => t(`admin.content.kindsLabels.${group}.${v}`), `${group}.${v}`).not.toThrow();
     }
+    // Task 21.5: why the website ignores a stored redirect, the refusals of the redirect routes, and the authenticator prompt closed.
+    for (const why of ['path_reserved', 'target_not_allowed', 'race_exists']) expect(() => t(`admin.content.redirectNotApplied.${why}`), why).not.toThrow();
+    const general = catalogueError({ status: 422, body: { code: 'something_new' } });
+    for (const code of ['redirect_path_reserved', 'redirect_target_not_allowed', 'redirect_race_exists', 'step_up_required']) expect(catalogueError({ status: 422, body: { code } }), code).not.toBe(general);
     for (const s of ['draft', 'published']) expect(() => t(`admin.content.statuses.${s}`)).not.toThrow();
   });
 

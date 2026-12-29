@@ -22,7 +22,7 @@ export const contentManifest = {
     def(CONTENT_PERMISSIONS.contentRead, 'See every page, guide, FAQ, banner, menu item, redirect and image, drafts included'),
     def(CONTENT_PERMISSIONS.contentManage, 'Create, edit and delete pages, guides, FAQs, banners, menu items and images (as drafts)'),
     def(CONTENT_PERMISSIONS.contentPublish, 'Publish and unpublish pages, guides, FAQs, banners and menu items'),
-    def(CONTENT_PERMISSIONS.redirectManage, 'Create, edit, switch off and delete redirects'),
+    { ...def(CONTENT_PERMISSIONS.redirectManage, 'Create, edit, switch off and delete redirects'), stepUpWhen: 'the redirect leads, or led before the change, to an address outside the site' },
     def(CONTENT_PERMISSIONS.legalReview, 'Mark a legal page as reviewed, or as pending legal review again'),
     { key: CONTENT_PERMISSIONS.localeManage, module: 'content', description: "Switch the public site's languages on and off (es-ES needs a native-speaker review first)", requiresStepUp: true, apiKeyScopable: false },
   ] satisfies PermissionDef[],

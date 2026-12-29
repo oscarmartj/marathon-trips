@@ -1,7 +1,8 @@
+import { externalLocation } from '@mt/shared/redirects';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { contentSecurityPolicy, newNonce, paymentPage, usesNonce, usesRaceVideos } from '@/lib/csp';
-import { findRedirect, loadRedirects } from '@/lib/redirects';
+import { REDIRECTS_FRESH_MS, findRedirect, loadRedirects } from '@/lib/redirects';
 import { routeLocale } from '@/lib/locale-routing';
 import { DEFAULT_LOCALE, LOCALE_COOKIE, localePath, splitLocale } from '@/lib/locales';
 import { PROXY_MAX_AGE_MS, loadSiteLocales } from '@/lib/site-locales';
@@ -51,9 +52,12 @@ export async function proxy(request: NextRequest) {
 
   const hit = findRedirect(await loadRedirects(), rest, search);
   if (hit) {
-    const internal = hit.location.startsWith('/');
-    const location = internal && prefixed ? localePath(hit.location, prefixed) : hit.location;
-    return NextResponse.redirect(new URL(location, request.url), hit.status);
+    const to = hit.location.startsWith('/') ? new URL(prefixed ? localePath(hit.location, prefixed) : hit.location, request.url) : externalLocation(hit.location);
+    const redirect = NextResponse.redirect(to, hit.status);
+    // Without this a browser may keep a 301 or 308 for good, and go on following it after staff change it or a race takes the
+    // address back. Kept no longer than the list itself.
+    redirect.headers.set('Cache-Control', `max-age=${REDIRECTS_FRESH_MS / 1000}`);
+    return redirect;
   }
   // Task 12.1: the languages switched on in the panel, at most 30 seconds old (the purge route makes it immediate).
   const enabled = await loadSiteLocales({ maxAgeMs: PROXY_MAX_AGE_MS });

@@ -602,7 +602,10 @@
         "redirect_exists": "There is already a redirect from this address.",
         "redirect_loop": "That redirect would send visitors round in a circle.",
         "redirect_chain_too_long": "That redirect would form a chain that is too long. Point it at the final address.",
-        "redirect_path_reserved": "The panel, the API and the site files cannot be redirected.",
+        "redirect_path_reserved": "That old address belongs to the site itself (such as the account, payment and staff pages, the list of races, and files), so it cannot be redirected.",
+        "redirect_race_exists": "A race has that address now, so it cannot be redirected. Change the web address of the race first.",
+        "redirect_target_not_allowed": "The new address must be a path on this site such as /faq, or an https address without a user name or password.",
+        "step_up_required": "This change needs your authenticator code. It was not confirmed, so nothing changed.",
         "content_status_unchanged": "It is already in that state. Reload and try again.",
         "content_not_found": "That item no longer exists.",
         "custom_field_invalid": "A custom field value is not valid. Check the custom fields on this form.",
@@ -2267,7 +2270,7 @@
         "banners": "Short messages shown above every page, optionally between two dates.",
         "menu": "Links in the main menu and the footer. A place with nothing published shows the built-in links.",
         "media": "Images by address. Every image needs a description for screen readers, or must be marked decorative.",
-        "redirects": "Send an old address to a new one. Paths only, such as /old-page."
+        "redirects": "Send an old address to a new one. Addresses the site itself uses, such as /account or /faq, cannot be redirected. When you change the web address of a race, send the old one (/races/old-name) to the new one here. Sending visitors to another website asks for your authenticator code."
       },
       "loading": "Loading...",
       "empty": "Nothing here yet.",
@@ -2289,6 +2292,11 @@
       "statuses": {
         "draft": "Draft",
         "published": "Published"
+      },
+      "redirectNotApplied": {
+        "path_reserved": "Not applied: the old address belongs to the site itself. Delete this redirect or change its old address.",
+        "target_not_allowed": "Not applied: the new address is not allowed. Delete this redirect or change its new address.",
+        "race_exists": "Not applied: a published race has the old address now. Delete this redirect or change its old address."
       },
       "enabledState": {
         "on": "On",
@@ -2347,6 +2355,7 @@
         "fromPath": "Old address",
         "fromHint": "A path starting with one slash, such as /old-page. No query string.",
         "toPath": "New address",
+        "toHint": "A path on this site such as /faq, or an https address. Another website never receives the visitor's query string.",
         "statusCode": "Type",
         "enabled": "Switched on"
       },
