@@ -11,6 +11,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { CALENDAR_ITEM_KINDS } from '@mt/shared';
 import { BookingAmendmentChange } from '../../src/generated/prisma/enums';
+import { editionCancelledRef } from '../../src/modules/bookings';
 import { KeyDatesService } from '../../src/modules/keydates/keydates.service';
 import { createAdapters } from '../../src/modules/payments/adapters';
 import { creditTaskRef, overdueTaskRef } from '../../src/modules/payments/core/amendment-plan.service';
@@ -53,6 +54,7 @@ const VALUES: Record<string, () => Array<Record<string, string>>> = {
 
 /** References that are not written as a template in the call: file and expression, and what they give. */
 const CALLS: Record<string, () => string[]> = {
+  'modules/bookings/edition-task.ts editionCancelledRef(change.editionId)': () => [editionCancelledRef(UUID)],
   'modules/keydates/keydates.service.ts ref': () => CALENDAR_ITEM_KINDS.map((k) => (KeyDatesService.prototype as unknown as { ref(kind: string, id: string, date: string): string }).ref(k, UUID, DATE)),
   'modules/payments/core/amendment-plan.service.ts ref': () => [creditTaskRef(UUID)],
   'modules/payments/core/amendment-plan.service.ts overdueTaskRef(r.bookingId, ymd(r.dueDate))': () => [overdueTaskRef(UUID, DATE)],

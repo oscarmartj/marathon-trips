@@ -411,8 +411,8 @@ describe('the staff task when an edition is called off', () => {
     for (const s of [requested, approved, paid]) expect(task.description).not.toContain(s.c.email);
     expect(task.description).not.toContain('Runner');
     // It is where staff look for their tasks.
-    const listed = await f.admin.get(`/admin/tables/Task/rows?q=${encodeURIComponent('called off')}`);
-    expect([200, 404]).toContain(listed.status);
+    const listed = await must(f.admin.get(`/admin/tables/Task/rows?q=${requested.reference}`), 'tasks');
+    expect(listed.body.rows.map((r: { id: string }) => r.id)).toContain(task.id);
   });
 
   it('there is none when nothing was sold, nor when the edition simply finishes', async () => {

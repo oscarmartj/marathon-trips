@@ -44,10 +44,9 @@ export const editionCancelledHook = (tasks: TasksService): EditionStatusHook => 
   const rows = await tx.booking.findMany({
     where: { editionId: change.editionId, status: { in: LIVE.map(([s]) => s) } }, select: { reference: true, status: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
-  const sourceRef = editionCancelledRef(change.editionId);
-  await tasks.closeSystemIn(tx, sourceRef);
+  await tasks.closeSystemIn(tx, editionCancelledRef(change.editionId));
   if (rows.length === 0) return;
   const e = await tx.raceEdition.findUniqueOrThrow({ where: { id: change.editionId }, select: { year: true, race: { select: { name: true, slug: true } } } });
   const name = (e.race.name as Record<string, string> | null)?.['en-AU'] ?? e.race.slug;
-  await tasks.createSystemIn(tx, { ...editionTaskText(`${name} ${e.year}`, rows as Array<{ reference: string; status: BookingStatus }>), entityType: 'RaceEdition', entityId: change.editionId, sourceRef });
+  await tasks.createSystemIn(tx, { ...editionTaskText(`${name} ${e.year}`, rows as Array<{ reference: string; status: BookingStatus }>), entityType: 'RaceEdition', entityId: change.editionId, sourceRef: editionCancelledRef(change.editionId) });
 };

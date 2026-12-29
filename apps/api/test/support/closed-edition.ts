@@ -22,7 +22,7 @@ export interface Sold {
 
 /** Staff with every permission the flows of a sale need. */
 export const salesStaff = (t: TestApp): Promise<Client> =>
-  staffClient(t, [...CATALOGUE_AND_PRICING, ...ALL_BOOKING_PERMISSIONS, ...ALL_CUSTOMER_PERMISSIONS, ...ALL_CRM_PERMISSIONS, ...ALL_PAYMENT_PERMISSIONS, 'common.task.read']);
+  staffClient(t, [...CATALOGUE_AND_PRICING, ...ALL_BOOKING_PERMISSIONS, ...ALL_CUSTOMER_PERMISSIONS, ...ALL_CRM_PERMISSIONS, ...ALL_PAYMENT_PERMISSIONS, 'common.table.use', 'common.task.read']);
 
 /** An owner's session: only an owner switches instant booking on. */
 export async function ownerClient(t: TestApp): Promise<Client> {
