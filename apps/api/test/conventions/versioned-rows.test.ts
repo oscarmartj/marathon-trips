@@ -73,5 +73,6 @@ describe('reads of rows that a change replaces', () => {
     const unexpected = Object.entries(found).filter(([k, lines]) => lines.length !== ALLOWED[k]?.[0]).map(([k, lines]) => `${k} (lines ${lines.join(', ')})`);
     expect(unexpected, 'filter the replaced rows, or list the read with its reason').toEqual([]);
     expect(Object.keys(ALLOWED).filter((k) => !found[k]), 'listed reads that no longer exist').toEqual([]);
-  });
+    // Parses every source file: longer than the default limit on a busy machine.
+  }, 60_000);
 });
