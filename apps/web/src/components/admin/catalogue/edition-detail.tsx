@@ -25,6 +25,8 @@ interface EditionView {
   endDate: string | null;
   dateStatus: 'provisional' | 'confirmed';
   status: string;
+  /** Task 21.4: set while it is called off, and kept in draft until it is announced again. */
+  cancelledAt?: string | null;
   notes: unknown;
   itinerary?: Array<{ dayNumber?: number | null; date?: string | null; title?: unknown; text?: unknown; raceDay?: boolean }>;
   version: number;
@@ -64,10 +66,15 @@ export function EditionDetail({ id }: { id: string }) {
 
       <Section id="edition-status" title={t('admin.catalogue.editions.statusTitle')}>
         <p>{t('admin.catalogue.editions.statusNow', { status: t(`admin.catalogue.editionStatuses.${edition.status}`) })}</p>
-        <p>{t(`admin.catalogue.editions.statusHelp.${edition.status}`)}</p>
+        <p>{t(`admin.catalogue.editions.statusHelp.${edition.status === 'draft' && edition.cancelledAt ? 'reopened' : edition.status}`)}</p>
         <div className="actions">
           {EDITION_STATUSES.filter((s) => s !== edition.status).map((s) => (
+// Task 21.4: leaving "called off" asks first, and says when its packages sell again.
+          edition.status === 'cancelled' && s === 'draft' ? (
+            <ActionButton key={s} danger confirmBody={t('admin.catalogue.editionStatusConfirm.reopened')} text={t('admin.catalogue.editionStatusActions.draft')} run={() => api(`/admin/catalogue/editions/${id}/status`, { method: 'POST', body: { status: 'draft', version: edition.version } })} onDone={() => { void requestPricesRefresh(); void reload(); void goLive.reload(); }} />
+          ) : (
             <ActionButton key={s} danger={s === 'completed' || s === 'cancelled'} confirmBody={s === 'completed' || s === 'cancelled' ? t(`admin.catalogue.editionStatusConfirm.${s}`) : undefined} text={t(`admin.catalogue.editionStatusActions.${s}`)} run={() => api(`/admin/catalogue/editions/${id}/status`, { method: 'POST', body: { status: s, version: edition.version } })} onDone={() => { void requestPricesRefresh(); void reload(); void goLive.reload(); }} />
+          )
           ))}
         </div>
       </Section>

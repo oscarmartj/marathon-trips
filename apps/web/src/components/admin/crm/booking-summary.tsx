@@ -158,6 +158,7 @@ export function BookingSummaryCard({ b, overview, overviewError, money, quote }:
           <p data-testid="booking-if-cancelled">
             {quote.blockedReason
               ? t('admin.crm.booking.ifCancelledBlocked')
+              : quote.editionCalledOff ? t('admin.crm.booking.ifCancelledCalledOff')
               : t('admin.crm.booking.ifCancelled', { kept: formatMoney(quote.penaltyMinor, quote.currency), refund: formatMoney(quote.refundableMinor, quote.currency) })}
           </p>
         ) : null}

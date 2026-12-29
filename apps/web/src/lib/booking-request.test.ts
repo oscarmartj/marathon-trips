@@ -84,6 +84,7 @@ describe('error messages', () => {
       const key = requestErrorKey(status, code).replace('bookingRequest.errors.', '');
       expect(catalogue.bookingRequest.errors[key], `${status} ${code}`).toBeTruthy();
     }
+    expect(requestErrorKey(409, 'edition_closed')).toBe('bookingRequest.errors.notOpen');
     expect(requestErrorKey(409, 'inventory_unavailable')).toBe('bookingRequest.errors.soldOut');
   });
 });

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { SaleStatus } from '@mt/shared';
 import { demandOf } from './inventory.service';
 import type { DemandConfiguration } from './inventory.service';
+import { EDITION_SALE_SELECT, effectiveSaleStatus, editionTakesSales } from './sellability';
 import { fromDate } from './support';
 import type { Tx } from './support';
 import { packageVisibility } from './transitions';
@@ -12,7 +13,10 @@ export interface PackagePricingView {
   editionId: string;
   raceId: string;
   currency: string;
+  /** Whether it can be sold (task 21.4): `closed` when its edition is called off or finished, whatever the package itself says. */
   saleStatus: SaleStatus;
+  /** Its edition is called off or finished: a refusal says so with `edition_closed`. */
+  editionClosed: boolean;
   /** The public website may show it: race published and not demo, edition not draft, package not draft (plan 6.1). */
   publiclyVisible: boolean;
   checkInDate: string;
@@ -59,7 +63,7 @@ export class PackagePricingReader {
     const p = await tx.package.findFirst({
       where: { id: packageId, deletedAt: null, edition: { race: { deletedAt: null } } },
       include: {
-        edition: { select: { id: true, status: true, raceId: true, race: { select: { status: true, isDemo: true, distances: { select: { id: true }, orderBy: { id: 'asc' } } } } } },
+        edition: { select: { id: true, ...EDITION_SALE_SELECT, raceId: true, race: { select: { status: true, isDemo: true, distances: { select: { id: true }, orderBy: { id: 'asc' } } } } } },
         participationOptions: { where: { enabled: true }, orderBy: { type: 'asc' } },
         entryOptions: { orderBy: { raceDistanceId: 'asc' } },
         hotels: { include: { rooms: { orderBy: { id: 'asc' } } }, orderBy: { id: 'asc' } },
@@ -76,7 +80,8 @@ export class PackagePricingReader {
       editionId: p.editionId,
       raceId: p.edition.raceId,
       currency: p.currency,
-      saleStatus: p.saleStatus as SaleStatus,
+      saleStatus: effectiveSaleStatus(p.edition, p.saleStatus as SaleStatus),
+      editionClosed: !editionTakesSales(p.edition),
       publiclyVisible: packageVisibility({ raceStatus: p.edition.race.status, isDemo: p.edition.race.isDemo, editionStatus: p.edition.status, saleStatus: p.saleStatus }).visible,
       checkInDate: fromDate(p.checkInDate)!,
       checkOutDate: fromDate(p.checkOutDate)!,

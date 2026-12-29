@@ -1,4 +1,5 @@
 import type { BookingStatus } from '@mt/shared';
+import { editionTakesPayment, lockEditionTakesPayment } from '../catalogue';
 import type { Tx } from './support';
 
 /** What the payments module reads about a booking (task 3.1): status, the current snapshot's amounts and the dates. */
@@ -20,7 +21,16 @@ export interface BookingForPayments {
   /** Task 10.4: the package's instant booking, read now, and whether the system approved this booking. */
   instantBooking: boolean;
   approvedInstantly: boolean;
+  editionId: string;
+  /**
+   * Task 21.4: its edition closed, so no payment can start for it (409 edition_closed): a called-off edition takes none; a
+   * finished one only from a booking whose deposit is already in. Money that arrives anyway is always recorded.
+   */
+  paymentsClosed: boolean;
 }
+
+/** Booking states in which the deposit is in: the trip was sold. */
+const SOLD: readonly BookingStatus[] = ['deposit_paid', 'confirmed', 'balance_paid', 'completed'];
 
 declare const lockedBooking: unique symbol;
 
@@ -43,17 +53,26 @@ export async function readBookingForPayments(tx: Tx, where: { id: string } | { r
   // that moved `currentSnapshotVersion`, re-check the old snapshot row against the new version and find nothing (READ
   // COMMITTED re-evaluates only the locked row): a 404 for a booking that exists.
   if (lock) await tx.$queryRawUnsafe(`SELECT b.id FROM bookings b WHERE ${byId ? 'b.id = $1::uuid' : 'b.reference = $1'} FOR UPDATE OF b`, value);
-  const rows = await tx.$queryRawUnsafe<BookingForPayments[]>(
+  const rows = await tx.$queryRawUnsafe<Array<Omit<BookingForPayments, 'paymentsClosed'> & { editionStatus: string; editionCancelledAt: Date | null }>>(
     `SELECT b.id::text AS id, b.reference, b."customerId"::text AS "customerId", b.status::text AS status, b.currency,
             s."totalMinor", s."depositMinor", b."balanceDueDate", b."departureDate", b."residenceCountry", b."approvalExpiresAt",
-            p."autoConfirmOnDeposit", p."instantBooking", b."approvedInstantly"
+            p."autoConfirmOnDeposit", p."instantBooking", b."approvedInstantly",
+            b."editionId"::text AS "editionId", e.status::text AS "editionStatus", e."cancelledAt" AS "editionCancelledAt"
        FROM bookings b JOIN booking_snapshots s ON s."bookingId" = b.id AND s.version = b."currentSnapshotVersion"
-       JOIN packages p ON p.id = b."packageId"
+       JOIN packages p ON p.id = b."packageId" JOIN race_editions e ON e.id = b."editionId"
       WHERE ${byId ? 'b.id = $1::uuid' : 'b.reference = $1'}`,
     value,
   );
-  return rows[0] ?? null;
+  if (!rows[0]) return null;
+  const { editionStatus, editionCancelledAt, ...b } = rows[0];
+  return { ...b, paymentsClosed: !editionTakesPayment({ status: editionStatus, cancelledAt: editionCancelledAt }, SOLD.includes(b.status)) };
 }
+
+/**
+ * Task 21.4: whether a payment can start for this booking, with its edition shared until the caller commits (Booking →
+ * Edition), so an edition that is being called off is waited for. `paymentsClosed` is the same answer without the lock.
+ */
+export const lockPaymentsOpen = (tx: Tx, b: Pick<LockedBooking, 'editionId' | 'status'>): Promise<boolean> => lockEditionTakesPayment(tx, b.editionId, SOLD.includes(b.status));
 
 /** What automations read about a booking (task 7.4): ids and codes for conditions, and what its emails need. */
 export interface BookingForAutomations {

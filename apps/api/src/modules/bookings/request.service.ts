@@ -10,7 +10,7 @@ import { runTransaction } from '../../platform/database/transaction';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { ApiError, conflict, notFound, unprocessable } from '../../platform/http/api-error';
-import { InventoryService } from '../catalogue';
+import { InventoryService, assertEditionTakesSales, lockForSale } from '../catalogue';
 import { CancellationPolicyService, PromoRedemptionService, QuoteService, REDEEM_TX_OPTIONS, publicRedemptionError } from '../pricing';
 import { WaitlistService } from '../waitlist';
 import type { PriceBreakdown } from '../pricing';
@@ -50,7 +50,7 @@ export type CreatedRequest = { kind: 'booking'; bookingId: string; created: bool
 /**
  * Creates a booking request (plan 2.4, section 4): prices the configuration with the engine, stores the immutable
  * snapshot, redeems the code and holds the stock, all in ONE transaction in READ COMMITTED, locking in the order
- * Customer → Package (shared) → PromoCode → pools by id. The amount always comes from the engine, never from the request.
+ * Customer → Package (shared) → Edition (shared) → PromoCode → pools by id. The amount always comes from the engine, never from the request.
  */
 @Injectable()
 export class BookingRequestService {
@@ -103,20 +103,22 @@ export class BookingRequestService {
     }
     if (!created) await this.customers.applyContact(tx, customer, contact, actor);
 
+    // 2b. Task 21.4: the package and its edition, shared: neither can stop selling until this commits, and a closed
+    // edition takes neither a request nor a place in the waiting list (409 edition_closed).
+    const sale = await lockForSale(tx, configuration.packageId);
+
     // 3. Who may ask: a resident of a country we sell to sends a request; anyone else joins the waiting list (task 2.6).
     if (!limits.salesCountries.includes(contact.countryOfResidence)) return this.joinWaitlistIn(tx, user, customer.id, body, hashes, actor);
 
     // 3b. A package whose sale is `waitlist` or `sold_out` takes no request: the resident joins its waiting list (task 6.5).
-    const sale = await tx.$queryRaw<Array<{ saleStatus: string }>>`SELECT "saleStatus"::text AS "saleStatus" FROM packages WHERE id = ${configuration.packageId}::uuid AND "deletedAt" IS NULL FOR SHARE`;
-    if (sale[0] && (sale[0].saleStatus === 'waitlist' || sale[0].saleStatus === 'sold_out')) return this.joinWaitlistIn(tx, user, customer.id, body, hashes, actor, 'sold_out');
+    if (sale?.saleStatus === 'waitlist' || sale?.saleStatus === 'sold_out') return this.joinWaitlistIn(tx, user, customer.id, body, hashes, actor, 'sold_out');
 
     // 4. How much one customer may hold.
     const open = await tx.booking.count({ where: { customerId: customer.id, status: 'requested' } });
     if (open >= limits.maxOpenRequests) throw conflict('too_many_open_requests', 'You already have as many open requests as we can take. We will be in touch about them first.');
 
-    // 5. The package, shared: its sale status and price versions cannot change until this commits.
-    const pkg = await tx.$queryRaw<Array<{ editionId: string }>>`SELECT "editionId" FROM packages WHERE id = ${configuration.packageId}::uuid AND "deletedAt" IS NULL FOR SHARE`;
-    if (pkg.length === 0) throw notFound('package_not_found', 'Package not found');
+    // 5. The package (shared since 2b: its sale status and price versions cannot change until this commits).
+    if (!sale) throw notFound('package_not_found', 'Package not found');
     // 5b. Task 6.4 (plan section 13, M2): the cancellation policy the customer was shown is the one the package sells under.
     const policy = await this.policies.assertShown(tx, configuration.packageId, body.cancellationPolicy ?? null);
 
@@ -142,7 +144,7 @@ export class BookingRequestService {
     // 8. The booking and its snapshot.
     const requestExpiresAt = new Date(Math.min(at.getTime() + limits.requestExpiryHours * 3_600_000, startOfDayInBrisbane(breakdown.departureDate).getTime()));
     const bookingId = await this.insertBooking(tx, {
-      customerId: customer.id, kind: 'catalogue', packageId: configuration.packageId, editionId: pkg[0]!.editionId, status: 'requested', currentSnapshotVersion: 1,
+      customerId: customer.id, kind: 'catalogue', packageId: configuration.packageId, editionId: sale.editionId, status: 'requested', currentSnapshotVersion: 1,
       departureDate: toDate(breakdown.departureDate), returnDate: toDate(breakdown.returnDate), currency: breakdown.currency,
       totalMinor: breakdown.totalMinor, depositMinor: breakdown.depositMinor, balanceDueDate: toDate(breakdown.balanceDueDate),
       residenceCountry: contact.countryOfResidence, requestedAt: at, requestExpiresAt, sourceChannel: 'web',
@@ -174,7 +176,7 @@ export class BookingRequestService {
     });
     await this.outbox.publish(tx, {
       type: BOOKING_EVENTS.requested, aggregateType: 'Booking', aggregateId: bookingId, aggregateVersion: 0,
-      payload: { bookingId, packageId: configuration.packageId, editionId: pkg[0]!.editionId, customerId: customer.id }, actorType: actor.type, actorId: actor.id ?? undefined,
+      payload: { bookingId, packageId: configuration.packageId, editionId: sale.editionId, customerId: customer.id }, actorType: actor.type, actorId: actor.id ?? undefined,
     });
     return { kind: 'booking', bookingId, created: true };
   }
@@ -187,8 +189,7 @@ export class BookingRequestService {
    */
   private async joinWaitlistIn(tx: Tx, user: { id: string; email: string }, customerId: string, body: BookingRequest, hashes: { key: string; config: string; contact: string }, actor: AuditActor, reason: 'non_resident' | 'sold_out' = 'non_resident'): Promise<CreatedRequest> {
     const { contact, promoCode: _ignored, ...configuration } = body;
-    const pkg = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM packages WHERE id = ${configuration.packageId}::uuid AND "deletedAt" IS NULL FOR SHARE`;
-    if (pkg.length === 0) throw notFound('package_not_found', 'Package not found');
+    if (!(await lockForSale(tx, configuration.packageId))) throw notFound('package_not_found', 'Package not found');
     const at = await dbNow(tx);
     const { breakdown } = await this.quotes.priceWithPromoRef(tx, configuration, { audience: 'public', now: at, includeWaitlist: reason === 'sold_out' });
     if (breakdown.departureDate <= todayInBrisbane(at)) throw conflict('package_departed', 'This trip has already started');
@@ -201,8 +202,13 @@ export class BookingRequestService {
     return { kind: 'waitlist', ...joined };
   }
 
-  /** A fresh random reference; a collision is skipped with ON CONFLICT DO NOTHING (a 23505 would abort the transaction). */
+  /**
+   * The only place that creates a booking, whoever asks for it. Task 21.4: never one for a closed edition (409
+   * edition_closed), and the edition cannot close until this commits.
+   * A fresh random reference; a collision is skipped with ON CONFLICT DO NOTHING (a 23505 would abort the transaction).
+   */
   async insertBooking(tx: Tx, data: Omit<Prisma.BookingCreateManyInput, 'reference'>): Promise<string> {
+    await assertEditionTakesSales(tx, data.editionId);
     for (let attempt = 0; attempt < 5; attempt++) {
       const rows = await tx.booking.createManyAndReturn({ data: [{ ...data, reference: this.references.next() }], skipDuplicates: true, select: { id: true } });
       if (rows.length === 1) return rows[0]!.id;

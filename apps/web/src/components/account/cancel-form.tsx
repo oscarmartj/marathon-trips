@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRef, useState } from 'react';
 import type { CancellationQuoteView } from '@mt/shared';
 import { Status } from '@/components/auth/field';
+import { RaceCalledOffNotice } from '@/components/cancellation/called-off';
 import { CancellationPolicyTerms } from '@/components/cancellation/policy-terms';
 import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/builder';
@@ -11,6 +12,9 @@ import { formatDate } from '@/lib/catalogue-format';
 import { tierLineIn } from '@/lib/cancellation';
 import { newIdempotencyKey } from '@/lib/checkout';
 import { t, lp } from '@/lib/i18n';
+
+/** Task 21.4: the API's answer once the race was called off: staff resolve the booking, and no amount is shown. */
+const CALLED_OFF = 'customer_cancellation_edition_cancelled';
 
 const errorKey = (code: string | undefined): string => {
   if (code === 'cancellation_quote_changed') return 'cancellation.page.errors.cancellation_quote_changed';
@@ -43,7 +47,8 @@ export function CancelForm({ reference, initial }: { reference: string; initial:
         return;
       }
       setError(t(errorKey(r.body?.code)));
-      if (r.body?.code === 'cancellation_quote_changed') {
+      // The race may have been called off while the page was open (task 21.4): the fresh quote says so, without amounts.
+      if (r.body?.code === 'cancellation_quote_changed' || r.body?.code === CALLED_OFF) {
         const fresh = await api<CancellationQuoteView>(`/account/bookings/${encodeURIComponent(reference)}/cancellation-quote`);
         if (fresh.status === 200) setQ(fresh.body as unknown as CancellationQuoteView);
         key.current = newIdempotencyKey();
@@ -55,8 +60,9 @@ export function CancelForm({ reference, initial }: { reference: string; initial:
     }
   }
 
-  const back = <p><Link href={lp(`/account/bookings/${encodeURIComponent(reference)}`)}>{t('cancellation.page.back')}</Link></p>;
+  const back = <p><Link className="link-block" href={lp(`/account/bookings/${encodeURIComponent(reference)}`)}>{t('cancellation.page.back')}</Link></p>;
   if (done) return <div className="stack"><p className="notice" role="status">{t('cancellation.page.done')}</p>{back}</div>;
+  if (q.blockedReason === CALLED_OFF) return <div className="stack"><RaceCalledOffNotice />{back}</div>;
   return (
     <div className="stack">
       <p>{t('cancellation.page.intro')}</p>

@@ -7,7 +7,7 @@ import { forbidden } from '../../platform/http/api-error';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { FeatureFlagService } from '../../platform/flags/flags.service';
 import { todayInBrisbane } from '../bookings';
-import { packageVisibility } from '../catalogue';
+import { SELLING_EDITION, packageVisibility } from '../catalogue';
 import { KeyDatesService } from '../keydates';
 import { PayReadinessService, TermsService } from '../payments';
 import { pricesDraftDiffers } from '../pricing';
@@ -126,7 +126,8 @@ export class NeedsYouService {
     }
     if (await allowed('goLive')) {
       // Demo data is not a real offer: left out (the database already keeps a demo package in draft; this is the second guard). Whether visitors see a package is the catalogue's own rule (`packageVisibility`).
-      const onSale = { deletedAt: null, saleStatus: { in: ['open', 'waitlist'] as Array<'open' | 'waitlist'> }, edition: { is: { race: { is: { isDemo: false, deletedAt: null } } } } };
+      // Task 21.4: a package of an edition that closed sells nothing, whatever its own status says.
+      const onSale = { deletedAt: null, saleStatus: { in: ['open', 'waitlist'] as Array<'open' | 'waitlist'> }, edition: { is: { ...SELLING_EDITION, race: { is: { isDemo: false, deletedAt: null } } } } };
       // Packages that visitors cannot see are those on a race that is not published or an edition still in draft: read a bounded
       // number of them and confirm each with the catalogue's own rule; past the bound the exact count is a count query.
       const notShown = { OR: [{ edition: { is: { status: 'draft' as const } } }, { edition: { is: { race: { is: { status: { not: 'published' as const } } } } } }] };

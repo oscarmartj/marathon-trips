@@ -23,6 +23,8 @@ export interface WaitlistEntryView {
   package: { name: Record<string, string> };
   /** The engine's price for the offer today; null when it cannot be priced. */
   price: { currency: string; totalMinor: string; depositMinor: string | null; balanceDueDate: string } | null;
+  /** Task 21.4: the edition was called off or finished, as the API says: nothing can be accepted, only left. */
+  editionClosed?: boolean;
   /** Task 6.4: the cancellation policy accepting binds to. */
   cancellationPolicy?: CancellationPolicyPublicView | null;
 }
@@ -31,7 +33,7 @@ const errorKey = (status: number, code?: string): string => {
   if (status === 401) return 'waitlist.offer.errors.signedOut';
   if (code === 'offer_no_longer_open' || code === 'entry_not_open') return 'waitlist.offer.errors.closed';
   if (code === 'catalogue_changed') return 'waitlist.offer.errors.changed';
-  if (code === 'package_not_open' || code === 'package_departed') return 'waitlist.offer.errors.notOpen';
+  if (code === 'package_not_open' || code === 'edition_closed' || code === 'package_departed') return 'waitlist.offer.errors.notOpen';
   if (code === 'busy_try_again') return 'waitlist.offer.errors.busy';
   if (code === 'cancellation_policy_changed') return 'waitlist.offer.errors.policyChanged';
   return 'waitlist.offer.errors.generic';
@@ -70,12 +72,13 @@ export function WaitlistOfferView({ view }: { view: WaitlistEntryView }) {
   }
 
   const status = left ? 'withdrawn' : view.status;
+  const closed = view.editionClosed === true && (status === 'waiting' || status === 'offered');
   return (
     <>
       <PageHeader title={t('waitlist.offer.title')} intro={localisedText(view.package.name)} />
       <div className="container stack section">
-        <p className="notice" role="status">{t(`waitlist.offer.status.${status}`)}</p>
-        {status === 'offered' ? (
+        <p className="notice" role="status">{t(`waitlist.offer.status.${status}${closed ? 'EditionClosed' : ''}`)}</p>
+        {status === 'offered' && !closed ? (
           <>
             <p>{t('waitlist.offer.notABooking')}</p>
             {view.offerExpiresAt ? <p>{t('waitlist.offer.holdUntil', { when: formatStands(view.offerExpiresAt) })}</p> : null}
@@ -108,7 +111,7 @@ export function WaitlistOfferView({ view }: { view: WaitlistEntryView }) {
             </p>
           </>
         ) : null}
-        {status === 'waiting' ? (
+        {status === 'waiting' || closed ? (
           <>
             <Status message={error} />
             <p>

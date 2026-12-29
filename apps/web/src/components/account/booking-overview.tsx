@@ -9,6 +9,7 @@ import { documentHref, documentKinds, knownReceipts, receiptHref, statusKey } fr
 import type { AccountReceipt } from '@/lib/account';
 import { t, lp } from '@/lib/i18n';
 import type { CancellationView } from '@mt/shared';
+import { RaceCalledOffNotice } from '@/components/cancellation/called-off';
 import { progress, showTravellerSection, travellerHref } from '@/lib/travellers';
 import { DeadlineNote } from '@/components/account/traveller-forms';
 import type { ConfigurationView } from '@/lib/amendments';
@@ -39,8 +40,8 @@ export interface AccountBookingDetail {
   };
   /** Task 6.3: the changes made (history) and whether the customer can change nights and extras online. */
   changes?: { items: AccountChange[]; customerChangesEnabled: boolean };
-  /** Task 6.4: the cancellation record, and whether the customer may cancel online now. */
-  cancellation?: { record: CancellationView | null; customerCancellationsEnabled: boolean };
+  /** Task 6.4: the cancellation record, and whether the customer may cancel online now. Task 21.4: or whether the race was called off. */
+  cancellation?: { record: CancellationView | null; customerCancellationsEnabled: boolean; editionCalledOff?: boolean };
   plan: PaymentPlanView;
   payments: AccountPaymentRecord[];
   documents: string[];
@@ -59,6 +60,7 @@ export function BookingOverview({ view, travellers = null, receipts = null }: { 
   return (
     <div className="container stack section">
       <p className="notice" role="status">{t(`account.status.${statusKey(b.status)}`)}</p>
+      {view.cancellation?.editionCalledOff ? <RaceCalledOffNotice /> : null}
 
       <section className="stack" aria-labelledby="trip-heading">
         <h2 id="trip-heading">{t('account.detail.tripHeading')}</h2>

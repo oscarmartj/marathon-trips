@@ -14,6 +14,7 @@ import { OutboxService } from '../../platform/events/outbox.service';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { conflict, notFound } from '../../platform/http/api-error';
 import { IdempotencyService } from '../../platform/idempotency/idempotency.service';
+import { editionCalledOff, lockEditionCalledOff } from '../catalogue';
 import { CONTRACTED_STATES, CancellationPolicyService, PricingError, daysBetween, publicPolicyView, quoteCancellation, tierView } from '../pricing';
 import type { CancellationQuote, FrozenCancellationPolicy } from '../pricing';
 import { BookingCancellationHooks } from './cancellation-hooks';
@@ -34,6 +35,7 @@ const MONEY_BLOCKS: ReadonlySet<string> = new Set(['cancellation_blocked_by_pend
 
 const MESSAGES: Record<string, string> = {
   transition_not_allowed: 'This booking cannot be cancelled in its current state',
+  customer_cancellation_edition_cancelled: 'This race has been called off. We will contact you about your booking and your money.',
   customer_cancellation_disabled: 'Cancelling online is not available. Contact us and we will help.',
   customer_cancellation_needs_staff: 'This booking is not confirmed yet. Contact us to cancel it.',
   customer_cancellation_rejected_until_policies_exist: 'This booking has no cancellation policy to apply online. Contact us to cancel it.',
@@ -50,6 +52,9 @@ interface Loaded {
   reference: string;
   customerId: string;
   status: string;
+  editionId: string;
+  /** Task 21.4: its race was called off. Read with the edition shared when the booking is locked. */
+  editionCalledOff: boolean;
   version: number;
   currency: string;
   currentSnapshotVersion: number;
@@ -104,7 +109,7 @@ export class BookingCancellationService {
   }
 
   /** The cancellation itself (section 6). Staff: step-up by the route's permission; the digest of the quote shown is required. */
-  async cancelByStaff(id: string, input: { version: number; reason: string; quoteDigest: string; operatorCancelled: boolean }, actor: AuditActor): Promise<CancellationView> {
+  async cancelByStaff(id: string, input: { version: number; reason: string; quoteDigest: string; operatorCancelled?: boolean }, actor: AuditActor): Promise<CancellationView> {
     return this.cancel({ id }, 'staff', { ...input }, actor);
   }
 
@@ -130,7 +135,7 @@ export class BookingCancellationService {
     return c ? cancellationView(c) : null;
   }
 
-  private async cancel(where: { id: string } | { reference: string }, by: CancelledBy, input: { version?: number; reason: string; quoteDigest: string; operatorCancelled: boolean }, actor: AuditActor): Promise<CancellationView> {
+  private async cancel(where: { id: string } | { reference: string }, by: CancelledBy, input: { version?: number; reason: string; quoteDigest: string; operatorCancelled?: boolean }, actor: AuditActor): Promise<CancellationView> {
     const customerEnabled = by === 'customer' ? await this.customerEnabled() : true;
     try {
       const id = await runTransaction(this.prisma, (tx) => this.cancelIn(tx, where, by, input, actor, customerEnabled), TX);
@@ -143,14 +148,18 @@ export class BookingCancellationService {
     }
   }
 
-  private async cancelIn(tx: Tx, where: { id: string } | { reference: string }, by: CancelledBy, input: { version?: number; reason: string; quoteDigest: string; operatorCancelled: boolean }, actor: AuditActor, customerEnabled: boolean): Promise<string> {
+  private async cancelIn(tx: Tx, where: { id: string } | { reference: string }, by: CancelledBy, input: { version?: number; reason: string; quoteDigest: string; operatorCancelled?: boolean }, actor: AuditActor, customerEnabled: boolean): Promise<string> {
     const b = await this.load(tx, where, true);
     if (!b) throw notFound('booking_not_found', 'Booking not found');
     // The state first (as the state machine answers it), then the version the panel read.
     if (!['requested', 'approved', 'deposit_paid', 'confirmed', 'balance_paid'].includes(b.status)) throw conflict('transition_not_allowed', MESSAGES.transition_not_allowed!);
     if (input.version !== undefined && input.version !== b.version) throw conflict('version_conflict', 'Someone else changed this. Reload and try again.');
     if (input.operatorCancelled && by !== 'staff') throw conflict('transition_not_allowed', MESSAGES.transition_not_allowed!);
-    const c = await this.compute(tx, b, by, input.operatorCancelled, customerEnabled);
+    // Task 21.4: the race was called off, so keeping money from the customer is a person's decision, never a default.
+    if (by === 'staff' && b.editionCalledOff && input.operatorCancelled === undefined) {
+      throw conflict('cancellation_choice_required', 'This race was called off. Say whether we called the booking off or its cancellation policy applies.');
+    }
+    const c = await this.compute(tx, b, by, input.operatorCancelled === true, customerEnabled);
     if (c.blockedReason) {
       if (MONEY_BLOCKS.has(c.blockedReason)) throw new MoneyBlocked(c.blockedReason, c.digest, c.today);
       throw conflict(c.blockedReason, MESSAGES[c.blockedReason] ?? 'This booking cannot be cancelled');
@@ -235,9 +244,11 @@ export class BookingCancellationService {
     // Places of the current snapshot: its configuration's travellers (runners and supporters alike, decision 12).
     const places = (b.configuration.rooms ?? []).reduce((n, r) => n + (r.travellers?.length ?? 0), 0);
     const cancellable = ['requested', 'approved', 'deposit_paid', 'confirmed', 'balance_paid'].includes(b.status);
+    // Task 21.4: a customer never cancels a race that was called off: staff resolve it, and no penalty is worked out or shown.
+    const waitsForStaff = by === 'customer' && cancellable && b.editionCalledOff;
     let quote: CancellationQuote | null = null;
     try {
-      quote = cancellable ? quoteCancellation({
+      quote = cancellable && !waitsForStaff ? quoteCancellation({
         policy, status: b.status, operatorCancelled, departureDate: b.departureDate, effectiveDate, baseTotalMinor: b.totalMinor, places, currency: b.currency, heldMinor,
       }) : null;
     } catch (err) {
@@ -248,6 +259,7 @@ export class BookingCancellationService {
 
     let blockedReason: string | null = null;
     if (!cancellable) blockedReason = 'transition_not_allowed';
+    else if (waitsForStaff) blockedReason = 'customer_cancellation_edition_cancelled';
     else if (by === 'customer') {
       if (!customerEnabled) blockedReason = 'customer_cancellation_disabled';
       else if (!CONTRACTED_STATES.includes(b.status)) blockedReason = 'customer_cancellation_needs_staff';
@@ -259,8 +271,10 @@ export class BookingCancellationService {
       else if (facts.refundInFlight) blockedReason = 'cancellation_blocked_by_refund_in_progress';
       else if (facts.disputeOpen && by === 'customer') blockedReason = 'cancellation_blocked_by_dispute';
     }
+    // Task 21.4: calling the race off (or announcing it again) puts every quote read before out of date, so a page that was
+    // open never keeps, or gives up, a penalty that nobody decided on with that in view.
     const digest = sha256Hex(canonicalJson({
-      bookingId: b.id, version: b.version, snapshotVersion: b.currentSnapshotVersion, effectiveDate, operatorCancelled,
+      bookingId: b.id, version: b.version, snapshotVersion: b.currentSnapshotVersion, effectiveDate, operatorCancelled, editionCalledOff: b.editionCalledOff,
       basis: quote?.basis ?? null, tier: quote?.tier?.minDaysBeforeDeparture ?? null, policy: policy?.digest ?? null, held: heldMinor.toString(),
       policyPenalty: quote?.policyPenaltyMinor.toString() ?? null, penalty: quote?.penaltyMinor.toString() ?? null, refundable: quote?.refundableMinor.toString() ?? null,
     }));
@@ -272,10 +286,10 @@ export class BookingCancellationService {
     return {
       bookingId: c.booking.id, currency: c.booking.currency, basis: q?.basis ?? 'not_contracted', effectiveDate: c.effectiveDate,
       daysBeforeDeparture: q?.daysBeforeDeparture ?? daysBetween(c.effectiveDate, c.booking.departureDate),
-      tier: q?.tier ? tierView(q.tier) : null, policy: c.policy ? publicPolicyView(c.policy) : null,
+      tier: q?.tier ? tierView(q.tier) : null, policy: c.policy && c.blockedReason !== 'customer_cancellation_edition_cancelled' ? publicPolicyView(c.policy) : null,
       heldMinor: c.heldMinor.toString(), policyPenaltyMinor: (q?.policyPenaltyMinor ?? 0n).toString(), penaltyMinor: (q?.penaltyMinor ?? 0n).toString(),
       waivedMinor: (q?.waivedMinor ?? 0n).toString(), refundableMinor: (q?.refundableMinor ?? 0n).toString(),
-      blockedReason: c.blockedReason, quoteDigest: c.digest,
+      editionCalledOff: c.booking.editionCalledOff, blockedReason: c.blockedReason, quoteDigest: c.digest,
     };
   }
 
@@ -286,13 +300,16 @@ export class BookingCancellationService {
       : (await tx.$queryRaw<Array<{ id: string }>>`SELECT id::text AS id FROM bookings WHERE reference = ${where.reference}`)[0]?.id;
     if (!id) return null;
     if (lock) await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${id}::uuid FOR UPDATE`;
-    const rows = await tx.$queryRaw<Array<Omit<Loaded, 'departureDate'> & { departureDate: Date }>>`
-      SELECT b.id::text AS id, b.reference, b."customerId"::text AS "customerId", b.status::text AS status, b.version, b.currency, b."currentSnapshotVersion",
+    const rows = await tx.$queryRaw<Array<Omit<Loaded, 'departureDate' | 'editionCalledOff'> & { departureDate: Date; editionStatus: string; editionCancelledAt: Date | null }>>`
+      SELECT b.id::text AS id, b.reference, b."customerId"::text AS "customerId", b.status::text AS status, b."editionId"::text AS "editionId", e.status::text AS "editionStatus", e."cancelledAt" AS "editionCancelledAt", b.version, b.currency, b."currentSnapshotVersion",
              b."departureDate", s."totalMinor", s.configuration, s."cancellationPolicyId"::text AS "cancellationPolicyId"
-        FROM bookings b JOIN booking_snapshots s ON s."bookingId" = b.id AND s.version = b."currentSnapshotVersion"
+        FROM bookings b JOIN booking_snapshots s ON s."bookingId" = b.id AND s.version = b."currentSnapshotVersion" JOIN race_editions e ON e.id = b."editionId"
        WHERE b.id = ${id}::uuid`;
-    const r = rows[0];
-    return r ? { ...r, departureDate: r.departureDate.toISOString().slice(0, 10) } : null;
+    if (!rows[0]) return null;
+    const { editionStatus, editionCancelledAt, ...r } = rows[0];
+    // Booking → Edition (task 21.4): with the booking locked, the edition is shared, so it cannot be called off half way.
+    const calledOff = lock ? await lockEditionCalledOff(tx, r.editionId) : editionCalledOff({ status: editionStatus, cancelledAt: editionCancelledAt });
+    return { ...r, editionCalledOff: calledOff, departureDate: r.departureDate.toISOString().slice(0, 10) };
   }
 
   private customerEnabled(): Promise<boolean> {

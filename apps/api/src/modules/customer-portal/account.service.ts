@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AccountBookingItem, BookingStatus, CustomerDocumentKind } from '@mt/shared';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { conflict, notFound } from '../../platform/http/api-error';
+import { EDITION_SALE_SELECT, editionCalledOff, editionTakesSales } from '../catalogue';
 import { AMENDABLE_STATES, AMENDMENT_SETTINGS, BookingCancellationService, CANCELLATION_SETTINGS, customerView } from '../bookings';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { PaymentAttemptsService, ReceiptsService } from '../payments';
@@ -83,10 +84,12 @@ export class CustomerAccountService {
    * it online now (the quote route says what it would cost; the API decides again at the cancellation).
    */
   private async cancellation(reference: string) {
-    const b = await this.prisma.booking.findUnique({ where: { reference }, select: { id: true, status: true } });
-    if (!b) return { record: null, customerCancellationsEnabled: false };
+    const b = await this.prisma.booking.findUnique({ where: { reference }, select: { id: true, status: true, edition: { select: EDITION_SALE_SELECT } } });
+    if (!b) return { record: null, customerCancellationsEnabled: false, editionCalledOff: false };
     const enabled = await this.settings.get(CANCELLATION_SETTINGS.customerEnabled.key, CANCELLATION_SETTINGS.customerEnabled.fallback);
-    return { record: await this.cancellations.forBooking(b.id), customerCancellationsEnabled: enabled && ['deposit_paid', 'confirmed', 'balance_paid'].includes(b.status) };
+    // Task 21.4: a live booking of a race that was called off waits for staff; its customer is told so instead.
+    const calledOff = editionCalledOff(b.edition) && ['requested', 'approved', 'deposit_paid', 'confirmed', 'balance_paid'].includes(b.status);
+    return { record: await this.cancellations.forBooking(b.id), editionCalledOff: calledOff, customerCancellationsEnabled: enabled && !calledOff && ['deposit_paid', 'confirmed', 'balance_paid'].includes(b.status) };
   }
 
   /**
@@ -97,7 +100,7 @@ export class CustomerAccountService {
   private async changes(reference: string) {
     const b = await this.prisma.booking.findUnique({
       where: { reference },
-      select: { status: true, amendments: { orderBy: { toVersion: 'asc' }, select: { toVersion: true, createdAt: true, initiatedBy: true, changes: true, previousTotalMinor: true, newTotalMinor: true, priceDifferenceMinor: true, currency: true } } },
+      select: { status: true, edition: { select: EDITION_SALE_SELECT }, amendments: { orderBy: { toVersion: 'asc' }, select: { toVersion: true, createdAt: true, initiatedBy: true, changes: true, previousTotalMinor: true, newTotalMinor: true, priceDifferenceMinor: true, currency: true } } },
     });
     if (!b) return { items: [], customerChangesEnabled: false };
     const enabled = await this.settings.get(AMENDMENT_SETTINGS.customerEnabled.key, AMENDMENT_SETTINGS.customerEnabled.fallback);
@@ -106,7 +109,7 @@ export class CustomerAccountService {
         version: a.toVersion, at: a.createdAt.toISOString(), by: a.initiatedBy, changes: a.changes, currency: a.currency,
         previousTotalMinor: a.previousTotalMinor.toString(), newTotalMinor: a.newTotalMinor.toString(), priceDifferenceMinor: a.priceDifferenceMinor.toString(),
       })),
-      customerChangesEnabled: enabled && (AMENDABLE_STATES as readonly string[]).includes(b.status),
+      customerChangesEnabled: enabled && editionTakesSales(b.edition) && (AMENDABLE_STATES as readonly string[]).includes(b.status),
     };
   }
 

@@ -168,7 +168,11 @@ export function namesForPackage(pkg: GoLivePackageView, names: Readonly<Record<s
   return { missing: pricesTodo(pkg) ? names[pkg.id] ?? null : null, inPlace: false, canFill };
 }
 
+/** Task 21.4: the API says the package's edition is called off or completed, so it cannot sell. */
+const editionClosed = (pkg: Pick<GoLivePackageView, 'missing'>): boolean => pkg.missing.some((m) => m.code === 'edition_closed');
+
 function openLine(view: GoLiveView, pkg: GoLivePackageView): GoLiveLine {
+  if (editionClosed(pkg)) return { key: 'open', state: 'blocked', text: 'openEditionClosed' };
   const reason = hiddenReason(pkg);
   // Step "publish" is done while the package is on sale (open, waitlist or sold out), as the API's readiness says.
   if (pkg.steps.publish === 'done') {
@@ -248,6 +252,6 @@ export function summaryOf(lines: readonly GoLiveLine[], view?: Pick<GoLiveView, 
 export function saleStatusTruth(view: GoLiveView, pkg: GoLivePackageView): { text: string; action?: LineAction } | null {
   if (pkg.saleStatus === 'draft') return null; // the draft sentence already says "hidden"
   const reason = hiddenReason(pkg);
-  if (reason === null) return null;
+  if (reason === null) return editionClosed(pkg) && pkg.saleStatus !== 'closed' ? { text: 'admin.catalogue.goLive.text.openEditionClosed' } : null;
   return { text: `admin.catalogue.goLive.text.saleHidden.${reason}`, action: reasonAction(view, reason, pkg) };
 }

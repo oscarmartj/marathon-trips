@@ -10,12 +10,13 @@ import { AppError, safeError } from '../../../platform/errors/safe-error';
 import { conflict } from '../../../platform/http/api-error';
 import { JobsService } from '../../../platform/jobs/jobs.service';
 import { QUEUES } from '../../../platform/jobs/queues';
-import { BookingInstantApproval, approvalExpiryJob } from '../../bookings';
+import { BookingInstantApproval, approvalExpiryJob, lockPaymentsOpen } from '../../bookings';
 import type { LockedBooking } from '../../bookings';
 import { CoverageFailedError, PaymentCoverageService } from './coverage.service';
 import { LedgerService } from './ledger.service';
 import type { ProviderPaymentStatus } from './provider';
 import { netCollectedSource } from './payable';
+import { PAYABLE_STATES } from './payable-states';
 import { InboundPaymentHooks } from './inbound-hooks';
 import { coverageFacts } from './allocation';
 import { ProviderGateway } from './gateway';
@@ -189,6 +190,8 @@ export class PaymentStateMachine {
       // Task 10.4: money for a booking request of an instant package may approve it, in this transaction (plan 10.4, 5.6).
       const instant = booking.status === 'requested' && p.instantRequest;
       if (!instant) await this.checkOverpayment(tx, p, bookingReference);
+      // Task 21.4: money that no payment could have started for now (an attempt open when the edition closed, or a transfer).
+      if (!instant && PAYABLE_STATES.includes(booking.status) && !(await lockPaymentsOpen(tx, booking))) await this.closedEditionTask(tx, booking, p);
       // The ledger posting `payment:<id>:succeeded` (task 3.3): for a transfer through the inbound hooks the ledger
       // registers, for any other payment directly.
       const post = p.origin === 'inbound' ? () => this.inboundHooks.runConfirmed(tx, p) : () => this.ledger.postPaymentSucceeded(tx, booking, p).then(() => undefined);
@@ -249,7 +252,9 @@ export class PaymentStateMachine {
         title: `Payment received for request ${booking.reference}: review it`,
         // An expired request can no longer be approved (the state machine refuses it): the only way out is to decline it
         // and refund the payment (plan 10.4, D13).
-        description: reason === 'request_expired'
+        description: reason === 'edition_closed'
+          ? `A payment the gateway confirmed came in for this booking request after its race was called off or finished (${reason}). It can no longer be approved: decline it and refund the payment.`
+          : reason === 'request_expired'
           ? `A payment the gateway confirmed came in for this booking request after its time to be reviewed ran out (${reason}). It can no longer be approved: decline it and refund the payment.`
           : `A payment the gateway confirmed came in for this booking request, but the request could not be confirmed on its own (${reason}). Approve it (the payment then counts towards it) or decline it and refund the payment.`,
         entityType: 'Booking', entityId: booking.id, sourceRef: `payments:instant_review:${p.id}`,
@@ -261,6 +266,15 @@ export class PaymentStateMachine {
     // An approval without Oscar always ends confirmed (plan 10.4, D3): anything else undoes it all.
     const [after] = await tx.$queryRaw<Array<{ status: string }>>`SELECT status::text AS status FROM bookings WHERE id = ${booking.id}::uuid`;
     if (after?.status !== 'confirmed' && after?.status !== 'balance_paid') throw new AppError('instant_not_confirmed', 'An instant approval did not confirm the booking');
+  }
+
+  /** Task 21.4: the money is recorded as any other, and staff decide what to do with it. Once per payment. */
+  private async closedEditionTask(tx: Tx, booking: LockedBooking, p: LockedPayment): Promise<void> {
+    await this.tasks.createSystemIn(tx, {
+      title: `Payment received on booking ${booking.reference} after its race closed`,
+      description: 'A payment came in for this booking after its race was called off or finished. It is recorded, but it does not confirm the booking. Check the booking: if the trip is not going ahead, cancel it as called off by us and refund the payment.',
+      entityType: 'Booking', entityId: booking.id, sourceRef: `payments:edition_closed:${p.id}`,
+    });
   }
 
   private async bookingStatus(tx: Tx, bookingId: string): Promise<string | undefined> {

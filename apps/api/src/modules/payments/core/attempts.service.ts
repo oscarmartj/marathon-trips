@@ -15,7 +15,8 @@ import { IdempotencyInProgressError, IdempotencyKeyReuseError, IdempotencyServic
 import { JobsService } from '../../../platform/jobs/jobs.service';
 import { QUEUES } from '../../../platform/jobs/queues';
 import { SettingsService } from '../../../platform/flags/flags.service';
-import { BookingInstantApproval, readBookingForPayments } from '../../bookings';
+import { BookingInstantApproval, lockPaymentsOpen, readBookingForPayments } from '../../bookings';
+import { EDITION_CLOSED, editionClosed } from '../../catalogue';
 import type { BookingForPayments, LockedBooking } from '../../bookings';
 import { LIVE_STATUSES, LockedPayment, PAYMENT_EVENTS, PaymentStateMachine, lockPayment } from './attempt-state';
 import { ACCOUNT_PUBLIC_SELECT, ProviderGateway, embeddedKeyReady } from './gateway';
@@ -150,11 +151,14 @@ export class PaymentAttemptsService {
     const methods = await this.routing.methods(this.prisma, { currency: b.currency, country: b.residenceCountry, amountMinor: p.next?.amountMinor ?? null });
     const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: LIVE_VIEW_SELECT });
     const intent = await this.prisma.payment.findFirst({ where: { bookingId: b.id, origin: 'manual_intent', status: 'created' }, select: { method: true, amountMinor: true, currency: true, pendingExpiresAt: true } });
-    const manualIntent = intent ? await this.manual.instructionsFor(this.prisma, { method: intent.method, amountMinor: intent.amountMinor, currency: intent.currency, reference: b.reference, expiresAt: intent.pendingExpiresAt }) : null;
+    // Task 21.4: no bank details to pay into for an edition that closed.
+    const manualIntent = intent && !b.paymentsClosed ? await this.manual.instructionsFor(this.prisma, { method: intent.method, amountMinor: intent.amountMinor, currency: intent.currency, reference: b.reference, expiresAt: intent.pendingExpiresAt }) : null;
     // Task 20.fix-2: a booking under review takes no payment (transaction A refuses it), so the plan does not offer one.
     const reviewed = await bookingUnderPaymentReview(this.prisma, b.id, this.gateway.mode);
-    const resumable = !reviewed && live !== null && p.next !== null && (await this.resumable(live, p.next.amountMinor));
+    const resumable = !reviewed && !b.paymentsClosed && live !== null && p.next !== null && (await this.resumable(live, p.next.amountMinor));
     const reason = b.status === 'balance_paid' ? 'nothing_to_pay' : !PAYABLE_STATES.includes(b.status) ? 'booking_not_payable'
+      // Task 21.4: its race was called off, or it finished before the deposit was paid.
+      : b.paymentsClosed ? EDITION_CLOSED
       : b.status === 'approved' && b.approvalExpiresAt && b.approvalExpiresAt.getTime() <= Date.now() ? 'approval_expired'
         : !p.next ? 'nothing_to_pay'
           : reviewed ? 'booking_payment_under_review'
@@ -270,7 +274,7 @@ export class PaymentAttemptsService {
         // The current booking terms must have been accepted (task 3.5). Inside the record, so a retry of a payment that
         // was already created replays it even if the terms changed since; a refusal deletes the record: nothing stored.
         // A booking that cannot take a payment at all keeps its own error (booking_not_payable and the like).
-        if (PAYABLE_STATES.includes(booking.status) || (booking.status === 'requested' && booking.instantBooking)) await this.terms.assertAccepted(booking.id);
+        if (!booking.paymentsClosed && (PAYABLE_STATES.includes(booking.status) || (booking.status === 'requested' && booking.instantBooking))) await this.terms.assertAccepted(booking.id);
         const paymentId = await this.createOrReplace(booking.id, body, actor, viaLink);
         return { status: 201, resourceType: 'Payment', resourceId: paymentId };
       } catch (err) {
@@ -407,6 +411,8 @@ export class PaymentAttemptsService {
         const b = await readBookingForPayments(tx, { id: bookingId }, true);
         if (!b) throw notFound();
         const [{ at }] = await tx.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at` as [{ at: Date }];
+        // Task 21.4: the edition, shared until this commits: no payment starts, or goes on, once it is called off.
+        if ((PAYABLE_STATES.includes(b.status) || b.status === 'requested') && !(await lockPaymentsOpen(tx, b))) throw editionClosed();
         // Task 10.4: a booking request of an instant package takes a payment through a method that can confirm it on its
         // own; the booking does not change here (it is approved when the gateway confirms the money, plan 10.4, D1).
         const resumable = b.status === 'requested' && (await tx.payment.count({ where: { liveBookingId: b.id } })) > 0;
@@ -545,10 +551,15 @@ export class PaymentAttemptsService {
 
   assertPayable(b: BookingForPayments, at: Date, instantRequest = false): void {
     // Task 10.4: an instant request's attempt goes on while its booking is still a request.
-    if (instantRequest && b.status === 'requested') return;
+    if (instantRequest && b.status === 'requested') {
+      if (b.paymentsClosed) throw editionClosed();
+      return;
+    }
     // Paid in full (plan 0.1, 6.2: "409, nothing outstanding"): say so rather than "not payable".
     if (b.status === 'balance_paid') throw conflict('nothing_to_pay', 'There is nothing to pay on this booking right now');
     if (!PAYABLE_STATES.includes(b.status)) throw conflict('booking_not_payable', 'This booking cannot take a payment in its current state');
+    // Task 21.4: every way to pay ends here or in transaction A.
+    if (b.paymentsClosed) throw editionClosed();
     if (b.status === 'approved' && (!b.approvalExpiresAt || b.approvalExpiresAt.getTime() <= at.getTime())) throw conflict('approval_expired', 'The time to pay the deposit for this booking has run out');
   }
 
@@ -564,6 +575,10 @@ export class PaymentAttemptsService {
     });
     if (!LIVE_STATUSES.includes(p.status) || p.origin === 'manual_intent') return undefined;
     if (p.providerPaymentRef === null && p.pendingExpiresAt.getTime() <= Date.now()) return this.lookUpExpired(p);
+    // Task 21.4: nowhere to pay is made or handed out for an edition that closed. A payment already made is still read
+    // and recorded first: the money may be in.
+    const closed = (await readBookingForPayments(this.prisma, { id: p.bookingId }))?.paymentsClosed === true;
+    if (closed && p.providerPaymentRef === null) throw editionClosed();
     let remote: ProviderPayment | null;
     if (p.providerPaymentRef) {
       // The object exists at the gateway: an error reading it never ends the attempt (plan 3.1, 14.3; review G1).
@@ -606,6 +621,7 @@ export class PaymentAttemptsService {
       }
     }
     const ok = await this.record(p.id, remote, 'api');
+    if (closed && remote.status === 'requires_action') throw editionClosed();
     const action = remote.nextAction;
     const manifest = this.gateway.registry.get(p.adapterKey)?.manifest;
     // Task 20.3 (plan 20.3, section 16, point 7): an attempt that asked to be embedded, for a method the adapter embeds,
@@ -813,7 +829,7 @@ export class PaymentAttemptsService {
       }
       await this.machine.apply(tx, b, p, remote.status, { source, failureCode: remote.failureCode });
       const [{ at }] = await tx.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at` as [{ at: Date }];
-      const stillPayable = (PAYABLE_STATES.includes(b.status) && !(b.status === 'approved' && (!b.approvalExpiresAt || b.approvalExpiresAt <= at))) || (b.status === 'requested' && p.instantRequest);
+      const stillPayable = !b.paymentsClosed && ((PAYABLE_STATES.includes(b.status) && !(b.status === 'approved' && (!b.approvalExpiresAt || b.approvalExpiresAt <= at))) || (b.status === 'requested' && p.instantRequest));
       // No redirect to the hosted page of an account that no longer takes charges (review M3).
       const account = await tx.providerAccount.findUnique({ where: { id: p.providerAccountId }, select: { status: true } });
       return stillPayable && p.status === 'requires_action' && account?.status === 'active';

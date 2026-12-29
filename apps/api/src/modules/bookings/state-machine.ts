@@ -5,7 +5,7 @@ import type { AuditActor } from '../../platform/audit/audit.service';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { conflict, notFound } from '../../platform/http/api-error';
-import { InventoryService } from '../catalogue';
+import { InventoryService, assertEditionNotCancelled, assertEditionTakesSales } from '../catalogue';
 import { PromoRedemptionService } from '../pricing';
 import { AppError } from '../../platform/errors/safe-error';
 import { BookingTransitionHooks } from './hooks';
@@ -74,6 +74,9 @@ const HOOK_OF: Partial<Record<BookingEvent, HookedEvent>> = {
 /** Events that need the approval's hours: an approval, and a voided transfer that reopens the deposit window. */
 const APPROVAL_HOURS: ReadonlySet<BookingEvent> = new Set(['approve', 'instant_approve', 'deposit_uncovered']);
 
+
+/** Task 21.4: events that turn a request into a sale, or confirm it on its own; a closed edition refuses them (409 edition_closed). */
+const SELLING: ReadonlySet<BookingEvent> = new Set(['approve', 'instant_approve', 'auto_confirm']);
 
 /** The event published for each status a transition can reach. */
 const STATUS_EVENT: Partial<Record<BookingStatus, string>> = {
@@ -163,6 +166,10 @@ export class BookingStateMachine {
       }
       if (input.version !== undefined && input.version !== b.version) throw conflict('version_conflict', 'Someone else changed this. Reload and try again.');
       if ((event === 'approve' || event === 'instant_approve') && b.requestExpiresAt.getTime() <= at.getTime()) throw conflict('request_expired', 'This request has expired');
+      // Task 21.4: the edition, shared until this commits (Booking → Edition). Staff may still confirm a booking whose
+      // deposit was paid before its edition finished, never one of an edition that was called off.
+      if (SELLING.has(event)) await assertEditionTakesSales(tx, b.editionId);
+      if (event === 'confirm') await assertEditionNotCancelled(tx, b.editionId);
     }
 
     const approvalExpiresAt = to === 'approved' ? new Date(at.getTime() + approvalHours * 3_600_000) : null;

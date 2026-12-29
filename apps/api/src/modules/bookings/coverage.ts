@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { BookingStatus } from '@mt/shared';
 import type { AuditActor } from '../../platform/audit/audit.service';
+import { lockEditionTakesSales } from '../catalogue';
 import { notFound } from '../../platform/http/api-error';
 import { readBookingForPayments } from './read';
 import type { LockedBooking } from './read';
@@ -73,7 +74,9 @@ export class BookingCoverage {
     const b = await readBookingForPayments(tx, { id: booking.id }, true);
     if (!b) throw notFound('booking_not_found', 'Booking not found');
     let status = b.status;
-    for (const event of coverageEvents(b.status, facts, b.autoConfirmOnDeposit)) {
+    // Task 21.4: a deposit that arrives after the edition closed is recorded, and the booking is not confirmed on its own.
+    const autoConfirm = b.autoConfirmOnDeposit && (b.status !== 'approved' || (await lockEditionTakesSales(tx, b.editionId)));
+    for (const event of coverageEvents(b.status, facts, autoConfirm)) {
       const r = await this.machine.transition(tx, b.id, event, { actor });
       if (r.changed) status = r.to;
     }

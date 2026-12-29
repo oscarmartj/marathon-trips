@@ -3,7 +3,7 @@ import type { AdminQuoteRequest, QuoteRequest } from '@mt/shared';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { ApiError, conflict, notFound, unprocessable } from '../../platform/http/api-error';
-import { PackagePricingReader } from '../catalogue';
+import { PackagePricingReader, editionClosed } from '../catalogue';
 import { UNKNOWN_CODE, findPromo, promoInputOf, rulesForPackage } from './adjustments';
 import { INTERNAL_CODES, NOT_READY_CODES, PricingError, price } from './engine';
 import type { PriceBreakdown, PromoInput, PromoStatus, RuleInput } from './engine';
@@ -77,6 +77,8 @@ export class QuoteService {
     const view = await this.catalogue.load(tx, req.packageId);
     if (!view) throw notFound('package_not_found', 'Package not found');
     if (opts.audience === 'public') {
+      // Task 21.4: a trip that was shown and whose edition closed says so; anything else not on sale does not exist.
+      if (view.publiclyVisible && view.editionClosed) throw editionClosed();
       if (!view.publiclyVisible || !(view.saleStatus === 'open' || (opts.includeWaitlist && (view.saleStatus === 'waitlist' || view.saleStatus === 'sold_out')))) throw notFound('package_not_found', 'Package not found');
       if (!view.deposit) throw conflict('deposit_not_configured', 'This package is not ready for sale');
     }

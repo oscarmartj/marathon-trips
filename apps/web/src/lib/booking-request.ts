@@ -116,6 +116,7 @@ export function requestErrorKey(status: number, code: string | undefined): strin
       too_many_open_requests: 'bookingRequest.errors.tooManyOpen',
       too_many_places_held: 'bookingRequest.errors.tooManyPlaces',
       package_departed: 'bookingRequest.errors.notOpen',
+      edition_closed: 'bookingRequest.errors.notOpen',
       catalogue_changed: 'bookingRequest.errors.changed',
       busy_try_again: 'bookingRequest.errors.busy',
       idempotency_in_progress: 'bookingRequest.errors.busy',

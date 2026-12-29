@@ -64,6 +64,8 @@ export const cardSessionViewSchema = z.object({
   card: z.object({ publishableKey: z.string().min(1).max(128), sandbox: z.boolean(), scriptUrl: z.string().url() }).strict().optional(),
   failed: z.enum(CARD_SESSION_FAILURES).optional(),
   returnUrl: z.string().url().optional(),
+  /** Task 21.4: the race of the booking was called off or finished, so no card is taken; then there is no `card`. */
+  bookingClosed: z.literal(true).optional(),
 }).strict();
 export type CardSessionView = z.infer<typeof cardSessionViewSchema>;
 

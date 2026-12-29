@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { EditionStatus } from '@mt/shared';
 import type { AuditActor } from '../../platform/audit/audit.service';
 import { AppError } from '../../platform/errors/safe-error';
 import type { Tx } from './support';
@@ -47,6 +48,33 @@ export class PackageOpenGates {
       if (r) return r;
     }
     return null;
+  }
+}
+
+export interface EditionStatusChange {
+  editionId: string;
+  from: EditionStatus;
+  to: EditionStatus;
+}
+export type EditionStatusHook = (tx: Tx, change: EditionStatusChange) => Promise<void>;
+
+/**
+ * Task 21.4: what other modules do when an edition changes status, in its transaction and with the edition's new status
+ * already written (so whoever was selling it has finished, or will see the new status). Bookings opens the staff task
+ * about the bookings of a called-off edition here, so the catalogue never imports bookings. A hook takes no row lock on
+ * anything a sale locks (customers, bookings, packages, stock): the edition comes after all of them.
+ */
+@Injectable()
+export class EditionStatusHooks {
+  private readonly hooks = new Map<string, EditionStatusHook>();
+
+  register(name: string, hook: EditionStatusHook): void {
+    if (this.hooks.has(name)) throw new AppError('edition_hook_duplicate', `Edition hook ${name} is already registered`);
+    this.hooks.set(name, hook);
+  }
+
+  async run(tx: Tx, change: EditionStatusChange): Promise<void> {
+    for (const hook of this.hooks.values()) await hook(tx, change);
   }
 }
 

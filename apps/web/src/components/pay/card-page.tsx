@@ -123,6 +123,15 @@ export function CardPage({ sessionRef }: { sessionRef: string }) {
       </div>
     );
   }
+  // Task 21.4: the API says the race was called off or finished: no card is asked for.
+  if (v.bookingClosed) {
+    return (
+      <div className="stack">
+        <p className="notice" role="status">{t('cardPage.bookingClosed')}</p>
+        <p><Link className="link-block" href={lp('/account')}>{t('cardPage.toAccount')}</Link></p>
+      </div>
+    );
+  }
   if (!card) return <p className="notice" role="status">{t('cardPage.unavailable')}</p>;
   return (
     <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); void pay(); }}>

@@ -341,6 +341,7 @@
     "notPayable": {
       "booking_not_payable": "This booking cannot take a payment right now.",
       "approval_expired": "The time to pay the deposit for this booking has run out.",
+      "edition_closed": "Bookings and payments for this race are closed. Contact us about your booking.",
       "nothing_to_pay": "There is nothing to pay on this booking right now.",
       "no_payment_method_available": "We cannot take online payments for this booking yet. Your request stands and nothing has been charged. We will contact you about how to pay.",
       "booking_payment_under_review": "This booking is being reviewed, so it can't take a payment right now. Contact us before paying.",
@@ -364,6 +365,7 @@
       "terms_not_accepted": "Tick the box to accept the booking terms before you pay.",
       "no_payment_method_available": "That payment method is not available for this booking right now. Choose another.",
       "approval_expired": "The time to pay the deposit for this booking has run out.",
+      "edition_closed": "Bookings and payments for this race are closed. Contact us about your booking.",
       "booking_not_payable": "This booking cannot take a payment right now.",
       "nothing_to_pay": "There is nothing to pay on this booking right now.",
       "payment_attempt_in_progress": "A payment for this booking is already in progress. Wait a moment and try again.",
@@ -639,7 +641,9 @@
       "signIn": "Sign in to continue",
       "status": {
         "waiting": "You are on the waiting list. We will email you if a place comes up.",
+        "waitingEditionClosed": "Bookings for this race are closed, so no places will be offered. You can leave the waiting list.",
         "offered": "A place has come up and we are holding it for you.",
+        "offeredEditionClosed": "Bookings for this race are closed, so this place can no longer be taken.",
         "converted": "You accepted the offer. It is now a booking request that we will review.",
         "expired": "The offer ended before it was accepted.",
         "withdrawn": "You have left the waiting list."
@@ -757,6 +761,7 @@
     "status": {
       "draft": "This quote is not available.",
       "sent": "This quote can no longer be accepted.",
+      "editionClosed": "Bookings for this race are closed, so this quote can no longer be accepted.",
       "accepted": "You have accepted this quote.",
       "expired": "This quote has expired. Ask us for a new one.",
       "withdrawn": "We have withdrawn this quote. Get in touch if you would like a new one."
@@ -765,6 +770,7 @@
       "generic": "We could not accept this quote. Please try again.",
       "signedOut": "Sign in again to accept this quote.",
       "quote_expired": "This quote has expired. Ask us for a new one.",
+      "edition_closed": "Bookings for this race are closed, so this quote can no longer be accepted.",
       "quote_not_available": "This quote can no longer be accepted.",
       "busy": "We are busy. Please try again in a moment.",
       "network": "We could not reach the server. Please try again.",
@@ -1096,6 +1102,7 @@
       "provider_unavailable": "The payment service is not answering. Try again in a moment.",
       "nothing_to_pay": "There is nothing to pay on this booking right now.",
       "approval_expired": "The time to pay the deposit for this booking has run out.",
+      "edition_closed": "Bookings and payments for this race are closed. Contact us about your booking.",
       "booking_not_payable": "This booking cannot take a payment right now.",
       "generic": "Something went wrong. Nothing has been charged. Try again shortly."
     }
@@ -1154,6 +1161,7 @@
     "acceptRequired": "Tick the box to accept the new price.",
     "errors": {
       "amendment_not_allowed": "This booking cannot be changed in its current state.",
+      "edition_closed": "This race is closed, so its bookings cannot be changed here. Contact us.",
       "amendment_too_late": "It is too late to change this booking here. Contact us.",
       "amendment_needs_staff": "This change lowers the price. Contact us to make it.",
       "amendment_price_changed": "The price of this change has changed. Show the new price again.",
@@ -1219,6 +1227,7 @@
       "link": "Cancel this booking",
       "blocked": {
         "transition_not_allowed": "Cancelling online is not possible in this booking's current state.",
+        "customer_cancellation_edition_cancelled": "This race has been called off, so you cannot cancel the booking here. We will contact you about your booking and your money.",
         "customer_cancellation_disabled": "Cancelling online is not available. Contact us and we will help.",
         "customer_cancellation_needs_staff": "This booking is not confirmed yet. Contact us to cancel it.",
         "customer_cancellation_rejected_until_policies_exist": "This booking has no cancellation policy to apply online. Contact us to cancel it.",
@@ -1232,6 +1241,11 @@
         "generic": "We could not cancel your booking. Try again shortly, or contact us.",
         "network": "We could not reach our server. Check your connection and try again."
       }
+    },
+    "calledOff": {
+      "title": "This race has been called off",
+      "body": "We will contact you about your booking and your money. You do not need to do anything, and you cannot cancel the booking here.",
+      "contact": "If you have a question before then, contact us: {contact}."
     }
   },
   "cardPage": {
@@ -1253,6 +1267,7 @@
     "finished": "This payment is finished.",
     "continue": "Continue",
     "unavailable": "Card payments are not available right now. Go back to your booking and try again later.",
+    "bookingClosed": "Payments for this race are closed. No card details are needed and nothing has been charged. Go to your booking to see where it stands.",
     "toAccount": "Go to your account",
     "failed": {
       "declined": "Your card was declined. Start again from your booking to use another card.",
@@ -1263,6 +1278,7 @@
     "errors": {
       "notFound": "We could not find this payment. Start again from your booking.",
       "notOpen": "This payment is no longer open. Start again from your booking.",
+      "bookingClosed": "Payments for this race are closed. No card details are needed and nothing has been charged. Go to your booking to see where it stands.",
       "underReview": "This booking is being reviewed. Contact us before paying.",
       "invalid": "Something was wrong with the card details. Check them and try again.",
       "tooMany": "Too many attempts. Wait a few minutes and try again.",

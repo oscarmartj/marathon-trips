@@ -12,7 +12,8 @@ import { ApiDocsService } from '../../../src/platform/api-docs/api-docs.service'
 import { FeatureFlagService } from '../../../src/platform/flags/flags.service';
 import { TestApp, makeApp } from '../../support/auth';
 import { cardFor, draftWith, pricedWorld } from '../../support/pricing';
-import { CATALOGUE_AND_PRICING, Client, World, buildWorld, closeCatalogue, driveTo, makeOpenable, packageBody, staffClient } from '../../support/catalogue';
+import { CATALOGUE_AND_PRICING, Client, World, announceEdition, buildWorld, closeCatalogue, driveTo, makeOpenable, packageBody, staffClient } from '../../support/catalogue';
+import { setEdition } from '../../support/closed-edition';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -226,6 +227,22 @@ describe('what it counts', () => {
     expect(after.firstHiddenEditionId).not.toBeNull();
     expect(typeof after.termsPublished).toBe('boolean');
     await t.prisma.package.update({ where: { id: pkg.id }, data: { saleStatus: 'draft' } });
+  });
+
+  it('go_live, task 21.4: an open package of an edition that was called off or completed is not on sale, seen or hidden', async () => {
+    for (const status of ['cancelled', 'completed'] as const) {
+      for (const shown of [true, false]) {
+        const world = shown ? await pricedWorld(admin) : await buildWorld(admin);
+        if (!shown) {
+          await driveTo(admin, world.pkg.id, 'open');
+          expect((await announceEdition(admin, world.edition.id)).status).toBe(200);
+        }
+        const before = (await all()).parts.goLive!;
+        expect((await setEdition(admin, world.edition.id, status)).status).toBe(200);
+        const after = (await all()).parts.goLive!;
+        expect([status, shown, after.openPackages - before.openPackages, after.openButHidden - before.openButHidden]).toEqual([status, shown, -1, shown ? 0 : -1]);
+      }
+    }
   });
 
   it('go_live_is_bounded: past the number of packages read, the hidden count is still exact', async () => {

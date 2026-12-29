@@ -13,7 +13,7 @@ import { manifestProblems } from '../../../src/modules/payments/core/registry';
 
 const at = new Date('2027-03-01T00:00:00.000Z'); // 10:00 on 1 March in Brisbane
 const ok: InstantFacts = {
-  status: 'requested', fromCatalogue: true, instantBooking: true, packageDeleted: false, saleStatus: 'open',
+  status: 'requested', fromCatalogue: true, instantBooking: true, editionClosed: false, packageDeleted: false, saleStatus: 'open',
   requestExpiresAt: new Date(at.getTime() + 1), departureDate: '2027-03-02', totalMinor: 100_000n, depositMinor: 20_000n, claimsNotHeld: 0,
 };
 
@@ -25,6 +25,7 @@ describe('instant_eligibility_table (plan 10.4, section 4)', () => {
     ['expired', { status: 'expired' }, 'not_requested'],
     ['bespoke', { fromCatalogue: false }, 'not_catalogue'],
     ['instant off', { instantBooking: false }, 'instant_off'],
+    ['edition closed, whatever the package says (task 21.4)', { editionClosed: true, saleStatus: 'closed' }, 'edition_closed'],
     ['package deleted', { packageDeleted: true }, 'package_not_on_sale'],
     ['sale closed', { saleStatus: 'closed' }, 'package_not_on_sale'],
     ['sale waitlist', { saleStatus: 'waitlist' }, 'package_not_on_sale'],

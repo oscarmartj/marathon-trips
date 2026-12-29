@@ -74,6 +74,7 @@ export const WAYS: Readonly<Record<string, readonly Way[]>> = {
   'start.payment_attempt_in_progress': ['retry', 'checkout', 'contact'],
   'start.underReview': ['contact', 'booking'],
   'start.approval_expired': ['booking'],
+  'start.edition_closed': ['contact', 'booking'],
   'start.booking_not_payable': ['booking'],
   'start.nothing_to_pay': ['booking'],
   'start.signedOut': ['signIn'],
@@ -161,7 +162,7 @@ export function embeddedPageErrorKey(status: number, code: string | undefined): 
   // Task 20.3: the page's component cannot be shown for this payment (no key to mount with).
   if (code === 'embedded_component_unavailable') return 'componentUnavailable';
   if (code === 'booking_payment_under_review') return 'underReview';
-  if (code === 'booking_not_payable' || code === 'approval_expired' || code === 'nothing_to_pay') return 'notPayable';
+  if (code === 'booking_not_payable' || code === 'approval_expired' || code === 'edition_closed' || code === 'nothing_to_pay') return 'notPayable';
   if (status === 409) return 'notAvailable';
   return 'generic';
 }

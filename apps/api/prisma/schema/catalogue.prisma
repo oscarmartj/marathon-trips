@@ -238,6 +238,8 @@ model RaceEdition {
   dateStatus        DateStatus          @default(provisional)
   /// @nopii catalogue data
   status            EditionStatus       @default(draft)
+  /// @nopii Task 21.4: when it was called off; kept while it is a draft again, cleared when it is announced again
+  cancelledAt       DateTime?           @db.Timestamptz(3)
   /// @nopii LocalizedText
   notes             Json                @default("{}")
   /// @nopii Task 17.2: the day-by-day itinerary, up to 21 days of `{ dayNumber | date, title, text, raceDay }`, sorted

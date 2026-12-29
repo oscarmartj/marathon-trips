@@ -7,6 +7,7 @@ import { PrismaService } from '../../../platform/database/prisma.service';
 import { runTransaction } from '../../../platform/database/transaction';
 import { conflict, notFound } from '../../../platform/http/api-error';
 import { readBookingForPayments } from '../../bookings';
+import { editionClosed } from '../../catalogue';
 import { CancellationPolicyService, publicPolicyView } from '../../pricing';
 import type { FrozenCancellationPolicy } from '../../pricing';
 import { PAYABLE_STATES, PAYMENT_TX_OPTIONS } from './payable-states';
@@ -78,6 +79,8 @@ export class TermsService {
       if (!b) throw notFound();
       // Task 10.4: a request of an instant package can be paid (and so its terms accepted) before Oscar sees it.
       if (!PAYABLE_STATES.includes(b.status) && !(b.status === 'requested' && b.instantBooking)) throw conflict('booking_not_payable', 'This booking cannot take a payment in its current state');
+      // Task 21.4: terms are accepted to pay, and nothing can be paid any more.
+      if (b.paymentsClosed) throw editionClosed();
       const terms = await this.current(tx as unknown as Pick<PrismaService, 'contentPage'>);
       if (!terms) throw unavailable();
       if (terms.version !== body.version || terms.digest !== body.digest) throw conflict('terms_changed', 'The booking terms have changed since you opened this page. Read them again.');

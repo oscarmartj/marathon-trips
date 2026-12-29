@@ -21,6 +21,7 @@ import { TasksService } from '../../../src/platform/common/tasks/tasks.service';
 import { STATE_HEADERS, TestApp, WEB_ORIGIN, makeApp } from '../../support/auth';
 import { cleanBookingEvents, staffCancel } from '../../support/bookings';
 import { closeCatalogue } from '../../support/catalogue';
+import { setEdition } from '../../support/closed-edition';
 import { ledgerOf } from '../../support/ledger';
 import { PayingCustomer, approvedBooking, cleanPayments, onlyAccount, payingCustomer, paymentsStaff, resetGatewayHealth, sendWebhook } from '../../support/payments';
 import { pricedWorld } from '../../support/pricing';
@@ -318,6 +319,19 @@ describe('eWAY Secure Fields page through the API (plan 9.1)', () => {
     expect(cancelled.status, JSON.stringify(cancelled.body)).toBeLessThan(300);
     const r = await authorise(a.ref, s.body.accessCode, code);
     expect(r.status).toBe(409);
+    expect(fake.chargePosts(acc.apiKey, a.ref)).toBe(0);
+    expect(await statusOf(a.p.id)).not.toBe('succeeded');
+  });
+
+  it('task 21.4: the challenge passed and the race was called off meanwhile: nothing is charged', async () => {
+    const a = await checkout();
+    const code = fake.tokenise(acc.publicApiKey, 'pay');
+    const s = await submit(a.ref, code);
+    fake.challenge(acc.apiKey, s.body.accessCode, true);
+    const { editionId } = await t.prisma.booking.findUniqueOrThrow({ where: { id: a.bookingId }, select: { editionId: true } });
+    expect((await setEdition(admin, editionId, 'cancelled')).status).toBe(200);
+    const r = await authorise(a.ref, s.body.accessCode, code);
+    expect([r.status, r.body.code]).toEqual([409, 'edition_closed']);
     expect(fake.chargePosts(acc.apiKey, a.ref)).toBe(0);
     expect(await statusOf(a.p.id)).not.toBe('succeeded');
   });

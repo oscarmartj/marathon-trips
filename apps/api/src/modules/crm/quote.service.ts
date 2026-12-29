@@ -11,6 +11,7 @@ import { SettingsService } from '../../platform/flags/flags.service';
 import { conflict, notFound } from '../../platform/http/api-error';
 import { MailService } from '../../platform/mail/mail.service';
 import { ReferenceGenerator, dbNow, jsonOf, snapshotBreakdownSchema, snapshotConfigurationSchema, type SnapshotConfiguration, startOfDayInBrisbane, todayInBrisbane } from '../bookings';
+import { EDITION_SALE_SELECT, editionTakesSales, lockForSale } from '../catalogue';
 import { CancellationPolicyService, QuoteService as PricingQuoteService, REDEEM_TX_OPTIONS, publicPromoStatus } from '../pricing';
 import { safeError } from '../../platform/errors/safe-error';
 import { QUOTE_SENT_TEMPLATE } from './emails';
@@ -64,8 +65,9 @@ export class QuoteService {
       const customer = await tx.customer.findFirst({ where: { id: body.customerId, deletedAt: null, anonymisedAt: null }, select: { id: true } });
       if (!customer) throw notFound('customer_not_found', 'Customer not found');
       // The package, shared: its sale status and price versions cannot change until this commits (as for a request).
-      const pkg = await tx.$queryRaw<Array<{ editionId: string }>>`SELECT "editionId" FROM packages WHERE id = ${body.configuration.packageId}::uuid AND "deletedAt" IS NULL FOR SHARE`;
-      if (pkg.length === 0) throw notFound('package_not_found', 'Package not found');
+      // Task 21.4: its edition too (409 edition_closed once it is called off or finished).
+      const pkg = await lockForSale(tx, body.configuration.packageId);
+      if (!pkg) throw notFound('package_not_found', 'Package not found');
       const at = await dbNow(tx);
       const { breakdown } = await this.pricing.priceWithPromoRef(tx, body.configuration, { audience: 'public', now: at });
       if (breakdown.depositMinor === null || breakdown.balanceMinor === null) throw conflict('deposit_not_configured', 'This package is not ready for sale');
@@ -74,7 +76,7 @@ export class QuoteService {
       const configuration = snapshotConfigurationSchema.parse(jsonOf(breakdown.configuration));
       const priceBreakdown = snapshotBreakdownSchema.parse(jsonOf(breakdown));
       const data = {
-        customerId: customer.id, packageId: body.configuration.packageId, editionId: pkg[0]!.editionId, configuration, priceBreakdown: priceBreakdown as unknown as Prisma.InputJsonObject,
+        customerId: customer.id, packageId: body.configuration.packageId, editionId: pkg.editionId, configuration, priceBreakdown: priceBreakdown as unknown as Prisma.InputJsonObject,
         totalMinor: breakdown.totalMinor, depositMinor: breakdown.depositMinor, currency: breakdown.currency, priceVersionId: breakdown.priceVersionId, engineVersion: breakdown.engineVersion,
         departureDate: new Date(`${breakdown.departureDate}T00:00:00.000Z`), returnDate: new Date(`${breakdown.returnDate}T00:00:00.000Z`), balanceDueDate: new Date(`${breakdown.balanceDueDate}T00:00:00.000Z`),
         validForDays, createdById: actor.id!,
@@ -126,7 +128,7 @@ export class QuoteService {
       const departure = q.departureDate.toISOString().slice(0, 10);
       if (departure <= todayInBrisbane(at)) throw conflict('package_departed', 'This trip has already started');
       // The price was worked out when the draft was made; the offer starts now, so it is worked out again and must be the same.
-      await tx.$queryRaw`SELECT 1 FROM packages WHERE id = ${q.packageId}::uuid FOR SHARE`;
+      await lockForSale(tx, q.packageId);
       const fresh = await this.pricing.priceIn(tx, requestOf(q.configuration as SnapshotConfiguration), { audience: 'public', now: at });
       const held = q.priceBreakdown as { discountsMinor: string; surchargesMinor: string; fullPaymentDue: boolean };
       const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -194,19 +196,21 @@ export class QuoteService {
       where: { reference },
       select: {
         reference: true, status: true, currency: true, totalMinor: true, depositMinor: true, departureDate: true, returnDate: true, balanceDueDate: true, expiresAt: true,
-        priceBreakdown: true, packageId: true, package: { select: { slug: true, name: true, edition: { select: { year: true, race: { select: { slug: true, name: true } } } } } },
+        priceBreakdown: true, packageId: true, package: { select: { slug: true, name: true, edition: { select: { year: true, ...EDITION_SALE_SELECT, race: { select: { slug: true, name: true } } } } } },
         booking: { select: { reference: true } },
       },
     });
     if (!q || q.status === 'draft') throw notFound('not_found', 'Not found');
     const at = await this.prisma.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at`;
     const held = q.priceBreakdown as unknown as z.infer<typeof snapshotBreakdownSchema>;
-    const acceptable = q.status === 'sent' && q.expiresAt !== null && q.expiresAt.getTime() > at[0]!.at.getTime();
+    // Task 21.4: a sent quote of a closed edition can no longer be accepted, and says why.
+    const closed = q.status === 'sent' && !editionTakesSales(q.package.edition);
+    const acceptable = !closed && q.status === 'sent' && q.expiresAt !== null && q.expiresAt.getTime() > at[0]!.at.getTime();
     // Task 6.4 (plan section 13, M2): the cancellation policy accepting would bind the customer to; sent back on accept.
     const { policy } = await this.policies.publicForPackage(q.packageId);
     return jsonOf({
       cancellationPolicy: policy,
-      reference: q.reference, status: q.status, acceptable, expiresAt: q.expiresAt, departureDate: q.departureDate, returnDate: q.returnDate, balanceDueDate: q.balanceDueDate,
+      reference: q.reference, status: q.status, acceptable, ...(closed ? { editionClosed: true } : {}), expiresAt: q.expiresAt, departureDate: q.departureDate, returnDate: q.returnDate, balanceDueDate: q.balanceDueDate,
       currency: q.currency, totalMinor: q.totalMinor, depositMinor: q.depositMinor, bookingReference: q.booking?.reference ?? null,
       package: { slug: q.package.slug, name: q.package.name, editionYear: q.package.edition.year, race: q.package.edition.race },
       // A list of what the customer may see: no ids, no rule trace, no configuration.

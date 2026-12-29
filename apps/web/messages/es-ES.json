@@ -341,6 +341,7 @@
     "notPayable": {
       "booking_not_payable": "Esta reserva no admite pagos en este momento.",
       "approval_expired": "Ha terminado el plazo para pagar el depósito de esta reserva.",
+      "edition_closed": "Las reservas y los pagos de esta carrera están cerrados. Contacta con nosotros sobre tu reserva.",
       "nothing_to_pay": "No hay nada que pagar en esta reserva en este momento.",
       "no_payment_method_available": "Todavía no podemos aceptar pagos en línea para esta reserva. Tu solicitud sigue en pie y no se ha cobrado nada. Nos pondremos en contacto contigo para indicarte cómo pagar.",
       "booking_payment_under_review": "Estamos revisando esta reserva, así que ahora no admite pagos. Escríbenos antes de pagar.",
@@ -364,6 +365,7 @@
       "terms_not_accepted": "Marca la casilla para aceptar las condiciones de reserva antes de pagar.",
       "no_payment_method_available": "Ese método de pago no está disponible para esta reserva en este momento. Elige otro.",
       "approval_expired": "Ha terminado el plazo para pagar el depósito de esta reserva.",
+      "edition_closed": "Las reservas y los pagos de esta carrera están cerrados. Contacta con nosotros sobre tu reserva.",
       "booking_not_payable": "Esta reserva no admite pagos en este momento.",
       "nothing_to_pay": "No hay nada que pagar en esta reserva en este momento.",
       "payment_attempt_in_progress": "Ya hay un pago en curso para esta reserva. Espera un momento e inténtalo de nuevo.",
@@ -598,7 +600,9 @@
       "signIn": "Inicia sesión para continuar",
       "status": {
         "waiting": "Estás en la lista de espera. Te escribiremos si queda libre una plaza.",
+        "waitingEditionClosed": "Las reservas de esta carrera están cerradas, así que no se ofrecerán plazas. Puedes salir de la lista de espera.",
         "offered": "Ha quedado libre una plaza y te la estamos reservando.",
+        "offeredEditionClosed": "Las reservas de esta carrera están cerradas, así que esta plaza ya no se puede aceptar.",
         "converted": "Aceptaste la oferta. Ahora es una solicitud de reserva que revisaremos.",
         "expired": "La oferta terminó antes de que se aceptara.",
         "withdrawn": "Has salido de la lista de espera."
@@ -716,6 +720,7 @@
     "status": {
       "draft": "Este presupuesto no está disponible.",
       "sent": "Este presupuesto ya no se puede aceptar.",
+      "editionClosed": "Las reservas de esta carrera están cerradas, así que este presupuesto ya no se puede aceptar.",
       "accepted": "Has aceptado este presupuesto.",
       "expired": "Este presupuesto ha caducado. Pídenos uno nuevo.",
       "withdrawn": "Hemos retirado este presupuesto. Ponte en contacto con nosotros si quieres uno nuevo."
@@ -724,6 +729,7 @@
       "generic": "No hemos podido aceptar este presupuesto. Inténtalo de nuevo.",
       "signedOut": "Inicia sesión de nuevo para aceptar este presupuesto.",
       "quote_expired": "Este presupuesto ha caducado. Pídenos uno nuevo.",
+      "edition_closed": "Las reservas de esta carrera están cerradas, así que este presupuesto ya no se puede aceptar.",
       "quote_not_available": "Este presupuesto ya no se puede aceptar.",
       "busy": "Tenemos mucha actividad. Inténtalo de nuevo dentro de un momento.",
       "network": "No hemos podido conectar con el servidor. Inténtalo de nuevo.",
@@ -1055,6 +1061,7 @@
       "provider_unavailable": "El servicio de pago no responde. Inténtalo de nuevo dentro de un momento.",
       "nothing_to_pay": "No hay nada que pagar en esta reserva en este momento.",
       "approval_expired": "Ha terminado el plazo para pagar el depósito de esta reserva.",
+      "edition_closed": "Las reservas y los pagos de esta carrera están cerrados. Contacta con nosotros sobre tu reserva.",
       "booking_not_payable": "Esta reserva no admite pagos en este momento.",
       "generic": "Algo ha ido mal. No se ha cobrado nada. Inténtalo de nuevo en breve."
     }
@@ -1113,6 +1120,7 @@
     "acceptRequired": "Marca la casilla para aceptar el nuevo precio.",
     "errors": {
       "amendment_not_allowed": "Esta reserva no se puede modificar en su estado actual.",
+      "edition_closed": "Esta carrera está cerrada, así que sus reservas no se pueden modificar aquí. Contacta con nosotros.",
       "amendment_too_late": "Es demasiado tarde para modificar esta reserva aquí. Contacta con nosotros.",
       "amendment_needs_staff": "Este cambio rebaja el precio. Contacta con nosotros para hacerlo.",
       "amendment_price_changed": "El precio de este cambio ha variado. Vuelve a mostrar el nuevo precio.",
@@ -1178,6 +1186,7 @@
       "link": "Cancelar esta reserva",
       "blocked": {
         "transition_not_allowed": "No es posible cancelar en línea en el estado actual de esta reserva.",
+        "customer_cancellation_edition_cancelled": "Esta carrera se ha cancelado, así que la reserva no se puede cancelar aquí. Te contactaremos sobre tu reserva y tu dinero.",
         "customer_cancellation_disabled": "La cancelación en línea no está disponible. Contacta con nosotros y te ayudaremos.",
         "customer_cancellation_needs_staff": "Esta reserva todavía no está confirmada. Contacta con nosotros para cancelarla.",
         "customer_cancellation_rejected_until_policies_exist": "Esta reserva no tiene una política de cancelación que se pueda aplicar en línea. Contacta con nosotros para cancelarla.",
@@ -1191,6 +1200,11 @@
         "generic": "No hemos podido cancelar tu reserva. Inténtalo de nuevo en breve o contacta con nosotros.",
         "network": "No hemos podido conectar con nuestro servidor. Comprueba tu conexión e inténtalo de nuevo."
       }
+    },
+    "calledOff": {
+      "title": "Esta carrera se ha cancelado",
+      "body": "Te contactaremos sobre tu reserva y tu dinero. No tienes que hacer nada, y la reserva no se puede cancelar aquí.",
+      "contact": "Si antes tienes alguna duda, escríbenos o llámanos: {contact}."
     }
   },
   "cardPage": {
@@ -1212,6 +1226,7 @@
     "finished": "Este pago ha terminado.",
     "continue": "Continuar",
     "unavailable": "Los pagos con tarjeta no están disponibles en este momento. Vuelve a tu reserva e inténtalo de nuevo más tarde.",
+    "bookingClosed": "Los pagos de esta carrera están cerrados. No hace falta ninguna tarjeta y no se ha cobrado nada. Entra en tu reserva para ver cómo está.",
     "toAccount": "Ir a tu cuenta",
     "failed": {
       "declined": "Tu tarjeta ha sido rechazada. Empieza de nuevo desde tu reserva para usar otra tarjeta.",
@@ -1222,6 +1237,7 @@
     "errors": {
       "notFound": "No hemos encontrado este pago. Empieza de nuevo desde tu reserva.",
       "notOpen": "Este pago ya no está abierto. Empieza de nuevo desde tu reserva.",
+      "bookingClosed": "Los pagos de esta carrera están cerrados. No hace falta ninguna tarjeta y no se ha cobrado nada. Entra en tu reserva para ver cómo está.",
       "underReview": "Esta reserva está en revisión. Contacta con nosotros antes de pagar.",
       "invalid": "Algún dato de la tarjeta no es correcto. Revísalos e inténtalo de nuevo.",
       "tooMany": "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",

@@ -16,6 +16,7 @@ import { conflict, forbidden, notFound, unprocessable } from '../../platform/htt
 import { CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates } from './open-gates';
 import { RaceExtrasService, changedEntryFields } from './race-extras.service';
 import { PackageReadiness } from './readiness';
+import { EDITION_CLOSED, assertEditionTakesSales } from './sellability';
 import { LIVE_SALE_STATUSES, SALE_TRANSITIONS, canMove } from './transitions';
 import { Tx, assertVersion, defined, fromDate, lockPackage, orConflict, orInUse, toDate, versionConflict, view } from './support';
 
@@ -145,6 +146,8 @@ export class PackageService {
       assertVersion(before, input.version, 'Package not found');
       const from = before.saleStatus as SaleStatus;
       if (!canMove(SALE_TRANSITIONS, from, input.status)) throw conflict('transition_not_allowed', 'This status change is not allowed');
+      // Task 21.4: a package of a called-off or finished edition can only be closed (or go back to draft).
+      if (input.status !== 'closed' && input.status !== 'draft') await assertEditionTakesSales(tx, before.editionId);
       if (input.status !== 'draft' && before.edition.race.isDemo) throw conflict('demo_cannot_be_published', 'Demo data cannot be published');
       if (input.status === 'open') {
         // Task 16.3: one rule for the checklist and for opening (readiness.ts), evaluated under the lock taken above.
@@ -355,7 +358,8 @@ export class PackageService {
     // Task 16.3 (plan review, round 1): a package on sale also keeps what opening required (someone who can book it, its
     // entries, a room), by the same rule. Stock running out is not a setup error on a live package: that is sold out.
     const r = await this.readiness.check(tx, pkg.id);
-    const failed = r?.missing.find((m) => !STOCK_CODES.has(m.code));
+    // Task 21.4: a closed edition is not a setup error of the package either; its words can still be corrected.
+    const failed = r?.missing.find((m) => !STOCK_CODES.has(m.code) && m.code !== EDITION_CLOSED);
     if (failed) throw conflict(failed.code, failed.message);
   }
 

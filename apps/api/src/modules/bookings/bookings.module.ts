@@ -4,7 +4,8 @@ import { PrismaService } from '../../platform/database/prisma.service';
 import { EntityRegistry } from '../../platform/entities/entity-registry';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { CommonModule } from '../../platform/common/common.module';
-import { CatalogueModule } from '../catalogue';
+import { CatalogueModule, EditionStatusHooks } from '../catalogue';
+import { TasksService } from '../../platform/common/tasks/tasks.service';
 import { FromPriceLimits, PricingModule } from '../pricing';
 import { WaitlistModule } from '../waitlist';
 import { BookingAdminService } from './admin.service';
@@ -18,6 +19,7 @@ import { BookingRequestsController, BookingsAdminController, CustomersAdminContr
 import { CustomerAdminService } from './customer-admin.service';
 import { QuotedBookingService } from './quoted-booking.service';
 import { CustomerService } from './customer.service';
+import { editionCancelledHook } from './edition-task';
 import { BOOKING_ENTITIES } from './entities';
 import { BookingExpiryService } from './expiry.service';
 import { BookingInstantApproval } from './instant';
@@ -48,6 +50,8 @@ export class BookingsModule implements OnModuleInit {
     @Inject(SettingsService) private readonly settings: SettingsService,
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(FromPriceLimits) private readonly fromPriceLimits: FromPriceLimits,
+    @Inject(EditionStatusHooks) private readonly editionHooks: EditionStatusHooks,
+    @Inject(TasksService) private readonly tasks: TasksService,
   ) {}
 
   /** Permissions, settings, the customer links of every bookings table and the ownership check, before serving. */
@@ -58,5 +62,7 @@ export class BookingsModule implements OnModuleInit {
     setOwnershipDb(this.prisma);
     // Task 17.4: a "from" price is only for a party one customer can request (too_many_places_held).
     this.fromPriceLimits.registerMaxHeldPlaces(() => this.settings.get(BOOKING_SETTINGS.maxHeldPlaces.key, BOOKING_SETTINGS.maxHeldPlaces.fallback));
+    // Task 21.4: calling an edition off tells staff which bookings it leaves.
+    this.editionHooks.register('bookings.edition_cancelled', editionCancelledHook(this.tasks));
   }
 }

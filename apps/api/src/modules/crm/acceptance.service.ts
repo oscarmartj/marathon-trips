@@ -5,7 +5,7 @@ import { PrismaService } from '../../platform/database/prisma.service';
 import { runTransaction } from '../../platform/database/transaction';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict, notFound } from '../../platform/http/api-error';
-import { PackagePricingReader, lockPackage } from '../catalogue';
+import { PackagePricingReader, lockForSale } from '../catalogue';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { QuotedBookingService, dbNow, mapLoadError, readBookingLimits, todayInBrisbane } from '../bookings';
 import { CancellationPolicyService } from '../pricing';
@@ -89,7 +89,8 @@ export class QuoteAcceptanceService {
     if (!quoteIsOpenAt(q.expiresAt, at)) throw conflict('quote_expired', 'This quote has expired. Ask us for a new one.');
 
     // The package, shared, and still on sale; the trip still ahead.
-    await lockPackage(tx, q.packageId, 'share');
+    // Task 21.4: its edition too, shared (409 edition_closed once it is called off or finished).
+    await lockForSale(tx, q.packageId);
     const view = await this.catalogue.load(tx, q.packageId);
     if (!view || !view.publiclyVisible || view.saleStatus !== 'open') throw conflict('package_not_open', 'This trip is no longer open for booking');
     // The trip's dates are part of what was offered (the deposit and the balance date hang on them): if the package moved since, the offer is void.

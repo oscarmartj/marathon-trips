@@ -1239,6 +1239,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     endDate: 'nopii',
     dateStatus: 'nopii',
     status: 'nopii',
+    cancelledAt: 'nopii',
     notes: 'nopii',
     itinerary: 'nopii',
     version: 'nopii',
