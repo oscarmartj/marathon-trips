@@ -235,13 +235,14 @@ describe('a Stripe dispute we never heard of, with an adapter that lists the gat
     await ledgerIsSound(bySweep.bookingId);
   });
 
-  it('a dispute of a payment held by another of our accounts is not applied to it: a task for staff', async () => {
+  it.each([['by our payment\'s id', true], ['by the session\'s reference', false]])('a dispute of a payment another of our gateway accounts holds is not found %s: a task for staff', async (_name, withOurId) => {
     adapters().set('stripe', listing);
     const ours = await paid();
     const other = acc;
     acc = await stripeAccount();
-    // The other gateway account has a paid session that carries our payment's id, and that session is disputed.
-    const session = { ...fake.account(other.key).sessions.get(ours.session)!, id: `cs_test_${randomBytes(12).toString('hex')}` };
+    // Two of our gateway accounts over one Stripe account: the second one sees the very same session, paid and disputed.
+    const session = { ...fake.account(other.key).sessions.get(ours.session)! };
+    if (!withOurId) Object.assign(session, { metadata: {}, client_reference_id: null });
     fake.account(acc.key).sessions.set(session.id, session);
     fake.account(acc.key).intents.set(session.payment_intent!, fake.account(other.key).intents.get(session.payment_intent!)!);
     const d = fake.openDispute(acc.key, session.id);
