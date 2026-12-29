@@ -123,6 +123,14 @@ export function checkCaddyMedia(caddyfile, label) {
 /** Task 15.2a: a service's volume lines ("- name:/path[:ro]"). */
 const mounts = (block) => [...(block ?? '').matchAll(/^\s+-\s+([^\s:]+):([^\s:]+)(:ro)?\s*$/gm)].map((m) => ({ source: m[1], target: m[2], ro: !!m[3] }));
 
+/** Task 21.2: the mail catchers in common use; none may be part of production. */
+const CAPTURE_MAILBOX = /mailpit|mailhog|maildev|mailcatcher/i;
+/** A `ports` key, quoted or not. */
+const PORTS_KEY = /^\s+["']?ports["']?\s*:/m;
+const uncommented = (text) => text.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+/** The mailbox as an upstream (one line or a block's "to"), or its web port under any upstream name. */
+const proxiesToMailbox = (caddyfile) => uncommented(caddyfile).split('\n').some((l) => /:8025\b/.test(l) || /^\s*(reverse_proxy|to)\s(.*[\s/])?(mail|mailbox|mailpit)(:\d+)?(\s|$)/.test(l));
+
 /**
  * Task 21.1: Docker's .dockerignore matching (moby/patternmatcher). Patterns are rooted at the context ("*.env" is the root
  * only, "**\/" spans directories), "*" and "?" never cross "/", a pattern that matches a parent directory covers what is in
@@ -198,7 +206,7 @@ export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   if (errors.length > 0) return errors;
 
   for (const [name, block] of Object.entries(s)) {
-    if (name !== 'caddy' && /^\s+ports:/m.test(block)) errors.push(`service "${name}" publishes ports; only caddy may`);
+    if (name !== 'caddy' && PORTS_KEY.test(block)) errors.push(`service "${name}" publishes ports; only caddy may`);
     const image = value(block, 'image');
     if (image && (!image.includes(':') || image.endsWith(':latest'))) errors.push(`service "${name}" image "${image}" is not pinned to a tag`);
   }
@@ -218,6 +226,15 @@ export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   if (!/backups:\/backups:ro\b/.test(s.api)) errors.push('api must mount the backups volume read-only');
   if (/filedata:\/data\/files:ro/.test(s.api)) errors.push('api must be able to write uploaded files');
   if (value(s.api, 'APP_ENV') !== 'production') errors.push('api APP_ENV must be production');
+  // Task 21.2: no capture mailbox in production (it would hold customers' sign-in links), and the SMTP settings come from
+  // the env file. An unset host stays empty, so that the API can refuse live mail without one.
+  const liveLines = uncommented(compose);
+  if (/\bmailbox\b/.test(liveLines)) errors.push('production must not have a mailbox network or join one');
+  if (CAPTURE_MAILBOX.test(liveLines) || Object.keys(s).some((name) => /^mail/i.test(name))) errors.push('production must not contain a capture mailbox');
+  if (proxiesToMailbox(caddyfile)) errors.push('Caddyfile must not proxy to a mailbox');
+  for (const [key, expected] of [['SMTP_HOST', /^\$\{SMTP_HOST:-\}$/], ['SMTP_USER', /^\$\{SMTP_USER:-\}$/], ['SMTP_PASSWORD', /^\$\{SMTP_PASSWORD:-\}$/], ['SMTP_TLS', /^\$\{SMTP_TLS:-(starttls|implicit)\}$/]]) {
+    if (!expected.test(value(s.api, key) ?? '')) errors.push(`api ${key} must come from the env file${key === 'SMTP_TLS' ? ', encrypted by default' : ', with no default'}`);
+  }
   const trust = value(s.api, 'TRUST_PROXY');
   if (!trust || trust === 'false' || trust === 'true') errors.push('api TRUST_PROXY must name the web container\'s network (not unset, false or true)');
   if (value(s.api, 'COOKIE_SECURE') !== 'true') errors.push('api COOKIE_SECURE must be "true"');
@@ -274,12 +291,34 @@ export function checkStagingConfig(stagingCompose, stagingCaddyfile) {
   const s = serviceBlocks(stagingCompose);
   const lines = stagingCompose.split('\n').filter((l) => !/^\s*#/.test(l));
   const live = lines.join('\n');
-  for (const name of Object.keys(s)) if (!['api', 'caddy'].includes(name)) errors.push(`staging override must not change service "${name}"`);
+  for (const name of Object.keys(s)) if (!['api', 'caddy', 'mail'].includes(name)) errors.push(`staging override must not change service "${name}"`);
   if (!s.api) { errors.push('staging override must configure the api service'); return errors; }
-  if (/^\s+ports:/m.test(live)) errors.push('staging override must not publish ports (only the production compose publishes 80 and 443, through caddy)');
+  if (PORTS_KEY.test(live)) errors.push('staging override must not publish ports (only the production compose publishes 80 and 443, through caddy)');
   const appEnv = value(s.api, 'APP_ENV');
   if (appEnv !== 'staging') errors.push('staging api APP_ENV must be exactly "staging" (never development, test, ci or production)');
   if (value(s.api, 'MAIL_MODE') !== 'catch') errors.push('staging api MAIL_MODE must be the literal "catch" (not taken from the env file)');
+  // Task 21.2: staging mail goes to the internal mailbox and nowhere else, so nothing here comes from the env file.
+  for (const [key, expected] of [['SMTP_HOST', 'mail'], ['SMTP_PORT', '1025'], ['SMTP_TLS', 'none'], ['SMTP_USER', ''], ['SMTP_PASSWORD', '']]) {
+    if (value(s.api, key) !== expected) errors.push(`staging api ${key} must be the literal "${expected}"`);
+  }
+  const networks = (block) => /^ {4}networks:\s*\[([^\]]*)\]\s*$/m.exec(block ?? '')?.[1].split(',').map((n) => n.trim()).sort().join() ?? null;
+  if (networks(s.api) !== 'default,mailbox') errors.push('staging api must list its networks as [default, mailbox]');
+  if (/\bmailbox\b/.test(`${s.caddy ?? ''}${s.web ?? ''}`)) errors.push('staging web and caddy must not join the mailbox network');
+  // The only network declared here is "mailbox", with nothing under it: not external, not another network's name.
+  const declared = /^networks:[ \t]*\n((?:[ \t]+.*\n?)*)/m.exec(live)?.[1].split('\n').filter((l) => l.trim()) ?? [];
+  if (declared.length !== 1 || !/^ {2}mailbox:\s*(\{\s*\})?\s*$/.test(declared[0])) errors.push('the staging mailbox network must be declared empty, and be the only network declared');
+  if (!s.mail) errors.push('staging must have the internal mail service');
+  else {
+    if (!/^axllent\/mailpit:v\d+\.\d+\.\d+$/.test(value(s.mail, 'image') ?? '')) errors.push('staging mail image must be axllent/mailpit pinned to a version tag');
+    if (networks(s.mail) !== 'mailbox') errors.push('staging mail must be only on the mailbox network');
+    if (/^\s+network_mode:/m.test(s.mail)) errors.push('staging mail must not set network_mode');
+    // Mailpit can relay, forward and call out: only the retention setting is allowed, and nothing that could bring others.
+    const mail = uncommented(s.mail);
+    if ((mail.match(/\bMP_[A-Z0-9_]+/g) ?? []).some((name) => name !== 'MP_MAX_MESSAGES')) errors.push('staging mailbox may only set MP_MAX_MESSAGES (no relay or forwarding)');
+    const key = /^\s+["']?(env_file|command|entrypoint|extends)["']?\s*:/m.exec(mail)?.[1];
+    if (key) errors.push(`staging mailbox must not use ${key}`);
+  }
+  if (proxiesToMailbox(stagingCaddyfile)) errors.push('Caddyfile.staging must not proxy to the mailbox');
   // Hardening keys may be restated, never loosened.
   const cookie = value(s.api, 'COOKIE_SECURE');
   if (cookie !== null && cookie !== 'true') errors.push('staging api COOKIE_SECURE must stay "true"');

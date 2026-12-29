@@ -188,6 +188,122 @@ test('task 15.2a: caddy mounts publicmedia read-only and never filedata; the api
   assert.match(stagingProblems(stagingCompose.replace(at, `${at}      - publicmedia:/srv/public\n`)), /staging caddy must not mount/);
 });
 
+// Task 21.2: the SMTP settings reach production from the env file, production never has a capture mailbox, and staging
+// reads its mail in an internal one that nothing outside can reach.
+const changed = (from, to, source) => {
+  assert.ok(source.includes(from), `the file no longer contains ${from}`);
+  return source.replace(from, to);
+};
+
+test('task 21.2: production passes the SMTP variables from the env file, with no fallback host or credentials', () => {
+  for (const key of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_TLS']) {
+    assert.match(problems(compose.replace(new RegExp(` {6}${key}: .*\n`), '')), new RegExp(key), `${key} removed`);
+  }
+  assert.match(problems(changed('SMTP_HOST: ${SMTP_HOST:-}', 'SMTP_HOST: ${SMTP_HOST:-localhost}', compose)), /SMTP_HOST/);
+  assert.match(problems(changed('SMTP_PASSWORD: ${SMTP_PASSWORD:-}', 'SMTP_PASSWORD: hunter2', compose)), /SMTP_PASSWORD/);
+  assert.match(problems(changed('SMTP_TLS: ${SMTP_TLS:-starttls}', 'SMTP_TLS: ${SMTP_TLS:-none}', compose)), /SMTP_TLS/);
+});
+
+test('task 21.2: a capture mailbox in the production compose fails', () => {
+  for (const service of ['  mail:\n    image: axllent/mailpit:v1.34.0\n', '  inbox:\n    image: mailhog/mailhog:v1.0.1\n', '  mailbox:\n    image: maildev/maildev:2.1.0\n']) {
+    assert.match(problems(changed('services:\n', `services:\n${service}`, compose)), /mailbox/, service);
+  }
+});
+
+test('task 21.2: staging needs its internal mailbox, pinned, unpublished and on its own network', () => {
+  const s = (from, to) => stagingProblems(changed(from, to, stagingCompose));
+  assert.match(stagingProblems(stagingCompose.replace(/ {2}mail:\n[\s\S]*?(?= {2}caddy:)/, '')), /mail service/);
+  assert.match(s('axllent/mailpit:v1.34.0', 'axllent/mailpit:latest'), /pinned/);
+  assert.match(s('axllent/mailpit:v1.34.0', 'axllent/mailpit'), /pinned/);
+  assert.match(s('  mail:\n', '  mail:\n    ports: ["8025:8025"]\n'), /publish ports/);
+  assert.match(s('  mail:\n', '  mail:\n    ports:\n      - "127.0.0.1:8025:8025"\n'), /publish ports/);
+  assert.match(s('  mail:\n', '  mail:\n    network_mode: host\n'), /network_mode/);
+  assert.match(s('    networks: [mailbox]\n', '    networks: [default, mailbox]\n'), /only on the mailbox network/);
+  assert.match(s('    networks: [mailbox]\n', ''), /only on the mailbox network/);
+  assert.match(s('    networks: [default, mailbox]\n', '    networks: [mailbox]\n'), /api .*networks/);
+  assert.match(s('  caddy:\n', '  caddy:\n    networks: [default, mailbox]\n'), /caddy .*mailbox/);
+});
+
+test('task 21.2: the staging API sends only to the internal mailbox, whatever the env file says', () => {
+  for (const [from, to] of [
+    ['SMTP_HOST: mail', 'SMTP_HOST: ${SMTP_HOST:-mail}'],
+    ['SMTP_PORT: "1025"', 'SMTP_PORT: ${SMTP_PORT:-1025}'],
+    ['SMTP_TLS: none', 'SMTP_TLS: ${SMTP_TLS:-none}'],
+    ['SMTP_USER: ""', 'SMTP_USER: ${SMTP_USER:-}'],
+    ['SMTP_PASSWORD: ""', 'SMTP_PASSWORD: ${SMTP_PASSWORD:-}'],
+  ]) {
+    assert.match(stagingProblems(changed(from, to, stagingCompose)), new RegExp(from.split(':')[0]), from);
+    assert.match(stagingProblems(changed(`      ${from}\n`, '', stagingCompose)), new RegExp(from.split(':')[0]), `${from} removed`);
+  }
+});
+
+test('task 21.2: neither Caddyfile proxies to the mailbox', () => {
+  const route = '\nx.example {\n\treverse_proxy mail:8025\n}\n';
+  assert.match(stagingProblems(stagingCompose, stagingCaddy + route), /mailbox/);
+  assert.match(problems(compose, caddy + route), /mailbox/);
+});
+
+const inMail = (lines) => stagingProblems(changed('  mail:\n', `  mail:\n${lines}`, stagingCompose));
+
+test('task 21.2: the staging mailbox takes no Mailpit setting that could relay or forward mail', () => {
+  for (const name of ['MP_SMTP_RELAY_HOST', 'MP_SMTP_RELAY_ALL', 'MP_SMTP_RELAY_CONFIG', 'MP_SMTP_FORWARD_TO', 'MP_WEBHOOK_URL']) {
+    assert.match(stagingProblems(changed('      MP_MAX_MESSAGES: "200"\n', `      MP_MAX_MESSAGES: "200"\n      ${name}: x\n`, stagingCompose)), /mailbox may only set/, name);
+  }
+  assert.match(inMail('    environment: ["MP_SMTP_RELAY_HOST=smtp.example.com"]\n'), /mailbox may only set/);
+});
+
+test('task 21.2: the staging mailbox reads no env file and changes no command', () => {
+  for (const line of ['    env_file: staging.env\n', '    "env_file": [staging.env]\n', '    command: ["--smtp-relay-all"]\n', '    entrypoint: /x\n', '    extends: { file: x.yml, service: y }\n']) {
+    assert.match(inMail(line), /mailbox must not use/, line);
+  }
+});
+
+test('task 21.2: web and caddy never join the mailbox network in staging', () => {
+  for (const service of ['web', 'caddy']) {
+    const bad = `${stagingCompose}  ${service}:\n    networks:\n      - default\n      - mailbox\n`;
+    assert.match(stagingProblems(bad), /must not join the mailbox network/, service);
+  }
+});
+
+test('task 21.2: the production compose has no mailbox network, joined or declared', () => {
+  const join = (service) => changed(`\n  ${service}:\n`, `\n  ${service}:\n    networks: [default, mailbox]\n`, compose);
+  for (const service of ['web', 'caddy']) assert.match(problems(join(service)), /mailbox network/, service);
+  assert.match(problems(`${compose}networks:\n  mailbox:\n`), /mailbox network/);
+});
+
+test('task 21.2: the mailbox network cannot be external', () => {
+  assert.match(stagingProblems(changed('  mailbox:\n', '  mailbox:\n    external: true\n', stagingCompose)), /mailbox network must be declared empty/);
+});
+
+test('task 21.2: the mailbox network cannot be aliased to the default network', () => {
+  assert.match(stagingProblems(changed('  mailbox:\n', '  mailbox:\n    name: marathon-trips-staging_default\n', stagingCompose)), /mailbox network must be declared empty/);
+  assert.match(stagingProblems(changed('  mailbox:\n', '  mailbox:\n  default:\n    name: marathon-trips-staging_mailbox\n', stagingCompose)), /mailbox network must be declared empty/);
+  assert.match(stagingProblems(changed('  mailbox:\n', '  mailbox: { external: true }\n', stagingCompose)), /mailbox network must be declared empty/);
+});
+
+test('task 21.2: a quoted ports key is still a published port', () => {
+  for (const key of ['"ports"', "'ports'"]) {
+    assert.match(inMail(`    ${key}: ["8025:8025"]\n`), /publish ports/, key);
+    assert.match(problems(changed('\n  web:\n', `\n  web:\n    ${key}: ["3000:3000"]\n`, compose)), /publishes ports/, key);
+  }
+});
+
+const site = (directive) => `\nx.example {\n\t${directive}\n}\n`;
+
+test('task 21.2: a block-form reverse_proxy to the mailbox fails', () => {
+  for (const directive of ['reverse_proxy {\n\t\tto mail:8025\n\t}', 'reverse_proxy {\n\t\tto mail\n\t}']) {
+    assert.match(stagingProblems(stagingCompose, stagingCaddy + site(directive)), /proxy to (a|the) mailbox/, directive);
+    assert.match(problems(compose, caddy + site(directive)), /proxy to (a|the) mailbox/, directive);
+  }
+});
+
+test('task 21.2: the mailbox port fails under any upstream name', () => {
+  for (const directive of ['reverse_proxy inbox:8025', 'reverse_proxy http://marathon-trips-staging-mail-1:8025', 'reverse_proxy {\n\t\tto 172.20.0.5:8025\n\t}', 'reverse_proxy {$UPSTREAM}:8025']) {
+    assert.match(stagingProblems(stagingCompose, stagingCaddy + site(directive)), /proxy to (a|the) mailbox/, directive);
+    assert.match(problems(compose, caddy + site(directive)), /proxy to (a|the) mailbox/, directive);
+  }
+});
+
 // Task 21.1: env files with secrets never enter a Docker image (docker/Dockerfile copies the whole build context).
 const ignore = readFileSync(new URL('../.dockerignore', import.meta.url), 'utf8');
 const ignoreProblems = (text) => checkDockerignore(text).join('|');

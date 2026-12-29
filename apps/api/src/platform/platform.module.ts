@@ -114,7 +114,7 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
       inject: [APP_CONFIG],
     },
     ImageAssetService,
-    { provide: MAIL_SENDER, useFactory: (c: AppConfig): MailSender => new SmtpMailSender(c.SMTP_HOST, c.SMTP_PORT), inject: [APP_CONFIG] },
+    { provide: MAIL_SENDER, useFactory: (c: AppConfig): MailSender => new SmtpMailSender(c.SMTP_HOST, c.SMTP_PORT, { tls: c.SMTP_TLS, user: c.SMTP_USER, password: c.SMTP_PASSWORD }), inject: [APP_CONFIG] },
     PlatformLifecycle,
   ],
   exports: [

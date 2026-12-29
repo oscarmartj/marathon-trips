@@ -3,6 +3,9 @@ import { z } from 'zod';
 
 const portSchema = z.coerce.number().int().min(1).max(65535);
 
+/** Compose passes an unset variable as an empty string: both mean "not set". */
+const blankIsUnset = <T extends z.ZodType>(schema: T) => z.preprocess((v) => (v === '' ? undefined : v), schema);
+
 const configSchema = z.object({
   // No default: the API refuses to start without it, so a missing variable can never mean "production-ish".
   APP_ENV: appEnvSchema,
@@ -16,8 +19,13 @@ const configSchema = z.object({
   MAIL_MODE: z.string().default('catch'),
   MAIL_FROM: z.string().min(3).default('Tabiso Run <no-reply@example.test>'),
   MAIL_DEV_ALLOWLIST: z.string().default('example.test,example.com'),
-  SMTP_HOST: z.string().default('localhost'),
+  SMTP_HOST: blankIsUnset(z.string().optional()),
   SMTP_PORT: portSchema.default(1025),
+  // Task 21.2. A real provider needs a user, a password and TLS: `implicit` (port 465) or `starttls` (required, never
+  // optional). `none` is for the local mail catcher. There is no setting that turns certificate verification off.
+  SMTP_USER: blankIsUnset(z.string().optional()),
+  SMTP_PASSWORD: blankIsUnset(z.string().optional()),
+  SMTP_TLS: blankIsUnset(z.enum(['none', 'starttls', 'implicit']).default('none')),
 
   // Keys. Development defaults exist only for development, test and ci; elsewhere they are required.
   EMAIL_HASH_KEY: z.string().min(32).optional(),
@@ -81,7 +89,8 @@ const configSchema = z.object({
 });
 
 type ParsedConfig = z.infer<typeof configSchema>;
-export type AppConfig = Omit<ParsedConfig, 'EMAIL_HASH_KEY' | 'FILE_SIGNING_KEY' | 'APP_ENCRYPTION_KEY' | 'AUTH_HMAC_KEY' | 'COOKIE_SECURE' | 'TRUST_PROXY' | 'WEB_ORIGIN'> & {
+export type AppConfig = Omit<ParsedConfig, 'SMTP_HOST' | 'EMAIL_HASH_KEY' | 'FILE_SIGNING_KEY' | 'APP_ENCRYPTION_KEY' | 'AUTH_HMAC_KEY' | 'COOKIE_SECURE' | 'TRUST_PROXY' | 'WEB_ORIGIN'> & {
+  SMTP_HOST: string;
   WEB_ORIGIN: string;
   EMAIL_HASH_KEY: string;
   FILE_SIGNING_KEY: string;
@@ -185,6 +194,23 @@ function productionRefusals(data: ParsedConfig): string[] {
   return bad;
 }
 
+/** No address at all, or one on a name reserved for tests and examples (RFC 2606, RFC 6761): no provider accepts it. */
+const RESERVED_SENDER = /^[^@]*$|@([^@>]*\.)?(test|example|invalid|localhost|example\.(com|net|org))>?\s*$/i;
+
+/**
+ * Task 21.2: outside development, test and ci, live mail needs a named server, a user, a password and encryption, and a
+ * password is never sent in plain text, live or not.
+ */
+function smtpRefusals(data: ParsedConfig): string[] {
+  const bad: string[] = [];
+  if (data.MAIL_MODE === 'live') {
+    for (const name of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD'] as const) if (!data[name]) bad.push(name);
+  }
+  if (data.MAIL_MODE === 'live' && RESERVED_SENDER.test(data.MAIL_FROM)) bad.push('MAIL_FROM');
+  if (data.SMTP_TLS === 'none' && (data.MAIL_MODE === 'live' || data.SMTP_PASSWORD)) bad.push('SMTP_TLS');
+  return bad;
+}
+
 /** Validates environment variables; throws a readable error naming each bad variable (never its value). */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = configSchema.safeParse(env);
@@ -204,10 +230,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (!encKey) missing.push('APP_ENCRYPTION_KEY');
   // Cookies without Secure only where everything runs on http://localhost (plan 4.1).
   if (data.COOKIE_SECURE === 'false' && !dev) missing.push('COOKIE_SECURE');
-  if (!dev) missing.push(...productionRefusals(data));
+  // A user without a password (or the reverse) is a mistake everywhere: nothing would sign in.
+  if (data.SMTP_USER && !data.SMTP_PASSWORD) missing.push('SMTP_PASSWORD');
+  if (data.SMTP_PASSWORD && !data.SMTP_USER) missing.push('SMTP_USER');
+  if (!dev) missing.push(...productionRefusals(data), ...smtpRefusals(data));
   if (missing.length > 0) throw new Error(`Invalid configuration: check ${[...new Set(missing)].join(', ')}`);
   return {
     ...data,
+    SMTP_HOST: data.SMTP_HOST ?? 'localhost',
     EMAIL_HASH_KEY: data.EMAIL_HASH_KEY ?? DEV_EMAIL_HASH_KEY,
     FILE_SIGNING_KEY: data.FILE_SIGNING_KEY ?? DEV_FILE_SIGNING_KEY,
     APP_ENCRYPTION_KEY: encKey!,
