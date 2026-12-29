@@ -7,7 +7,7 @@ import { business } from '@mt/shared/brand';
 import { BookingOverview, type AccountBookingDetail } from '@/components/account/booking-overview';
 import { CancelForm } from '@/components/account/cancel-form';
 import { BookingSummaryCard } from '@/components/admin/crm/booking-summary';
-import { CancellationPanel, cancelConfirmText, losesOnCalledOff } from '@/components/admin/crm/cancellation';
+import { CancellationPanel, cancelConfirmText, choiceAfterQuoteChanged, losesOnCalledOff } from '@/components/admin/crm/cancellation';
 import { RacePackages } from '@/components/race/race-sections';
 import { cardPageErrorKey } from '@/lib/card-page';
 import { messageCatalogue } from '@/lib/i18n';
@@ -104,6 +104,15 @@ describe('staff', () => {
     for (const [q, operator] of [[quote(), true], [quote({ penaltyMinor: '0' }), false], [quote({ editionCalledOff: false }), false], [null, false]] as const) {
       expect(cancelConfirmText(q, operator)).toMatch(/^Cancel this booking\?/);
     }
+  });
+
+  it('after "the quote changed" an unticked box is no longer a choice, so a race called off meanwhile is shown ticked, with why', () => {
+    // The page was opened while the edition was on sale: untouched (null) or unticked (false). A ticked box stays ticked.
+    expect([null, false, true].map(choiceAfterQuoteChanged)).toEqual([null, null, true]);
+    // What the panel then draws, from the quote it read again (the click itself is in e2e/admin-booking-summary.spec.ts).
+    const html = panel(quote());
+    expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*checked=""/);
+    expect(text(html)).toContain('This race was called off');
   });
 
   it('the summary asks for a decision instead of saying what would be kept', () => {

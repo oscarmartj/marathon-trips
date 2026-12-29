@@ -25,7 +25,8 @@ export interface SharedQuote {
  * Cancelling a booking in the panel (task 6.4). The API works out the tier, what is kept, what is never charged and what
  * may go back; this only shows its quote and sends back the quote's digest with a reason. "We cancelled it" (the race or
  * a supplier let us down) keeps nothing; for a race that was called off it is ticked already, and unticking it shows what
- * the customer would lose and asks for that amount to be confirmed (task 21.4). The choice is always sent. Every cancellation asks for a step-up code.
+ * the customer would lose and asks for that amount to be confirmed (task 21.4). The choice is always sent.
+ * Every cancellation asks for a step-up code.
  */
 export function CancellationPanel({ bookingId, status, version, cancellation, onChanged, shared }: { bookingId: string; status: string; version: number; cancellation: CancellationView | null; onChanged: () => unknown; shared?: SharedQuote }) {
   // Task 21.4: what staff ticked, or null while they have not touched it: then a race that was called off keeps nothing.
@@ -40,8 +41,8 @@ export function CancellationPanel({ bookingId, status, version, cancellation, on
   const operator = choice ?? calledOff;
   const own = useLoad<CancellationQuoteView>(cancellable && (operator || !shared) ? `/admin/bookings/${bookingId}/cancellation-quote${operator ? '?operatorCancelled=true' : ''}` : null);
   const quote = !operator && shared ? shared : own;
-  const ownCalledOff = own.data?.editionCalledOff === true;
-  useEffect(() => { if (ownCalledOff) setSeenCalledOff(true); }, [ownCalledOff]);
+  const ownCalledOff = own.data?.editionCalledOff;
+  useEffect(() => { if (ownCalledOff !== undefined) setSeenCalledOff(ownCalledOff); }, [ownCalledOff]);
 
   if (cancellation) return <CancellationRecord c={cancellation} />;
   if (!cancellable) return null;
@@ -60,7 +61,11 @@ export function CancellationPanel({ bookingId, status, version, cancellation, on
         setMessage({ text: t('admin.crm.booking.done.cancel'), tone: 'info' });
         await onChanged();
       } else {
-        if (r.body?.code === 'cancellation_quote_changed') await quote.reload();
+        if (r.body?.code === 'cancellation_quote_changed') {
+          // Both quotes: the page's own says whether the race was called off, which decides the box (task 21.4).
+          await Promise.all([own.reload(), shared?.reload()]);
+          setChoice(choiceAfterQuoteChanged);
+        }
         setMessage({ text: crmError(r as { status: number; body: { code?: string } }), tone: 'error' });
       }
     } finally {
@@ -91,6 +96,14 @@ export function CancellationPanel({ bookingId, status, version, cancellation, on
       <Status message={message?.text ?? null} tone={message?.tone ?? 'error'} />
     </Section>
   );
+}
+
+/**
+ * Task 21.4: what staff had ticked, once the API said that the quote changed. An unticked box was left so for another
+ * situation (the race may have been called off since), so it goes back to its default; a ticked one keeps nothing and stays.
+ */
+export function choiceAfterQuoteChanged(choice: boolean | null): boolean | null {
+  return choice === true ? true : null;
 }
 
 type Loss = Pick<CancellationQuoteView, 'editionCalledOff' | 'penaltyMinor' | 'currency'>;

@@ -164,6 +164,52 @@ describe('staff cancelling a booking of a race that was called off', () => {
     expect(await refundAll(s)).toBe(132_500n - penalty);
   });
 
+  /** Tries `submit` and checks that it was refused because the quote is out of date, with nothing written. */
+  async function outOfDate(s: Sold, submit: () => PromiseLike<{ status: number; body: { code?: string } }>): Promise<void> {
+    const [before, ledger] = [await f.booking(s.bookingId), await ledgerOf(t, s.bookingId)];
+    const res = await submit();
+    expect([res.status, res.body.code]).toEqual([409, 'cancellation_quote_changed']);
+    expect(await f.booking(s.bookingId)).toEqual(before);
+    expect(await ledgerOf(t, s.bookingId)).toEqual(ledger);
+    expect(await recordOf(s)).toBeNull();
+  }
+
+  it.each([[false, 'policy', 66_250n], [true, 'operator_cancelled', 0n]] as const)('a booking page opened before the race was called off keeps nothing by itself (box %s); a fresh quote with the choice stated works', async (choice, basis, penalty) => {
+    const { w, s } = await paidInFull([pct(0, 5000)]);
+    // What the panel holds: the quote it read while the edition was on sale, and the box as it is.
+    const old = await staffQuote(s, choice);
+    expect(old.editionCalledOff).toBe(false);
+    await closeEdition(f.admin, w, 'cancelled');
+    await outOfDate(s, () => staffCancel(s, choice, old.quoteDigest));
+    const fresh = await staffQuote(s, choice);
+    expect([fresh.editionCalledOff, fresh.penaltyMinor]).toEqual([true, penalty.toString()]);
+    expect((await staffCancel(s, choice, fresh.quoteDigest)).status).toBe(200);
+    expect(await recordOf(s)).toMatchObject({ basis, penaltyMinor: penalty, refundableMinor: 132_500n - penalty });
+  });
+
+  it.each([false, true])('the other way round: a quote read while it was called off is out of date once it is announced again (box %s), not while it is a draft', async (choice) => {
+    const { w, s } = await paidInFull([pct(0, 5000)]);
+    await closeEdition(f.admin, w, 'cancelled');
+    const old = await staffQuote(s, choice);
+    await must(setEdition(f.admin, w.edition.id, 'draft'), 'draft');
+    expect((await staffQuote(s, choice)).quoteDigest).toBe(old.quoteDigest);
+    await must(setEdition(f.admin, w.edition.id, 'announced'), 'announced');
+    await outOfDate(s, () => staffCancel(s, choice, old.quoteDigest));
+    expect((await staffCancel(s, choice, (await staffQuote(s, choice)).quoteDigest)).status).toBe(200);
+  });
+
+  it('the customer too: what they read while the race was called off cancels nothing once it is announced again', async () => {
+    const { w, s } = await paidInFull([pct(0, 5000)]);
+    await closeEdition(f.admin, w, 'cancelled');
+    const old = (await must(customerQuote(s), 'quote')).body;
+    await must(setEdition(f.admin, w.edition.id, 'draft'), 'draft');
+    await must(setEdition(f.admin, w.edition.id, 'announced'), 'announced');
+    await outOfDate(s, () => customerCancel(s, old.quoteDigest));
+    const fresh = (await must(customerQuote(s), 'quote')).body;
+    expect([fresh.blockedReason, fresh.penaltyMinor]).toEqual([null, '66250']);
+    expect((await customerCancel(s, fresh.quoteDigest)).status).toBe(201);
+  });
+
   it('a race that was not called off keeps the request as it was: no choice means the policy', async () => {
     const { s } = await paidInFull();
     expect((await staffCancel(s, undefined, (await staffQuote(s)).quoteDigest)).status).toBe(200);

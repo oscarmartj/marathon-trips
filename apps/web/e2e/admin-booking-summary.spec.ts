@@ -204,6 +204,15 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   await expect(rp.getByRole('heading', { level: 2, name: 'Emails about this booking' })).toHaveCount(0);
   expect(await rp.content()).not.toContain(family);
 
+  // The team has the booking open, with "We called it off" untouched, when somebody else calls the race off (task 21.4).
+  await page.goto(`/admin/bookings/${bookingId}`);
+  await page.locator('#booking-more > summary').click();
+  const cancelling = page.locator('section', { has: page.getByRole('heading', { level: 2, name: 'Cancel', exact: true }) }).last();
+  const ours = cancelling.getByRole('checkbox', { name: /^We called it off/ });
+  await expect(ours).not.toBeChecked();
+  await expect(cancelling).toContainText('$132.50');
+  await cancelling.getByLabel('Reason').fill('Race called off');
+
   // ---- Task 21.4: the race is called off. She is told so, with no amount and nothing to press ----
   const running = (await call('get', `/admin/catalogue/editions/${edition.id}`)).body;
   await call('post', `/admin/catalogue/editions/${edition.id}/status`, { status: 'cancelled', version: running.version });
@@ -217,12 +226,19 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   await expect(a.page.locator('main').getByRole('button')).toHaveCount(0);
   expect(await auditPage(a.page)).toEqual([]);
 
+  // ---- The page that was open does not keep the penalty: it is refused, says why and ticks the box ----
+  await cancelling.getByRole('button', { name: 'Cancel booking' }).click();
+  await dialog.getByRole('button', { name: 'Confirm' }).click();
+  await expect(cancelling.getByText('What cancelling this booking means has changed. Look at the new amounts and try again.')).toBeVisible();
+  await expect(ours).toBeChecked();
+  await expect(cancelling).toContainText('This race was called off, so "We called it off" is ticked');
+  await expect(cancelling).toContainText('Called off by us: nothing kept');
+  expect((await call('get', `/admin/bookings/${bookingId}`)).body.status).toBe('confirmed');
+
   // ---- The team: "We called it off" is ticked. Unticking it names what she would lose, and asks for it ----
   await page.goto(`/admin/bookings/${bookingId}`);
   await expect(page.getByTestId('booking-if-cancelled')).toHaveText('This race was called off. Decide what is kept, if anything, under More actions.');
   await page.locator('#booking-more > summary').click();
-  const cancelling = page.locator('section', { has: page.getByRole('heading', { level: 2, name: 'Cancel', exact: true }) }).last();
-  const ours = cancelling.getByRole('checkbox', { name: /^We called it off/ });
   await expect(ours).toBeChecked();
   await expect(cancelling).toContainText('Called off by us: nothing kept');
   await expect(cancelling.getByText('would still lose')).toHaveCount(0);

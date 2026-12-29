@@ -170,6 +170,17 @@ describe('the edition got there first', () => {
     expect(await counts()).toEqual(before);
   });
 
+  it('staff cancelling with the page they had open waits for it too, and keeps no penalty nobody chose', async () => {
+    const w = await f.world();
+    await assignPolicy(f.admin, w.pkg.id, (await activePolicy(f.admin)).id);
+    const s = await f.depositPaid(w);
+    const { body: q } = await f.admin.get(`/admin/bookings/${s.bookingId}/cancellation-quote`);
+    const { version } = await f.booking(s.bookingId);
+    const res = await whileClosing(w, () => f.admin.post(`/admin/bookings/${s.bookingId}/cancel`, { version, reason: 'Test', quoteDigest: q.quoteDigest, operatorCancelled: false }));
+    expect([res.status, res.body.code]).toEqual([409, 'cancellation_quote_changed']);
+    expect(await t.prisma.cancellation.count({ where: { bookingId: s.bookingId } })).toBe(0);
+  });
+
   it('the customer cancelling waits for it too, and keeps their booking for staff to resolve instead of losing the penalty', async () => {
     const w = await f.world();
     await assignPolicy(f.admin, w.pkg.id, (await activePolicy(f.admin)).id);

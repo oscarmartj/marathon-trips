@@ -271,8 +271,10 @@ export class BookingCancellationService {
       else if (facts.refundInFlight) blockedReason = 'cancellation_blocked_by_refund_in_progress';
       else if (facts.disputeOpen && by === 'customer') blockedReason = 'cancellation_blocked_by_dispute';
     }
+    // Task 21.4: calling the race off (or announcing it again) puts every quote read before out of date, so a page that was
+    // open never keeps, or gives up, a penalty that nobody decided on with that in view.
     const digest = sha256Hex(canonicalJson({
-      bookingId: b.id, version: b.version, snapshotVersion: b.currentSnapshotVersion, effectiveDate, operatorCancelled,
+      bookingId: b.id, version: b.version, snapshotVersion: b.currentSnapshotVersion, effectiveDate, operatorCancelled, editionCalledOff: b.editionCalledOff,
       basis: quote?.basis ?? null, tier: quote?.tier?.minDaysBeforeDeparture ?? null, policy: policy?.digest ?? null, held: heldMinor.toString(),
       policyPenalty: quote?.policyPenaltyMinor.toString() ?? null, penalty: quote?.penaltyMinor.toString() ?? null, refundable: quote?.refundableMinor.toString() ?? null,
     }));
