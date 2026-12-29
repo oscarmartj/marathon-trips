@@ -5,6 +5,7 @@ import { STATE_HEADERS, createStaff, signInStaff } from './auth';
 import type { TestApp } from './auth';
 import { ALL_BOOKING_PERMISSIONS, requestBody } from './bookings';
 import { CATALOGUE_AND_PRICING, staffClient } from './catalogue';
+import { shownPolicy } from './cancellations';
 import type { Client } from './catalogue';
 import { ALL_CRM_PERMISSIONS, ALL_CUSTOMER_PERMISSIONS } from './crm';
 import { ALL_PAYMENT_PERMISSIONS, acceptCurrentTerms, deliver, eventFor, payingCustomer, sim } from './payments';
@@ -64,7 +65,9 @@ export class SalesFlows {
 
   async requested(w: PricedWorld, c?: PayingCustomer): Promise<Sold> {
     const who = c ?? (await payingCustomer(this.t));
-    const res = await must(who.request(requestBody(w)), 'request', 201);
+    // The cancellation policy the customer was shown, when the package sells under one.
+    const policy = await shownPolicy(this.t, w.pkg.id);
+    const res = await must(who.request(requestBody(w, policy ? { cancellationPolicy: policy } : {})), 'request', 201);
     const b = await this.t.prisma.booking.findUniqueOrThrow({ where: { reference: res.body.reference as string } });
     return { c: who, reference: b.reference, bookingId: b.id };
   }

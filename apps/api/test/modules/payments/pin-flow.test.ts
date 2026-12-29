@@ -18,6 +18,7 @@ import { TasksService } from '../../../src/platform/common/tasks/tasks.service';
 import { STATE_HEADERS, TestApp, WEB_ORIGIN, makeApp } from '../../support/auth';
 import { cleanBookingEvents } from '../../support/bookings';
 import { closeCatalogue } from '../../support/catalogue';
+import { setEdition } from '../../support/closed-edition';
 import { ledgerOf } from '../../support/ledger';
 import { PayingCustomer, approvedBooking, cleanPayments, expireNow, onlyAccount, payingCustomer, paymentsStaff, resetGatewayHealth, sendWebhook } from '../../support/payments';
 import { pricedWorld } from '../../support/pricing';
@@ -207,6 +208,21 @@ describe('Pin card page through the API (plan 4.4)', () => {
     await sync().run(g.p.id, 'expire');
     expect(await statusOf(g.p.id)).toBe('expired');
     expect((await sessionOf(g.ref)).status).toBe('cancelled');
+  });
+
+  it('task 21.4: once the race is called off, the page of an open session shows no card fields and a card sent to it is not charged', async () => {
+    const a = await checkout();
+    expect((await view(a.ref)).body.card).toBeDefined();
+    const { editionId } = await t.prisma.booking.findUniqueOrThrow({ where: { id: a.bookingId }, select: { editionId: true } });
+    expect((await setEdition(admin, editionId, 'cancelled')).status).toBe(200);
+    expect((await view(a.ref)).body).toEqual({ status: 'open', amountMinor: a.p.amountMinor.toString(), currency: 'AUD', bookingClosed: true });
+    const charges = () => fake.requests.filter((r) => r.method === 'POST' && r.url.endsWith('/1/charges')).length;
+    const before = charges();
+    const r = await submit(a.ref, fake.tokenise(acc.publishableKey, 'pay'));
+    expect([r.status, r.body.code]).toEqual([409, 'edition_closed']);
+    expect(charges()).toBe(before);
+    expect(await ledgerOf(t, a.bookingId)).toEqual([]);
+    expect([await statusOf(a.p.id), (await sessionOf(a.ref)).status]).toEqual(['requires_action', 'open']);
   });
 
   it('unknown submission: never reopened, found by our reference, and a cancel while unknown is not a cancel (P2)', async () => {
