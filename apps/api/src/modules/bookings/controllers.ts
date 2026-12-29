@@ -1,15 +1,17 @@
 import { Body, Controller, Get, Headers, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
-import { approveBookingSchema, bookingRequestSchema, staffAmendmentPreviewSchema, staffAmendmentSchema, staffCancelBookingSchema, acceptQuoteSchema, closeBookingSchema, createCustomerSchema, listBookingsQuerySchema, listCustomersQuerySchema, updateCustomerSchema } from '@mt/shared';
+import { movePackageDatesSchema, approveBookingSchema, bookingRequestSchema, staffAmendmentPreviewSchema, staffAmendmentSchema, staffCancelBookingSchema, acceptQuoteSchema, closeBookingSchema, createCustomerSchema, listBookingsQuerySchema, listCustomersQuerySchema, updateCustomerSchema } from '@mt/shared';
 import type { z } from 'zod';
 import { z as zod } from 'zod';
 import { OwnedBy, RequirePermission } from '../../platform/access/access.decorators';
+import { AccessService } from '../../platform/access/access.service';
 import { actorOf } from '../../platform/access/actor';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { conflict, notFound, unprocessable } from '../../platform/http/api-error';
 import type { ApiRequest } from '../../platform/http/request-context';
 import { ZodPipe } from '../../platform/http/zod.pipe';
 import { IdempotencyInProgressError, IdempotencyKeyReuseError, IdempotencyService } from '../../platform/idempotency/idempotency.service';
+import { CATALOGUE_PERMISSIONS } from '../catalogue';
 import { PromoAttemptGuard } from '../pricing';
 import { WaitlistService, ownsWaitlistEntry } from '../waitlist';
 import { WaitlistOffersService } from './waitlist-offers.service';
@@ -21,6 +23,7 @@ import { mapLoadError } from './request.service';
 import { CustomerAdminService } from './customer-admin.service';
 import { BOOKINGS_CRM_PERMISSIONS as C, BOOKINGS_PERMISSIONS as P } from './manifest';
 import { ownsBookingReference } from './ownership';
+import { PackageMoveService } from './package-move.service';
 import { BookingRequestRateLimitGuard } from './rate-limit.guard';
 import { BookingRequestService } from './request.service';
 import { customerView } from './views';
@@ -152,6 +155,30 @@ export class BookingsAdminController {
     // 201 for the change made now; 200 for a replay of one already made (plan section 5, step 2).
     if (!r.created) res.status(200);
     return { created: r.created, amendmentId: r.amendmentId, booking: await this.bookings.get(id) };
+  }
+}
+
+/**
+ * Task 22.1: the dates of a package that has live bookings. The route is the package's, but it lives here because it
+ * writes the bookings, and the catalogue never imports them. It needs its own permission (with step-up) and the one that
+ * changes a package.
+ */
+@Controller('admin/catalogue/packages')
+export class PackageMovesController {
+  constructor(
+    @Inject(PackageMoveService) private readonly moves: PackageMoveService,
+    @Inject(AccessService) private readonly access: AccessService,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+  ) {}
+
+  @Post(':id/move-dates') @RequirePermission(P.moveDates)
+  async move(@Param('id', uuid()) id: string, @Body(new ZodPipe(movePackageDatesSchema)) b: In<typeof movePackageDatesSchema>, @Headers('idempotency-key') key: string | undefined, @Req() req: ApiRequest, @Res({ passthrough: true }) res: Response) {
+    await this.access.assertPermission(this.prisma, req.auth, CATALOGUE_PERMISSIONS.packageManage);
+    if (!key || !IDEMPOTENCY_KEY.test(key)) throw unprocessable('idempotency_key_required', 'Send an Idempotency-Key header (16 to 64 letters, digits or hyphens)');
+    const r = await this.moves.move(id, b, key, actorOf(req));
+    // 201 for the move made now; 200 for a replay of one already made, as with the change of a booking.
+    if (!r.created) res.status(200);
+    return r;
   }
 }
 

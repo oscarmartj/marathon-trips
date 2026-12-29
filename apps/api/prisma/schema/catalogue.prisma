@@ -333,6 +333,7 @@ model Package {
   priceRules           PriceRule[]
   promoCodes           PromoCode[]
   bookings             Booking[]
+  dateMoves            PackageDateMove[]
   quotes               Quote[]
   waitlistEntries      WaitlistEntry[]
 

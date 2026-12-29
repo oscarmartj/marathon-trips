@@ -4,6 +4,10 @@ export { catalogueManifest, CATALOGUE_PERMISSIONS } from './manifest';
 export { InventoryService, stockOf } from './inventory.service';
 export type { DemandConfiguration, HoldContext, StockState } from './inventory.service';
 export { CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates, PublicPackagePrices, NO_PUBLIC_PRICE } from './open-gates';
+// Task 22.1: bookings moves the dates of a package together with its live bookings.
+export { PackageService } from './package.service';
+export type { PackageDatesInput } from './package.service';
+export type { PackageDateField } from './open-gates';
 export type { PublicFromPrice, PublicPackagePrice, PublicPackagePricesProvider, PackageCopy, PackageCopyHook, OpenGate, OpenGateResult, GatedPackage, ChangeGuard, ChangeTarget } from './open-gates';
 export { PackagePricingReader, stockDemand } from './pricing-view';
 export type { PackagePricingView, PackageStockView } from './pricing-view';

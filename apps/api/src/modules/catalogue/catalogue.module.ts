@@ -29,7 +29,7 @@ import { RaceMediaService } from './race-media.service';
   imports: [CommonModule],
   controllers: [CatalogueAdminController, CataloguePublicController, RaceMediaController],
   providers: [RacePageRateLimitGuard, RaceService, RaceStoryService, RaceCollectionsService, RaceExtrasService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, PackageCopyHooks, PublicPackagePrices, PackageReadiness, CatalogueChangeGuards, EditionStatusHooks, PackagePricingReader, CataloguePanelService, CatalogueCsvService, EditionGoLiveReader],
-  exports: [EditionGoLiveReader, InventoryService, PublicCatalogueService, PackageOpenGates, PublicPackagePrices, PackageCopyHooks, CatalogueChangeGuards, EditionStatusHooks, PackagePricingReader],
+  exports: [EditionGoLiveReader, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, PublicPackagePrices, PackageCopyHooks, CatalogueChangeGuards, EditionStatusHooks, PackagePricingReader],
 })
 export class CatalogueModule implements OnModuleInit, NestModule {
   constructor(

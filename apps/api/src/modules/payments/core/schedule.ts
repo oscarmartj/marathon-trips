@@ -58,6 +58,37 @@ export interface ActivePlanItem {
 }
 
 /**
+ * The plan of a booking whose package moved (task 22.1). Pure; every amount stays. The balance takes the new date, never
+ * before the last deposit item. Anything else but the deposit keeps its date unless it now falls after `lastDay` (the day
+ * before the new departure); two adjustments that end up on one day become one, as in `amendedPlanItems`. Null when no
+ * date changes.
+ */
+export function movedPlanItems(active: readonly ActivePlanItem[], balanceDueDate: string, lastDay: string): PlannedItem[] | null {
+  const old = [...active].sort((a, b) => a.sequence - b.sequence);
+  const lastDeposit = old.filter((i) => i.kind === 'deposit').reduce((d, i) => (i.dueDate > d ? i.dueDate : d), '');
+  const notBeforeDeposit = (due: string) => (due > lastDeposit ? due : lastDeposit);
+  const dueOf = (i: ActivePlanItem): string => (i.kind === 'deposit' ? i.dueDate : i.kind === 'balance' ? notBeforeDeposit(balanceDueDate) : i.dueDate > lastDay ? notBeforeDeposit(lastDay) : i.dueDate);
+  if (old.every((i) => dueOf(i) === i.dueDate)) return null;
+  const items: Array<{ kind: PlannedItem['kind']; amountMinor: bigint; dueDate: string; order: number }> = [];
+  for (const [order, i] of old.entries()) {
+    const dueDate = dueOf(i);
+    const same = i.kind === 'adjustment' ? items.find((x) => x.kind === 'adjustment' && x.dueDate === dueDate) : undefined;
+    if (same) same.amountMinor += i.amountMinor;
+    else items.push({ kind: i.kind, amountMinor: i.amountMinor, dueDate, order });
+  }
+  return numbered(items, old.reduce((s, i) => s + i.amountMinor, 0n));
+}
+
+/** Items in the order of a plan (by due date; deposit items first on a tie, then their old order), numbered from 1, adding up to `total`. */
+function numbered(items: Array<{ kind: PlannedItem['kind']; amountMinor: bigint; dueDate: string; order: number }>, total: bigint): PlannedItem[] {
+  const rank = (k: PlannedItem['kind']) => (k === 'deposit' ? 0 : 1);
+  items.sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : rank(a.kind) - rank(b.kind) || a.order - b.order));
+  const out = items.map((i, idx) => ({ kind: i.kind, sequence: idx + 1, amountMinor: i.amountMinor, dueDate: i.dueDate }));
+  if (out.reduce((s, i) => s + i.amountMinor, 0n) !== total) throw new AppError('plan_sum_mismatch', 'The plan does not add up to the total');
+  return out;
+}
+
+/**
  * The plan after a change of the booking's total (task 6.3; plan docs/plans/6.3-booking-amendments.md, section 6). Pure,
  * bigint only, no rounding. Returns null when the total does not change (the plan stays as it is). Otherwise the items of
  * the next plan version, which always add up to the new total:
@@ -90,9 +121,5 @@ export function amendedPlanItems(active: readonly ActivePlanItem[], newTotalMino
     }
     items = items.filter((i) => i.amountMinor > 0n);
   }
-  const rank = (k: PlannedItem['kind']) => (k === 'deposit' ? 0 : 1);
-  items.sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : rank(a.kind) - rank(b.kind) || a.order - b.order));
-  const out = items.map((i, idx) => ({ kind: i.kind, sequence: idx + 1, amountMinor: i.amountMinor, dueDate: i.dueDate }));
-  if (out.reduce((s, i) => s + i.amountMinor, 0n) !== newTotalMinor) throw new AppError('plan_sum_mismatch', 'The plan does not add up to the total');
-  return out;
+  return numbered(items, newTotalMinor);
 }
