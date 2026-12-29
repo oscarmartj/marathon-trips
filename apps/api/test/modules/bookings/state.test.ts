@@ -309,12 +309,12 @@ describe('permissions and the panel', () => {
     expect((await staff.post(`/admin/bookings/${bookingId}/decline`, { version: 0, reason: 'Full' })).status).toBe(200);
   });
 
-  it('booking_permissions_not_api_key_scopable; only cancelling, confirming (task 3.2) and amending (task 6.3) need step-up', () => {
+  it('booking_permissions_not_api_key_scopable; only cancelling, confirming (task 3.2), amending (task 6.3) and moving dates (task 22.1) need step-up', () => {
     const registry = t.app.get(PermissionRegistry);
     const defs = Object.values(BOOKINGS_PERMISSIONS).map((k) => registry.get(k)!);
     expect(defs.map((d) => [d.key, d.apiKeyScopable, d.requiresStepUp])).toEqual([
       ['bookings.booking.read', false, false], ['bookings.booking.approve', false, false], ['bookings.booking.decline', false, false], ['bookings.booking.cancel', false, true],
-      ['bookings.booking.confirm', false, true], ['bookings.booking.amend', false, true],
+      ['bookings.booking.confirm', false, true], ['bookings.booking.amend', false, true], ['bookings.booking.moveDates', false, true],
     ]);
   });
 
