@@ -134,6 +134,30 @@ describe('AccessService.checkPermission (roles read per request)', () => {
     await expect(owner.authorise(owner.db, session(STALE, null), NORMAL, actor, NOW)).rejects.toMatchObject({ code: 'step_up_required' });
   });
 
+  it('authoriseWithStepUp (task 21.5): step-up for one use of a permission that declares stepUpWhen, by the same rule as the rest', async () => {
+    const SOMETIMES = 'test.thing.move';
+    const make = (roles: Array<{ key: string; permissions: string[] }>) => {
+      const svc = service(() => roles);
+      (svc as unknown as { registry: PermissionRegistry }).registry.register([{ key: SOMETIMES, module: 'test', description: 'x', stepUpWhen: 'it leaves' }]);
+      return svc;
+    };
+    const actor = { type: 'staff' as const, id: 'u1', sessionId: 's1', requestId: 'r1' };
+    const holder = make([{ key: 'editor', permissions: [SOMETIMES, PLAIN] }]);
+    const ask = (svc: typeof holder, auth: AuthContext, key = SOMETIMES) => svc.authoriseWithStepUp(svc.db, auth, key, actor, NOW);
+    await expect(ask(holder, session(STALE))).rejects.toMatchObject({ code: 'step_up_required' });
+    await expect(ask(holder, session(JUST_OUT))).rejects.toMatchObject({ code: 'step_up_required' });
+    expect((await ask(holder, session(FRESH))).actor).toEqual(actor);
+    // The other uses of the permission are as before: no code asked for.
+    expect((await holder.assertPermission(holder.db, session(STALE), SOMETIMES, NOW)).keys.has(SOMETIMES)).toBe(true);
+    await expect(ask(make(EDITOR), session(FRESH))).rejects.toMatchObject({ code: 'forbidden' }); // a code is no substitute for the permission
+    await expect(ask(holder, apiKey([SOMETIMES]))).rejects.toMatchObject({ code: 'api_key_cannot_use_step_up_permission' });
+    const owner = make(OWNER);
+    expect((await ask(owner, session(STALE))).actor).toEqual({ ...actor, stepUp: 'session_mfa' });
+    await expect(ask(owner, session(STALE, null))).rejects.toMatchObject({ code: 'step_up_required' });
+    // Asking for it on a permission whose manifest does not say when is a programming error.
+    await expect(ask(holder, session(FRESH), PLAIN)).rejects.toMatchObject({ code: 'step_up_when_not_declared' });
+  });
+
   it('stepUpView: what the panel is told matches what checkPermission would answer', async () => {
     const view = async (roles: Array<{ key: string; permissions: string[] }>, mfa: Date | null) => {
       const svc = service(() => roles);
@@ -161,6 +185,13 @@ describe('PermissionRegistry: alwaysFreshStepUp', () => {
     const r = new PermissionRegistry();
     const bad: PermissionDef = { key: 'test.thing.wrong', module: 'test', description: 'x', alwaysFreshStepUp: true };
     expect(() => r.register([bad])).toThrow(/alwaysFreshStepUp/);
+  });
+
+  it('refuses stepUpWhen on a permission that always needs step-up or can be an API key scope', () => {
+    const base = { key: 'test.thing.move', module: 'test', description: 'x', stepUpWhen: 'it leaves' };
+    expect(() => new PermissionRegistry().register([{ ...base, requiresStepUp: true }])).toThrow(/stepUpWhen/);
+    expect(() => new PermissionRegistry().register([{ ...base, apiKeyScopable: true }])).toThrow(/stepUpWhen/);
+    expect(() => new PermissionRegistry().register([base])).not.toThrow();
   });
 
   it('defaults to false and keeps the platform critical keys', () => {

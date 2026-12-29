@@ -17,6 +17,13 @@ export interface PermissionDef {
    */
   alwaysFreshStepUp?: boolean;
   /**
+   * Task 21.5: only some uses of this permission need step-up, depending on what is asked for; this says which, in words
+   * that complete "Needs an authenticator check when ...". The service that knows checks it with
+   * AccessService.authoriseWithStepUp. Never together with requiresStepUp (every use needs it) nor apiKeyScopable (a key
+   * never passes step-up). `every_conditional_step_up_is_enforced` has a case for each of these.
+   */
+  stepUpWhen?: string;
+  /**
    * May be a scope of an API key (task 8.4). Off unless a manifest says so; never together with requiresStepUp, and
    * never for platform, access, audit or integrations permissions.
    */
@@ -72,6 +79,9 @@ export class PermissionRegistry {
       if (this.defs.has(d.key)) throw new AppError('permission_duplicate', `Permission ${d.key} is declared twice`);
       if (d.apiKeyScopable && (d.requiresStepUp || NEVER_SCOPABLE.test(d.key))) {
         throw new AppError('permission_not_scopable', `Permission ${d.key} cannot be an API key scope`);
+      }
+      if (d.stepUpWhen !== undefined && (d.requiresStepUp || d.apiKeyScopable)) {
+        throw new AppError('permission_step_up_when_conflict', `Permission ${d.key} cannot have stepUpWhen with requiresStepUp or apiKeyScopable`);
       }
       if (d.alwaysFreshStepUp && !d.requiresStepUp) {
         throw new AppError('permission_fresh_without_step_up', `Permission ${d.key} cannot be alwaysFreshStepUp without requiresStepUp`);

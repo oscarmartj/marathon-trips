@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseRedirectTarget } from '../redirects';
 import { DEFAULT_LOCALE, LOCALE_PATTERN, slugSchema, versionSchema } from './catalogue';
 
 // Request bodies and queries of the content routes (task 8.1), shared by the API and the panel.
@@ -140,7 +141,9 @@ export const contentStatusSchema = z.strictObject({ status: z.enum(CONTENT_STATU
 
 // ---- Redirects ----
 
-const redirectFields = { fromPath: sitePath, toPath: linkHrefSchema, statusCode: z.union([z.literal(301), z.literal(302), z.literal(307), z.literal(308)]), enabled: z.boolean() };
+/** Which paths belong to the application is checked by the service, against the row as it will be stored (`redirect_path_reserved`). */
+const redirectTarget = z.string().trim().max(500).refine((v) => parseRedirectTarget(v) !== null, { message: 'Use a path on this site such as /faq, or an https address without a user name or password' });
+const redirectFields = { fromPath: sitePath, toPath: redirectTarget, statusCode: z.union([z.literal(301), z.literal(302), z.literal(307), z.literal(308)]), enabled: z.boolean() };
 export const createRedirectSchema = z.strictObject({ ...redirectFields, statusCode: redirectFields.statusCode.default(301), enabled: redirectFields.enabled.default(true), reason });
 export const updateRedirectSchema = z.strictObject({ ...optional(redirectFields), version: versionSchema, reason });
 

@@ -179,6 +179,35 @@ describe('permissions (plan 4.3)', () => {
     }
   });
 
+  // Task 21.5: some permissions need step-up only for some requests, which the route's mark cannot say, so the sweep above does
+  // not see them. The manifest declares each one (stepUpWhen) and this has a case for each: one missing fails here.
+  it('every_conditional_step_up_is_enforced: with an old TOTP check, each use the manifest describes is refused and the other uses are not', async () => {
+    const path = () => `/sweep-${Math.random().toString(36).slice(2, 10)}`;
+    type Send = (body: object) => { method: 'post' | 'patch'; path: string; body: object };
+    const redirect = { from: await t.prisma.contentRedirect.create({ data: { fromPath: path(), toPath: 'https://elsewhere.example/' } }), inside: await t.prisma.contentRedirect.create({ data: { fromPath: path(), toPath: '/faq' } }) };
+    const create: Send = (body) => ({ method: 'post', path: '/admin/content/redirects', body: { fromPath: path(), ...body } });
+    const patch = (id: string): Send => (body) => ({ method: 'patch', path: `/admin/content/redirects/${id}`, body: { version: 0, ...body } });
+    const cases: Record<string, { refused: Array<ReturnType<Send>>; allowed: Array<ReturnType<Send>> }> = {
+      'content.redirect.manage': {
+        refused: [create({ toPath: 'https://elsewhere.example/' }), patch(redirect.inside.id)({ toPath: 'https://elsewhere.example/' }), patch(redirect.from.id)({ toPath: '/faq' }), patch(redirect.from.id)({ statusCode: 302 })],
+        allowed: [create({ toPath: '/faq' }), patch(redirect.inside.id)({ toPath: '/about' })],
+      },
+    };
+    const declared = t.app.get(PermissionRegistry).all().filter((d) => d.stepUpWhen !== undefined);
+    expect(declared.map((d) => d.key).sort()).toEqual(Object.keys(cases).sort());
+    for (const d of declared) {
+      const holder = await createStaff(t, { permissions: [d.key] });
+      const cookie = await signInStaff(t, holder);
+      await stepUpOld(holder.id);
+      const send = (r: ReturnType<Send>) => t.http()[r.method](r.path).set(STATE_HEADERS).set('Cookie', cookie).send(r.body);
+      for (const r of cases[d.key]!.refused) {
+        const res = await send(r);
+        expect([res.status, res.body.code], `${d.key} ${r.method} ${JSON.stringify(r.body)}`).toEqual([403, 'step_up_required']);
+      }
+      for (const r of cases[d.key]!.allowed) expect((await send(r)).status, `${d.key} ${r.method} ${JSON.stringify(r.body)}`).toBeLessThan(300);
+    }
+  });
+
   it('critical permissions (alwaysFreshStepUp) are exactly the declared list', () => {
     const registry = t.app.get(PermissionRegistry);
     expect(registry.all().filter((d) => d.alwaysFreshStepUp).map((d) => d.key).sort()).toEqual([

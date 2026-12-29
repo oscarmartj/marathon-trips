@@ -38,13 +38,13 @@ export class ContentAdminController {
   listRedirects() { return this.redirects.list(); }
 
   @Post('redirects') @RequirePermission(P.redirectManage)
-  createRedirect(@Body(new ZodPipe(createRedirectSchema)) b: In<typeof createRedirectSchema>, @Req() req: ApiRequest) { return this.redirects.create(actorOf(req), b); }
+  createRedirect(@Body(new ZodPipe(createRedirectSchema)) b: In<typeof createRedirectSchema>, @Req() req: ApiRequest) { return this.redirects.create(actorOf(req), req.auth, b); }
 
   @Get('redirects/:id') @RequirePermission(P.contentRead)
   getRedirect(@Param('id', uuid()) id: string) { return this.redirects.get(id); }
 
   @Patch('redirects/:id') @RequirePermission(P.redirectManage)
-  updateRedirect(@Param('id', uuid()) id: string, @Body(new ZodPipe(updateRedirectSchema)) b: In<typeof updateRedirectSchema>, @Req() req: ApiRequest) { return this.redirects.update(actorOf(req), id, b); }
+  updateRedirect(@Param('id', uuid()) id: string, @Body(new ZodPipe(updateRedirectSchema)) b: In<typeof updateRedirectSchema>, @Req() req: ApiRequest) { return this.redirects.update(actorOf(req), req.auth, id, b); }
 
   @Delete('redirects/:id') @HttpCode(204) @RequirePermission(P.redirectManage)
   async removeRedirect(@Param('id', uuid()) id: string, @Req() req: ApiRequest) { await this.redirects.remove(actorOf(req), id); }

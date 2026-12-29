@@ -1,25 +1,29 @@
+import { isReservedRedirectSource, parseRedirectTarget } from '@mt/shared/redirects';
 import { apiBase } from './api-proxy';
 
 /** A redirect staff set up in the content manager (apps/api/src/modules/content). */
 export interface RedirectRule { fromPath: string; toPath: string; statusCode: number }
 
-/** Paths the redirects never touch: the panel, the API proxy, build output and files. */
-const SKIPPED = /^\/(admin|api|_next)(\/|$)|\.[A-Za-z0-9]{1,8}$/;
 const ALLOWED_CODES: ReadonlySet<number> = new Set([301, 302, 307, 308]);
 
 const normalise = (p: string): string => (p.length > 1 ? p.replace(/\/+$/, '') || '/' : p);
 
-/** The redirect for a path, or null. Trailing slashes do not matter; a rule that points at its own path is ignored. */
+/**
+ * The redirect for a path, or null. Trailing slashes do not matter; a rule that points at its own path is ignored. The rule the
+ * API checks before it stores a redirect is checked again here (task 21.5), so a row stored before it, or by any other way,
+ * never takes over a page of the application nor leads somewhere unsafe.
+ */
 export function findRedirect(rules: readonly RedirectRule[], pathname: string, search = ''): { location: string; status: number } | null {
-  if (SKIPPED.test(pathname)) return null;
+  if (isReservedRedirectSource(pathname)) return null;
   const path = normalise(pathname);
   const rule = rules.find((r) => r.fromPath === path);
   if (!rule || !ALLOWED_CODES.has(rule.statusCode)) return null;
   const target = rule.toPath;
-  if (!/^(\/(?!\/)|https:\/\/)/.test(target)) return null;
-  if (target.startsWith('/') && normalise(target.split(/[?#]/, 1)[0]!) === path) return null;
-  // The visitor's query string travels with them unless the target sets its own.
-  const location = target.includes('?') || !search ? target : `${target}${search}`;
+  const parsed = parseRedirectTarget(target);
+  if (!parsed) return null;
+  if (!parsed.external && normalise(target.split(/[?#]/, 1)[0]!) === path) return null;
+  // The visitor's query string travels with them inside the site, unless the target sets its own. It never leaves the site.
+  const location = parsed.external || target.includes('?') || !search ? target : `${target}${search}`;
   return { location, status: rule.statusCode };
 }
 

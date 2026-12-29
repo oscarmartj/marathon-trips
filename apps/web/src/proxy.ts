@@ -1,3 +1,4 @@
+import { externalLocation } from '@mt/shared/redirects';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { contentSecurityPolicy, newNonce, paymentPage, usesNonce, usesRaceVideos } from '@/lib/csp';
@@ -51,9 +52,8 @@ export async function proxy(request: NextRequest) {
 
   const hit = findRedirect(await loadRedirects(), rest, search);
   if (hit) {
-    const internal = hit.location.startsWith('/');
-    const location = internal && prefixed ? localePath(hit.location, prefixed) : hit.location;
-    return NextResponse.redirect(new URL(location, request.url), hit.status);
+    if (!hit.location.startsWith('/')) return NextResponse.redirect(externalLocation(hit.location), hit.status);
+    return NextResponse.redirect(new URL(prefixed ? localePath(hit.location, prefixed) : hit.location, request.url), hit.status);
   }
   // Task 12.1: the languages switched on in the panel, at most 30 seconds old (the purge route makes it immediate).
   const enabled = await loadSiteLocales({ maxAgeMs: PROXY_MAX_AGE_MS });

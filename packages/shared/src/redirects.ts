@@ -1,0 +1,94 @@
+import { SITE_LOCALES } from './locales';
+
+/**
+ * Task 21.5: what a redirect set up in the panel may start from and lead to. The single rule for both sides: the API refuses
+ * to store a redirect that breaks it, and the web app refuses to apply one that is already stored. Only `./locales` is
+ * imported, so the web proxy, which runs on every request, does not pull in zod.
+ */
+
+/** Pages that read a one-time token or a signed reference from the address: never redirected, and they never send a Referer. */
+export const TOKEN_PAGES = ['/account/sign-in/verify', '/pay', '/pay/return', '/unsubscribe', '/alerts/confirm', '/alerts/unsubscribe'] as const;
+
+/**
+ * The first part of every address the application answers itself. A part reserves everything under it, so a new page under
+ * one of these needs nothing here. A new top-level page does: `apps/web/src/lib/redirect-sources.test.ts` reads the real
+ * routes of the web app and fails until its first part is on this list.
+ *
+ * `/pages/<slug>` is left out on purpose. Those are the pages staff write in the content manager, and sending an old slug to
+ * a new one is what redirects are for.
+ */
+const APP_SEGMENTS: ReadonlySet<string> = new Set([
+  'about', 'account', 'admin', 'alerts', 'api', 'checkout', 'contact', 'docs', 'faq', 'health', 'legal', 'media', 'pay', 'payments', 'quotes', 'races', 'trips', 'unsubscribe', 'waitlist',
+]);
+/** Images the framework serves at the top level, with the suffix it may add to the name. */
+const METADATA_IMAGE = /^(opengraph-image|twitter-image|apple-icon|icon)(-[a-z0-9]+)?$/;
+const FILE = /\.[a-z0-9]{1,8}$/;
+const LOCALES: ReadonlySet<string> = new Set(SITE_LOCALES.map((l) => l.toLowerCase()));
+
+/** C0 and C1 control characters and DEL. Browsers drop some of them from an address, which changes what it means. */
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+const MAX_DECODES = 5;
+
+/** Percent-decoded until nothing changes, so an address encoded twice reads the same as a plain one. Null when it is malformed. */
+function decoded(value: string): string | null {
+  let current = value;
+  for (let i = 0; i < MAX_DECODES; i++) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return null;
+    }
+    if (next === current) return current;
+    current = next;
+  }
+  return null;
+}
+
+/** The parts of a path as the most lenient reader would see them, in lower case and without language prefixes. Null when it cannot be read in one way only. */
+function canonicalParts(path: string): string[] | null {
+  const plain = decoded(path);
+  if (plain === null || CONTROL.test(plain)) return null;
+  const parts = plain.split(/[?#]/, 1)[0]!.split(/[\\/]+/).map((p) => p.trim().toLowerCase()).filter((p) => p !== '');
+  if (parts.some((p) => p === '.' || p === '..')) return null;
+  while (parts.length > 0 && LOCALES.has(parts[0]!)) parts.shift();
+  return parts;
+}
+
+/** Whether a path belongs to the application (or cannot be read safely), so no redirect may start from it. */
+export function isReservedRedirectSource(path: string): boolean {
+  const parts = canonicalParts(path);
+  if (parts === null || parts.length === 0) return true;
+  const first = parts[0]!;
+  return APP_SEGMENTS.has(first) || /^[._]/.test(first) || METADATA_IMAGE.test(first) || FILE.test(parts[parts.length - 1]!);
+}
+
+/** Where a redirect leads: `external` is any address outside this site's own paths. */
+export interface RedirectTarget { external: boolean }
+
+/**
+ * Reads a redirect's destination, or null when it is not allowed. Allowed: a path of this site, or an https address without
+ * a user name or password. Refused, encoded or not: `//host`, backslashes, control characters, spaces and dot segments.
+ */
+export function parseRedirectTarget(target: string): RedirectTarget | null {
+  if (CONTROL.test(target) || /[\s\\]/.test(target)) return null;
+  if (target.startsWith('/')) {
+    const path = decoded(target.split(/[?#]/, 1)[0]!);
+    if (path === null || CONTROL.test(path) || path.includes('\\') || path.includes('//')) return null;
+    return path.split('/').some((p) => p === '.' || p === '..') ? null : { external: false };
+  }
+  // The host is checked in the text too: URL parsing repairs `https:///host` and forgets an empty user name.
+  if (!/^https:\/\/[^/?#@]+(?:[/?#]|$)/.test(target) || !URL.canParse(target)) return null;
+  const url = new URL(target);
+  return url.protocol === 'https:' && url.hostname !== '' && url.username === '' && url.password === '' ? { external: true } : null;
+}
+
+/**
+ * The address to send for a destination outside the site, always with a fragment of its own. Without one, browsers carry the
+ * fragment of the page the visitor asked for over to the destination; an empty fragment (`https://example.com/#`) stops that.
+ */
+export function externalLocation(target: string): string {
+  const href = new URL(target).href;
+  return href.includes('#') ? href : `${href}#`;
+}
