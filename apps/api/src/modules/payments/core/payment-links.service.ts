@@ -14,8 +14,9 @@ import { SettingsService } from '../../../platform/flags/flags.service';
 import { conflict, notFound } from '../../../platform/http/api-error';
 import { MAIL_NOT_SENDABLE, MailService } from '../../../platform/mail/mail.service';
 import type { RenderContext, RenderedMail } from '../../../platform/mail/templates';
-import { readBookingForPayments } from '../../bookings';
+import { lockPaymentsOpen, readBookingForPayments } from '../../bookings';
 import type { BookingForPayments, LockedBooking } from '../../bookings';
+import { EDITION_CLOSED, editionClosed } from '../../catalogue';
 import { TemplatesService } from '../../templates';
 import { PaymentAttemptSyncService } from './attempt-sync.service';
 import { PaymentAttemptsService } from './attempts.service';
@@ -51,9 +52,10 @@ interface LinkRow {
 }
 
 /** Why a booking cannot take a link's payment right now, or null when it can (the same order as checkout). */
-function bookingRefusal(b: BookingForPayments, at: Date): 'nothing_to_pay' | 'booking_not_payable' | 'approval_expired' | null {
+function bookingRefusal(b: BookingForPayments, at: Date): 'nothing_to_pay' | 'booking_not_payable' | 'approval_expired' | typeof EDITION_CLOSED | null {
   if (b.status === 'balance_paid') return 'nothing_to_pay';
   if (!PAYABLE_STATES.includes(b.status)) return 'booking_not_payable';
+  if (b.paymentsClosed) return EDITION_CLOSED;
   if (b.status === 'approved' && (!b.approvalExpiresAt || b.approvalExpiresAt.getTime() <= at.getTime())) return 'approval_expired';
   return null;
 }
@@ -129,6 +131,8 @@ export class PaymentLinksService {
       if (!b) throw notFound('booking_not_found', 'Booking not found');
       const [{ at }] = (await tx.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at`) as [{ at: Date }];
       const refusal = bookingRefusal(b, at);
+      // Task 21.4: the edition, shared: no link is sent while it is being called off.
+      if (refusal === EDITION_CLOSED || (!refusal && !(await lockPaymentsOpen(tx, b)))) throw editionClosed();
       if (refusal === 'nothing_to_pay') throw conflict('nothing_to_pay', 'There is nothing to pay on this booking right now');
       if (refusal === 'approval_expired') throw conflict('approval_expired', 'The time to pay the deposit for this booking has run out');
       if (refusal) throw conflict('booking_not_payable', 'This booking cannot take a payment in its current state');
@@ -265,6 +269,8 @@ export class PaymentLinksService {
     const link = await this.byToken(token);
     if (!link) throw linkNotFound();
     const booking = await readBookingForPayments(this.prisma, { id: link.bookingId });
+    // Task 21.4: a link that would still work says why it does not: its race was called off or finished.
+    if (booking && link.status === 'active' && link.expiresAt.getTime() > Date.now() && bookingRefusal(booking, new Date()) === EDITION_CLOSED) throw editionClosed();
     const ok = booking ? await usable(this.prisma, link, booking, new Date(), this.gateway.mode) : null;
     if (!booking || !ok) throw linkNotFound();
     return { link, booking, ...ok };

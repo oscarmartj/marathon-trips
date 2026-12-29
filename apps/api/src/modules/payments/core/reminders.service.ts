@@ -11,7 +11,8 @@ import { JobsService } from '../../../platform/jobs/jobs.service';
 import { QUEUES } from '../../../platform/jobs/queues';
 import { MAIL_NOT_SENDABLE } from '../../../platform/mail/mail.service';
 import type { RenderContext, RenderedMail } from '../../../platform/mail/templates';
-import { readBookingForPayments, todayInBrisbane } from '../../bookings';
+import { lockPaymentsOpen, readBookingForPayments, todayInBrisbane } from '../../bookings';
+import { UNPAYABLE_EDITION_STATUSES } from '../../catalogue';
 import { TemplatesService } from '../../templates';
 import { ProviderGateway } from './gateway';
 import { formatMinor } from './format';
@@ -30,7 +31,7 @@ export const REMINDER_HOURS = { from: 8, to: 18 } as const;
 const MAX_PER_RUN = 500;
 
 export type ReminderSkip =
-  | 'not_due_yet' | 'already_queued' | 'not_next_item' | 'item_changed' | 'booking_not_payable' | 'payment_in_progress' | 'customer_closed' | 'recipient_suppressed' | 'link_active' | 'payment_under_review';
+  | 'not_due_yet' | 'already_queued' | 'not_next_item' | 'item_changed' | 'booking_not_payable' | 'payment_in_progress' | 'customer_closed' | 'recipient_suppressed' | 'link_active' | 'payment_under_review' | 'edition_closed';
 
 export interface ReminderRun {
   /** The sweep did nothing because it is outside business hours, or reminders are turned off. */
@@ -117,14 +118,15 @@ export class PaymentRemindersService implements OnApplicationBootstrap {
     // starves the ones still to do (the limit applies to work, not to history).
     const rows = await this.prisma.$queryRaw<Array<{ id: string; bookingId: string }>>`
       SELECT i.id::text AS id, i."bookingId"::text AS "bookingId"
-      FROM payment_schedule_items i JOIN bookings b ON b.id = i."bookingId"
+      FROM payment_schedule_items i JOIN bookings b ON b.id = i."bookingId" JOIN race_editions e ON e.id = b."editionId"
       CROSS JOIN LATERAL (SELECT min(o) AS off FROM unnest(${offsets}::int[]) AS o WHERE o >= (i."dueDate" - ${today}::date)) AS w
       WHERE i.state = 'active' AND i.kind::text = ANY(${[...REMINDABLE_KINDS]}::text[])
         AND i."dueDate" >= ${today}::date AND i."dueDate" <= ${addDays(today, Math.max(...offsets))}::date
         AND b.status::text = ANY(${[...REMINDABLE_STATES]}::text[])
+        AND e.status::text <> ALL(${[...UNPAYABLE_EDITION_STATUSES]}::text[])
         AND w.off IS NOT NULL
         AND (${only.bookingId ?? null}::uuid IS NULL OR i."bookingId" = ${only.bookingId ?? null}::uuid)
-        AND NOT EXISTS (SELECT 1 FROM outbound_emails e WHERE e."dedupeKey" IN (
+        AND NOT EXISTS (SELECT 1 FROM outbound_emails m WHERE m."dedupeKey" IN (
           'balance-reminder:' || i."bookingId"::text || ':' || i.kind::text || ':' || to_char(i."dueDate", 'YYYY-MM-DD') || ':' || w.off::text,
           'balance-reminder:' || i.id::text || ':' || w.off::text))
       ORDER BY i."dueDate", i.id LIMIT ${MAX_PER_RUN}`;
@@ -148,6 +150,8 @@ export class PaymentRemindersService implements OnApplicationBootstrap {
     return runTransaction(this.prisma, async (tx) => {
       const b = await readBookingForPayments(tx, { id: bookingId }, true);
       if (!b || !(REMINDABLE_STATES as readonly string[]).includes(b.status)) return 'booking_not_payable';
+      // Task 21.4: nobody is asked for the balance of a race that was called off.
+      if (!(await lockPaymentsOpen(tx, b))) return 'edition_closed';
       // No reminder while the booking is under review after a refund (plan 3.3, 12.3).
       if (await bookingUnderPaymentReview(tx, b.id, this.gateway.mode)) return 'payment_under_review';
       const item = await tx.paymentScheduleItem.findUnique({ where: { id: itemId }, select: { id: true, bookingId: true, state: true, kind: true, sequence: true, dueDate: true } });
@@ -238,7 +242,7 @@ export class PaymentRemindersService implements OnApplicationBootstrap {
     const item = await ctx.tx.paymentScheduleItem.findUnique({ where: { id: itemId }, select: { bookingId: true, state: true, sequence: true } });
     if (!item || item.state !== 'active') return false;
     const b = await readBookingForPayments(ctx.tx, { id: item.bookingId });
-    if (!b || !(REMINDABLE_STATES as readonly string[]).includes(b.status)) return false;
+    if (!b || b.paymentsClosed || !(REMINDABLE_STATES as readonly string[]).includes(b.status)) return false;
     const items = await ctx.tx.paymentScheduleItem.findMany({ where: { bookingId: b.id, state: 'active' }, select: { sequence: true, amountMinor: true } });
     const collected = await netCollectedSource.collected(ctx.tx, b.id, this.gateway.mode);
     if (payable(items, collected).next?.sequence !== item.sequence) return false;

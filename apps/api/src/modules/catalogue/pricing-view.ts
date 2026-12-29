@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import type { SaleStatus } from '@mt/shared';
+import type { EditionStatus, SaleStatus } from '@mt/shared';
 import { demandOf } from './inventory.service';
 import type { DemandConfiguration } from './inventory.service';
+import { effectiveSaleStatus, editionTakesSales } from './sellability';
 import { fromDate } from './support';
 import type { Tx } from './support';
 import { packageVisibility } from './transitions';
@@ -12,7 +13,10 @@ export interface PackagePricingView {
   editionId: string;
   raceId: string;
   currency: string;
+  /** Whether it can be sold (task 21.4): `closed` when its edition is called off or finished, whatever the package itself says. */
   saleStatus: SaleStatus;
+  /** Its edition is called off or finished: a refusal says so with `edition_closed`. */
+  editionClosed: boolean;
   /** The public website may show it: race published and not demo, edition not draft, package not draft (plan 6.1). */
   publiclyVisible: boolean;
   checkInDate: string;
@@ -76,7 +80,8 @@ export class PackagePricingReader {
       editionId: p.editionId,
       raceId: p.edition.raceId,
       currency: p.currency,
-      saleStatus: p.saleStatus as SaleStatus,
+      saleStatus: effectiveSaleStatus(p.edition.status as EditionStatus, p.saleStatus as SaleStatus),
+      editionClosed: !editionTakesSales(p.edition.status as EditionStatus),
       publiclyVisible: packageVisibility({ raceStatus: p.edition.race.status, isDemo: p.edition.race.isDemo, editionStatus: p.edition.status, saleStatus: p.saleStatus }).visible,
       checkInDate: fromDate(p.checkInDate)!,
       checkOutDate: fromDate(p.checkOutDate)!,

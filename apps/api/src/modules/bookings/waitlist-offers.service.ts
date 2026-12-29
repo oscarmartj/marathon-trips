@@ -9,7 +9,7 @@ import { safeError } from '../../platform/errors/safe-error';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { ApiError, conflict, notFound } from '../../platform/http/api-error';
-import { InventoryService, PackagePricingReader, lockPackage } from '../catalogue';
+import { InventoryService, PackagePricingReader, editionClosed, lockEditionTakesSales, lockForSale } from '../catalogue';
 import { CancellationPolicyService, QuoteService, publicPromoStatus } from '../pricing';
 import { WaitlistService } from '../waitlist';
 import { BOOKING_EVENTS } from './manifest';
@@ -73,6 +73,9 @@ export class WaitlistOffersService {
   async promoteIn(tx: Tx, packageId: string, actor: AuditActor, at: Date): Promise<number> {
     const view = await this.catalogue.load(tx, packageId);
     if (!view || !view.publiclyVisible || !OFFERABLE.has(view.saleStatus) || view.checkInDate <= todayInBrisbane(at)) return 0;
+    // Task 21.4: the edition, shared until the release commits, so no offer is made for one that is closing. After the
+    // pools on purpose: whoever changes an edition waits for no pool, so there is no cycle.
+    if (!(await lockEditionTakesSales(tx, view.editionId))) return 0;
     const countries = await this.waitlist.salesCountries(tx);
     const entries = await this.waitlist.lockWaiting(tx, packageId, MAX_ENTRIES_LOOKED_AT);
     let offers = 0;
@@ -167,7 +170,11 @@ export class WaitlistOffersService {
     const { policy: cancellationPolicy } = await this.policies.publicForPackage(packageId);
     try {
       const breakdown = await this.prisma.$transaction(
-        async (tx) => (await this.quotes.priceIn(tx, configuration as unknown as QuoteRequest, { audience: 'staff', now: new Date() })),
+        async (tx) => {
+          // Task 21.4: an offer of a closed edition can no longer be taken, so it shows no price.
+          if ((await this.catalogue.load(tx, packageId))?.editionClosed) throw editionClosed();
+          return this.quotes.priceIn(tx, configuration as unknown as QuoteRequest, { audience: 'staff', now: new Date() });
+        },
         { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
       );
       const { trace: _trace, ...b } = breakdown;
@@ -204,7 +211,8 @@ export class WaitlistOffersService {
     if (entry.status !== 'offered' || !entry.offerExpiresAt || entry.offerExpiresAt.getTime() <= at.getTime()) throw offerClosed();
 
     if (!(await this.waitlist.salesCountries(tx)).includes(customer.residenceCountry)) throw conflict('country_not_served', 'We cannot take booking requests from where you live yet.');
-    await lockPackage(tx, entry.packageId, 'share');
+    // The package and its edition, shared (task 21.4: 409 edition_closed once the edition is called off or finished).
+    await lockForSale(tx, entry.packageId);
     const view = await this.catalogue.load(tx, entry.packageId);
     if (!view || !view.publiclyVisible || !OFFERABLE.has(view.saleStatus)) throw conflict('package_not_open', 'This trip is no longer open for booking');
     // Task 6.4 (plan section 13, M2): the cancellation policy shown with the offer is the one the package sells under.

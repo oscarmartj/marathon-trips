@@ -3,13 +3,14 @@ import { evaluateReadiness, type ReadinessFacts } from '../../../src/modules/cat
 import { PackageOpenGates } from '../../../src/modules/catalogue/open-gates';
 
 // Task 16.3: the readiness rule, as a pure function over what the package has. Each row: facts, gate failures, codes, steps.
-const ready: ReadinessFacts = { saleStatus: 'draft', isDemo: false, hasDeposit: true, participationTypes: ['runner_with_entry', 'supporter'], entryCapacities: [10], roomCapacities: [5] };
+const ready: ReadinessFacts = { saleStatus: 'draft', isDemo: false, editionClosed: false, hasDeposit: true, participationTypes: ['runner_with_entry', 'supporter'], entryCapacities: [10], roomCapacities: [5] };
 const priceGate = { code: 'no_current_price_version', message: 'Publish a price version first' };
 
 describe('evaluateReadiness', () => {
   it.each([
     ['everything set', {}, [], [], { details: 'done', entries: 'done', hotels: 'done', extras: 'optional', prices: 'done', deposit: 'done', publish: 'todo' }],
     ['no deposit', { hasDeposit: false }, [], ['deposit_not_configured'], { deposit: 'todo' }],
+    ['a closed edition, before anything else (task 21.4)', { editionClosed: true, saleStatus: 'open', hasDeposit: false }, [], ['edition_closed', 'deposit_not_configured'], { publish: 'todo', deposit: 'todo' }],
     ['demo first of all', { isDemo: true, hasDeposit: false }, [priceGate], ['demo_cannot_be_published', 'deposit_not_configured', 'no_current_price_version'], { publish: 'todo' }],
     ['price gate failures, in their order', {}, [priceGate, { code: 'price_terms_changed', message: 'x' }], ['no_current_price_version', 'price_terms_changed'], { prices: 'todo' }],
     ['nobody can book', { participationTypes: [] }, [], ['no_participation'], { details: 'todo', entries: 'not_needed' }],

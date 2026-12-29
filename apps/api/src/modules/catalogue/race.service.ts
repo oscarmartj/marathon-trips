@@ -10,15 +10,19 @@ import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor, AuditContext } from '../../platform/audit/audit.service';
 import { CustomFieldsService } from '../../platform/common/custom-fields/custom-fields.service';
 import { PrismaService } from '../../platform/database/prisma.service';
+import { runTransaction } from '../../platform/database/transaction';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict, notFound, unprocessable } from '../../platform/http/api-error';
-import { CatalogueChangeGuards } from './open-gates';
+import { CatalogueChangeGuards, EditionStatusHooks } from './open-gates';
 import { RaceMediaService } from './race-media.service';
 import { compactFeatured, lockFeatured } from './featured.service';
 import { EDITION_TRANSITIONS, RACE_TRANSITIONS, canMove } from './transitions';
 import { Tx, assertVersion, defined, fromDate, orConflict, orInUse, toDate, versionConflict, view } from './support';
 
 type Actor = AuditActor & { id: string };
+
+/** A change of an edition's status may wait for the sales in progress (each at most 15 s, REQUEST_TX_OPTIONS in bookings). */
+const EDITION_STATUS_TX = { isolationLevel: 'ReadCommitted' as const, timeout: 20_000, maxWait: 5_000 };
 
 /** The country and time zone of a race must be a known pair (task 14.2); a 422 with the reason as its code. */
 export function assertRaceGeo(countryCode: string, timeZone: string): void {
@@ -38,6 +42,7 @@ export class RaceService {
     @Inject(CatalogueChangeGuards) private readonly changeGuards: CatalogueChangeGuards,
     @Inject(CustomFieldsService) private readonly customFields: CustomFieldsService,
     @Inject(RaceMediaService) private readonly media: RaceMediaService,
+    @Inject(EditionStatusHooks) private readonly editionHooks: EditionStatusHooks,
   ) {}
 
   // ---- Races ----
@@ -295,15 +300,21 @@ export class RaceService {
     return this.getEdition(id);
   }
 
+  /**
+   * The edition's status by the table in transitions.ts. Task 21.4: a sale in progress holds the edition FOR SHARE
+   * (sellability.ts), so this waits for it and the hooks see it; one that comes later finds the new status. The bookings
+   * and the packages keep their own status: what a closed edition stops is selling.
+   */
   async setEditionStatus(actor: Actor, id: string, input: { status: EditionStatus; version: number; reason?: string }) {
-    await this.prisma.$transaction(async (tx) => {
+    await runTransaction(this.prisma, async (tx) => {
       const before = await tx.raceEdition.findFirst({ where: { id, race: { deletedAt: null } } });
       assertVersion(before, input.version, 'Edition not found');
       if (!canMove(EDITION_TRANSITIONS, before.status as EditionStatus, input.status)) throw conflict('transition_not_allowed', 'This status change is not allowed');
       const res = await tx.raceEdition.updateMany({ where: { id, version: input.version, status: before.status }, data: { status: input.status, version: { increment: 1 } } });
       if (res.count !== 1) throw versionConflict();
       await this.audit.record(tx, { actor, action: 'catalogue.edition.status_changed', entityType: 'RaceEdition', entityId: id, reason: input.reason, before: { status: before.status }, after: { status: input.status } });
-    });
+      await this.editionHooks.run(tx, { editionId: id, from: before.status as EditionStatus, to: input.status });
+    }, EDITION_STATUS_TX);
     return this.getEdition(id);
   }
 

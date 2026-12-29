@@ -9,6 +9,13 @@ export { PackagePricingReader, stockDemand } from './pricing-view';
 export type { PackagePricingView, PackageStockView } from './pricing-view';
 export { lockPackage } from './support';
 export { LIVE_SALE_STATUSES, packageVisibility } from './transitions';
+// Task 21.4: whether something can be sold, decided in one place from the edition and the package.
+export {
+  CLOSED_EDITION_STATUSES, EDITION_CLOSED, UNPAYABLE_EDITION_STATUSES, assertEditionNotCancelled, assertEditionTakesSales, editionClosed, editionTakesPayment, editionTakesSales,
+  effectiveSaleStatus, lockEditionTakesPayment, lockEditionTakesSales, lockForSale,
+} from './sellability';
+export { EditionStatusHooks } from './open-gates';
+export type { EditionStatusHook, EditionStatusChange } from './open-gates';
 export { PublicCatalogueService, guaranteedEntryOf } from './public.service';
 export { SALE_TRANSITIONS } from './transitions';
 export { readPackageForAutomations, existingCatalogueIds, readEditionLabels, listEditionLabels } from './automation-read';

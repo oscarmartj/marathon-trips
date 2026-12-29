@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { PackageSetupStep, ReadinessItem, ReadinessStepState, SaleStatus } from '@mt/shared';
+import type { EditionStatus, PackageSetupStep, ReadinessItem, ReadinessStepState, SaleStatus } from '@mt/shared';
 import { PackageOpenGates, type GatedPackage, type OpenGateResult } from './open-gates';
+import { EDITION_CLOSED, editionTakesSales } from './sellability';
 import { LIVE_SALE_STATUSES } from './transitions';
 import type { Tx } from './support';
 
@@ -14,6 +15,8 @@ import type { Tx } from './support';
 export interface ReadinessFacts {
   saleStatus: SaleStatus;
   isDemo: boolean;
+  /** Task 21.4: its edition is called off or finished. */
+  editionClosed: boolean;
   hasDeposit: boolean;
   participationTypes: string[];
   /** Capacity of each entry option's stock. */
@@ -37,6 +40,7 @@ const item = (code: string, step: PackageSetupStep, message: string): ReadinessI
  */
 export function evaluateReadiness(facts: ReadinessFacts, gateFailures: ReadonlyArray<NonNullable<OpenGateResult>>): Readiness {
   const missing: ReadinessItem[] = [];
+  if (facts.editionClosed) missing.push(item(EDITION_CLOSED, 'publish', 'Bookings for this race are closed'));
   if (facts.isDemo) missing.push(item('demo_cannot_be_published', 'publish', 'Demo data cannot be published'));
   if (!facts.hasDeposit) missing.push(item('deposit_not_configured', 'deposit', 'Set the deposit before opening the package'));
   for (const g of gateFailures) missing.push(item(g.code, 'prices', g.message));
@@ -61,7 +65,7 @@ export function evaluateReadiness(facts: ReadinessFacts, gateFailures: ReadonlyA
       extras: 'optional',
       prices: done('prices'),
       deposit: done('deposit'),
-      publish: LIVE_SALE_STATUSES.includes(facts.saleStatus) ? 'done' : 'todo',
+      publish: LIVE_SALE_STATUSES.includes(facts.saleStatus) && !facts.editionClosed ? 'done' : 'todo',
     },
   };
 }
@@ -76,7 +80,7 @@ export async function loadReadinessFacts(tx: Tx, packageId: string, opts: { lock
     where: { id: packageId, deletedAt: null, edition: { race: { deletedAt: null } } },
     select: {
       id: true, editionId: true, currency: true, saleStatus: true, depositMode: true,
-      edition: { select: { race: { select: { isDemo: true } } } },
+      edition: { select: { status: true, race: { select: { isDemo: true } } } },
       participationOptions: { where: { enabled: true }, select: { type: true }, orderBy: { type: 'asc' } },
       entryOptions: { select: { entryPoolId: true } },
       hotels: { select: { rooms: { select: { roomPoolId: true } } } },
@@ -95,6 +99,7 @@ export async function loadReadinessFacts(tx: Tx, packageId: string, opts: { lock
     id: p.id, editionId: p.editionId, currency: p.currency,
     saleStatus: p.saleStatus as SaleStatus,
     isDemo: p.edition.race.isDemo,
+    editionClosed: !editionTakesSales(p.edition.status as EditionStatus),
     hasDeposit: p.depositMode !== null,
     participationTypes: p.participationOptions.map((o) => o.type),
     entryCapacities: entryPools.map((id) => capacity.get(id) ?? 0),

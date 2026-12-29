@@ -1,6 +1,6 @@
 import { safeError } from '../../platform/errors/safe-error';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { AmendmentReason } from '@mt/shared';
+import type { AmendmentReason, EditionStatus } from '@mt/shared';
 import { Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor } from '../../platform/audit/audit.service';
@@ -11,7 +11,7 @@ import { runTransaction } from '../../platform/database/transaction';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { ApiError, conflict, notFound, unauthorised, unprocessable } from '../../platform/http/api-error';
-import { InventoryService } from '../catalogue';
+import { InventoryService, assertEditionTakesSales, editionClosed, editionTakesSales } from '../catalogue';
 import { PromoRedemptionService, QuoteService, priceDifference, publicPromoStatus } from '../pricing';
 import type { AmendmentBasis, PriceBreakdown } from '../pricing';
 import { BookingAmendmentHooks } from './amendment-hooks';
@@ -80,7 +80,7 @@ const BASIS_ERRORS = new Set(['amendment_price_basis_drifted', 'amendment_price_
  * Changes to a booking after its deposit (task 6.3; plan docs/plans/6.3-booking-amendments.md). The engine prices the new
  * configuration on the booking's price basis; a change writes a new immutable snapshot and its amendment record, moves
  * places, rooms, extras, the promo code and the stock, and lets payments restate the plan and apply coverage C, all in one
- * transaction locked Customer → Booking → Package → PromoCode → pools. The amount owed never comes from the request.
+ * transaction locked Customer → Booking → Package → Edition → PromoCode → pools. The amount owed never comes from the request.
  */
 @Injectable()
 export class BookingAmendmentService {
@@ -171,6 +171,8 @@ export class BookingAmendmentService {
 
     // 3. The package, shared: its price versions cannot be withdrawn while the change is priced.
     await tx.$queryRaw`SELECT id FROM packages WHERE id = (SELECT "packageId" FROM bookings WHERE id = ${locked.id}::uuid) FOR SHARE`;
+    // Task 21.4: and its edition, shared: nothing is added to a booking of an edition that closed (409 edition_closed).
+    await assertEditionTakesSales(tx, locked.editionId);
     const at = await dbNow(tx);
     const e = await this.evaluate(tx, { id: locked.id }, req, settings, at);
     if (req.previewDigest !== e.digest) throw conflict('amendment_price_changed', 'The price of this change has changed. Preview it again.');
@@ -261,11 +263,12 @@ export class BookingAmendmentService {
   private async evaluate(tx: Tx, ref: { id: string }, req: AmendmentRequest, settings: AmendmentSettings, at: Date): Promise<Evaluation> {
     const b = await tx.booking.findUnique({
       where: { id: ref.id },
-      select: { id: true, reference: true, customerId: true, packageId: true, currency: true, status: true, currentSnapshotVersion: true, departureDate: true, snapshots: { select: { version: true, configuration: true, priceBreakdown: true, totalMinor: true, priceVersionId: true } } },
+      select: { id: true, reference: true, customerId: true, packageId: true, currency: true, status: true, edition: { select: { status: true } }, currentSnapshotVersion: true, departureDate: true, snapshots: { select: { version: true, configuration: true, priceBreakdown: true, totalMinor: true, priceVersionId: true } } },
     });
     if (!b) throw notFound('booking_not_found', 'Booking not found');
     if (req.initiatedBy === 'customer' && !settings.customerEnabled) throw conflict('amendments_unavailable', 'Changes cannot be made online yet. Contact us to change your booking.');
     if (!(AMENDABLE_STATES as readonly string[]).includes(b.status)) throw conflict('amendment_not_allowed', 'This booking cannot be changed in its current state');
+    if (!editionTakesSales(b.edition.status as EditionStatus)) throw editionClosed();
     if (req.expectedSnapshotVersion !== b.currentSnapshotVersion) throw conflict('version_conflict', 'Someone else changed this booking. Reload and try again.');
     const today = todayInBrisbane(at);
     const lastDay = (departure: string) => (req.initiatedBy === 'customer' ? addDays(departure, -settings.customerCutoffDays) : addDays(departure, -1));

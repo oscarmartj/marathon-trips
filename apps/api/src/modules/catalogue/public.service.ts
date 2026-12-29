@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
-import type { publicRaceQuerySchema } from '@mt/shared';
+import type { EditionStatus, SaleStatus, publicRaceQuerySchema } from '@mt/shared';
 import { Prisma } from '../../generated/prisma/client';
 import { CustomFieldsService, type PublicCustomField } from '../../platform/common/custom-fields/custom-fields.service';
 import type { AppConfig } from '../../platform/config/config';
@@ -18,8 +18,12 @@ import { collectionWhere } from './race-collections';
 import { stockOf } from './inventory.service';
 import { depositView } from './package.service';
 import { NO_PUBLIC_PRICE, PublicPackagePrices } from './open-gates';
+import { effectiveSaleStatus } from './sellability';
 import { PUBLIC_SALE_STATUSES } from './transitions';
 import { fromDate } from './support';
+
+/** The sale status a visitor sees (task 21.4): a called-off or finished edition closes its packages. */
+const publicSaleStatus = (edition: { status: string }, pkg: { saleStatus: string }): SaleStatus => effectiveSaleStatus(edition.status as EditionStatus, pkg.saleStatus as SaleStatus);
 
 type Pool = { capacity: number; consumed: number; lowStockThreshold: number | null; confirmedBySupplier: boolean };
 
@@ -62,7 +66,7 @@ export function packageView(race: ViewRace, pkg: ViewPackage, customFields: Publ
   const nights = Math.round((pkg.checkOutDate.getTime() - pkg.checkInDate.getTime()) / 86_400_000);
   const guaranteedClaim = claims.some((c) => c.kind === 'guaranteed_entry');
   return {
-    id: pkg.id, slug: pkg.slug, name: localised(pkg.name), saleStatus: pkg.saleStatus, currency: pkg.currency,
+    id: pkg.id, slug: pkg.slug, name: localised(pkg.name), saleStatus: publicSaleStatus(pkg.edition, pkg), currency: pkg.currency,
     race: { slug: race.slug, name: localised(race.name), claims: claims.map((c) => c.kind).filter((k) => k !== 'guaranteed_entry') },
     edition: { year: pkg.edition.year, startDate: fromDate(pkg.edition.startDate), dateStatus: pkg.edition.dateStatus, dateConfirmed: pkg.edition.dateStatus === 'confirmed' },
     checkInDate: fromDate(pkg.checkInDate), checkOutDate: fromDate(pkg.checkOutDate), nights,
@@ -177,9 +181,9 @@ export class PublicCatalogueService {
     const videos = await this.flags.isEnabled(VIDEO_EMBEDS_FLAG);
     const claimsOn = enabledMediaClaims(race.claims);
     // Task 17.4: "from" prices, only for packages this read saw open (the provider checks again in its own snapshot).
-    const openIds = race.editions.flatMap((e) => e.packages.filter((p) => p.saleStatus === 'open').map((p) => p.id));
+    const openIds = race.editions.flatMap((e) => e.packages.filter((p) => publicSaleStatus(e, p) === 'open').map((p) => p.id));
     const prices = await this.prices.forPackages(openIds);
-    const priceOf = (p: { id: string; saleStatus: string }) => (p.saleStatus === 'open' ? (prices.get(p.id) ?? NO_PUBLIC_PRICE) : NO_PUBLIC_PRICE);
+    const priceOf = (p: { id: string }) => prices.get(p.id) ?? NO_PUBLIC_PRICE;
     return {
       ...this.raceSummary(race),
       // Task 17.2: the race story. Empty when staff wrote nothing; text is checked again against the claims switched on now.
@@ -192,7 +196,7 @@ export class PublicCatalogueService {
         year: e.year, startDate: fromDate(e.startDate), endDate: fromDate(e.endDate), dateStatus: e.dateStatus, dateConfirmed: e.dateStatus === 'confirmed', status: e.status, notes: localised(e.notes),
         itinerary: publicItinerary(e.itinerary, claimsOn),
         packages: e.packages.map((p) => ({
-          id: p.id, slug: p.slug, name: localised(p.name), saleStatus: p.saleStatus, checkInDate: fromDate(p.checkInDate), checkOutDate: fromDate(p.checkOutDate), currency: p.currency,
+          id: p.id, slug: p.slug, name: localised(p.name), saleStatus: publicSaleStatus(e, p), checkInDate: fromDate(p.checkInDate), checkOutDate: fromDate(p.checkOutDate), currency: p.currency,
           guaranteedEntry: guaranteedEntryOf(guaranteedClaim, p.entryOptions.map((o) => o.entryPool)),
           fromPrice: priceOf(p).fromPrice, supporterFromPrice: priceOf(p).supporterFromPrice,
         })),
