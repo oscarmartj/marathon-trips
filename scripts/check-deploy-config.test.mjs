@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { checkDeployConfig, checkStagingConfig } from './check-deploy-config.mjs';
+import { fileURLToPath } from 'node:url';
+import { checkDeployConfig, checkDockerignore, checkStagingConfig, inBuildContext } from './check-deploy-config.mjs';
 
 const compose = readFileSync(new URL('../deploy/docker-compose.prod.yml', import.meta.url), 'utf8');
 const caddy = readFileSync(new URL('../deploy/Caddyfile', import.meta.url), 'utf8');
@@ -300,4 +302,71 @@ test('task 21.2: the mailbox port fails under any upstream name', () => {
     assert.match(stagingProblems(stagingCompose, stagingCaddy + site(directive)), /proxy to (a|the) mailbox/, directive);
     assert.match(problems(compose, caddy + site(directive)), /proxy to (a|the) mailbox/, directive);
   }
+});
+
+// Task 21.1: env files with secrets never enter a Docker image (docker/Dockerfile copies the whole build context).
+const ignore = readFileSync(new URL('../.dockerignore', import.meta.url), 'utf8');
+const ignoreProblems = (text) => checkDockerignore(text).join('|');
+const without = (line) => {
+  assert.ok(ignore.split('\n').includes(line), line);
+  return ignore.split('\n').filter((l) => l !== line).join('\n');
+};
+
+test('21.1: the shipped .dockerignore passes', () => {
+  assert.deepEqual(checkDockerignore(ignore), []);
+});
+
+test('21.1: root, nested and deploy env files stay out of the context, the examples stay in', () => {
+  const secrets = ['.env', '.env.local', 'apps/api/.env', 'apps/web/.env.production', 'apps/api/test.env', 'a/b/c/prod.env',
+    'deploy/staging.env', 'deploy/production.env', 'deploy/production.env.bak', 'deploy/production.env~'];
+  for (const path of secrets) assert.equal(inBuildContext(ignore, path), false, path);
+  for (const path of ['.env.example', 'deploy/staging.env.example', 'deploy/production.env.example']) {
+    assert.equal(inBuildContext(ignore, path), true, path);
+  }
+});
+
+test('21.1: rules that only cover the root env file fail for nested and deploy env files', () => {
+  const found = ignoreProblems('.git\n.env\n.env.*\n!.env.example\n');
+  assert.match(found, /"deploy\/staging\.env"/);
+  assert.match(found, /"deploy\/production\.env"/);
+  assert.match(found, /"apps\/api\/\.env"/);
+  assert.match(ignoreProblems(''), /"\.env"/);
+});
+
+test('21.1: a negation that re-includes a secret file fails, whatever its name', () => {
+  for (const line of ['!deploy/production.env', '!deploy/*.env', '!**/*.env', '!deploy', '!deploy/another-name.env', '! ./apps/api/.env']) {
+    assert.match(ignoreProblems(`${ignore}\n${line}\n`), /negation/, line);
+  }
+  assert.equal(inBuildContext(`${ignore}\n!deploy/production.env\n`, 'deploy/production.env'), true);
+  assert.equal(inBuildContext(`${ignore}\n!deploy\n`, 'deploy/staging.env'), true);
+});
+
+test('21.1: dropping the example re-include fails', () => {
+  assert.match(ignoreProblems(without('!**/*.env.example')), /"\.env\.example" must stay/);
+});
+
+test('21.1: dumps, passphrases, keys, git data and test reports stay out of the context', () => {
+  for (const path of ['backup.dump', 'x/db.dump', 'mt-backup-20260101T000000Z.tar', 'x/mt-backup-20260101T000000Z.tar.enc',
+    'backup-passphrase', 'deploy/backup-passphrase', 'deploy/rclone.conf', '.git/config', 'certs/server.key', 'server.pem',
+    'deploy/tls.crt', 'apps/api/test-results/vitest.json', 'apps/web/playwright-report/index.html', 'coverage/lcov.info',
+    'apps/api/var/files/passport.jpg']) {
+    assert.equal(inBuildContext(ignore, path), false, path);
+  }
+});
+
+test('21.1: matching follows Docker (anchored at the root, ** spans directories, the last match wins)', () => {
+  assert.equal(inBuildContext('.env\n', 'apps/.env'), true);
+  assert.equal(inBuildContext('*.env\n', 'deploy/a.env'), true);
+  assert.equal(inBuildContext('**/*.env\n', 'a.env'), false);
+  assert.equal(inBuildContext('/deploy/\n', 'deploy/a.env'), false);
+  assert.equal(inBuildContext('deploy\n!deploy/keep\n', 'deploy/keep'), true);
+  assert.equal(inBuildContext('!a\na\n', 'a'), false);
+  assert.equal(inBuildContext('# a\n\n a?c \n', 'abc'), false);
+});
+
+test('21.1: no tracked file of the repository is left out of the context', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
+  assert.ok(tracked.includes('docker/Dockerfile'));
+  assert.deepEqual(tracked.filter((path) => !inBuildContext(ignore, path)), []);
 });
