@@ -49,6 +49,8 @@ interface Moving {
   id: string;
   reference: string;
   status: BookingStatus;
+  /** Its departure as it stands. */
+  departure: string;
   before: SnapshotBreakdown;
   after: SnapshotBreakdown;
 }
@@ -133,7 +135,7 @@ export class PackageMoveService {
     // 3. Anything in the way stops all of it, before a booking is written.
     const moving = rows.map((b): Moving & { row: (typeof rows)[number] } => {
       const current = snapshotBreakdownSchema.parse(b.snapshots.find((s) => s.version === b.currentSnapshotVersion)!.priceBreakdown);
-      return { id: b.id, reference: b.reference, status: b.status as BookingStatus, before: current, after: snapshotBreakdownSchema.parse(onTripDates(current, dates)), row: b };
+      return { id: b.id, reference: b.reference, status: b.status as BookingStatus, departure: b.departureDate.toISOString().slice(0, 10), before: current, after: snapshotBreakdownSchema.parse(onTripDates(current, dates)), row: b };
     });
     const blockers: MoveBlockerView[] = [];
     for (const m of moving) for (const reason of await this.blockersOf(tx, m, today)) blockers.push({ bookingId: m.id, reference: m.reference, reason });
@@ -170,7 +172,7 @@ export class PackageMoveService {
   /** Why this booking cannot move, all the reasons at once (plan section 4). */
   private async blockersOf(tx: Tx, m: Moving, today: string): Promise<PackageMoveBlocker[]> {
     const out: PackageMoveBlocker[] = [];
-    if (m.before.departureDate <= today) out.push('trip_started');
+    if (m.departure <= today) out.push('trip_started');
     else if (m.after.departureDate <= today) out.push('new_dates_too_soon');
     // The travel voucher can be downloaded from here on, and nothing records whether it was.
     if (m.status === 'balance_paid') out.push('paid_in_full');

@@ -164,7 +164,7 @@ describe('moving the package and its bookings', () => {
     await setCustomerCancellations(t, true);
     const { quote, cancelled } = await cancelOwn(t, s);
     expect([quote.body.daysBeforeDeparture, quote.body.penaltyMinor, quote.body.refundableMinor]).toEqual([sold + days, after, refundable]);
-    expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+    expect(cancelled.status, String(cancelled.body.code)).toBe(201);
     const record = await t.prisma.cancellation.findUniqueOrThrow({ where: { bookingId: s.bookingId } });
     expect([record.daysBeforeDeparture, record.penaltyMinor, record.refundableMinor, record.snapshotVersion]).toEqual([sold + days, BigInt(after), BigInt(refundable), 2]);
   });
@@ -250,6 +250,8 @@ describe('moving the package and its bookings', () => {
     expect((await f.booking(s.bookingId)).status).toBe('balance_paid');
     expect(await doc('voucher')).toContain('9 July 2027');
 
+    const request = (await t.http().get(`/booking-requests/${s.reference}`).set('Cookie', s.c.cookie)).body;
+    expect([request.departureDate, request.price.returnDate, 'depositTerms' in request.price]).toEqual(['2027-07-09', '2027-07-12', false]);
     const account = (await t.http().get(`/account/bookings/${s.reference}`).set('Cookie', s.c.cookie)).body;
     expect(JSON.stringify(account)).not.toContain('2027-06-18');
     const lists = await staffClient(t, ['tripops.lists.read', P.packageRead]);

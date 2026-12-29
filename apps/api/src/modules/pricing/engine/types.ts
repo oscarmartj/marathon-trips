@@ -146,7 +146,7 @@ export interface PriceBreakdown {
   depositMinor: bigint | null;
   /**
    * Task 22.1: the terms the deposit was worked out with. A booking's snapshot keeps them, so a later change of the booking
-   * uses the terms it was sold with. No answer of the API shows them (`withoutTerms`).
+   * uses the terms it was sold with. No price the API answers has them (`withoutTerms`); staff see them in the snapshot.
    */
   depositTerms: DepositTerms | null;
   balanceMinor: bigint | null;
