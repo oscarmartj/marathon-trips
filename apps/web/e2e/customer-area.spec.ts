@@ -250,6 +250,17 @@ test('customer_area_and_payment_link', async ({ page, browser }) => {
   await b.page.goto('/account');
   await expect(b.page.getByText('You have no bookings yet.', { exact: false })).toBeVisible();
 
+  // ---- A signs out: nothing of the booking stays in the page (task 22.6) ----
+  await a.page.goto('/account');
+  await expect(a.page.getByRole('link', { name: new RegExp(`${raceName} 2027`) })).toBeVisible();
+  const loaded = a.page.waitForEvent('load');
+  await a.page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await loaded;
+  await expect(a.page.getByText('You are not signed in', { exact: false })).toBeVisible();
+  const left = await a.page.content();
+  expect(left).not.toContain(reference);
+  expect(left).not.toContain(raceName);
+
   expect(pageErrors).toEqual([]);
   await Promise.all([a.context.close(), b.context.close(), holder.close(), again.context().close()]);
 });

@@ -50,6 +50,29 @@ test('security_headers_on_every_route_class', async ({ request }) => {
   expect(bad.headers()['cache-control']).toBe('no-store');
 });
 
+// Task 22.6: a free last segment may hold a dot; such an address is still a page, not a file.
+test('dotted_page_addresses_carry_the_policy_and_the_nonce', async ({ request }) => {
+  for (const path of [
+    '/admin/bookings/abc.js', '/admin/races/a.png',
+    '/pay/card/abc.x', '/en-AU/pay/card/abc.x', '/pay/secure-fields/abc.js',
+    '/account/bookings/MT-ABC123.a', '/en-AU/account/bookings/MT-ABC123.a', '/account/bookings/MT-ABC123.a/cancel',
+  ]) {
+    const res = await request.get(path);
+    const csp = res.headers()['content-security-policy'];
+    expect(csp, path).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
+    expect(csp, path).toContain("frame-ancestors 'none'");
+    expect(csp, path).toContain("object-src 'none'");
+    expect(csp, path).not.toContain('unsafe-eval');
+    // The scripts of the page that came back carry the nonce of its own policy.
+    if (res.headers()['content-type']?.includes('text/html')) {
+      const nonce = /'nonce-([^']+)'/.exec(csp!)![1]!;
+      const scripts = (await res.text()).match(/<script\b[^>]*>/g) ?? [];
+      expect(scripts.length, path).toBeGreaterThan(0);
+      for (const tag of scripts) expect(tag, path).toContain(`nonce="${nonce}"`);
+    }
+  }
+});
+
 test('language_redirects_never_leave_the_site', async ({ request }) => {
   for (const path of ['/en-AU//example.com', '/en-AU//example.com/x', '/en-AU/%5Cexample.com', '/en-AU/%2F%2Fexample.com', '//example.com', '/\\example.com']) {
     const res = await request.get(`http://localhost:3000${path}`, { maxRedirects: 0 });
