@@ -78,6 +78,7 @@ describe('each state and what it offers (review point 6)', () => {
     ['start.payment_attempt_in_progress', ['checkout', 'retry', 'contact'], /already in progress/],
     ['start.underReview', ['contact', 'booking'], /being reviewed/],
     ['start.approval_expired', ['booking'], /has run out/],
+    ['start.edition_closed', ['contact', 'booking'], /this race are closed/],
     ['start.booking_not_payable', ['booking'], /cannot take a payment/],
     ['start.nothing_to_pay', ['booking'], /nothing to pay/],
     ['start.signedOut', ['signIn'], /session has ended/],

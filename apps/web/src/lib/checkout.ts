@@ -88,7 +88,7 @@ export function checkoutErrorKey(status: number, code: string | undefined): stri
   if (status === 429) return 'tooMany';
   if (code === 'terms_changed') return 'termsChanged';
   if (code === 'terms_unavailable') return 'termsUnavailable';
-  const known = ['terms_not_accepted', 'no_payment_method_available', 'approval_expired', 'booking_not_payable', 'nothing_to_pay', 'payment_attempt_in_progress', 'payment_already_recorded', 'provider_unavailable'];
+  const known = ['terms_not_accepted', 'no_payment_method_available', 'approval_expired', 'edition_closed', 'booking_not_payable', 'nothing_to_pay', 'payment_attempt_in_progress', 'payment_already_recorded', 'provider_unavailable'];
   if (code && known.includes(code)) return code;
   if (code === 'busy_try_again') return 'busy';
   if (status === 503) return 'provider_unavailable';
@@ -97,7 +97,7 @@ export function checkoutErrorKey(status: number, code: string | undefined): stri
 
 /** Message key (under checkout.notPayable) for the reason the API gives when the plan cannot be paid. */
 export function notPayableKey(reason: string | undefined): string {
-  return reason && ['booking_not_payable', 'approval_expired', 'nothing_to_pay', 'no_payment_method_available', 'booking_payment_under_review'].includes(reason) ? reason : 'generic';
+  return reason && ['booking_not_payable', 'approval_expired', 'edition_closed', 'nothing_to_pay', 'no_payment_method_available', 'booking_payment_under_review'].includes(reason) ? reason : 'generic';
 }
 
 export const SETTLING = ['created', 'pending', 'requires_action'] as const;

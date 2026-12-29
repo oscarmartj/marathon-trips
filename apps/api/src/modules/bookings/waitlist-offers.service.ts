@@ -9,7 +9,7 @@ import { safeError } from '../../platform/errors/safe-error';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { ApiError, conflict, notFound } from '../../platform/http/api-error';
-import { InventoryService, PackagePricingReader, editionClosed, lockEditionTakesSales, lockForSale } from '../catalogue';
+import { InventoryService, PackagePricingReader, lockEditionTakesSales, lockForSale } from '../catalogue';
 import { CancellationPolicyService, QuoteService, publicPromoStatus } from '../pricing';
 import { WaitlistService } from '../waitlist';
 import { BOOKING_EVENTS } from './manifest';
@@ -163,18 +163,18 @@ export class WaitlistOffersService {
   async view(entryId: string) {
     const v = await this.waitlist.entryView(entryId);
     if (!v) throw notFound('not_found', 'Not found');
-    const { configuration, ...rest } = v;
+    const { configuration, ...entry } = v;
+    // Task 21.4: an entry of an edition that closed says so: no place will come, and one on offer can no longer be taken.
+    const closed = (v.status === 'waiting' || v.status === 'offered') && (await this.catalogue.load(this.prisma, v.package.id))?.editionClosed === true;
+    const rest = { ...entry, ...(closed ? { editionClosed: true } : {}) };
+    if (closed) return { ...rest, price: null, cancellationPolicy: null };
     if (v.status !== 'offered') return { ...rest, price: null, cancellationPolicy: null };
     // Task 6.4 (plan section 13, M2): the cancellation policy accepting the offer binds to; sent back on accept.
     const packageId = (configuration as unknown as { packageId: string }).packageId;
     const { policy: cancellationPolicy } = await this.policies.publicForPackage(packageId);
     try {
       const breakdown = await this.prisma.$transaction(
-        async (tx) => {
-          // Task 21.4: an offer of a closed edition can no longer be taken, so it shows no price.
-          if ((await this.catalogue.load(tx, packageId))?.editionClosed) throw editionClosed();
-          return this.quotes.priceIn(tx, configuration as unknown as QuoteRequest, { audience: 'staff', now: new Date() });
-        },
+        async (tx) => (await this.quotes.priceIn(tx, configuration as unknown as QuoteRequest, { audience: 'staff', now: new Date() })),
         { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
       );
       const { trace: _trace, ...b } = breakdown;

@@ -183,7 +183,7 @@ export class PublicCatalogueService {
     // Task 17.4: "from" prices, only for packages this read saw open (the provider checks again in its own snapshot).
     const openIds = race.editions.flatMap((e) => e.packages.filter((p) => publicSaleStatus(e, p) === 'open').map((p) => p.id));
     const prices = await this.prices.forPackages(openIds);
-    const priceOf = (p: { id: string }) => prices.get(p.id) ?? NO_PUBLIC_PRICE;
+    const priceOf = (e: { status: string }, p: { id: string; saleStatus: string }) => (publicSaleStatus(e, p) === 'open' ? (prices.get(p.id) ?? NO_PUBLIC_PRICE) : NO_PUBLIC_PRICE);
     return {
       ...this.raceSummary(race),
       // Task 17.2: the race story. Empty when staff wrote nothing; text is checked again against the claims switched on now.
@@ -198,7 +198,7 @@ export class PublicCatalogueService {
         packages: e.packages.map((p) => ({
           id: p.id, slug: p.slug, name: localised(p.name), saleStatus: publicSaleStatus(e, p), checkInDate: fromDate(p.checkInDate), checkOutDate: fromDate(p.checkOutDate), currency: p.currency,
           guaranteedEntry: guaranteedEntryOf(guaranteedClaim, p.entryOptions.map((o) => o.entryPool)),
-          fromPrice: priceOf(p).fromPrice, supporterFromPrice: priceOf(p).supporterFromPrice,
+          fromPrice: priceOf(e, p).fromPrice, supporterFromPrice: priceOf(e, p).supporterFromPrice,
         })),
       })),
     };

@@ -43,6 +43,15 @@ describe('waiting list offer page (task 6.5)', () => {
     expect(converted).toContain('/trips/requests/MT-4YRAQQ');
   });
 
+  it.each(['waiting', 'offered'] as const)('task 21.4: %s for a race that closed says so, and can only be left', (status) => {
+    const html = renderToStaticMarkup(<WaitlistOfferView view={view({ status, editionClosed: true, price: null })} />);
+    const text = textOf(html);
+    expect(text).toContain('Bookings for this race are closed');
+    expect(text).not.toMatch(/holding|We will email you/);
+    expect(html).not.toContain('Accept the offer');
+    expect(html).toContain('Leave the waiting list');
+  });
+
   it('joining a full package says waiting list, nothing charged, and no place held yet', () => {
     const joined = { outcome: 'waitlisted' as const, status: 'waiting', reason: 'sold_out' as const, travellers: 2, package: { name: { 'en-AU': 'Race weekend' } } };
     const text = textOf(renderToStaticMarkup(<WaitlistConfirmation joined={joined} />));

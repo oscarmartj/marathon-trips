@@ -43,6 +43,7 @@ describe('change request bodies (task 6.3)', () => {
 
   it('every error code has a message and unknown ones read as generic', () => {
     for (const c of ['amendment_price_basis_drifted', 'amendment_needs_staff', 'inventory_unavailable', 'terms_not_accepted', 'nonsense', undefined]) expect(t(amendmentErrorKey(c))).toMatch(/\w/);
+    expect(t(amendmentErrorKey('edition_closed'))).toMatch(/race is closed/);
     expect(amendmentErrorKey('nonsense')).toBe('amendments.errors.generic');
   });
 

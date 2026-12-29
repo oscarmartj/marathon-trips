@@ -40,7 +40,7 @@ describe('customer area helpers', () => {
 
   it('maps the payment link answers to messages that exist', () => {
     const cases: Array<[number, string | undefined, string]> = [
-      [404, 'payment_link_not_found', 'notFound'], [429, undefined, 'tooMany'], [409, 'terms_not_accepted', 'terms_not_accepted'],
+      [404, 'payment_link_not_found', 'notFound'], [429, undefined, 'tooMany'], [409, 'terms_not_accepted', 'terms_not_accepted'], [409, 'edition_closed', 'edition_closed'],
       [409, 'payment_attempt_in_progress', 'payment_attempt_in_progress'], [503, undefined, 'provider_unavailable'], [500, undefined, 'generic'],
     ];
     for (const [status, code, key] of cases) {

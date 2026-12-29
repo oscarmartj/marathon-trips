@@ -92,6 +92,7 @@ const rows: Array<[LineKey, string, GoLiveView, GoLivePackageView | null | undef
   ['payments', 'another currency lacks a way to pay', view({ payReadiness: [readiness(), nobodyCanPay('NZD')] }), undefined, 'done', 'admin.payReadiness.summary.testOnly'],
   ['open', 'open and shown', view({}, [pkg({ saleStatus: 'open' })]), undefined, 'done', 'openVisible'],
   ['open', 'ready, not open', view(), undefined, 'todo', 'openReady'],
+  ['open', 'the edition is called off or completed (task 21.4)', view({ edition: edition({ status: 'cancelled' }) }, [pkg({ saleStatus: 'open', ready: false, canOpenNow: false, missing: [{ code: 'edition_closed', step: 'publish', message: 'x' }] })]), undefined, 'blocked', 'openEditionClosed'],
   ['open', 'not ready', view({}, [pkg({ ready: false, canOpenNow: false, steps: steps({ deposit: 'todo' }) })]), undefined, 'blocked', 'openNotReady'],
   ['open', 'open but the race is a draft', view({ race: race({ status: 'draft' }) }, [pkg({ saleStatus: 'open' })]), undefined, 'blocked', 'openHidden.raceDraft'],
   ['open', 'open but the edition is hidden', view({ edition: edition({ status: 'draft' }) }, [pkg({ saleStatus: 'open' })]), undefined, 'blocked', 'openHidden.editionDraft'],
@@ -178,6 +179,15 @@ describe('edition and package views', () => {
 });
 
 describe('the truthful sale-status sentence', () => {
+  it('task 21.4: an open package of an edition that closed is never said to take bookings', () => {
+    const missing = [{ code: 'edition_closed', step: 'publish' as const, message: 'x' }];
+    const v = view({ edition: edition({ status: 'cancelled' }) }, [pkg({ saleStatus: 'open', ready: false, canOpenNow: false, missing })]);
+    const truth = saleStatusTruth(v, v.packages![0]!);
+    expect(t(truth!.text)).toMatch(/do not sell/);
+    const closed = view({ edition: edition({ status: 'cancelled' }) }, [pkg({ saleStatus: 'closed', ready: false, canOpenNow: false, missing })]);
+    expect(saleStatusTruth(closed, closed.packages![0]!)).toBeNull();
+  });
+
   it.each([
     ['shown', view({}, [pkg({ saleStatus: 'open' })]), null],
     ['draft package (its own sentence already says hidden)', view(), null],

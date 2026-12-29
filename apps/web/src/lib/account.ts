@@ -33,7 +33,7 @@ export function payByLinkBody(token: string, method: PaymentMethod): { token: st
 export function payLinkErrorKey(status: number, code: string | undefined): string {
   if (status === 404) return 'notFound';
   if (status === 429) return 'tooMany';
-  const known = ['terms_not_accepted', 'terms_unavailable', 'payment_attempt_in_progress', 'payment_already_recorded', 'no_payment_method_available', 'provider_unavailable', 'nothing_to_pay', 'approval_expired', 'booking_not_payable'];
+  const known = ['terms_not_accepted', 'terms_unavailable', 'payment_attempt_in_progress', 'payment_already_recorded', 'no_payment_method_available', 'provider_unavailable', 'nothing_to_pay', 'approval_expired', 'edition_closed', 'booking_not_payable'];
   if (code && known.includes(code)) return code;
   if (status === 503) return 'provider_unavailable';
   return 'generic';

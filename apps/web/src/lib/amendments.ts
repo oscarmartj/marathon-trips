@@ -167,7 +167,7 @@ export interface AmendmentPreview {
 }
 
 const KNOWN_ERRORS = new Set([
-  'amendment_not_allowed', 'amendment_too_late', 'amendment_needs_staff', 'amendment_price_changed', 'amendment_price_basis_drifted', 'amendment_price_basis_unavailable',
+  'amendment_not_allowed', 'edition_closed', 'amendment_too_late', 'amendment_needs_staff', 'amendment_price_changed', 'amendment_price_basis_drifted', 'amendment_price_basis_unavailable',
   'amendment_blocked_by_payment', 'amendment_has_no_change', 'amendments_unavailable', 'version_conflict', 'inventory_unavailable', 'lead_place_required', 'place_unknown',
   'place_listed_twice', 'place_missing', 'amendment_limit_reached', 'terms_not_accepted',
 ]);

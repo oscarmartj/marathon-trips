@@ -20,6 +20,8 @@ export interface QuoteView {
   reference: string;
   status: string;
   acceptable: boolean;
+  /** Task 21.4: its edition was called off or finished, as the API says. */
+  editionClosed?: boolean;
   expiresAt: string | null;
   departureDate: string;
   returnDate: string;
@@ -55,6 +57,7 @@ export function QuoteDetailView({ view }: { view: QuoteView }) {
       let key = 'quote.errors.generic';
       if (r.status === 401) key = 'quote.errors.signedOut';
       else if (r.body.code === 'quote_expired') key = 'quote.errors.quote_expired';
+      else if (r.body.code === 'edition_closed') key = 'quote.errors.edition_closed';
       else if (r.body.code === 'quote_not_available' || r.body.code === 'package_not_open' || r.body.code === 'package_departed') key = 'quote.errors.quote_not_available';
       else if (r.body.code === 'busy_try_again') key = 'quote.errors.busy';
       else if (r.body.code === 'cancellation_policy_changed') key = 'quote.errors.policyChanged';
@@ -91,7 +94,7 @@ export function QuoteDetailView({ view }: { view: QuoteView }) {
             {view.expiresAt ? <p>{t('quote.stands', { when: formatStands(view.expiresAt) })}</p> : null}
           </div>
         ) : (
-          <p className="notice" role="status">{t(`quote.status.${view.status}`)}</p>
+          <p className="notice" role="status">{t(view.editionClosed ? 'quote.status.editionClosed' : `quote.status.${view.status}`)}</p>
         )}
         <dl>
           {rows.map(([label, value]) => (

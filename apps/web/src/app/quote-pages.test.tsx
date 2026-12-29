@@ -35,6 +35,12 @@ describe('quote page', () => {
     }
   });
 
+  it('task 21.4: a quote for a race that closed says so', () => {
+    const html = renderToStaticMarkup(<QuoteDetailView view={view({ acceptable: false, editionClosed: true })} />);
+    expect(html).not.toContain('Accept this quote');
+    expect(textOf(html)).toContain('Bookings for this race are closed');
+  });
+
   it('an accepted quote links to its booking', () => {
     const html = renderToStaticMarkup(<QuoteDetailView view={view({ status: 'accepted', acceptable: false, bookingReference: 'MT-4YRAQQ' })} />);
     expect(html).toContain('/trips/requests/MT-4YRAQQ');

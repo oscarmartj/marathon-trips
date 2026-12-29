@@ -82,12 +82,15 @@ describe('references and messages', () => {
 
   it('every error the API can answer has words, and unknown ones fall back to the generic message', () => {
     const errors = (messageCatalogue().checkout as { errors: Record<string, string> }).errors;
-    for (const [status, code] of [[401, undefined], [429, undefined], [409, 'terms_changed'], [409, 'terms_unavailable'], [409, 'terms_not_accepted'], [409, 'no_payment_method_available'], [409, 'approval_expired'], [409, 'booking_not_payable'], [409, 'nothing_to_pay'], [409, 'payment_attempt_in_progress'], [409, 'payment_already_recorded'], [503, 'provider_unavailable'], [409, 'busy_try_again'], [500, 'whatever'], [503, undefined]] as const) {
+    for (const [status, code] of [[401, undefined], [429, undefined], [409, 'terms_changed'], [409, 'terms_unavailable'], [409, 'terms_not_accepted'], [409, 'no_payment_method_available'], [409, 'approval_expired'], [409, 'edition_closed'], [409, 'booking_not_payable'], [409, 'nothing_to_pay'], [409, 'payment_attempt_in_progress'], [409, 'payment_already_recorded'], [503, 'provider_unavailable'], [409, 'busy_try_again'], [500, 'whatever'], [503, undefined]] as const) {
       expect(errors[checkoutErrorKey(status, code)], `${status} ${code}`).toBeTruthy();
     }
     expect(checkoutErrorKey(500, 'something_new')).toBe('generic');
     const reasons = (messageCatalogue().checkout as { notPayable: Record<string, string> }).notPayable;
     for (const r of ['booking_not_payable', 'approval_expired', 'nothing_to_pay', 'no_payment_method_available', 'booking_payment_under_review', undefined, 'unknown']) expect(reasons[notPayableKey(r)]).toBeTruthy();
+    // Task 21.4: a race that was called off or finished says so too.
+    expect([notPayableKey('edition_closed'), checkoutErrorKey(409, 'edition_closed')]).toEqual(['edition_closed', 'edition_closed']);
+    expect([reasons.edition_closed, errors.edition_closed]).toEqual([expect.stringContaining('this race are closed'), expect.stringContaining('this race are closed')]);
     // Task 20.fix-2: a review says so, instead of the general sentence.
     expect(notPayableKey('booking_payment_under_review')).toBe('booking_payment_under_review');
   });
