@@ -234,7 +234,6 @@ describe('what it counts', () => {
       for (const shown of [true, false]) {
         const world = shown ? await pricedWorld(admin) : await buildWorld(admin);
         if (!shown) {
-          await makeOpenable(admin, world.pkg.id, world);
           await driveTo(admin, world.pkg.id, 'open');
           expect((await announceEdition(admin, world.edition.id)).status).toBe(200);
         }

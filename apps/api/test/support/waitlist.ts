@@ -41,10 +41,10 @@ export async function soldOutWorld(t: TestApp, admin: Admin, w?: PricedWorld, ho
   return { w: world, admin, holder, holderBookingId: ids[0]!, holderBookingIds: ids, pools };
 }
 
-/** Staff cancel the holder's request; the places come back and the waiting list is offered them. */
-export async function cancelHolder(t: TestApp, s: SoldOutWorld, id = s.holderBookingId): Promise<void> {
+/** `operatorCancelled` must be said for an edition that was called off (task 21.4). Staff cancel the holder's request; the places come back and the waiting list is offered them. */
+export async function cancelHolder(t: TestApp, s: SoldOutWorld, id = s.holderBookingId, operatorCancelled?: boolean): Promise<void> {
   const b = await t.prisma.booking.findUniqueOrThrow({ where: { id } });
-  const r = await staffCancel(s.admin, b.id, { version: b.version, reason: 'Test' });
+  const r = await staffCancel(s.admin, b.id, { version: b.version, reason: 'Test', ...(operatorCancelled === undefined ? {} : { operatorCancelled }) });
   if (r.status !== 200) throw new Error(`cancel failed: ${r.status} ${JSON.stringify(r.body)}`);
 }
 

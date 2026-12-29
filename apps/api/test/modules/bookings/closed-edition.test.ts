@@ -203,7 +203,7 @@ describe('nothing new is sold once the edition is closed', () => {
     await cancelHolder(t, s, s.holderBookingIds[0]);
     expect((await viewOf(t, first, offered)).body.status).toBe('offered');
     await closeEdition(f.admin, s.w, status);
-    await cancelHolder(t, s, s.holderBookingIds[1]);
+    await cancelHolder(t, s, s.holderBookingIds[1], status === 'cancelled' ? true : undefined);
     expect((await viewOf(t, second, waiting)).body).toMatchObject({ status: 'waiting', editionClosed: true });
     // The offer already made says it can no longer be taken, has no price, and its email stays unsent.
     expect((await viewOf(t, first, offered)).body).toMatchObject({ status: 'offered', editionClosed: true, price: null });

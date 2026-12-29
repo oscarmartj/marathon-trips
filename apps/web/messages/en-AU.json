@@ -1227,6 +1227,7 @@
       "link": "Cancel this booking",
       "blocked": {
         "transition_not_allowed": "Cancelling online is not possible in this booking's current state.",
+        "customer_cancellation_edition_cancelled": "This race has been called off, so you cannot cancel the booking here. We will contact you about your booking and your money.",
         "customer_cancellation_disabled": "Cancelling online is not available. Contact us and we will help.",
         "customer_cancellation_needs_staff": "This booking is not confirmed yet. Contact us to cancel it.",
         "customer_cancellation_rejected_until_policies_exist": "This booking has no cancellation policy to apply online. Contact us to cancel it.",
@@ -1240,6 +1241,11 @@
         "generic": "We could not cancel your booking. Try again shortly, or contact us.",
         "network": "We could not reach our server. Check your connection and try again."
       }
+    },
+    "calledOff": {
+      "title": "This race has been called off",
+      "body": "We will contact you about your booking and your money. You do not need to do anything, and you cannot cancel the booking here.",
+      "contact": "If you have a question before then, contact us: {contact}."
     }
   },
   "cardPage": {
@@ -1261,6 +1267,7 @@
     "finished": "This payment is finished.",
     "continue": "Continue",
     "unavailable": "Card payments are not available right now. Go back to your booking and try again later.",
+    "bookingClosed": "Payments for this race are closed. No card details are needed and nothing has been charged. Go to your booking to see where it stands.",
     "toAccount": "Go to your account",
     "failed": {
       "declined": "Your card was declined. Start again from your booking to use another card.",
@@ -1271,6 +1278,7 @@
     "errors": {
       "notFound": "We could not find this payment. Start again from your booking.",
       "notOpen": "This payment is no longer open. Start again from your booking.",
+      "bookingClosed": "Payments for this race are closed. No card details are needed and nothing has been charged. Go to your booking to see where it stands.",
       "underReview": "This booking is being reviewed. Contact us before paying.",
       "invalid": "Something was wrong with the card details. Check them and try again.",
       "tooMany": "Too many attempts. Wait a few minutes and try again.",

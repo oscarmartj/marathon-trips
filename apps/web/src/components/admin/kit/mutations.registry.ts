@@ -91,6 +91,7 @@ export const MUTATIONS: readonly Mutation[] = [
   { key: 'POST /admin/catalogue/editions/:id/status {status=:s!cancelled|completed}', kind: 'safe', note: 'draft, announced and active; cancelled and completed are confirmed' },
   { key: 'POST /admin/catalogue/editions/:id/status {status=announced}', kind: 'safe', note: 'the go-live checklist shows the edition on the website (task 19.5), and so does "Go live" in the New trip assistant after its listed review (task 19.9); the same move as the edition page, undone by moving back to draft' },
   { key: 'POST /admin/catalogue/editions/:id/status {status=cancelled}', kind: 'confirmed', what: 'Cancel an edition' },
+  { key: 'POST /admin/catalogue/editions/:id/status {status=draft}', kind: 'confirmed', what: 'Take a called-off edition back to draft: once announced, its packages sell again' },
   { key: 'POST /admin/catalogue/editions/:id/status {status=completed}', kind: 'confirmed', what: 'Mark an edition completed (no way out)' },
   { key: 'POST /admin/catalogue/hotels', kind: 'safe', note: 'creates a hotel' },
   { key: 'POST /admin/catalogue/media/video-url', kind: 'safe', note: 'reads a video link; nothing is saved' },

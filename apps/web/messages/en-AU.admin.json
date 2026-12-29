@@ -506,7 +506,7 @@
       "errors": {
         "validation_failed": "Some details are not valid. Check the fields and try again.",
         "version_conflict": "Someone else changed this. Reload and try again.",
-        "edition_closed": "This edition is called off or completed, so its packages cannot go on sale.",
+        "edition_closed": "This edition is called off or completed, or has not been announced again since it was called off, so its packages cannot go on sale.",
         "race_extra_priced": "This extra has already been priced or booked, so how it is charged and who must take it cannot change. Add a new extra instead and archive this one.",
         "race_extra_archived": "This extra is archived. Restore it in the race before offering it.",
         "race_extra_other_race": "A package can only offer extras of its own race.",
@@ -981,7 +981,8 @@
           "announced": "Visitors can see this edition on the race page, as long as the race itself is published. Packages show only once they are open for booking.",
           "active": "Visitors can see this edition on the race page, as long as the race itself is published. Packages show only once they are open for booking.",
           "completed": "Visitors can still see this edition on the race page, as long as the race itself is published. Its packages are shown as closed and nothing new is sold.",
-          "cancelled": "Visitors can still see this edition on the race page, as long as the race itself is published. Its packages are shown as closed and nothing new is sold."
+          "cancelled": "Visitors can still see this edition on the race page, as long as the race itself is published. Its packages are shown as closed and nothing new is sold.",
+          "reopened": "This edition was called off and is a draft again. Nothing sells and no payment starts for it until you announce it again; then its packages go back on sale."
         },
         "detailsTitle": "Dates"
       },
@@ -1206,7 +1207,7 @@
           "entriesNotOffered": "Race entries are only needed when the package offers runners with the race entry included.",
           "missing": {
             "demo_cannot_be_published": "Demo data cannot be published.",
-            "edition_closed": "This edition is called off or completed, so its packages cannot go on sale.",
+            "edition_closed": "This edition is called off or completed, or has not been announced again since it was called off, so its packages cannot go on sale.",
             "deposit_not_configured": "Set the deposit (step 6).",
             "no_current_price_version": "Publish prices for this package (step 5).",
             "price_version_incomplete": "The current prices do not cover everything the package offers. Fill in the missing prices and publish them (step 5).",
@@ -1744,7 +1745,8 @@
       },
       "editionStatusConfirm": {
         "completed": "Mark this edition as completed? It stops selling: requests not approved and deposits not paid can no longer go ahead. This cannot be undone: a completed edition cannot be changed to any other status.",
-        "cancelled": "Call off this edition? It is shown as called off, stops selling and takes no more payments. Its bookings do not change: a task will list them. It can only go back to draft afterwards."
+        "cancelled": "Call off this edition? It is shown as called off, stops selling and takes no more payments. Its bookings do not change: a task will list them. It can only go back to draft afterwards.",
+        "reopened": "Take this edition back to draft? It stays closed: nothing sells and no payment starts until you announce it again. Once you do, its packages will be on sale again with the status each one has, and its bookings can be paid again. The task about its bookings stays open until then."
       },
       "raceStatusConfirm": {
         "archived": "Archive this race? It leaves the public website. It can be returned to draft later."
@@ -1844,7 +1846,7 @@
           "openReady": "Everything the package needs is in place. Open it for booking.",
           "openNotReady": "Finish the lines above first.",
           "openNotFromStatus": "The package cannot move to open for booking from its current status.",
-          "openEditionClosed": "This edition is called off or completed, so its packages do not sell. The website shows them as closed.",
+          "openEditionClosed": "This edition is called off or completed, or has not been announced again since it was called off, so its packages do not sell. The website shows them as closed or not at all.",
           "websiteVisible": "The website shows this package.",
           "websiteHidden": {
             "demo": "Not on the website: demo data is never shown.",
@@ -3873,6 +3875,7 @@
         "package_departed": "This trip has already started.",
         "package_not_open": "This package is not open for requests.",
         "edition_closed": "This edition is called off or completed: nothing new can be sold or changed for it, and no payment can be started.",
+        "cancellation_choice_required": "This race was called off. Say whether we called the booking off or its cancellation policy applies.",
         "step_up_required": "Confirm with your authenticator code to continue.",
         "nothing_to_pay": "There is nothing to pay on this booking right now.",
         "approval_expired": "The time to pay the deposit for this booking has run out.",
@@ -4026,6 +4029,7 @@
         "moneyHidden": "Payments are hidden: you need permission to see payments.",
         "ifCancelled": "If cancelled today: keep {kept}, refund {refund}.",
         "ifCancelledBlocked": "Cancelling is not possible right now. The reason is under More actions.",
+        "ifCancelledCalledOff": "This race was called off. Decide what is kept, if anything, under More actions.",
         "next": {
           "heading": "Next step:",
           "review_request": "Approve or decline this request.",
@@ -4390,6 +4394,9 @@
         "recordTitle": "Cancellation",
         "operator": "We called it off (the race, a supplier or we let the customer down): keep nothing",
         "operatorHint": "Without this, the booking's cancellation policy applies. Either way the amounts come from the system.",
+        "calledOff": "This race was called off, so \"We called it off\" is ticked and nothing is kept from the customer. Untick it only if the booking's cancellation policy should apply all the same.",
+        "calledOffKeeps": "The race was called off, and the customer would still lose {amount}.",
+        "calledOffConfirm": "This race was called off, but you chose to apply the booking's cancellation policy: the customer loses {amount}. This cannot be undone or changed to \"We called it off\" later. Keep {amount} and cancel the booking? You will be asked for an authenticator code next.",
         "basis": "Rule applied",
         "bases": {
           "policy": "The booking's cancellation policy",

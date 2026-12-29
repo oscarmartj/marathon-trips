@@ -1186,6 +1186,7 @@
       "link": "Cancelar esta reserva",
       "blocked": {
         "transition_not_allowed": "No es posible cancelar en línea en el estado actual de esta reserva.",
+        "customer_cancellation_edition_cancelled": "Esta carrera se ha cancelado, así que la reserva no se puede cancelar aquí. Te contactaremos sobre tu reserva y tu dinero.",
         "customer_cancellation_disabled": "La cancelación en línea no está disponible. Contacta con nosotros y te ayudaremos.",
         "customer_cancellation_needs_staff": "Esta reserva todavía no está confirmada. Contacta con nosotros para cancelarla.",
         "customer_cancellation_rejected_until_policies_exist": "Esta reserva no tiene una política de cancelación que se pueda aplicar en línea. Contacta con nosotros para cancelarla.",
@@ -1199,6 +1200,11 @@
         "generic": "No hemos podido cancelar tu reserva. Inténtalo de nuevo en breve o contacta con nosotros.",
         "network": "No hemos podido conectar con nuestro servidor. Comprueba tu conexión e inténtalo de nuevo."
       }
+    },
+    "calledOff": {
+      "title": "Esta carrera se ha cancelado",
+      "body": "Te contactaremos sobre tu reserva y tu dinero. No tienes que hacer nada, y la reserva no se puede cancelar aquí.",
+      "contact": "Si antes tienes alguna duda, escríbenos o llámanos: {contact}."
     }
   },
   "cardPage": {
@@ -1220,6 +1226,7 @@
     "finished": "Este pago ha terminado.",
     "continue": "Continuar",
     "unavailable": "Los pagos con tarjeta no están disponibles en este momento. Vuelve a tu reserva e inténtalo de nuevo más tarde.",
+    "bookingClosed": "Los pagos de esta carrera están cerrados. No hace falta ninguna tarjeta y no se ha cobrado nada. Entra en tu reserva para ver cómo está.",
     "toAccount": "Ir a tu cuenta",
     "failed": {
       "declined": "Tu tarjeta ha sido rechazada. Empieza de nuevo desde tu reserva para usar otra tarjeta.",
@@ -1230,6 +1237,7 @@
     "errors": {
       "notFound": "No hemos encontrado este pago. Empieza de nuevo desde tu reserva.",
       "notOpen": "Este pago ya no está abierto. Empieza de nuevo desde tu reserva.",
+      "bookingClosed": "Los pagos de esta carrera están cerrados. No hace falta ninguna tarjeta y no se ha cobrado nada. Entra en tu reserva para ver cómo está.",
       "underReview": "Esta reserva está en revisión. Contacta con nosotros antes de pagar.",
       "invalid": "Algún dato de la tarjeta no es correcto. Revísalos e inténtalo de nuevo.",
       "tooMany": "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",
