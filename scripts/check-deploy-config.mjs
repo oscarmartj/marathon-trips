@@ -3,8 +3,8 @@
 // only Caddy publishes ports (never the API on 4000), the API trusts exactly the proxy in front of it
 // (TRUST_PROXY), the web app trusts the hosting proxy (WEB_TRUSTED_PROXY_HOPS >= 1), production mode, Secure cookies,
 // no development passwords and no floating image tags. No dependencies: `node scripts/check-deploy-config.mjs`.
-import { readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, dirname, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Splits the text under "services:" into { name: block text } by two-space indentation. */
@@ -122,6 +122,73 @@ export function checkCaddyMedia(caddyfile, label) {
 
 /** Task 15.2a: a service's volume lines ("- name:/path[:ro]"). */
 const mounts = (block) => [...(block ?? '').matchAll(/^\s+-\s+([^\s:]+):([^\s:]+)(:ro)?\s*$/gm)].map((m) => ({ source: m[1], target: m[2], ro: !!m[3] }));
+
+/**
+ * Task 21.1: Docker's .dockerignore matching (moby/patternmatcher). Patterns are rooted at the context ("*.env" is the root
+ * only, "**\/" spans directories), "*" and "?" never cross "/", a pattern that matches a parent directory covers what is in
+ * it, and the last matching line wins ("!" puts a path back).
+ */
+function dockerignoreRules(text) {
+  const rules = [];
+  for (const raw of text.replace(/^\uFEFF/, '').split('\n')) {
+    if (raw.startsWith('#')) continue;
+    let pattern = raw.trim();
+    const negated = pattern.startsWith('!');
+    if (negated) pattern = pattern.slice(1).trim();
+    if (!pattern) continue;
+    pattern = posix.normalize(pattern).replace(/^\/+/, '').replace(/\/+$/, '');
+    let source = '';
+    for (let i = 0; i < pattern.length; i++) {
+      const c = pattern[i];
+      if (c === '*' && pattern[i + 1] === '*') {
+        i++;
+        if (pattern[i + 1] === '/') i++;
+        source += i === pattern.length - 1 ? '.*' : '(?:.*/)?';
+      } else if (c === '*') source += '[^/]*';
+      else if (c === '?') source += '[^/]';
+      else if (c === '\\' && i + 1 < pattern.length) source += `\\${pattern[++i]}`;
+      else source += /[.+^$(){}|]/.test(c) ? `\\${c}` : c;
+    }
+    rules.push({ pattern, negated, re: new RegExp(`^${source}$`) });
+  }
+  return rules;
+}
+
+/** Whether `docker build` would send this file (path relative to the context root) to the daemon. */
+export function inBuildContext(dockerignore, path) {
+  const parts = path.split('/');
+  const candidates = parts.map((_, i) => parts.slice(0, i + 1).join('/'));
+  let ignored = false;
+  for (const { negated, re } of dockerignoreRules(dockerignore)) {
+    if (negated === ignored && candidates.some((c) => re.test(c))) ignored = !negated;
+  }
+  return !ignored;
+}
+
+/** Paths that must never be in the context (they need not exist: they probe the rules). */
+const SECRET_PROBES = [
+  '.env', '.env.local', '.env.production', 'apps/api/.env', 'apps/web/.env.local', 'packages/shared/.env', 'a/b/c/d/.env',
+  'app.env', 'apps/api/app.env', 'a/b/c/d/app.env', 'deploy/staging.env', 'deploy/production.env', 'deploy/staging.env.bak',
+  'deploy/production.env~', 'backup.dump', 'a/db.dump', 'mt-backup-x.tar', 'a/mt-backup-x.tar.enc', 'backup-passphrase',
+  'deploy/backup-passphrase', 'deploy/rclone.conf', '.git/config', 'server.key', 'deploy/tls.pem', 'deploy/tls.crt',
+  'apps/api/var/files/upload.jpg', 'apps/api/test-results/vitest.json', 'apps/web/playwright-report/index.html',
+];
+const EXAMPLE_ENV_FILES = ['.env.example', 'deploy/staging.env.example', 'deploy/production.env.example'];
+
+export function checkDockerignore(dockerignore) {
+  const errors = [];
+  for (const path of SECRET_PROBES) {
+    if (inBuildContext(dockerignore, path)) errors.push(`.dockerignore lets "${path}" into the build context`);
+  }
+  for (const path of EXAMPLE_ENV_FILES) {
+    if (!inBuildContext(dockerignore, path)) errors.push(`.dockerignore: "${path}" must stay in the build context`);
+  }
+  // Probes cannot guess every file name a "!" line could put back, so only example env files may be re-included.
+  for (const { negated, pattern } of dockerignoreRules(dockerignore)) {
+    if (negated && !/\.env\.example$/.test(pattern)) errors.push(`.dockerignore negation "!${pattern}" is not allowed (only *.env.example files may be put back)`);
+  }
+  return errors;
+}
 
 /** Returns a list of problems (empty when the configuration is acceptable). */
 export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
@@ -251,6 +318,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     readFileSync(join(root, 'deploy/docker-compose.staging.yml'), 'utf8'),
     readFileSync(join(root, 'deploy/Caddyfile.staging'), 'utf8'),
   ));
+  errors.push(...checkDockerignore(readFileSync(join(root, '.dockerignore'), 'utf8')));
+  // BuildKit would read "<Dockerfile>.dockerignore" instead of .dockerignore, bypassing the rules above.
+  for (const file of ['docker/Dockerfile.dockerignore', 'docker/backup.Dockerfile.dockerignore']) {
+    if (existsSync(join(root, file))) errors.push(`${file} must not exist: it would replace .dockerignore`);
+  }
   if (errors.length > 0) {
     console.error(`check-deploy-config: ${errors.length} problem(s)\n- ${errors.join('\n- ')}`);
     process.exit(1);
