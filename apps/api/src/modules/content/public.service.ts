@@ -2,9 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { notFound } from '../../platform/http/api-error';
 import { view } from './support';
-
-/** Only these races have a public guide: published, not demo, not deleted (same rule as the public catalogue). */
-const PUBLIC_RACE = { status: 'published', isDemo: false, deletedAt: null } as const;
+import { PUBLIC_RACE, withNotApplied } from './redirect-rules';
 
 const media = { select: { src: true, altText: true, decorative: true, width: true, height: true } } as const;
 
@@ -70,6 +68,9 @@ export class PublicContentService {
 
   async redirects() {
     const rows = await this.prisma.contentRedirect.findMany({ where: { enabled: true }, select: { fromPath: true, toPath: true, statusCode: true }, orderBy: { fromPath: 'asc' }, take: 1000 });
-    return { items: rows };
+    // A race that is public now wins its address back from a redirect made when no race had it (task 21.5). Decided here, when
+    // the web app refreshes its list (at most every 30 seconds), so page requests cost nothing more. Rows that break the
+    // shared rule are for the web app to refuse, by that same rule.
+    return { items: (await withNotApplied(this.prisma, rows)).filter((r) => r.notApplied !== 'race_exists').map(({ fromPath, toPath, statusCode }) => ({ fromPath, toPath, statusCode })) };
   }
 }

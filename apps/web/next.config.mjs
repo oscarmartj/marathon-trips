@@ -3,6 +3,8 @@
 // The Content-Security-Policy is not here: proxy.ts sets it on every page (a nonce on the dynamic ones), so each route
 // has exactly one source for it. Nothing here applies to /api/*: the proxy forwards the API's own, stricter headers.
 
+import { TOKEN_PAGES } from '@mt/shared/redirects';
+
 /** A language prefix, as `splitLocale` in src/lib/locales.ts reads it (`/es-ES/pay`). */
 const LOCALE = ':locale([A-Za-z]{2,3}-[A-Za-z0-9]{2,8})';
 const withLocale = (path) => [path, `/${LOCALE}${path}`];
@@ -17,8 +19,8 @@ export const PAGE_HEADERS = [
   { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
 ];
 
-/** Pages that read a one-time token or a signed reference from the address: they never send a Referer (plan 4.1). */
-export const TOKEN_PAGES = ['/account/sign-in/verify', '/pay', '/pay/return', '/unsubscribe', '/alerts/confirm', '/alerts/unsubscribe'];
+/** Pages that read a one-time token or a signed reference from the address: they never send a Referer (plan 4.1). The list is shared (task 21.5). */
+export { TOKEN_PAGES };
 
 export function headerRules() {
   const noReferrer = [{ key: 'Referrer-Policy', value: 'no-referrer' }];

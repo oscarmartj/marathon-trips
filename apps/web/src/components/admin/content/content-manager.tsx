@@ -8,6 +8,7 @@ import { type AdminKind, CREATE_ONLY, HAS_STATUS, type Row, contentBody, content
 import { formatMoment } from '@/lib/business-time';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
+import { useStepUp } from '../step-up';
 import { ActionButton, EntityForm, type FieldDef, Section, label, outcome, useLoad } from '../catalogue/kit';
 
 interface ListResponse { items: Row[]; total?: number }
@@ -84,7 +85,7 @@ function fieldsFor(kind: AdminKind, images: Option[], races: Option[]): FieldDef
     case 'redirects':
       return [
         f('fromPath', 'text', { required: true, maxLength: 300, hint: t('admin.content.fields.fromHint') }),
-        f('toPath', 'text', { required: true, maxLength: 500, hint: t('admin.content.fields.linkHint') }),
+        f('toPath', 'text', { required: true, maxLength: 500, hint: t('admin.content.fields.toHint') }),
         f('statusCode', 'select', { required: true, options: REDIRECT_CODES.map((c) => ({ value: String(c), label: t(`admin.content.kindsLabels.codes.${c}`) })) }),
         f('enabled', 'checkbox'),
       ];
@@ -138,6 +139,8 @@ export function ContentManager({ kind }: { kind: AdminKind }) {
   const media = useLoad<ListResponse>(kind === 'pages' || kind === 'guides' ? '/admin/content/media?pageSize=200' : null);
   const races = useAllRaces(kind === 'guides');
   const [editing, setEditing] = useState<string | null>(null);
+  // Task 21.5: the API asks for an authenticator code when a redirect leads outside the site.
+  const stepUp = useStepUp();
   const images = (media.data?.items ?? []).map((m) => ({ value: m.id, label: str(m.label) }));
   const raceOptions = (races.data?.items ?? []).map((r) => ({ value: r.id, label: str(r.slug) }));
   const all = fieldsFor(kind, images, raceOptions);
@@ -170,6 +173,7 @@ export function ContentManager({ kind }: { kind: AdminKind }) {
                     {kind === 'pages' && r.kind === 'legal' ? <span className="badge">{r.legalReviewPending === true ? t('admin.content.legalPending') : t('admin.content.legalReviewed')}</span> : null}
                   </span>
                   {path && HAS_STATUS[kind] && r.status === 'published' ? <span className="field__hint">{t('admin.content.previewHint', { path })}</span> : null}
+                  {kind === 'redirects' && typeof r.notApplied === 'string' ? <span className="badge">{label(`admin.content.redirectNotApplied.${r.notApplied}`, r.notApplied)}</span> : null}
                   {typeof r.updatedAt === 'string' ? <span className="field__hint">{formatMoment(r.updatedAt)}</span> : null}
                   <span className="actions">
                     <button type="button" className="btn" aria-expanded={editing === r.id} onClick={() => setEditing(editing === r.id ? null : r.id)}>
@@ -189,7 +193,7 @@ export function ContentManager({ kind }: { kind: AdminKind }) {
                         onDone={reload}
                       />
                     ) : null}
-                    <ActionButton danger text={t('admin.content.deleteItem', { name })} run={() => api(`/admin/content/${kind}/${r.id}`, { method: 'DELETE' })} onDone={() => { if (editing === r.id) setEditing(null); reload(); }} />
+                    <ActionButton danger text={t('admin.content.deleteItem', { name })} run={() => stepUp.run(() => api(`/admin/content/${kind}/${r.id}`, { method: 'DELETE' }))} onDone={() => { if (editing === r.id) setEditing(null); reload(); }} />
                   </span>
                 </li>
               );
@@ -197,6 +201,7 @@ export function ContentManager({ kind }: { kind: AdminKind }) {
           </ul>
         )}
       </Section>
+      {stepUp.prompt}
       {row ? (
         <Section id="content-edit" title={t('admin.content.editTitle', { name: summaryOf(kind, row) })}>
           <EntityForm
@@ -206,7 +211,7 @@ export function ContentManager({ kind }: { kind: AdminKind }) {
             initial={contentInitial(kind, row)}
             submit={t('admin.content.save')}
             onSubmit={async (v) => {
-              const out = await outcome(() => api(`/admin/content/${kind}/${row.id}`, { method: 'PATCH', body: { ...contentBody(kind, v, 'update'), version: row.version } }), t('admin.content.saved'));
+              const out = await outcome(() => stepUp.run(() => api(`/admin/content/${kind}/${row.id}`, { method: 'PATCH', body: { ...contentBody(kind, v, 'update'), version: row.version } })), t('admin.content.saved'));
               if (out.ok) reload();
               return out;
             }}
@@ -221,7 +226,7 @@ export function ContentManager({ kind }: { kind: AdminKind }) {
           submit={t('admin.content.create')}
           resetOnSuccess
           onSubmit={async (v) => {
-            const out = await outcome(() => api(`/admin/content/${kind}`, { method: 'POST', body: contentBody(kind, v, 'create') }), t('admin.content.created'));
+            const out = await outcome(() => stepUp.run(() => api(`/admin/content/${kind}`, { method: 'POST', body: contentBody(kind, v, 'create') })), t('admin.content.created'));
             if (out.ok) reload();
             return out;
           }}

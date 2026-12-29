@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SLUG_MAX_LENGTH, SLUG_PATTERN } from '../slug';
 import { RACE_ACCENT_KEYS } from '../brand/race-accents';
 import { customFieldValuesSchema, customFiltersParamSchema } from './custom-field-values';
 import type { PayReadinessView } from './pay-readiness';
@@ -23,7 +24,7 @@ export const localisedTextSchema = (max = 300) =>
 /** Same shape, but the field may be empty. */
 export const optionalLocalisedTextSchema = (max = 5000) => z.record(localeKey, z.string().trim().max(max));
 
-export const slugSchema = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(80);
+export const slugSchema = z.string().regex(SLUG_PATTERN).max(SLUG_MAX_LENGTH);
 export const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s), { message: 'Not a calendar date' });
 export const versionSchema = z.number().int().min(0);
 export const uuidSchema = z.uuid();

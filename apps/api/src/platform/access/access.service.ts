@@ -163,13 +163,25 @@ export class AccessService implements OnApplicationBootstrap {
   }
 
   /**
+   * `authorise` for a use of a permission that needs step-up although the permission as a whole does not (task 21.5: the
+   * manifest says when, in `stepUpWhen`). Same rule, window, owner exemption and audit mark as a requiresStepUp permission.
+   */
+  async authoriseWithStepUp<A extends AuditActor>(db: Db, auth: AuthContext | undefined, key: string, actor: A, now: Date = new Date()): Promise<{ eff: Effective; actor: A }> {
+    if (!this.registry.get(key)?.stepUpWhen) throw new AppError('step_up_when_not_declared', `Permission ${key} does not declare stepUpWhen`);
+    const { eff, stepUp } = await this.checkPermission(db, auth, key, now, true);
+    return { eff, actor: withStepUp(actor, stepUp) };
+  }
+
+  /**
    * assertPermission, also saying how step-up was satisfied (`undefined` when the permission needs none), for the audit
    * log. An owner satisfies step-up with the session's sign-in TOTP check except on critical permissions
-   * (alwaysFreshStepUp), which need a check in the last 5 minutes like everyone else's.
+   * (alwaysFreshStepUp), which need a check in the last 5 minutes like everyone else's. `needsStepUp` asks for step-up on a
+   * permission that does not always need it (authoriseWithStepUp).
    */
-  async checkPermission(db: Db, auth: AuthContext | undefined, key: string, now: Date = new Date()): Promise<{ eff: Effective; stepUp: StepUpVia | undefined }> {
-    const def = this.registry.get(key);
-    if (!def) throw forbidden('permission_not_declared', 'This action is not available');
+  async checkPermission(db: Db, auth: AuthContext | undefined, key: string, now: Date = new Date(), needsStepUp = false): Promise<{ eff: Effective; stepUp: StepUpVia | undefined }> {
+    const declared = this.registry.get(key);
+    if (!declared) throw forbidden('permission_not_declared', 'This action is not available');
+    const def = needsStepUp ? { ...declared, requiresStepUp: true } : declared;
     if (!auth || auth.kind !== 'staff') throw forbidden();
     if (auth.via === 'api_key') {
       if (def.requiresStepUp) throw forbidden('api_key_cannot_use_step_up_permission', 'An API key cannot do this; sign in to the panel');

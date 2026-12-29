@@ -34,6 +34,10 @@
       "types": "./dist/locales.d.ts",
       "default": "./dist/locales.js"
     },
+    "./redirects": {
+      "types": "./dist/redirects.d.ts",
+      "default": "./dist/redirects.js"
+    },
     "./geo": {
       "types": "./dist/geo/index.d.ts",
       "default": "./dist/geo/index.js"
