@@ -147,7 +147,8 @@ async function footprint(b: Paid) {
   return {
     booking: (await t.prisma.booking.findUniqueOrThrow({ where: { id: b.bookingId } })).status,
     disputes: disputes.map((d) => ({ status: d.status, reason: d.reasonCode, amountMinor: d.amountMinor, withdrawn: d.fundsWithdrawnAt !== null, reinstated: d.fundsReinstatedAt !== null })),
-    ledger: (await ledgerOf(t, b.bookingId)).map((x) => ({ ...x, idempotencyKey: clean(x.idempotencyKey) })),
+    // By key: two postings of one transaction share their time, so they have no order of their own.
+    ledger: (await ledgerOf(t, b.bookingId)).map((x) => ({ ...x, idempotencyKey: clean(x.idempotencyKey) })).sort((x, y) => (x.idempotencyKey < y.idempotencyKey ? -1 : 1)),
     tasks: tasks.map((x) => [clean(x.sourceRef), clean(x.title), x.description, x.entityType, x.status]).sort(),
     audit: audit.map((x) => x.action).sort(),
     events: events.map((x) => x.type).sort(),
@@ -156,7 +157,7 @@ async function footprint(b: Paid) {
 
 const OUTCOMES = [
   { name: 'lost, funds taken', to: { status: 'lost', withdraw: true }, status: 'lost', postings: ['chargeback:<dispute>:withdrawn'] },
-  { name: 'won, funds taken and returned', to: { status: 'won', withdraw: true, reinstate: true }, status: 'won', postings: ['chargeback:<dispute>:withdrawn', 'chargeback:<dispute>:reinstated'] },
+  { name: 'won, funds taken and returned', to: { status: 'won', withdraw: true, reinstate: true }, status: 'won', postings: ['chargeback:<dispute>:reinstated', 'chargeback:<dispute>:withdrawn'] },
   { name: 'an inquiry closed without moving money', to: { status: 'warning_closed' }, status: 'closed', postings: [] },
 ] as const;
 
