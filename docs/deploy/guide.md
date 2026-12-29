@@ -26,13 +26,25 @@ Para producción el comando es el mismo con `--env production --i-understand-pro
 
 - **Asistente de pasarelas.** En producción el entorno solo cuenta dinero real y rechaza cuentas de prueba, así que el asistente no crea ninguna. En `staging` sí: se conectan con **claves de sandbox, nunca claves reales**. No hay modo real en ningún entorno (la base solo acepta `mode = 'test'`) ni se puede activar uno que no esté `verified`.
 - **Sin simulador.** El simulador de pagos solo existe en desarrollo, pruebas y CI: en `staging` hacen falta las claves de sandbox de cada pasarela (guía de cada una en el asistente). Conectar un sandbox aquí sirve para ensayar; **no** convierte un adaptador en `verified` (eso exige `test:sandbox` y un PR revisado).
-- **Correo.** `MAIL_MODE=catch` fijo: no sale ningún correo a personas reales (la API ignora `live` fuera de producción y descarta los destinatarios que no estén en `MAIL_DEV_ALLOWLIST`). Los webhooks salientes solo van a los orígenes de `WEBHOOK_DEV_ALLOWLIST`.
+- **Correo.** `MAIL_MODE=catch` fijo: no sale ningún correo a personas reales (la API ignora `live` fuera de producción y descarta los destinatarios que no estén en `MAIL_DEV_ALLOWLIST`). Lo que sí se envía va a un buzón interno (ver "Leer el correo de staging"). Los webhooks salientes solo van a los orígenes de `WEBHOOK_DEV_ALLOWLIST`.
 - **Seguridad igual que producción.** Cookies `Secure`, todas las claves obligatorias (las de desarrollo se rechazan), `WEB_ORIGIN` con `https://`, puerto 4000 sin publicar, `TRUST_PROXY` y `WEB_TRUSTED_PROXY_HOPS` heredados. `pnpm lint` lo comprueba.
 - **Sin datos de demostración ni owner de demostración**: el primer owner se crea con `staff:create`.
 - **Webhooks.** Las pasarelas necesitan una URL pública por HTTPS. En `staging` la API publica su dirección como `https://<dominio>/api` y `deploy/Caddyfile.staging` envía a la API **solo** `/api/payments/webhooks/*` (el proxy `/api` de la web no reenvía las cabeceras de firma). La URL que enseña el asistente al crear la cuenta es la que se pega en el proveedor. Producción todavía no tiene esa ruta: es parte de la tarea del modo real.
 - **Copias.** No son obligatorias en `staging` (el monitor no avisa de `backup_unknown`); los datos de pruebas se pueden perder.
 
 Para cambiar de `staging` a `production` en el mismo servidor, no reutilices la base ni el `.env`: usa otro servidor o borra los volúmenes a conciencia (`docker compose ... down -v` destruye los datos).
+
+### Leer el correo de staging
+
+El override añade un servicio `mail` (Mailpit): ahí llegan los enlaces de entrada, avisos y demás correos de `staging`. **No publica ningún puerto y Caddy no tiene ruta hacia él**, así que desde Internet no existe; se lee con un túnel SSH. Solo reciben correo las direcciones de `example.test` y `example.com` (la lista por defecto): para probar como cliente, regístrate con, por ejemplo, `ana@example.test`.
+
+1. En el servidor, mira la IP interna del buzón (cambia si el contenedor se recrea):
+   `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' marathon-trips-staging-mail-1`
+2. En tu ordenador, abre el túnel con esa IP y déjalo abierto:
+   `ssh -N -L 8025:<IP del buzón>:8025 <usuario>@<servidor>`
+3. Abre `http://localhost:8025` en el navegador. El enlace de entrada se abre en la web de `staging` normal.
+
+El buzón guarda como mucho 200 mensajes y se vacía al recrear el contenedor. Quien pueda entrar al servidor por SSH puede leerlo, así que no uses en `staging` datos de personas reales.
 
 ### Lo que solo puede hacer Oscar
 
@@ -46,7 +58,7 @@ Para cambiar de `staging` a `production` en el mismo servidor, no reutilices la 
 
 - Un dominio propio y acceso a sus DNS.
 - Una cuenta de AWS (la crea Oscar) y un servidor Lightsail Linux, Ubuntu LTS, 2 GB, región Sídney (`ap-southeast-2`), con IPv4 estática.
-- Un servicio de correo (SMTP) si se quiere enviar correo real; hasta entonces `MAIL_MODE=catch` y no sale ningún correo.
+- Antes de abrir producción a clientes hay que **contratar un proveedor de correo (SMTP)**: sin él no llegan los enlaces de entrada. El proyecto no trae ninguno (ver "Correo"). Hasta entonces `MAIL_MODE=catch` y no sale ningún correo.
 - Primero un entorno de pruebas (otro servidor pequeño o el mismo con un dominio de pruebas), como pide la "Revisión de Oscar" de la fase 8.
 
 ## Pasos
@@ -64,6 +76,20 @@ Para cambiar de `staging` a `production` en el mismo servidor, no reutilices la 
 7. **Arrancar todo.** `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml up -d --build`. La API aplica las migraciones como `mt_owner` al arrancar y **no** carga datos de demostración con `APP_ENV=production`.
 8. **Comprobar.** `docker compose ... ps` con todos los servicios `healthy`; `https://<dominio>/` responde con certificado válido; `http://` redirige a `https://`.
 9. **Antes de abrir al público:** prepara las copias, haz una copia a mano y **prueba la restauración** (sección siguiente). Sin una restauración probada en este servidor, no abras la web.
+
+## Correo (SMTP) en producción
+
+Lo contratas tú; el repositorio no crea cuentas ni incluye claves. Con los datos que dé el proveedor, rellena en `deploy/production.env`:
+
+| Variable | Qué es |
+|---|---|
+| `SMTP_HOST`, `SMTP_PORT` | Servidor y puerto |
+| `SMTP_TLS` | `starttls` (normalmente 587; si el servidor no ofrece STARTTLS, el envío falla, nunca va en claro) o `implicit` (normalmente 465) |
+| `SMTP_USER`, `SMTP_PASSWORD` | Credenciales. Si la contraseña lleva `$`, ponla entre comillas simples |
+| `MAIL_FROM` | Remitente, de un dominio que el proveedor acepte |
+| `MAIL_MODE` | `live` para enviar de verdad (solo cuenta con `APP_ENV=production`) |
+
+Con `MAIL_MODE=live`, la API no arranca si falta host, usuario o contraseña, o si `SMTP_TLS` es `none`; el registro dice qué variable, nunca su valor. El certificado del servidor se verifica siempre. Si un envío falla, la fila del correo guarda `smtp_send_failed` y el monitor lo cuenta. Comprueba el envío pidiendo un enlace de entrada a una dirección tuya.
 
 ## Obligatorio: IP real del cliente y puerto 4000 (de `docs/done/0.3.md`)
 

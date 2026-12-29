@@ -41,8 +41,13 @@ services:
       AUTH_HMAC_KEY: ${AUTH_HMAC_KEY:?}
       MAIL_MODE: ${MAIL_MODE:-catch}
       MAIL_FROM: ${MAIL_FROM:-Tabiso Run <no-reply@example.test>}
-      SMTP_HOST: ${SMTP_HOST:-localhost}
+      # Task 21.2: with MAIL_MODE=live the API refuses to start without a host, a user, a password and TLS
+      # ("starttls" or "implicit"). No mail provider is part of this stack: one must be contracted (guide).
+      SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_TLS: ${SMTP_TLS:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       FILE_STORAGE_DIR: /data/files
       # Task 15.2a: approved race images, served by Caddy at /media from the same volume (read-only there). Derived data:
       # "pnpm api:cli media:rebuild" writes it again from the masters in /data/files (docs/deploy/guide.md).
