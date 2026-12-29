@@ -89,7 +89,9 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except the API proxy, build output, and any path with a file extension. The panel is included for its
-  // Content-Security-Policy only (task 8.5).
-  matcher: ['/((?!api(?:/|$)|_next(?:/|$)|.*\\.[A-Za-z0-9]{1,8}$).*)'],
+  // Everything except the API proxy, build output, race images and the files listed by name. A dot in an address does not
+  // make it a file: `[ref]`, `[reference]` and `[id]` pages take any last segment, and each page needs its policy (task
+  // 22.6). A new file served as it is (public/, or a metadata file in src/app) is added here; proxy-matcher.test.ts checks.
+  // The panel is included for its Content-Security-Policy only (task 8.5).
+  matcher: ['/((?!api(?:/|$)|_next(?:/|$)|media(?:/|$)|(?:robots\\.txt|sitemap\\.xml|docs/api/openapi\\.json|admin/api-docs/openapi\\.json)$).*)'],
 };
