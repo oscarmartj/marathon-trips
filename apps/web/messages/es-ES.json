@@ -1093,7 +1093,8 @@
       "travellers_added": "viajeros añadidos",
       "travellers_removed": "viajeros eliminados",
       "participation": "el dorsal de un viajero",
-      "extras": "extras"
+      "extras": "extras",
+      "dates": "fechas del viaje"
     },
     "creditPending": "Te debemos {amount} tras un cambio. Los reembolsos todavía no están disponibles en línea: este crédito está pendiente y nuestro equipo se pondrá en contacto contigo para gestionarlo.",
     "changeLink": "Modificar noches o extras",

@@ -166,4 +166,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_2150 = create('--permissions', 'content.content.read,content.redirect.manage');
   // A race whose address changes (redirects.spec.ts): an owner.
   process.env.E2E_STAFF_2151 = create();
+  // Moving the dates of a package with a booking (package-move-dates.spec.ts, task 22.1): an owner.
+  process.env.E2E_STAFF_2210 = create();
 }
