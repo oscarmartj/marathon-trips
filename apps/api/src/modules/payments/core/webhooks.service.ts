@@ -17,7 +17,8 @@ import { CoverageFailedError } from './coverage.service';
 import { PAYMENT_TX_OPTIONS, PaymentAttemptsService } from './attempts.service';
 import { ACCOUNT_PUBLIC_SELECT, ProviderGateway } from './gateway';
 import type { AccountForCall } from './gateway';
-import type { ProviderDispute, ProviderPayment, ProviderRefund } from './provider';
+import { matchPayment, resolveGatewayPayment } from './gateway-payment';
+import type { ProviderDispute, ProviderRefund } from './provider';
 import { PaymentDisputesService } from './disputes.service';
 import { PaymentRefundStateMachine, lockRefund, refundEventOf } from './refunds.service';
 import type { RefundEvent } from './refunds.service';
@@ -159,10 +160,7 @@ export class PaymentWebhooksService {
     const remote = parsed.payment;
 
     // Match first by our id, only among this account's payments; then by the gateway reference (plan 0.1, P5).
-    const byId = remote.ourPaymentId && UUID.test(remote.ourPaymentId)
-      ? await this.prisma.payment.findFirst({ where: { id: remote.ourPaymentId, providerAccountId: ev.providerAccountId }, select: { id: true, bookingId: true } })
-      : null;
-    const match = byId ?? await this.prisma.payment.findFirst({ where: { providerAccountId: ev.providerAccountId, providerPaymentRef: remote.ref }, select: { id: true, bookingId: true } });
+    const match = await matchPayment(this.prisma, ev.providerAccountId, remote);
     if (!match) {
       return runTransaction(this.prisma, async (tx) => {
         await this.tasks.createSystemIn(tx, {
@@ -245,7 +243,7 @@ export class PaymentWebhooksService {
         if (reread?.ourRefundId && reread.ref === remote.ref) remote = { ...remote, ourRefundId: reread.ourRefundId };
       }
     }
-    const match = remotePayment ? await this.matchPayment(accountId, remotePayment) : null;
+    const match = remotePayment ? await matchPayment(this.prisma, accountId, remotePayment) : null;
     if (!match || !remotePayment) return this.unknownPayment(ev.id);
     // Refunds of this payment still open here: their real state first, so a stale one never blocks a real refund.
     const open = await this.prisma.refund.findMany({ where: { paymentId: match.id, status: { in: ['requested', 'pending'] }, providerRefundRef: { not: null }, NOT: { providerRefundRef: said.ref } }, select: { id: true, providerRefundRef: true } });
@@ -341,11 +339,11 @@ export class PaymentWebhooksService {
    */
   private async processDispute(ev: { id: string; providerAccountId: string }, said: ProviderDispute): Promise<ProcessOutcome> {
     const accountId = ev.providerAccountId;
-    const remotePayment = await this.gateway.call(accountId, 'retrieve', (provider, ctx) => provider.retrievePayment(ctx, { ref: said.paymentRef }));
+    const found = await resolveGatewayPayment(this.prisma, accountId, said.paymentRef, (fn) => this.gateway.call(accountId, 'retrieve', fn));
     const current = await this.gateway.call(accountId, 'retrieve', async (provider, ctx) => (provider.retrieveDispute ? provider.retrieveDispute(ctx, said.ref) : null));
     if (!current) throw new AppError('dispute_not_confirmed_by_gateway', 'The gateway does not confirm this dispute');
-    const match = remotePayment ? await this.matchPayment(accountId, remotePayment) : null;
-    if (!match || !remotePayment || current.paymentRef !== said.paymentRef) return this.unknownPayment(ev.id);
+    if (!found || current.paymentRef !== said.paymentRef) return this.unknownPayment(ev.id);
+    const { match, remote: remotePayment } = found;
     return runTransaction(this.prisma, async (tx) => {
       const b = await readBookingForPayments(tx, { id: match.bookingId }, true);
       if (!b) throw notFound();
@@ -381,14 +379,6 @@ export class PaymentWebhooksService {
       entityType: 'Payment', entityId: paymentId, sourceRef: `payments:dispute_refused:${eventId}`,
     });
     return this.ignoreIn(tx, eventId, code);
-  }
-
-  /** Our payment for the gateway's: by our id among this account's payments only (finding 2), then by reference. */
-  private async matchPayment(accountId: string, remote: ProviderPayment): Promise<{ id: string; bookingId: string } | null> {
-    const byId = remote.ourPaymentId && UUID.test(remote.ourPaymentId)
-      ? await this.prisma.payment.findFirst({ where: { id: remote.ourPaymentId, providerAccountId: accountId }, select: { id: true, bookingId: true } })
-      : null;
-    return byId ?? this.prisma.payment.findFirst({ where: { providerAccountId: accountId, providerPaymentRef: remote.ref }, select: { id: true, bookingId: true } });
   }
 
   private unknownPayment(eventId: string): Promise<ProcessOutcome> {

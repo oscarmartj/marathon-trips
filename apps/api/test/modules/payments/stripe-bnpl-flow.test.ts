@@ -14,6 +14,7 @@ import { PaymentAttemptSyncService } from '../../../src/modules/payments/core/at
 import { refundFailedTaskRef } from '../../../src/modules/payments/core/refunds.service';
 import { ProviderGateway, credentialsAad, webhookSecretAad } from '../../../src/modules/payments/core/gateway';
 import type { PaymentProvider } from '../../../src/modules/payments/core/provider';
+import { ReconciliationService } from '../../../src/modules/payments/core/reconciliation.service';
 import { PaymentAdapterRegistry } from '../../../src/modules/payments/core/registry';
 import { insertDefaultRules } from '../../../src/modules/payments/core/routing-admin.service';
 import { PaymentWebhooksService, webhookPathTokenHash } from '../../../src/modules/payments/core/webhooks.service';
@@ -360,6 +361,19 @@ describe('pay later through the API (plan 9.3)', () => {
       const d = fake.openDispute(bnpl.key, p!.providerPaymentRef!);
       expect(await deliverTo(bnpl, event(bnpl, d.id, { type: 'charge.dispute.created' }))).toBe('processed');
       expect(await t.prisma.dispute.count({ where: { bookingId } })).toBe(1);
+    });
+
+    it('dispute_lost_without_its_webhook_is_applied_by_the_sweep (task 21.6): the chargeback is posted once', async () => {
+      const { p, reference, bookingId } = await checkout();
+      fake.pay(bnpl.key, p!.providerPaymentRef!);
+      await refresh(reference);
+      const d = fake.openDispute(bnpl.key, p!.providerPaymentRef!);
+      expect(await deliverTo(bnpl, event(bnpl, d.id, { type: 'charge.dispute.created' }))).toBe('processed');
+      fake.moveDispute(bnpl.key, d.id, { status: 'lost', withdraw: true });
+      for (const hours of [3, 27]) await t.app.get(ReconciliationService).runAccount(bnpl.id, { trigger: 'scheduled', now: new Date(Date.now() + hours * 3_600_000) });
+      const row = await t.prisma.dispute.findFirstOrThrow({ where: { bookingId } });
+      expect(row.status).toBe('lost');
+      expect((await ledgerOf(t, bookingId)).filter((x) => x.kind === 'chargeback').map((x) => x.idempotencyKey)).toEqual([`chargeback:${row.id}:withdrawn`]);
     });
 
     it('a card session of a shared Stripe account reaching the pay-later endpoint is ignored, with no unknown-payment task', async () => {

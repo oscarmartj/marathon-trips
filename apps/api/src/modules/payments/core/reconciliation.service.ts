@@ -516,7 +516,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
     // Review R9: a dispute of one of our payments is registered as its webhook would have.
     const remote = await call(async (p, ctx) => (p.retrieveDispute ? p.retrieveDispute(ctx, item.ref) : null));
     if (remote) {
-      const out = await this.disputes.apply(accountId, remote, `sweep:new:${w.forDate}:${w.runId}`);
+      const out = await this.disputes.apply(accountId, remote, `sweep:new:${w.forDate}:${w.runId}`, undefined, call);
       if (out === 'applied') return null;
     }
     return { code: 'unknown_gateway_dispute', entityType: 'GatewayObject', entityId: item.ref, gateway };
