@@ -103,12 +103,19 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   const fresh = (await call('get', `/admin/catalogue/packages/${pkg.id}`)).body;
   await call('post', `/admin/catalogue/packages/${pkg.id}/sale-status`, { status: 'open', version: fresh.version });
 
+  // It sells under a cancellation policy that keeps 10%.
+  const policy = (await call('post', '/admin/pricing/cancellation-policies', { name: `Ten per cent ${run}`, description: text('We keep 10%.') })).body;
+  const tiered = (await call('put', `/admin/pricing/cancellation-policies/${policy.id}/tiers`, { version: policy.version, tiers: [{ minDaysBeforeDeparture: 0, penaltyMode: 'percent', penaltyBps: 1000, penaltyMinor: null, currency: null }] })).body;
+  const active = (await call('post', `/admin/pricing/cancellation-policies/${policy.id}/activate`, { version: tiered.version })).body;
+  const assigned = (await call('get', `/admin/pricing/packages/${pkg.id}/cancellation-policy`)).body;
+  await call('put', `/admin/pricing/packages/${pkg.id}/cancellation-policy`, { policyId: active.id, version: assigned.version });
+
   // ---- The customer requests it (a runner and a supporter in the double: $1,325.00); the team approves ----
   const a = await signedInCustomer(browser);
   a.page.on('pageerror', (e) => pageErrors.push(e.message));
   const req = await a.page.request.post('/api/booking-requests', {
     headers: { ...STATE, 'Idempotency-Key': randomUUID() },
-    data: { packageId: pkg.id, rooms: [{ roomOptionId: roomId, travellers: [{ participationType: 'runner_with_entry', raceDistanceId: distance.id }, { participationType: 'supporter' }] }], contact: { givenName: 'Ada', familyName: 'Runner', phone: '+61 400 000 000', countryOfResidence: 'AU' } },
+    data: { packageId: pkg.id, rooms: [{ roomOptionId: roomId, travellers: [{ participationType: 'runner_with_entry', raceDistanceId: distance.id }, { participationType: 'supporter' }] }], contact: { givenName: 'Ada', familyName: 'Runner', phone: '+61 400 000 000', countryOfResidence: 'AU' }, cancellationPolicy: { id: active.id, digest: active.digest } },
   });
   expect(req.status()).toBe(201);
   const reference = (await req.json()).reference as string;
@@ -196,6 +203,38 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   await expect(rp.getByText('Payments are hidden: you need permission to see payments.')).toBeVisible();
   await expect(rp.getByRole('heading', { level: 2, name: 'Emails about this booking' })).toHaveCount(0);
   expect(await rp.content()).not.toContain(family);
+
+  // ---- Task 21.4: the race is called off. She is told so, with no amount and nothing to press ----
+  const running = (await call('get', `/admin/catalogue/editions/${edition.id}`)).body;
+  await call('post', `/admin/catalogue/editions/${edition.id}/status`, { status: 'cancelled', version: running.version });
+  await a.page.goto(`/account/bookings/${reference}`);
+  await expect(a.page.getByRole('heading', { name: 'This race has been called off' })).toBeVisible();
+  await expect(a.page.getByRole('link', { name: 'Cancel this booking' })).toHaveCount(0);
+  await a.page.goto(`/account/bookings/${reference}/cancel`);
+  await expect(a.page.getByRole('heading', { name: 'This race has been called off' })).toBeVisible();
+  await expect(a.page.getByText('We will contact you about your booking and your money.')).toBeVisible();
+  await expect(a.page.locator('main')).not.toContainText('$');
+  await expect(a.page.locator('main').getByRole('button')).toHaveCount(0);
+  expect(await auditPage(a.page)).toEqual([]);
+
+  // ---- The team: "We called it off" is ticked. Unticking it names what she would lose, and asks for it ----
+  await page.goto(`/admin/bookings/${bookingId}`);
+  await expect(page.getByTestId('booking-if-cancelled')).toHaveText('This race was called off. Decide what is kept, if anything, under More actions.');
+  await page.locator('#booking-more > summary').click();
+  const cancelling = page.locator('section', { has: page.getByRole('heading', { level: 2, name: 'Cancel', exact: true }) }).last();
+  const ours = cancelling.getByRole('checkbox', { name: /^We called it off/ });
+  await expect(ours).toBeChecked();
+  await expect(cancelling).toContainText('Called off by us: nothing kept');
+  await expect(cancelling.getByText('would still lose')).toHaveCount(0);
+  await audit(page);
+  await ours.uncheck();
+  await expect(cancelling.getByText('The race was called off, and the customer would still lose $132.50.')).toBeVisible();
+  await cancelling.getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(dialog).toContainText('the customer loses $132.50');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await ours.check();
+  await expect(cancelling.getByText('would still lose')).toHaveCount(0);
+  expect((await call('get', `/admin/bookings/${bookingId}`)).body.status).toBe('confirmed');
 
   expect(pageErrors).toEqual([]);
   await Promise.all([a.context.close(), reader.close()]);

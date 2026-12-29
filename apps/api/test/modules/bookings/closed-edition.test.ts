@@ -29,6 +29,7 @@ beforeAll(async () => {
 });
 beforeEach(() => resetGatewayHealth(t));
 afterAll(async () => {
+  await t.prisma.providerAccount.update({ where: { id: f.acc.id }, data: { embeddedCheckout: false } });
   await cleanPayments(t);
   await cleanBookingEvents(t);
   await t.prisma.$executeRawUnsafe(`DELETE FROM pgboss.job WHERE name = 'mail.send'`);

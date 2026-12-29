@@ -1,9 +1,11 @@
 // Task 21.4 (plan docs/plans/21.4-cancelled-edition-not-sellable.md, section 3): an edition called off while something is
 // being sold for it, on a real PostgreSQL. Whichever comes first, no sale is left standing that staff are not told about.
+import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TestApp, makeApp } from '../../support/auth';
+import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
 import { cleanBookingEvents, customerClient, requestBody } from '../../support/bookings';
+import { activePolicy, assignPolicy, setCustomerCancellations } from '../../support/cancellations';
 import { closeCatalogue } from '../../support/catalogue';
 import { SalesFlows, ownerClient, salesStaff, setEdition } from '../../support/closed-edition';
 import { acceptQuote, linkedCustomer, makeQuote, sendQuote } from '../../support/crm';
@@ -166,6 +168,24 @@ describe('the edition got there first', () => {
     const res = await whileClosing(w, sell);
     expect([res.status, res.body.code]).toEqual([409, 'edition_closed']);
     expect(await counts()).toEqual(before);
+  });
+
+  it('the customer cancelling waits for it too, and keeps their booking for staff to resolve instead of losing the penalty', async () => {
+    const w = await f.world();
+    await assignPolicy(f.admin, w.pkg.id, (await activePolicy(f.admin)).id);
+    const s = await f.depositPaid(w);
+    await setCustomerCancellations(t, true);
+    try {
+      const url = `/account/bookings/${s.reference}`;
+      const q = await t.http().get(`${url}/cancellation-quote`).set('Cookie', s.c.cookie);
+      expect([q.body.blockedReason, q.body.penaltyMinor]).toEqual([null, '13250']);
+      const res = await whileClosing(w, () => t.http().post(`${url}/cancel`).set(STATE_HEADERS).set('Cookie', s.c.cookie).set('Idempotency-Key', randomUUID()).send({ quoteDigest: q.body.quoteDigest }));
+      expect([res.status, res.body.code]).toEqual([409, 'customer_cancellation_edition_cancelled']);
+      expect(await t.prisma.cancellation.count({ where: { bookingId: s.bookingId } })).toBe(0);
+      expect((await f.booking(s.bookingId)).status).toBe('confirmed');
+    } finally {
+      await setCustomerCancellations(t, false);
+    }
   });
 });
 

@@ -60,7 +60,7 @@ export function CancelForm({ reference, initial }: { reference: string; initial:
     }
   }
 
-  const back = <p><Link href={lp(`/account/bookings/${encodeURIComponent(reference)}`)}>{t('cancellation.page.back')}</Link></p>;
+  const back = <p><Link className="link-block" href={lp(`/account/bookings/${encodeURIComponent(reference)}`)}>{t('cancellation.page.back')}</Link></p>;
   if (done) return <div className="stack"><p className="notice" role="status">{t('cancellation.page.done')}</p>{back}</div>;
   if (q.blockedReason === CALLED_OFF) return <div className="stack"><RaceCalledOffNotice />{back}</div>;
   return (
