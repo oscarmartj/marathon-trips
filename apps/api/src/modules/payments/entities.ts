@@ -68,6 +68,14 @@ export const PAYMENT_ENTITIES: EntityDef[] = [
     },
   },
   {
+    // Task 22.2: amounts and codes of a payment the gateway held for another amount; nothing personal to erase.
+    entityType: 'PaymentMismatch', model: 'PaymentMismatch', customerLink: { kind: 'via', entityType: 'Booking', column: 'bookingId' },
+    handlers: {
+      export: (tx: Tx, customerId) => tx.paymentMismatch.findMany({ where: { payment: { booking: { customerId } } }, select: { bookingId: true, expectedAmountMinor: true, expectedCurrency: true, reportedAmountMinor: true, reportedCurrency: true, state: true, createdAt: true } }),
+      anonymise: async () => undefined,
+    },
+  },
+  {
     // Task 3.3: the ledger holds no personal data (codes, amounts, ids) and is kept when a customer is erased.
     entityType: 'LedgerTransaction', model: 'LedgerTransaction', customerLink: { kind: 'via', entityType: 'Booking', column: 'bookingId' },
     handlers: { export: async () => [], anonymise: async () => undefined },

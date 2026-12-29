@@ -73,7 +73,8 @@ export class DisputeSyncService {
   /**
    * Applies what the gateway says of a dispute under the locks the webhook takes (Booking → its payments → payment →
    * dispute). `seen` is the dispute as read before the gateway was asked (review R5): if it changed meanwhile (a webhook
-   * got there first) or is already final, nothing is applied. Without `seen`, a dispute we do not know yet is created.
+   * got there first) or is already final, nothing is applied. Without `seen`, a dispute we do not know yet is created;
+   * `skipped` then says that it is recorded after all (its webhook won the race, task 22.2).
    * Its payment is asked for at the gateway through `call`, which counts the run's errors (task 21.6).
    */
   async apply(

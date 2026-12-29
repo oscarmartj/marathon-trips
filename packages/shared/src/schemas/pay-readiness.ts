@@ -15,6 +15,7 @@ export const PAY_READINESS_MISSING_CODES = [
   'no_gateway_account',
   'account_paused',
   'methods_off',
+  'credentials_rejected',
   'no_test_payment',
   'bank_details_missing',
   'transfer_switched_off',
@@ -23,7 +24,7 @@ export const PAY_READINESS_MISSING_CODES = [
 export type PayReadinessMissingCode = (typeof PAY_READINESS_MISSING_CODES)[number];
 
 /** The codes that are about one gateway account (they carry its id, adapter and name). */
-export const PAY_READINESS_ACCOUNT_CODES = ['account_paused', 'methods_off', 'no_test_payment'] as const;
+export const PAY_READINESS_ACCOUNT_CODES = ['account_paused', 'methods_off', 'credentials_rejected', 'no_test_payment'] as const;
 
 /** `displayName` is a name a person typed: the Today list leaves it out (counts, ids and codes only, task 19.8). */
 const accountRef = { accountId: z.uuid(), adapterKey: z.string().min(1).max(60), displayName: z.string().max(100).optional() };
@@ -33,6 +34,8 @@ export const payReadinessMissingSchema = z.discriminatedUnion('code', [
   z.strictObject({ code: z.literal('no_gateway_account') }),
   z.strictObject({ code: z.literal('account_paused'), ...accountRef }),
   z.strictObject({ code: z.literal('methods_off'), ...accountRef }),
+  // Task 22.2: the gateway refuses the account's credentials (never which, nor why it says so).
+  z.strictObject({ code: z.literal('credentials_rejected'), ...accountRef }),
   z.strictObject({ code: z.literal('no_test_payment'), ...accountRef }),
   z.strictObject({ code: z.literal('bank_details_missing') }),
   z.strictObject({ code: z.literal('transfer_switched_off') }),

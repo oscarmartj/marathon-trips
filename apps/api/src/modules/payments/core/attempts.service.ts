@@ -32,7 +32,8 @@ import { MANUAL_KEY } from '../adapters/manual/manual';
 import { ManualMethodsService, isManualMethod } from './manual-methods.service';
 import { PAYABLE_STATES, PAYMENT_TX_OPTIONS } from './payable-states';
 import { PAYMENT_SETTINGS } from './settings';
-import { bookingUnderPaymentReview, underReview } from './refunds.service';
+import { bookingUnderPaymentReview, mismatchTaskRef, underReview } from './refunds.service';
+import { PaymentMismatchService, amountDiffers } from './payment-mismatch.service';
 import { planItems } from './schedule';
 
 type Tx = Prisma.TransactionClient;
@@ -131,6 +132,7 @@ export class PaymentAttemptsService {
     @Inject(ManualMethodsService) private readonly manual: ManualMethodsService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(BookingInstantApproval) private readonly instant: BookingInstantApproval,
+    @Inject(PaymentMismatchService) private readonly mismatch: PaymentMismatchService,
   ) {}
 
   // ---- Customer: the plan ----
@@ -730,8 +732,8 @@ export class PaymentAttemptsService {
     if (!p || !LIVE_STATUSES.includes(p.status)) return remote;
     // Only an object whose reference we hold (or that the gateway just named for this attempt) is ever finished.
     if (p.providerPaymentRef !== null && p.providerPaymentRef !== remote.ref) return remote;
-    // Never finish an object of another amount or currency (review L1): `record` then opens the mismatch task.
-    if (remote.amount.amountMinor !== p.amountMinor || remote.amount.currency !== p.currency) return remote;
+    // Never finish an object of another amount or currency (review L1): `record` then settles the mismatch (task 22.2).
+    if (amountDiffers(p, remote)) return remote;
     const b = await readBookingForPayments(this.prisma, { id: p.bookingId });
     if (!b) return remote;
     try {
@@ -777,8 +779,8 @@ export class PaymentAttemptsService {
 
   /**
    * Transaction B: booking, then payment, locked; the reference filled in once; the gateway's status applied by the
-   * state machine (forward only). A gateway amount or currency that is not ours is not recorded. Returns whether the
-   * booking is still payable and the attempt still waits for the customer.
+   * state machine (forward only). A gateway amount or currency that is not ours ends the attempt its own way (task 22.2,
+   * payment-mismatch.service.ts). Returns whether the booking is still payable and the attempt still waits for the customer.
    */
   async record(paymentId: string, remote: ProviderPayment | null, source: 'api' | 'sweep', failureCode?: string): Promise<boolean> {
     try {
@@ -811,8 +813,8 @@ export class PaymentAttemptsService {
         return false;
       }
       await this.machine.setReference(tx, p, remote.ref);
-      if (remote.amount.amountMinor !== p.amountMinor || remote.amount.currency !== p.currency) {
-        await this.mismatchTask(tx, p, b.reference);
+      if (amountDiffers(p, remote)) {
+        await this.mismatch.settle(tx, b, p, remote, source);
         return false;
       }
       // Only an attempt that ended without money (never a collected one) can leave an orphan (review round 3, point 2).
@@ -841,11 +843,12 @@ export class PaymentAttemptsService {
     return row ? readBookingForPayments(tx, { id: row.bookingId }, true) : null;
   }
 
+  /** An event that cannot be this payment's: it names another gateway object, or an amount the gateway itself denies. */
   async mismatchTask(tx: Tx, p: LockedPayment, reference: string): Promise<void> {
     await this.tasks.createSystemIn(tx, {
       title: `Payment amount mismatch on booking ${reference}`,
-      description: 'The payment gateway reported an amount or currency that is not the one we asked for. Nothing was recorded; check the gateway.',
-      entityType: 'Payment', entityId: p.id, sourceRef: `payments:mismatch:${p.id}`,
+      description: 'The payment gateway sent an event for this payment that does not match it: another payment at the gateway, or an amount or currency that the gateway itself does not hold. Nothing was recorded from it; check the gateway.',
+      entityType: 'Payment', entityId: p.id, sourceRef: mismatchTaskRef(p.id),
     });
   }
 

@@ -1,5 +1,8 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client';
+import type { FailedWebhookEventView } from '@mt/shared';
+import { AuditService } from '../../../platform/audit/audit.service';
+import type { AuditActor } from '../../../platform/audit/audit.service';
 import { TasksService } from '../../../platform/common/tasks/tasks.service';
 import type { AppConfig } from '../../../platform/config/config';
 import { bossDb } from '../../../platform/database/boss-db';
@@ -11,14 +14,17 @@ import { ApiError, notFound } from '../../../platform/http/api-error';
 import { JobsService } from '../../../platform/jobs/jobs.service';
 import { QUEUES } from '../../../platform/jobs/queues';
 import { readBookingForPayments } from '../../bookings';
+import type { LockedBooking } from '../../bookings';
 import { PaymentStateMachine, lockPayment } from './attempt-state';
+import type { LockedPayment } from './attempt-state';
 import { redactBrowserSecrets, redactsBrowserSecrets } from './browser-secrets';
 import { CoverageFailedError } from './coverage.service';
 import { PAYMENT_TX_OPTIONS, PaymentAttemptsService } from './attempts.service';
 import { ACCOUNT_PUBLIC_SELECT, ProviderGateway } from './gateway';
 import type { AccountForCall } from './gateway';
 import { matchPayment, resolveGatewayPayment } from './gateway-payment';
-import type { ProviderDispute, ProviderRefund } from './provider';
+import { PaymentMismatchService, amountDiffers } from './payment-mismatch.service';
+import type { ProviderDispute, ProviderPayment, ProviderRefund } from './provider';
 import { PaymentDisputesService } from './disputes.service';
 import { PaymentRefundStateMachine, lockRefund, refundEventOf } from './refunds.service';
 import type { RefundEvent } from './refunds.service';
@@ -56,6 +62,8 @@ export class PaymentWebhooksService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(PaymentRefundStateMachine) private readonly refunds: PaymentRefundStateMachine,
     @Inject(PaymentDisputesService) private readonly disputes: PaymentDisputesService,
+    @Inject(PaymentMismatchService) private readonly mismatch: PaymentMismatchService,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
   sanitiseHeaders(headers: Record<string, string | string[] | undefined>, signatureHeaders: readonly string[]): Record<string, string> {
@@ -120,7 +128,13 @@ export class PaymentWebhooksService {
         }],
         skipDuplicates: true,
       });
-      if (inserted.count === 0) return { received: true as const, duplicate: true };
+      if (inserted.count === 0) {
+        // Task 22.2: sent again after its job gave up, the stored event is processed again; its body never changes. One
+        // still waiting or done is a plain duplicate.
+        const [known] = await tx.$queryRaw<Array<{ id: string; status: string }>>`SELECT id::text AS id, status::text AS status FROM webhook_events WHERE "providerAccountId" = ${account.id}::uuid AND "providerEventId" = ${event.providerEventId}`;
+        if (known?.status === 'failed') await this.jobs.send(QUEUES.paymentsWebhooks, { webhookEventId: known.id }, { db: bossDb(tx), singletonKey: `webhook:${known.id}` });
+        return { received: true as const, duplicate: true };
+      }
       const row = await tx.webhookEvent.findUniqueOrThrow({ where: { providerAccountId_providerEventId: { providerAccountId: account.id, providerEventId: event.providerEventId } }, select: { id: true } });
       if (redaction.kind === 'unsafe') {
         // Never an event lost: it is stored as received and staff are told to look at it.
@@ -147,6 +161,38 @@ export class PaymentWebhooksService {
     }
   }
 
+  // ---- Staff (task 22.2) ----
+
+  /** Events whose processing keeps failing, newest first, for the panel: never the body or the headers. */
+  async failedEvents(limit = 100): Promise<FailedWebhookEventView[]> {
+    const rows = await this.prisma.webhookEvent.findMany({
+      where: { status: 'failed', providerAccount: { mode: this.gateway.mode } }, orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }], take: limit,
+      select: { id: true, type: true, status: true, attempts: true, errorCode: true, receivedAt: true, updatedAt: true, bookingId: true, booking: { select: { reference: true } }, providerAccount: { select: { displayName: true } } },
+    });
+    return rows.map((r) => ({
+      id: r.id, type: r.type, attempts: r.attempts, errorCode: r.errorCode, receivedAt: r.receivedAt.toISOString(), lastTriedAt: r.updatedAt.toISOString(),
+      accountName: r.providerAccount.displayName, bookingId: r.bookingId, bookingReference: r.booking?.reference ?? null,
+    }));
+  }
+
+  /**
+   * Staff ask for one event to be processed again. It is the job's own processing, so it may be asked for twice, or while
+   * the job runs, without posting anything twice; one that is done answers how it ended. A failure is an answer too.
+   */
+  async processAgain(id: string, actor: AuditActor): Promise<{ status: string; errorCode: string | null }> {
+    const ev = await this.prisma.webhookEvent.findFirst({ where: { id, providerAccount: { mode: this.gateway.mode } }, select: { status: true } });
+    if (!ev) throw notFound('webhook_event_not_found', 'Payment gateway event not found');
+    if (ev.status === 'failed' || ev.status === 'received') {
+      await this.prisma.$transaction((tx) => this.audit.record(tx, { actor, action: 'payments.webhook_event.process_requested', entityType: 'WebhookEvent', entityId: id, context: { status: ev.status } }));
+      try {
+        await this.process(id);
+      } catch (err) {
+        this.logger.warn(`payment webhook processed again by staff and failed: ${safeError(err).code}`);
+      }
+    }
+    return this.prisma.webhookEvent.findUniqueOrThrow({ where: { id }, select: { status: true, errorCode: true } });
+  }
+
   private async processOnce(webhookEventId: string): Promise<ProcessOutcome> {
     const ev = await this.prisma.webhookEvent.findUnique({ where: { id: webhookEventId }, select: { id: true, providerAccountId: true, providerEventId: true, rawBody: true, status: true, providerAccount: { select: { adapterKey: true } } } });
     if (!ev) throw notFound();
@@ -157,7 +203,7 @@ export class PaymentWebhooksService {
     if (parsed.kind === 'refund' && parsed.refund) return this.processRefund(ev, parsed.refund);
     if (parsed.kind === 'dispute' && parsed.dispute) return this.processDispute(ev, parsed.dispute);
     if (parsed.kind !== 'payment' || !parsed.payment) return parsed.review ? this.reviewTask(ev.id, parsed.review) : this.ignore(ev.id, 'unsupported');
-    const remote = parsed.payment;
+    let remote = parsed.payment;
 
     // Match first by our id, only among this account's payments; then by the gateway reference (plan 0.1, P5).
     const match = await matchPayment(this.prisma, ev.providerAccountId, remote);
@@ -171,6 +217,10 @@ export class PaymentWebhooksService {
         return this.ignoreIn(tx, ev.id, 'unknown_payment');
       });
     }
+    // Task 22.2 (plan 22.2, section 3): an amount or currency that is not ours is believed only from the gateway itself,
+    // read now: an event can be old, and this one can end the attempt or record money. No answer leaves it to be retried.
+    const eventDiffers = amountDiffers(await this.prisma.payment.findUniqueOrThrow({ where: { id: match.id }, select: { amountMinor: true, currency: true } }), remote);
+    if (eventDiffers) remote = await this.confirmed(ev.providerAccountId, remote);
 
     return runTransaction(this.prisma, async (tx) => {
       const b = await readBookingForPayments(tx, { id: match.bookingId }, true);
@@ -187,17 +237,45 @@ export class PaymentWebhooksService {
         await this.attempts.mismatchTask(tx, p, b.reference);
         return this.ignoreIn(tx, ev.id, 'reference_mismatch');
       }
-      if (remote.amount.amountMinor !== p.amountMinor || remote.amount.currency !== p.currency) {
-        await this.attempts.mismatchTask(tx, p, b.reference);
-        return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
-      }
       await this.machine.setReference(tx, p, remote.ref);
-      await this.machine.apply(tx, b, p, remote.status, { source: 'webhook', failureCode: remote.failureCode });
-      await tx.webhookEvent.update({ where: { id: ev.id }, data: { status: 'processed', processedAt: new Date(), attempts: { increment: 1 }, errorCode: null } });
-      // A task opened while it kept failing is closed now that it went through (review round 2, point 3a).
-      await this.tasks.closeSystemIn(tx, `payments:webhook_failed:${ev.id}`);
-      return 'processed' as const;
+      if (amountDiffers(p, remote)) {
+        // The payment changed while the gateway was asked: looked at again from the start.
+        if (!eventDiffers) throw new AppError('payment_changed_meanwhile', 'This payment changed while its event was processed');
+        const outcome = await this.mismatch.settle(tx, b, p, remote, 'webhook');
+        if (outcome === 'waiting' || outcome === 'already_recorded') return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
+      } else {
+        await this.machine.apply(tx, b, p, remote.status, { source: 'webhook', failureCode: remote.failureCode });
+        if (eventDiffers) {
+          // The event said one thing and the gateway holds another: what it holds is what counts, and staff are told.
+          await this.attempts.mismatchTask(tx, p, b.reference);
+          return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
+        }
+      }
+      return this.doneIn(tx, ev.id);
     }, PAYMENT_TX_OPTIONS);
+  }
+
+  /** The payment an event names, as the gateway holds it now; one it does not know leaves the event to be retried. */
+  private async confirmed(accountId: string, said: ProviderPayment): Promise<ProviderPayment> {
+    const now = await this.gateway.call(accountId, 'retrieve', (provider, ctx) => provider.retrievePayment(ctx, { ref: said.ref }));
+    if (!now || now.ref !== said.ref) throw new AppError('payment_not_confirmed_by_gateway', 'The gateway does not confirm this payment');
+    return now;
+  }
+
+  /**
+   * A payment the gateway has collected and we have not seen succeed, before its refund or dispute (plan 0.1, P7): caught
+   * up from what the gateway answers now, for its real amount (task 22.2). Null when it may go on; else the event's end.
+   */
+  private async catchUp(tx: Prisma.TransactionClient, b: LockedBooking, p: LockedPayment, remotePayment: ProviderPayment): Promise<'reference_mismatch' | 'other_currency' | null> {
+    if (p.status === 'succeeded' || remotePayment.status !== 'succeeded') return null;
+    if (p.providerPaymentRef !== null && p.providerPaymentRef !== remotePayment.ref) {
+      await this.attempts.mismatchTask(tx, p, b.reference);
+      return 'reference_mismatch';
+    }
+    await this.machine.setReference(tx, p, remotePayment.ref);
+    if (!amountDiffers(p, remotePayment)) await this.machine.apply(tx, b, p, 'succeeded', { source: 'webhook' });
+    else if ((await this.mismatch.settle(tx, b, p, remotePayment, 'webhook')) === 'other_currency') return 'other_currency';
+    return null;
   }
 
   /**
@@ -263,13 +341,13 @@ export class PaymentWebhooksService {
       const [owner] = await tx.$queryRaw<Array<{ erased: boolean }>>`SELECT ("anonymisedAt" IS NOT NULL) AS erased FROM customers WHERE id = ${b.customerId}::uuid`;
       await tx.webhookEvent.update({ where: { id: ev.id }, data: { bookingId: b.id, paymentId: p.id, ...(owner?.erased ? { rawBody: null } : {}) } });
       // The payment first (plan 0.1, P7): a refund of money we have not seen arrive catches the payment up.
-      if (p.status !== 'succeeded' && remotePayment.status === 'succeeded') {
-        if (remotePayment.amount.amountMinor !== p.amountMinor || remotePayment.amount.currency !== p.currency || (p.providerPaymentRef !== null && p.providerPaymentRef !== remotePayment.ref)) {
-          await this.attempts.mismatchTask(tx, p, b.reference);
-          return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
-        }
-        await this.machine.setReference(tx, p, remotePayment.ref);
-        await this.machine.apply(tx, b, p, 'succeeded', { source: 'webhook' });
+      const caught = await this.catchUp(tx, b, p, remotePayment);
+      if (caught === 'reference_mismatch') return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
+      if (caught === 'other_currency') {
+        // Task 22.2: money the gateway took in another currency, given back at the gateway.
+        const code = await this.mismatch.returnedByGateway(tx, b, p, remote);
+        if (code === 'other_currency_refund_pending') return this.ignoreIn(tx, ev.id, code);
+        return code ? this.refusedRefund(tx, ev.id, b.reference, p.id, code) : this.doneIn(tx, ev.id);
       }
       if (p.status !== 'succeeded') return this.refusedRefund(tx, ev.id, b.reference, p.id, 'refund_of_uncollected_payment');
       // The refunded object must be this payment's own (as for payment events): another session carrying our id is not it.
@@ -355,14 +433,9 @@ export class PaymentWebhooksService {
       const [owner] = await tx.$queryRaw<Array<{ erased: boolean }>>`SELECT ("anonymisedAt" IS NOT NULL) AS erased FROM customers WHERE id = ${b.customerId}::uuid`;
       await tx.webhookEvent.update({ where: { id: ev.id }, data: { bookingId: b.id, paymentId: p.id, ...(owner?.erased ? { rawBody: null } : {}) } });
       // The payment first (plan 0.1, P7): a dispute of money we have not seen arrive catches the payment up.
-      if (p.status !== 'succeeded' && remotePayment.status === 'succeeded') {
-        if (remotePayment.amount.amountMinor !== p.amountMinor || remotePayment.amount.currency !== p.currency || (p.providerPaymentRef !== null && p.providerPaymentRef !== remotePayment.ref)) {
-          await this.attempts.mismatchTask(tx, p, b.reference);
-          return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
-        }
-        await this.machine.setReference(tx, p, remotePayment.ref);
-        await this.machine.apply(tx, b, p, 'succeeded', { source: 'webhook' });
-      }
+      const caught = await this.catchUp(tx, b, p, remotePayment);
+      if (caught === 'reference_mismatch') return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
+      if (caught === 'other_currency') return this.refusedDispute(tx, ev.id, b.reference, p.id, 'dispute_in_other_currency');
       if (p.status !== 'succeeded' || p.providerPaymentRef !== remotePayment.ref) return this.refusedDispute(tx, ev.id, b.reference, p.id, 'dispute_of_uncollected_payment');
       const out = await this.disputes.applyRemote(tx, b, p, accountId, current, ev.id);
       if (out.kind === 'refused') return this.refusedDispute(tx, ev.id, b.reference, p.id, out.code);
@@ -404,6 +477,13 @@ export class PaymentWebhooksService {
 
   private async processedIn(tx: Prisma.TransactionClient, eventId: string, refundId: string): Promise<'processed'> {
     await tx.webhookEvent.update({ where: { id: eventId }, data: { refundId, status: 'processed', processedAt: new Date(), attempts: { increment: 1 }, errorCode: null } });
+    await this.tasks.closeSystemIn(tx, `payments:webhook_failed:${eventId}`);
+    return 'processed';
+  }
+
+  /** The event went through; a task opened while it kept failing is closed (review round 2, point 3a). */
+  private async doneIn(tx: Prisma.TransactionClient, eventId: string): Promise<'processed'> {
+    await tx.webhookEvent.update({ where: { id: eventId }, data: { status: 'processed', processedAt: new Date(), attempts: { increment: 1 }, errorCode: null } });
     await this.tasks.closeSystemIn(tx, `payments:webhook_failed:${eventId}`);
     return 'processed';
   }

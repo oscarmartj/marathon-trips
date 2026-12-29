@@ -36,13 +36,15 @@ export class PaymentCancellationService implements CancellationMoneyPort {
     const [r] = await tx.$queryRaw<Array<{ disputed: bigint; pendingDebit: boolean; refundInFlight: boolean; disputeOpen: boolean }>>`
       SELECT
         COALESCE((SELECT sum(d."amountMinor") FROM disputes d WHERE d."bookingId" = ${bookingId}::uuid AND d.mode = ${mode}::"PaymentMode"
-                   AND d.status IN ('open', 'evidence_submitted') AND (d."fundsWithdrawnAt" IS NULL OR d."fundsReinstatedAt" IS NOT NULL)), 0)::bigint AS disputed,
+                   AND d.status IN ('open', 'evidence_submitted') AND (d."fundsWithdrawnAt" IS NULL OR d."fundsReinstatedAt" IS NOT NULL)
+                   AND NOT EXISTS (SELECT 1 FROM payment_mismatches m WHERE m."paymentId" = d."paymentId" AND m.state = 'held')), 0)::bigint AS disputed,
         EXISTS (SELECT 1 FROM payments p WHERE p."liveBookingId" = ${bookingId}::uuid AND p.status = 'pending') AS "pendingDebit",
         EXISTS (SELECT 1 FROM refunds r WHERE r."bookingId" = ${bookingId}::uuid AND r.mode = ${mode}::"PaymentMode"
                  AND ((r.origin = 'app' AND r.status IN ('requested', 'pending')) OR (r.origin = 'external' AND r.status = 'pending')
                       OR (r.origin = 'app' AND r.status = 'failed' AND r."failureCode" = ${LATE_PENDING_CODE}))) AS "refundInFlight",
         EXISTS (SELECT 1 FROM disputes d WHERE d."bookingId" = ${bookingId}::uuid AND d.mode = ${mode}::"PaymentMode" AND d.status IN ('open', 'evidence_submitted')) AS "disputeOpen"`;
-    return { collectedMinor: cash.collectedMinor, disputedMinor: r!.disputed, pendingDebit: r!.pendingDebit, refundInFlight: r!.refundInFlight, disputeOpen: r!.disputeOpen };
+    // Task 22.2: money held for staff is not the booking's yet: no penalty is kept from it, and it goes back on its own.
+    return { collectedMinor: cash.collectedMinor - cash.heldMinor, disputedMinor: r!.disputed, pendingDebit: r!.pendingDebit, refundInFlight: r!.refundInFlight, disputeOpen: r!.disputeOpen };
   }
 
   /**

@@ -264,7 +264,7 @@ model Payment {
   adapterKey           String
   /// @nopii the method the customer chose; never changes the amount
   method               PaymentMethod
-  /// @nopii minor units, in `currency`, computed by the server
+  /// @nopii minor units, in `currency`, computed by the server; task 22.2: what the gateway really collected when that was another amount (payment_mismatches)
   amountMinor          BigInt
   /// @nopii state of the attempt (plan 3.1, section 5.2)
   status               PaymentStatus
@@ -299,6 +299,7 @@ model Payment {
   ledgerTransactions   LedgerTransaction[]
   receipts             Receipt[]
   settlementMatches    SettlementLineMatch[]
+  mismatch             PaymentMismatch?
 
   @@unique([id, bookingId, currency])
   @@unique([id, mode])
@@ -316,6 +317,53 @@ model Payment {
 
 /// A gateway webhook that passed its signature check, stored raw (plan 0.1, 5.5). The body is personal data: emptied
 /// when the customer is erased and after 180 days. Never deleted.
+/// Task 22.2: what a gateway says of a payment when it is not what we asked for.
+enum PaymentMismatchState {
+  /// it ended without money
+  no_money
+  /// it was collected: the money waits for staff, outside the payment plan
+  held
+  /// staff applied it to the booking
+  accepted
+  /// money in another currency that went back to the customer
+  returned
+}
+
+/// Task 22.2 (plan docs/plans/22.2-stuck-payment-states.md, section 3): a payment the gateway holds for another amount or
+/// currency than ours, one row per payment. The guard only lets it move forward; it is never deleted.
+model PaymentMismatch {
+  id                  String               @id @default(uuid(7)) @db.Uuid
+  paymentId           String               @unique @db.Uuid
+  bookingId           String               @db.Uuid
+  payment             Payment              @relation(fields: [paymentId, bookingId, expectedCurrency], references: [id, bookingId, currency], onDelete: Restrict, onUpdate: Restrict, map: "payment_mismatches_payment_fkey")
+  /// @nopii minor units, what the server asked for
+  expectedAmountMinor BigInt
+  /// @nopii ISO 4217, the booking's
+  expectedCurrency    String               @db.Char(3)
+  /// @nopii minor units, what the gateway reports
+  reportedAmountMinor BigInt
+  /// @nopii ISO 4217, what the gateway reports
+  reportedCurrency    String               @db.Char(3)
+  /// @nopii
+  state               PaymentMismatchState
+  /// @nopii the gateway's reference of the refund that gave back money in another currency
+  returnedRef         String?
+  /// staff who resolved it (null when the gateway's own event did); the audit log names them too
+  resolvedById        String?              @db.Uuid
+  /// @nopii timestamp
+  resolvedAt          DateTime?            @db.Timestamptz(3)
+  /// @nopii bumped with every change of state
+  version             Int                  @default(0)
+  /// @nopii timestamp
+  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
+  /// @nopii timestamp
+  updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
+
+  @@unique([paymentId, bookingId, expectedCurrency])
+  @@index([bookingId])
+  @@map("payment_mismatches")
+}
+
 model WebhookEvent {
   id                String                     @id @default(uuid(7)) @db.Uuid
   providerAccountId String                     @db.Uuid
@@ -936,6 +984,8 @@ model ReconciliationRun {
   checkedObjects    Int                     @default(0)
   /// @nopii codes, entity ids, statuses and amounts only (validated before it is written)
   differences       Json                    @default("[]")
+  /// @nopii task 22.2: gateway items that could not be read (kind, reference and code; validated before it is written)
+  unreadItems       Json                    @default("[]")
   /// @nopii timestamp
   startedAt         DateTime                @default(now()) @db.Timestamptz(3)
   /// @nopii timestamp

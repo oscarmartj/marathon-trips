@@ -7,6 +7,7 @@ import { COVERAGE_CURRENCY, CollectionCoverageGuard } from './coverage-guard';
 import { ProviderGateway } from './gateway';
 import { ManualMethodsService } from './manual-methods.service';
 import { payReadiness } from './pay-readiness';
+import { credentialsRejected } from './routing-rules';
 import { PaymentRouting } from './routing';
 import { TermsService } from './terms.service';
 
@@ -47,7 +48,11 @@ export class PayReadinessService {
 
   async view(db: Db = this.prisma, currency: string = COVERAGE_CURRENCY): Promise<PayReadinessView> {
     const salesCountries = await this.coverageGuard.salesCountries();
-    const coverage = await this.routing.coverageAccounts(db, { countries: salesCountries, currency });
+    // Task 22.2: health is transient and does not count here (task 20.2), except credentials the gateway refuses: those
+    // stay refused until someone changes them, so the account offers customers nothing.
+    const health = await db.providerAccountHealth.findMany({ select: { providerAccountId: true, consecutiveFailures: true, lastFailureCode: true, openUntil: true } });
+    const rejected = new Set(health.filter(credentialsRejected).map((h) => h.providerAccountId));
+    const coverage = await this.routing.coverageAccounts(db, { countries: salesCountries, currency }, [...rejected]);
     const rows = await db.providerAccount.findMany({ where: { status: { in: ['active', 'paused'] } }, select: READINESS_ACCOUNT_SELECT, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
     const enabled = new Set((await db.routingRule.findMany({ where: { enabled: true, providerAccountId: { in: rows.map((r) => r.id) } }, select: { providerAccountId: true }, distinct: ['providerAccountId'] })).map((r) => r.providerAccountId));
     const offered = new Set(coverage.flatMap((c) => c.accountIds));
@@ -55,7 +60,7 @@ export class PayReadinessService {
     for (const r of rows) {
       const asked = offered.has(r.id) && r.adapterKey !== MANUAL_KEY;
       accounts.push({
-        id: r.id, adapterKey: r.adapterKey, displayName: r.displayName, mode: r.mode, status: r.status, hasEnabledRule: enabled.has(r.id),
+        id: r.id, adapterKey: r.adapterKey, displayName: r.displayName, mode: r.mode, status: r.status, hasEnabledRule: enabled.has(r.id), credentialsRejected: rejected.has(r.id),
         testPaymentSucceeded: asked ? (await testPaymentState(db, r.id, r.credentialsChangedAt)) === 'done' : false,
       });
     }

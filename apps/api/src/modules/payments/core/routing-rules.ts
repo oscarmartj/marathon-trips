@@ -265,6 +265,15 @@ export function afterFailure(h: HealthCounters | undefined, code: BreakerCode, n
   };
 }
 
+/**
+ * Task 22.2: whether the gateway refuses the account's credentials: its last failed charge or connection test was that,
+ * or the breaker is open for it. From the first refusal: an account with few sales may never reach the breaker's count.
+ */
+export function credentialsRejected(h: Pick<HealthCounters, 'consecutiveFailures' | 'lastFailureCode' | 'openUntil'> | null | undefined): boolean {
+  if (!h) return false;
+  return (h.openUntil !== null && h.openUntil.getTime() >= AUTH_FAILED_OPEN_UNTIL.getTime()) || (h.consecutiveFailures > 0 && h.lastFailureCode === 'provider_auth_failed');
+}
+
 /** The health after a success of a call that started at `startedAt`: ignored if a failure was recorded since (15.6). */
 export function afterSuccess(h: HealthCounters | undefined, startedAt: Date, now: Date): HealthCounters | null {
   if (h?.lastFailureAt && h.lastFailureAt.getTime() > startedAt.getTime()) return null;

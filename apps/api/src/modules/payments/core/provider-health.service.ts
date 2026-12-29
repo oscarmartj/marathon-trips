@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client';
 import { AuditService, SYSTEM_ACTOR } from '../../../platform/audit/audit.service';
+import { TasksService } from '../../../platform/common/tasks/tasks.service';
 import { PrismaService } from '../../../platform/database/prisma.service';
 import { SettingsService } from '../../../platform/flags/flags.service';
 import { type BreakerCode, type HealthCounters, afterFailure, afterSuccess } from './routing-rules';
@@ -12,6 +13,9 @@ async function txNow(tx: Prisma.TransactionClient): Promise<Date> {
 }
 
 const HEALTH_SELECT = { consecutiveFailures: true, lastFailureAt: true, lastFailureCode: true, openedAt: true, openUntil: true, probeUntil: true, lastSuccessAt: true } as const;
+
+/** Task 22.2: the task of an account whose gateway refuses its credentials. */
+export const credentialsTaskRef = (accountId: string): string => `payments:credentials_rejected:${accountId}`;
 
 /**
  * Gateway health (task 4.2, plan sections 3 and 15.2 to 15.6): written only by ProviderGateway after a call to a stored
@@ -27,6 +31,7 @@ export class ProviderHealthService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(SettingsService) private readonly settings: SettingsService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(TasksService) private readonly tasks: TasksService,
   ) {}
 
   /** The database clock: every health time is read and compared on it, never on an instance's clock (review B2). */
@@ -35,7 +40,12 @@ export class ProviderHealthService {
     return now;
   }
 
-  async failure(accountId: string, code: BreakerCode): Promise<void> {
+  /**
+   * A failed create or connection test. Refused credentials also open a task (task 22.2): the account takes no payment
+   * until someone changes them. `usedSince`: when the credentials of the failed call were stored; a refusal of ones that
+   * have been changed since says nothing about the account now.
+   */
+  async failure(accountId: string, code: BreakerCode, usedSince?: Date): Promise<void> {
     try {
       const s = {
         failures: await this.settings.get(PAYMENT_SETTINGS.breakerFailures.key, PAYMENT_SETTINGS.breakerFailures.fallback),
@@ -44,6 +54,15 @@ export class ProviderHealthService {
       };
       await this.prisma.$transaction(async (tx) => {
         const prev = await this.lockRow(tx, accountId);
+        if (code === 'provider_auth_failed') {
+          const account = await tx.providerAccount.findUniqueOrThrow({ where: { id: accountId }, select: { adapterKey: true, credentialsChangedAt: true } });
+          if (usedSince && account.credentialsChangedAt.getTime() > usedSince.getTime()) return;
+          await this.tasks.createSystemIn(tx, {
+            title: 'A payment gateway refuses our credentials',
+            description: `A payment gateway account (${account.adapterKey}) was refused with its stored credentials, so customers cannot pay through it. They may have been changed or revoked at the gateway. Open Payment gateways, change the account's credentials and run its connection test. This task closes by itself when the gateway accepts them.`,
+            entityType: 'ProviderAccount', entityId: accountId, sourceRef: credentialsTaskRef(accountId),
+          });
+        }
         const now = await txNow(tx);
         const next = afterFailure(prev, code, now, s);
         await tx.providerAccountHealth.update({ where: { providerAccountId: accountId }, data: { ...next, updatedAt: now } });
@@ -71,6 +90,7 @@ export class ProviderHealthService {
         const next = afterSuccess(prev, startedAt, now);
         if (!next) return;
         await tx.providerAccountHealth.update({ where: { providerAccountId: accountId }, data: { ...next, updatedAt: now } });
+        await this.tasks.closeSystemIn(tx, credentialsTaskRef(accountId));
         if (prev.openedAt) await this.audit.record(tx, { actor: SYSTEM_ACTOR, action: 'payments.providerAccount.reachable', entityType: 'ProviderAccount', entityId: accountId, context: {} });
       });
     } catch (err) {
@@ -78,10 +98,11 @@ export class ProviderHealthService {
     }
   }
 
-  /** Credentials that tested ok were stored (plan 15.6): the account starts clean, inside the caller's transaction. */
+  /** Credentials the gateway accepted were stored (plan 15.6): the account starts clean, inside the caller's transaction. */
   async reset(tx: Prisma.TransactionClient, accountId: string): Promise<void> {
     const now = await txNow(tx);
     await tx.providerAccountHealth.updateMany({ where: { providerAccountId: accountId }, data: { consecutiveFailures: 0, openedAt: null, openUntil: null, probeUntil: null, lastSuccessAt: now, updatedAt: now } });
+    await this.tasks.closeSystemIn(tx, credentialsTaskRef(accountId));
   }
 
   private async lockRow(tx: Prisma.TransactionClient, accountId: string): Promise<HealthCounters> {

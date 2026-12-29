@@ -1,7 +1,7 @@
 // Refunds from the panel and disputes (task 4.5, plan docs/plans/4.5-refunds-disputes.md, section 10). No route takes an
 // amount: the API refunds what a payment can give back now. Responses are never cached (a destination, an evidence pack).
 import { Body, Controller, Get, Headers, HttpCode, Inject, Param, ParseUUIDPipe, Post, Put, Req, Res, UseGuards } from '@nestjs/common';
-import { confirmManualRefundSchema, refundDestinationSchema, refundVersionSchema, requestRefundSchema } from '@mt/shared';
+import { confirmManualRefundSchema, gatewayRefundReferenceSchema, refundDestinationSchema, refundVersionSchema, requestRefundSchema } from '@mt/shared';
 import type { Response } from 'express';
 import type { z } from 'zod';
 import { RequirePermission } from '../../platform/access/access.decorators';
@@ -14,6 +14,7 @@ import { NoStoreGuard } from './controllers';
 import { AppRefundsService } from './core/app-refunds.service';
 import { PaymentCoverageService } from './core/coverage.service';
 import { PaymentDisputesService } from './core/disputes.service';
+import { PaymentMismatchService } from './core/payment-mismatch.service';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { PAYMENTS_PERMISSIONS as P } from './manifest';
 
@@ -29,13 +30,14 @@ export class PaymentRefundsAdminController {
     @Inject(PaymentDisputesService) private readonly disputes: PaymentDisputesService,
     @Inject(PaymentCoverageService) private readonly coverage: PaymentCoverageService,
     @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(PaymentMismatchService) private readonly mismatch: PaymentMismatchService,
   ) {}
 
   /** What each payment can give back now, the booking's refunds and disputes, and whether its deposit was reversed. */
   @Get('bookings/:id/refunds') @RequirePermission(P.paymentRead)
   async bookingRefunds(@Param('id', uuid()) id: string) {
     const booking = await this.prisma.booking.findUnique({ where: { id }, select: { id: true, status: true } });
-    if (!booking) return { refundable: [], refunds: [], disputes: [], depositReversed: false };
+    if (!booking) return { refundable: [], refunds: [], disputes: [], mismatches: [], depositReversed: false };
     const money = await this.coverage.money(this.prisma, id);
     const refunds = await this.prisma.refund.findMany({ where: { bookingId: id }, orderBy: { createdAt: 'asc' }, select: { id: true } });
     const disputes = await this.prisma.dispute.findMany({
@@ -46,6 +48,7 @@ export class PaymentRefundsAdminController {
       refundable: await this.refunds.refundableView(id),
       refunds: await Promise.all(refunds.map((r) => this.refunds.view(r.id))),
       disputes: disputes.map((d) => ({ ...d, amountMinor: d.amountMinor.toString() })),
+      mismatches: await this.mismatch.forBooking(id),
       // Plan 0.1, 6.2: a deposit no longer covered never moves the booking back; the panel says so.
       depositReversed: (booking.status === 'deposit_paid' || booking.status === 'confirmed') && !money.depositCovered,
     };
@@ -62,6 +65,24 @@ export class PaymentRefundsAdminController {
   @Post('refunds/:id/resolve') @HttpCode(200) @RequirePermission(P.refundRequest)
   resolve(@Param('id', uuid()) id: string, @Body(new ZodPipe(refundVersionSchema)) b: In<typeof refundVersionSchema>, @Req() req: ApiRequest) {
     return this.refunds.resolve(id, b.version, actorOf(req));
+  }
+
+  /** Task 22.2: a refund that never got its gateway reference, found at the gateway by staff; the gateway confirms it. */
+  @Post('refunds/:id/mark-refunded') @HttpCode(200) @RequirePermission(P.refundRequest)
+  markRefunded(@Param('id', uuid()) id: string, @Body(new ZodPipe(gatewayRefundReferenceSchema)) b: In<typeof gatewayRefundReferenceSchema>, @Req() req: ApiRequest) {
+    return this.refunds.markRefunded(id, b, actorOf(req));
+  }
+
+  /** Task 22.2: money of another amount becomes part of what the booking has paid. */
+  @Post('payments/:id/mismatch/accept') @HttpCode(200) @RequirePermission(P.resolveMismatch)
+  async acceptMismatch(@Param('id', uuid()) id: string, @Body(new ZodPipe(refundVersionSchema)) b: In<typeof refundVersionSchema>, @Req() req: ApiRequest) {
+    return { mismatches: await this.mismatch.accept(id, b.version, actorOf(req)) };
+  }
+
+  /** Task 22.2: money of another currency went back at the gateway; the gateway confirms it. */
+  @Post('payments/:id/mismatch/returned') @HttpCode(200) @RequirePermission(P.resolveMismatch)
+  async mismatchReturned(@Param('id', uuid()) id: string, @Body(new ZodPipe(gatewayRefundReferenceSchema)) b: In<typeof gatewayRefundReferenceSchema>, @Req() req: ApiRequest) {
+    return { mismatches: await this.mismatch.recordReturn(id, b, actorOf(req)) };
   }
 
   @Put('refunds/:id/destination') @RequirePermission(P.refundConfirmManual)

@@ -114,7 +114,7 @@ export class ProviderGateway {
     const account = await this.prisma.providerAccount.findUnique({ where: { id: accountId }, select: ACCOUNT_PUBLIC_SELECT });
     if (!account) throw new ApiError(409, 'provider_account_missing', 'The payment account no longer exists');
     const provider = await this.allow(account, op);
-    const { ctx } = await this.context(account);
+    const { ctx, credentialsChangedAt } = await this.context(account);
     // Health (plan 4.2, 15.6 and review M1, B2, B3): only creates count, on the database clock.
     const tracked = HEALTH_OPS.includes(op);
     // If even the clock cannot be read, the create still goes ahead and health is simply not recorded for it.
@@ -126,7 +126,7 @@ export class ProviderGateway {
     } catch (err) {
       // Never the gateway's message: it can carry credentials or the payer's details.
       const e = err instanceof ProviderError ? err : new ProviderError('provider_unavailable', true);
-      if (startedAt) await this.noteFailure(account.id, e.code);
+      if (startedAt) await this.noteFailure(account.id, e.code, credentialsChangedAt);
       throw e;
     }
   }
@@ -155,8 +155,8 @@ export class ProviderGateway {
     return { account, manifest: provider.manifest };
   }
 
-  private async noteFailure(accountId: string, code: string): Promise<void> {
-    if (countsForBreaker(code)) await this.health?.failure(accountId, code);
+  private async noteFailure(accountId: string, code: string, usedSince: Date): Promise<void> {
+    if (countsForBreaker(code)) await this.health?.failure(accountId, code, usedSince);
   }
 
   /** Verifies a webhook with the secret of the account that received it (no network but the adapter's prepareWebhook). */
@@ -196,7 +196,7 @@ export class ProviderGateway {
     const result = await this.runTest(provider, ctx);
     // A stored account's test feeds its health (plan 4.2, 15.6); candidate tests below never do.
     if (result === 'ok' && startedAt) await this.health?.success(account.id, startedAt);
-    else if (startedAt) await this.noteFailure(account.id, result);
+    else if (startedAt) await this.noteFailure(account.id, result, row.credentialsChangedAt);
     return { result, credentialsChangedAt: row.credentialsChangedAt };
   }
 

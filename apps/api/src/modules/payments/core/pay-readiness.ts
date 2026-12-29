@@ -16,6 +16,8 @@ export interface ReadinessAccount {
   status: AccountStatusName;
   /** At least one of its routing rules is switched on. */
   hasEnabledRule: boolean;
+  /** Task 22.2: the gateway refuses its credentials, so customers are not offered it. */
+  credentialsRejected?: boolean;
   /** A test payment succeeded on it since its credentials last changed (only asked for accounts customers are offered). */
   testPaymentSucceeded: boolean;
 }
@@ -66,6 +68,8 @@ export function payReadiness(f: ReadinessFacts): PayReadinessView {
   const ref = (a: ReadinessAccount) => ({ accountId: a.id, adapterKey: a.adapterKey, displayName: a.displayName });
   // Account-level advice only where the environment can charge these accounts: in production `route` offers none of them.
   const transfers = f.accounts.filter((a) => a.adapterKey === f.manualKey && inUse(a));
+  // Task 22.2: said in any environment, for an account that would otherwise take payments.
+  for (const a of gateways) if (a.credentialsRejected && a.status === 'active' && a.hasEnabledRule) missing.push({ code: 'credentials_rejected', ...ref(a) });
   if (f.environmentMode === 'test') {
     // "Connect a gateway" only when there is no account to work with at all: a paused bank transfer account is activated,
     // not replaced (review of the code, point 2).

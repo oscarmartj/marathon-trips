@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Prisma } from '../../../generated/prisma/client';
+import { Prisma } from '../../../generated/prisma/client';
 import { AuditService, SYSTEM_ACTOR } from '../../../platform/audit/audit.service';
 import type { AuditActor } from '../../../platform/audit/audit.service';
 import { TasksService } from '../../../platform/common/tasks/tasks.service';
@@ -12,6 +12,7 @@ import { PAYMENT_EVENTS } from './attempt-state';
 import type { LockedPayment } from './attempt-state';
 import { PaymentCoverageService } from './coverage.service';
 import { LedgerService } from './ledger.service';
+import { heldSql } from './payable';
 import type { ProviderRefund, ProviderRefundStatus } from './provider';
 
 type Tx = Prisma.TransactionClient;
@@ -84,6 +85,12 @@ export async function lockRefund(tx: Tx, payment: LockedPayment, refundId: strin
   return r;
 }
 
+/** The task of a refund still open a day later, whatever the gateway said of it. */
+export const refundPendingTaskRef = (refundId: string): string => `payments:refund_pending:${refundId}`;
+
+/** Task 22.2: the one task about a payment the gateway holds for another amount or currency than ours. */
+export const mismatchTaskRef = (paymentId: string): string => `payments:mismatch:${paymentId}`;
+
 /** The task that puts a booking under review after money went out (plan 3.3, 12.3). */
 export const coverageLostTaskRef = (bookingId: string) => `payments:coverage_lost:${bookingId}`;
 
@@ -103,7 +110,8 @@ export async function bookingUnderPaymentReview(db: Pick<Tx, '$queryRaw'>, booki
          OR (SELECT COALESCE(sum("amountMinor"), 0) FROM payments WHERE "bookingId" = ${bookingId}::uuid AND mode = ${mode}::"PaymentMode" AND status = 'succeeded')
             - (SELECT COALESCE(sum("amountMinor"), 0) FROM refunds WHERE "bookingId" = ${bookingId}::uuid AND mode = ${mode}::"PaymentMode" AND (status = 'succeeded' OR (origin = 'app' AND status IN ('requested', 'pending'))
                 OR (origin = 'app' AND status = 'failed' AND "failureCode" = 'late_pending_at_gateway')))
-            - (SELECT COALESCE(sum("amountMinor"), 0) FROM disputes WHERE "bookingId" = ${bookingId}::uuid AND mode = ${mode}::"PaymentMode" AND "fundsWithdrawnAt" IS NOT NULL AND "fundsReinstatedAt" IS NULL) < 0) AS open`;
+            - (SELECT COALESCE(sum("amountMinor"), 0) FROM disputes WHERE "bookingId" = ${bookingId}::uuid AND mode = ${mode}::"PaymentMode" AND "fundsWithdrawnAt" IS NOT NULL AND "fundsReinstatedAt" IS NULL)
+            - ${heldSql(Prisma.sql`${bookingId}::uuid`, mode)} < 0) AS open`;
   return rows[0]?.open === true;
 }
 
@@ -177,11 +185,18 @@ export class PaymentRefundStateMachine {
       actor, action: 'payments.refund.status_changed', entityType: 'Refund', entityId: r.id,
       before: { status: from }, after: { status: to }, context: { from, to, source: ctx.source, bookingId: r.bookingId, paymentId: r.paymentId },
     });
+    // Task 22.2: it is settled, so what asked staff to find out how it ended is done (an own late one opens its own review).
+    if ((from === 'requested' || from === 'pending') && (to === 'succeeded' || to === 'failed')) {
+      await this.tasks.closeSystemIn(tx, refundPendingTaskRef(r.id));
+      await this.tasks.closeSystemIn(tx, refundReviewTaskRef(r.id));
+    }
     const type = to === 'succeeded' ? PAYMENT_EVENTS.refundSucceeded : to === 'failed' ? PAYMENT_EVENTS.refundFailed : to === 'reversed' ? PAYMENT_EVENTS.refundReversed : null;
     if (type) await this.outbox.publish(tx, { type, aggregateType: 'Refund', aggregateId: r.id, aggregateVersion: r.version, payload: { refundId: r.id, paymentId: r.paymentId, bookingId: r.bookingId }, actorType: 'system' });
     if (to === 'succeeded') {
       await this.ledger.postRefundSucceeded(tx, booking, r);
       await this.afterMoneyOut(tx, booking, { refundId: r.id }, actor);
+      // Task 22.2: money of another amount that has gone back whole needs no decision any more.
+      if ((await this.heldLeft(tx, r.paymentId)) === 0n) await this.tasks.closeSystemIn(tx, mismatchTaskRef(r.paymentId));
     }
     if (to === 'failed' && r.origin === 'app' && !r.manualRefund && (ctx.source === 'webhook' || ctx.source === 'sweep')) {
       // Task 9.3 (plan docs/plans/9.3-stripe-pay-later.md, 19 point 2b): the gateway reported the failure after our
@@ -200,10 +215,26 @@ export class PaymentRefundStateMachine {
     }
     if (to === 'reversed') {
       await this.ledger.postRefundReversed(tx, booking, r);
+      if (((await this.heldLeft(tx, r.paymentId)) ?? 0n) > 0n) {
+        await this.tasks.createSystemIn(tx, {
+          title: `Payment amount mismatch on booking ${booking.reference}`,
+          description: 'A refund of a payment on hold came back: the payment gateway collected another amount than we asked, and we hold that money again. In the booking\'s payments, refund it or accept it as part of what the booking owes.',
+          entityType: 'Payment', entityId: r.paymentId, sourceRef: mismatchTaskRef(r.paymentId),
+        });
+      }
       // Money back in: the coverage rule may move the booking forward again (it never moves it back).
       await this.coverage.apply(tx, booking, actor);
     }
     return to;
+  }
+
+  /** What a payment of another amount still holds for staff (task 22.2): null when it holds nothing of the kind. */
+  private async heldLeft(tx: Tx, paymentId: string): Promise<bigint | null> {
+    const [row] = await tx.$queryRaw<Array<{ left: bigint }>>`
+      SELECT (p."amountMinor" - COALESCE((SELECT sum(r."amountMinor") FROM refunds r WHERE r."paymentId" = p.id AND r.status = 'succeeded'), 0)
+              - COALESCE((SELECT sum(d."amountMinor") FROM disputes d WHERE d."paymentId" = p.id AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL), 0))::bigint AS left
+      FROM payments p JOIN payment_mismatches m ON m."paymentId" = p.id WHERE p.id = ${paymentId}::uuid AND m.state = 'held' AND p.status = 'succeeded'`;
+    return row ? (row.left > 0n ? row.left : 0n) : null;
   }
 
   /**

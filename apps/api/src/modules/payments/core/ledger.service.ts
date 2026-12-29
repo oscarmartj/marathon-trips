@@ -106,6 +106,27 @@ export class LedgerService {
     });
   }
 
+  /**
+   * Task 22.2: money a gateway collected for this payment in another currency than the booking's, held to be given back:
+   * `payment:<id>:received_other_currency`. Two lines in that currency; the booking's own balances never move.
+   */
+  postReceivedOtherCurrency(tx: Tx, booking: BookingRef, p: { id: string; providerAccountId: string; mode: Mode }, money: { amountMinor: bigint; currency: string }): Promise<string | null> {
+    return this.insert(tx, { id: booking.id, currency: money.currency }, { key: `payment:${p.id}:received_other_currency`, kind: 'payment', mode: p.mode, description: 'payment_received_other_currency', paymentId: p.id }, [
+      { accountCode: LEDGER_ACCOUNTS.clearing(p.providerAccountId), amountMinor: money.amountMinor },
+      { accountCode: LEDGER_ACCOUNTS.overpayments, amountMinor: -money.amountMinor },
+    ], null);
+  }
+
+  /** Task 22.2: that money went back to the customer: `payment:<id>:returned_other_currency`, a reversal of the above. */
+  async postReturnedOtherCurrency(tx: Tx, booking: BookingRef, p: { id: string; providerAccountId: string; mode: Mode }, money: { amountMinor: bigint; currency: string }): Promise<string | null> {
+    const [original] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id::text AS id FROM ledger_transactions WHERE "idempotencyKey" = ${`payment:${p.id}:received_other_currency`}`;
+    if (!original) throw new AppError('ledger_reversal_without_original', 'There is no posting to reverse');
+    return this.insert(tx, { id: booking.id, currency: money.currency }, { key: `payment:${p.id}:returned_other_currency`, kind: 'reversal', mode: p.mode, description: 'payment_returned_other_currency', paymentId: p.id }, [
+      { accountCode: LEDGER_ACCOUNTS.clearing(p.providerAccountId), amountMinor: -money.amountMinor },
+      { accountCode: LEDGER_ACCOUNTS.overpayments, amountMinor: money.amountMinor },
+    ], original.id);
+  }
+
   /** The plan changed (approval, expiry, cancellation, amendment): funds and overpayments follow it. Nothing if no change. */
   reallocate(tx: Tx, booking: BookingRef, mode: Mode, key: string): Promise<string | null> {
     return this.post(tx, booking, { key, kind: 'adjustment', mode, description: 'reallocation' });

@@ -11,6 +11,7 @@ import { QUEUES } from '../../../platform/jobs/queues';
 import { allocate } from './allocation';
 import { ProviderGateway } from './gateway';
 import { LEDGER_ACCOUNTS } from './ledger';
+import { heldSql } from './payable';
 import { PAYMENT_SETTINGS } from './settings';
 import { SettingsService } from '../../../platform/flags/flags.service';
 
@@ -221,7 +222,13 @@ export class PaymentLedgerCheckService implements OnApplicationBootstrap {
         SELECT p.id::text AS id FROM payments p
         WHERE p.status = 'succeeded' AND p.mode = ${mode}::"PaymentMode" AND (${only}::uuid[] IS NULL OR p."bookingId" = ANY(${only}::uuid[]))
           AND NOT EXISTS (SELECT 1 FROM ledger_transactions t WHERE t."idempotencyKey" = 'payment:' || p.id::text || ':succeeded')
-        ORDER BY p.id`;
+        UNION ALL
+        -- Task 22.2: money collected in another currency, and what went back of it.
+        SELECT p.id::text FROM payment_mismatches m JOIN payments p ON p.id = m."paymentId"
+        WHERE m.state IN ('held', 'returned') AND m."reportedCurrency" <> m."expectedCurrency" AND p.mode = ${mode}::"PaymentMode" AND (${only}::uuid[] IS NULL OR p."bookingId" = ANY(${only}::uuid[]))
+          AND (NOT EXISTS (SELECT 1 FROM ledger_transactions t WHERE t."idempotencyKey" = 'payment:' || p.id::text || ':received_other_currency')
+               OR (m.state = 'returned' AND NOT EXISTS (SELECT 1 FROM ledger_transactions t WHERE t."idempotencyKey" = 'payment:' || p.id::text || ':returned_other_currency')))
+        ORDER BY 1`;
       for (const r of missingPayments) out.push({ kind: 'missing_payment_posting', entityType: 'Payment', entityId: r.id });
       const missingRefunds = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT r.id::text AS id FROM refunds r
@@ -239,13 +246,14 @@ export class PaymentLedgerCheckService implements OnApplicationBootstrap {
         ORDER BY d.id`;
       for (const r of missingChargebacks) out.push({ kind: 'missing_chargeback', entityType: 'Dispute', entityId: r.id });
 
-      const bookings = await tx.$queryRaw<Array<{ id: string; currency: string; net: bigint; reserved: bigint; funds: bigint; over: bigint; receivable: bigint }>>`
+      const bookings = await tx.$queryRaw<Array<{ id: string; currency: string; net: bigint; reserved: bigint; held: bigint; funds: bigint; over: bigint; receivable: bigint }>>`
         WITH money AS (
           SELECT b.id, b.currency,
             COALESCE((SELECT SUM(p."amountMinor") FROM payments p WHERE p."bookingId" = b.id AND p.mode = ${mode}::"PaymentMode" AND p.status = 'succeeded'), 0)::bigint
             - COALESCE((SELECT SUM(r."amountMinor") FROM refunds r WHERE r."bookingId" = b.id AND r.mode = ${mode}::"PaymentMode" AND r.status = 'succeeded'), 0)::bigint
             - COALESCE((SELECT SUM(d."amountMinor") FROM disputes d WHERE d."bookingId" = b.id AND d.mode = ${mode}::"PaymentMode" AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL), 0)::bigint AS net,
-            COALESCE((SELECT SUM(r."amountMinor") FROM refunds r WHERE r."bookingId" = b.id AND r.mode = ${mode}::"PaymentMode" AND ((r.origin = 'app' AND r.status IN ('requested', 'pending')) OR (r.origin = 'app' AND r.status = 'failed' AND r."failureCode" = 'late_pending_at_gateway'))), 0)::bigint AS reserved
+            COALESCE((SELECT SUM(r."amountMinor") FROM refunds r WHERE r."bookingId" = b.id AND r.mode = ${mode}::"PaymentMode" AND ((r.origin = 'app' AND r.status IN ('requested', 'pending')) OR (r.origin = 'app' AND r.status = 'failed' AND r."failureCode" = 'late_pending_at_gateway'))), 0)::bigint AS reserved,
+            ${heldSql(Prisma.sql`b.id`, mode)} AS held
           FROM bookings b
           WHERE (EXISTS (SELECT 1 FROM payments p WHERE p."bookingId" = b.id AND p.mode = ${mode}::"PaymentMode" AND p.status = 'succeeded')
                  OR EXISTS (SELECT 1 FROM ledger_entries e WHERE e."bookingId" = b.id AND e.mode = ${mode}::"PaymentMode"))
@@ -253,7 +261,7 @@ export class PaymentLedgerCheckService implements OnApplicationBootstrap {
             AND (${after}::uuid IS NULL OR b.id > ${after}::uuid)
           ORDER BY b.id LIMIT ${limit}
         )
-        SELECT m.id::text AS id, m.currency, m.net, m.reserved,
+        SELECT m.id::text AS id, m.currency, m.net, m.reserved, m.held,
           COALESCE(-(SELECT SUM(e."amountMinor") FROM ledger_entries e WHERE e."bookingId" = m.id AND e.mode = ${mode}::"PaymentMode" AND e.currency = m.currency AND e."accountCode" = ${LEDGER_ACCOUNTS.funds}), 0)::bigint AS funds,
           COALESCE(-(SELECT SUM(e."amountMinor") FROM ledger_entries e WHERE e."bookingId" = m.id AND e.mode = ${mode}::"PaymentMode" AND e.currency = m.currency AND e."accountCode" = ${LEDGER_ACCOUNTS.overpayments}), 0)::bigint AS over,
           COALESCE((SELECT SUM(e."amountMinor") FROM ledger_entries e WHERE e."bookingId" = m.id AND e.mode = ${mode}::"PaymentMode" AND e.currency = m.currency AND e."accountCode" = ${LEDGER_ACCOUNTS.receivable}), 0)::bigint AS receivable
@@ -267,8 +275,10 @@ export class PaymentLedgerCheckService implements OnApplicationBootstrap {
         const items = await tx.paymentScheduleItem.findMany({ where: { bookingId: b.id, state: 'active' }, select: { sequence: true, amountMinor: true } });
         // Task 4.5: the plan is filled with what is allocatable (refunds in flight keep their money in overpayments), and
         // money out beyond money in is the receivable.
-        const split = allocate(items, b.net - b.reserved);
-        if (split.items.reduce((s, i) => s + i.paidMinor, 0n) !== b.funds || split.overpaidMinor + b.reserved !== b.over || -split.receivableMinor !== b.receivable) out.push({ kind: 'booking_split', entityType: 'Booking', entityId: b.id });
+        // Task 22.2: money of another amount waits for staff in overpayments too.
+        const aside = b.reserved + b.held;
+        const split = allocate(items, b.net - aside);
+        if (split.items.reduce((s, i) => s + i.paidMinor, 0n) !== b.funds || split.overpaidMinor + aside !== b.over || -split.receivableMinor !== b.receivable) out.push({ kind: 'booking_split', entityType: 'Booking', entityId: b.id });
       }
 
       if (!only) {
@@ -284,6 +294,8 @@ export class PaymentLedgerCheckService implements OnApplicationBootstrap {
           SELECT DISTINCT c.acc::text AS id FROM cur c
           WHERE COALESCE((SELECT SUM(e."amountMinor") FROM ledger_entries e WHERE e."accountCode" = 'provider_clearing:' || c.acc::text AND e.mode = ${mode}::"PaymentMode" AND e.currency = c.currency), 0)
             <> COALESCE((SELECT SUM(p."amountMinor") FROM payments p WHERE p."providerAccountId" = c.acc AND p.currency = c.currency AND p.mode = ${mode}::"PaymentMode" AND p.status = 'succeeded'), 0)
+             + COALESCE((SELECT SUM(m."reportedAmountMinor") FROM payment_mismatches m JOIN payments p ON p.id = m."paymentId"
+                         WHERE p."providerAccountId" = c.acc AND p.mode = ${mode}::"PaymentMode" AND m.state = 'held' AND m."reportedCurrency" = c.currency AND m."reportedCurrency" <> m."expectedCurrency"), 0)
              - COALESCE((SELECT SUM(r."amountMinor") FROM refunds r WHERE r."providerAccountId" = c.acc AND r.currency = c.currency AND r.mode = ${mode}::"PaymentMode" AND r.status = 'succeeded'), 0)
              - COALESCE((SELECT SUM(d."amountMinor") FROM disputes d WHERE d."providerAccountId" = c.acc AND d.currency = c.currency AND d.mode = ${mode}::"PaymentMode" AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL), 0)
              - COALESCE((SELECT SUM(l."feeMinor") FROM settlement_lines l JOIN settlements s ON s.id = l."settlementId" JOIN settlement_line_matches m ON m."lineId" = l.id

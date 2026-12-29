@@ -18,11 +18,26 @@ export const REJECTION_RETENTION_DAYS = 30;
 export const STUCK_EVENT_MINUTES = 10;
 /** An event still `failed` this long after its last attempt (its job has given up) gets a task for Oscar. */
 export const FAILED_EVENT_MINUTES = 30;
+/** Task 22.2: how long after it arrived an event that keeps failing is still tried again by the sweep. */
+export const FAILED_EVENT_MAX_AGE_HOURS = 24;
+/** One job's attempts at an event (its queue's first try and retries). */
+export const ATTEMPTS_PER_JOB = QUEUES.paymentsWebhooks.options.retryLimit + 1;
+
+/**
+ * Whether the sweep sends a failed event to the queue again (task 22.2): 30 minutes after its last failure, then 1, 2, 4
+ * and 8 hours, one step per job that gave up, and never once it is a day old. After that only staff, or the gateway sending
+ * it again, start it.
+ */
+export function failedEventDue(e: { attempts: number; updatedAt: Date; receivedAt: Date }, now: Date): boolean {
+  if (now.getTime() - e.receivedAt.getTime() >= FAILED_EVENT_MAX_AGE_HOURS * 3_600_000) return false;
+  const gaveUp = Math.min(Math.max(Math.floor(e.attempts / ATTEMPTS_PER_JOB), 1), 16);
+  return now.getTime() - e.updatedAt.getTime() >= FAILED_EVENT_MINUTES * 60_000 * 2 ** (gaveUp - 1);
+}
 const DAY = 86_400_000;
 
 /**
  * The payments sweep, every ten minutes (plan 3.1, sections 5.3, 6 and 14.6): live attempts past their expiry go to
- * the attempts queue (one job each), events stuck in `received` are queued again, raw bodies older than 180 days are
+ * the attempts queue (one job each), events stuck in `received`, and those that failed within the last day (task 22.2), are queued again, raw bodies older than 180 days are
  * emptied, rejections older than 30 days deleted, and events that kept failing get a task. Also runs the workers of the three payments queues.
  */
 @Injectable()
@@ -60,12 +75,22 @@ export class PaymentsMaintenanceService implements OnApplicationBootstrap {
     for (const { id } of due) await this.jobs.send(QUEUES.paymentsAttempts, { paymentId: id, action: 'expire' }, { singletonKey: `expire:${id}` });
     const stuck = await this.prisma.webhookEvent.findMany({ where: { status: 'received', receivedAt: { lte: new Date(now.getTime() - STUCK_EVENT_MINUTES * 60_000) } }, select: { id: true }, take: 200 });
     for (const { id } of stuck) await this.jobs.send(QUEUES.paymentsWebhooks, { webhookEventId: id }, { singletonKey: `webhook:${id}` });
-    // Events whose processing kept failing are visible as tasks (review M2): one per event while it is open.
-    // Oldest first, and only those without an open task yet, so a backlog of failures never hides the new ones.
+    const requeued = stuck.map((s) => s.id);
+    const retry = await this.prisma.webhookEvent.findMany({
+      where: { status: 'failed', updatedAt: { lte: new Date(now.getTime() - FAILED_EVENT_MINUTES * 60_000) }, receivedAt: { gt: new Date(now.getTime() - FAILED_EVENT_MAX_AGE_HOURS * 3_600_000) } },
+      select: { id: true, attempts: true, updatedAt: true, receivedAt: true }, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: 1000,
+    });
+    for (const e of retry) {
+      if (!failedEventDue(e, now)) continue;
+      await this.jobs.send(QUEUES.paymentsWebhooks, { webhookEventId: e.id }, { singletonKey: `webhook:${e.id}` });
+      requeued.push(e.id);
+    }
+    // Events whose processing kept failing are visible as tasks (review M2): one per event, ever (task 22.2).
+    // Oldest first, and only those without a task yet, so a backlog of failures never hides the new ones.
     const failed = await this.prisma.$queryRaw<Array<{ id: string; errorCode: string | null }>>`
       SELECT e.id::text AS id, e."errorCode" FROM webhook_events e
       WHERE e.status = 'failed' AND e."updatedAt" <= ${new Date(now.getTime() - FAILED_EVENT_MINUTES * 60_000)}
-        AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t."sourceRef" = 'payments:webhook_failed:' || e.id::text AND t.status = 'open' AND t."deletedAt" IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t."sourceRef" = 'payments:webhook_failed:' || e.id::text)
       ORDER BY e."updatedAt", e.id LIMIT 200`;
     const flagged: string[] = [];
     for (const ev of failed) {
@@ -75,7 +100,7 @@ export class PaymentsMaintenanceService implements OnApplicationBootstrap {
         if (row?.status !== 'failed') return false;
         await this.tasks.createSystemIn(tx, {
           title: 'Payment webhook could not be processed',
-          description: `A payment gateway event kept failing (${ev.errorCode ?? 'unknown'}). Check the payment it belongs to and the gateway.`,
+          description: `A payment gateway event kept failing (${ev.errorCode ?? 'unknown'}), so a payment, refund or dispute may not be recorded yet. It is tried again automatically for a day from when it arrived, and this task closes by itself if that works. After that, or once you have fixed the cause, open Payments > Reconciliation, find it under "Gateway events not processed" and choose "Process again".`,
           entityType: 'WebhookEvent', entityId: ev.id, sourceRef: `payments:webhook_failed:${ev.id}`,
         });
         return true;
@@ -122,6 +147,6 @@ export class PaymentsMaintenanceService implements OnApplicationBootstrap {
     } catch (err) {
       this.logger.error(`payments retention failed: ${safeError(err).code}`);
     }
-    return { expiring: due.map((d) => d.id), requeued: stuck.map((s) => s.id), failedFlagged: flagged, bodiesPurged, rejectionsPurged, manualIntentsClosed, refundsRequeried, refundsRetried, manualRefundsWaiting };
+    return { expiring: due.map((d) => d.id), requeued, failedFlagged: flagged, bodiesPurged, rejectionsPurged, manualIntentsClosed, refundsRequeried, refundsRetried, manualRefundsWaiting };
   }
 }

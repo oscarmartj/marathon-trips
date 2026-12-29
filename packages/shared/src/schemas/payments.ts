@@ -374,5 +374,46 @@ export const confirmManualRefundSchema = z.strictObject({
 });
 export type ConfirmManualRefund = z.infer<typeof confirmManualRefundSchema>;
 
+/**
+ * Task 22.2: the gateway's own reference of a refund, as staff copy it from its dashboard. Only looked up at the gateway,
+ * which has to confirm it; the shape keeps out anything that is not one.
+ */
+const gatewayReference = z.string().trim().min(3).max(255).regex(/^[A-Za-z0-9_.:-]+$/, 'Not a payment gateway reference');
+
+/** Body of POST /admin/payments/refunds/:id/mark-refunded and /admin/payments/payments/:id/mismatch/returned (task 22.2). */
+export const gatewayRefundReferenceSchema = z.strictObject({ version: z.number().int().min(0), providerRefundRef: gatewayReference });
+export type GatewayRefundReference = z.infer<typeof gatewayRefundReferenceSchema>;
+
+/**
+ * Task 22.2: a payment the gateway holds for another amount or currency than we asked. `held`: collected, and waiting for
+ * staff outside the booking's plan; `heldMinor` is what is left of it, in `reportedCurrency`. Amounts are strings of digits.
+ */
+export interface PaymentMismatchView {
+  paymentId: string;
+  state: 'no_money' | 'held' | 'accepted' | 'returned';
+  version: number;
+  expectedAmountMinor: string;
+  expectedCurrency: string;
+  reportedAmountMinor: string;
+  reportedCurrency: string;
+  heldMinor: string;
+  returnedRef: string | null;
+  /** What staff can do now; null when nothing is on hold. */
+  action: 'accept_or_refund' | 'record_return' | null;
+}
+
+/** Task 22.2: a gateway event whose processing keeps failing: codes, dates and its booking, never its body. */
+export interface FailedWebhookEventView {
+  id: string;
+  type: string;
+  attempts: number;
+  errorCode: string | null;
+  receivedAt: string;
+  lastTriedAt: string;
+  accountName: string;
+  bookingId: string | null;
+  bookingReference: string | null;
+}
+
 /** Body of the refund and dispute actions that only need the version read (cancel, resolve, evidence submitted). */
 export const refundVersionSchema = z.strictObject({ version: z.number().int().min(0) });

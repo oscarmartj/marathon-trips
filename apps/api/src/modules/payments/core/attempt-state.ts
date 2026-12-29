@@ -151,26 +151,34 @@ export class PaymentStateMachine {
     p.providerPaymentRef = ref;
   }
 
-  async apply(tx: Tx, booking: LockedBooking, p: LockedPayment, event: AttemptEvent, ctx: { source: 'api' | 'webhook' | 'sweep'; failureCode?: string; lostCreate?: { credentialsChanged: boolean } }): Promise<PaymentStatus | null> {
+  /**
+   * One change of a payment. `held` (task 22.2, only from PaymentMismatchService, with its row written first): the gateway
+   * collected another amount than we asked. It is recorded for what it is and posted whole as money to give back; it does
+   * not fill the plan, approve a request or confirm a booking until staff accept it, and its own task says so.
+   */
+  async apply(tx: Tx, booking: LockedBooking, p: LockedPayment, event: AttemptEvent, ctx: { source: 'api' | 'webhook' | 'sweep'; failureCode?: string; lostCreate?: { credentialsChanged: boolean }; held?: { amountMinor: bigint } }): Promise<PaymentStatus | null> {
     if (p.bookingId !== booking.id) throw new AppError('payment_lock_order', 'A payment can only change with its own booking locked');
     const bookingReference = booking.reference;
     const to = nextStatus(p.status, event);
     if (!to) return null;
     const live = LIVE_STATUSES.includes(to);
     const failureCode = to === 'failed' ? (ctx.failureCode ?? 'failed').slice(0, 64) : null;
+    const held = to === 'succeeded' ? ctx.held : undefined;
     const n = await tx.$executeRaw`
       UPDATE payments SET status = ${to}::"PaymentStatus", version = version + 1, "updatedAt" = clock_timestamp(),
         "liveBookingId" = ${live ? p.bookingId : null}::uuid,
         "succeededAt" = CASE WHEN ${to}::text = 'succeeded' THEN clock_timestamp() ELSE "succeededAt" END,
-        "failureCode" = COALESCE(${failureCode}::text, "failureCode")
+        "failureCode" = COALESCE(${failureCode}::text, "failureCode"),
+        "amountMinor" = COALESCE(${held?.amountMinor ?? null}::bigint, "amountMinor")
       WHERE id = ${p.id}::uuid AND status = ${p.status}::"PaymentStatus"`;
     if (n !== 1) throw conflict('payment_state_changed', 'This payment changed. Try again.');
     const from = p.status;
     p.status = to;
     p.version += 1;
+    if (held) p.amountMinor = held.amountMinor;
     await this.audit.record(tx, {
       actor: SYSTEM_ACTOR, action: 'payments.payment.status_changed', entityType: 'Payment', entityId: p.id,
-      before: { status: from }, after: { status: to }, context: { from, to, source: ctx.source, bookingId: p.bookingId, ...(ctx.lostCreate ? { reason: 'not_found_at_gateway', credentialsChanged: ctx.lostCreate.credentialsChanged } : {}) },
+      before: { status: from }, after: { status: to }, context: { from, to, source: ctx.source, bookingId: p.bookingId, ...(ctx.lostCreate ? { reason: 'not_found_at_gateway', credentialsChanged: ctx.lostCreate.credentialsChanged } : {}), ...(held ? { held: true } : {}) },
     });
     if (to === 'succeeded' || to === 'failed' || to === 'voided') {
       await this.outbox.publish(tx, {
@@ -180,7 +188,7 @@ export class PaymentStateMachine {
     }
     // An attempt that leaves the live states closes its "unresolved" task, whoever ended it (review round 3, point 1).
     if (LIVE_STATUSES.includes(from) && !live) await this.tasks.closeSystemIn(tx, `payments:unresolved:${p.id}`);
-    if (to === 'succeeded' && (from === 'failed' || from === 'cancelled' || from === 'expired')) await this.lateSuccess(tx, p, from, bookingReference);
+    if (to === 'succeeded' && (from === 'failed' || from === 'cancelled' || from === 'expired')) await this.lateSuccess(tx, p, from, held ? null : bookingReference);
     if (to === 'succeeded') {
       // A payment link serves once (task 5.1, review G1): the link an attempt was started through is used up in the same
       // transaction as the money (lock order Booking → Payment → PaymentLink). A revoked link stays revoked.
@@ -188,10 +196,10 @@ export class PaymentStateMachine {
         UPDATE payment_links SET status = 'used', "usedAt" = clock_timestamp()
         WHERE status = 'active' AND id = (SELECT "paymentLinkId" FROM payments WHERE id = ${p.id}::uuid)`;
       // Task 10.4: money for a booking request of an instant package may approve it, in this transaction (plan 10.4, 5.6).
-      const instant = booking.status === 'requested' && p.instantRequest;
-      if (!instant) await this.checkOverpayment(tx, p, bookingReference);
+      const instant = booking.status === 'requested' && p.instantRequest && !held;
+      if (!instant && !held) await this.checkOverpayment(tx, p, bookingReference);
       // Task 21.4: money that no payment could have started for now (an attempt open when the edition closed, or a transfer).
-      if (!instant && PAYABLE_STATES.includes(booking.status) && !(await lockPaymentsOpen(tx, booking))) await this.closedEditionTask(tx, booking, p);
+      if (!instant && !held && PAYABLE_STATES.includes(booking.status) && !(await lockPaymentsOpen(tx, booking))) await this.closedEditionTask(tx, booking, p);
       // The ledger posting `payment:<id>:succeeded` (task 3.3): for a transfer through the inbound hooks the ledger
       // registers, for any other payment directly.
       const post = p.origin === 'inbound' ? () => this.inboundHooks.runConfirmed(tx, p) : () => this.ledger.postPaymentSucceeded(tx, booking, p).then(() => undefined);
@@ -310,10 +318,11 @@ export class PaymentStateMachine {
 
   /**
    * Money for an attempt that had already ended (failed, cancelled or expired): the customer may have paid the same
-   * item twice, whatever the totals say. Always a task for Oscar and an event (review M1).
+   * item twice, whatever the totals say. Always a task for Oscar and an event (review M1). Without `reference`, only the
+   * event: the task of a payment of another amount (22.2) already asks for a decision.
    */
-  private async lateSuccess(tx: Tx, p: LockedPayment, from: PaymentStatus, reference: string): Promise<void> {
-    await this.tasks.createSystemIn(tx, {
+  private async lateSuccess(tx: Tx, p: LockedPayment, from: PaymentStatus, reference: string | null): Promise<void> {
+    if (reference !== null) await this.tasks.createSystemIn(tx, {
       title: `Late payment success on booking ${reference}`,
       description: `A payment attempt that had ${from === 'failed' ? 'failed' : from === 'cancelled' ? 'been cancelled' : 'expired'} was collected after all. Check whether the customer paid twice and arrange a refund if needed.`,
       entityType: 'Payment', entityId: p.id, sourceRef: `payments:late_success:${p.id}`,
@@ -326,7 +335,7 @@ export class PaymentStateMachine {
    * cancelled booking): a task for Oscar and an event, once per payment (plan 3.1, section 14, point 3). Task 3.2
    * turns it into an overpayment liability.
    */
-  private async checkOverpayment(tx: Tx, p: LockedPayment, reference: string): Promise<void> {
+  async checkOverpayment(tx: Tx, p: LockedPayment, reference: string): Promise<void> {
     const owed = await tx.paymentScheduleItem.aggregate({ where: { bookingId: p.bookingId, state: 'active' }, _sum: { amountMinor: true } });
     const collected = await netCollectedSource.collected(tx, p.bookingId, p.mode);
     if (collected <= (owed._sum.amountMinor ?? 0n)) return;

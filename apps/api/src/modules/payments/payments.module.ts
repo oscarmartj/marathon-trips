@@ -33,6 +33,7 @@ import { ProviderAccountsService } from './core/accounts.service';
 import { PaymentStateMachine } from './core/attempt-state';
 import { PaymentAttemptSyncService } from './core/attempt-sync.service';
 import { PaymentAttemptsService } from './core/attempts.service';
+import { PaymentMismatchService } from './core/payment-mismatch.service';
 import { ProviderGateway } from './core/gateway';
 import { PaymentsMaintenanceService } from './core/maintenance.service';
 import { PaymentAdapterRegistry } from './core/registry';
@@ -88,7 +89,7 @@ import { ConsumerRegistry } from '../../platform/events/consumers';
     PaymentWebhooksService, PaymentsMaintenanceService, ProviderAccountsService, PaymentAdminService, PaymentAttemptRateLimitGuard, CheckoutRateLimitGuard, PaymentLinkRateLimitGuard, PaymentLinkStartRateLimitGuard, PaymentCoverageService, TermsService, PaymentLinksService, PaymentRemindersService, PaymentPendingService, PaymentAmendmentService, PaymentCancellationService,
     SimulatorCheckoutService, SimulatorEmbeddedService, ManualMethodsService, ManualTransfersService, InboundPaymentHooks, LedgerService, PaymentRefundStateMachine, PaymentRefundSyncService, PaymentLedgerCheckService,
     CollectionCoverageGuard, PayReadinessService, ProviderAccountsAdminService, AccountSetupService, ProviderAccountsBootCheck, ProviderAccountRateLimitGuard, RoutingRulesAdminService,
-    AppRefundsService, PaymentDisputesService,
+    AppRefundsService, PaymentDisputesService, PaymentMismatchService,
     SettlementsService, DisputeSyncService, ReconciliationService, ReceiptsService, ClientMoneyService, CardSessionsService, SupplierLedger, TripResultService, CashForecastService, AccountantExportService, AccountantExportRateLimitGuard,
   ],
   exports: [SupplierLedger, ReceiptsService, ProviderAccountsService, ProviderAccountsAdminService, InboundPaymentHooks, PaymentAttemptsService, PaymentAttemptSyncService, PaymentPendingService, TermsService, CollectionCoverageGuard, PayReadinessService],
