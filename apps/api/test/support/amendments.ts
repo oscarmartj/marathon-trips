@@ -2,6 +2,8 @@
 import { AMENDMENT_SETTINGS } from '../../src/modules/bookings';
 import { SettingsService } from '../../src/platform/flags/flags.service';
 import type { TestApp } from './auth';
+import { acceptCurrentTerms, deliver, eventFor, sim } from './payments';
+import type { PayingCustomer, SimAccount } from './payments';
 import type { CustomerSession } from './owned-route-fixtures';
 
 /** Customers' own changes are off by default (plan review M2); tests that use them switch them on. */
@@ -117,4 +119,24 @@ export async function requestIn(t: TestApp, cookie: string, w: AmendWorld, body:
   if (res.status !== 201) throw new Error(`request failed: ${res.status} ${JSON.stringify(res.body)}`);
   const b = await t.prisma.booking.findUniqueOrThrow({ where: { reference: res.body.reference as string }, select: { id: true, reference: true } });
   return { bookingId: b.id, reference: b.reference };
+}
+
+/** Approves a requested booking, accepts the terms and pays the deposit with the simulator, all through the API. */
+export async function payDeposit(t: TestApp, admin: Client, acc: SimAccount, c: PayingCustomer, b: { bookingId: string; reference: string }): Promise<void> {
+  const row = await t.prisma.booking.findUniqueOrThrow({ where: { id: b.bookingId }, select: { version: true } });
+  await must(admin.post(`/admin/bookings/${b.bookingId}/approve`, { version: row.version }), 'approve');
+  await acceptCurrentTerms(t, c, b.reference);
+  await must(c.pay(b.reference, { method: 'card' }), 'pay', 201);
+  const p = (await t.prisma.payment.findMany({ where: { bookingId: b.bookingId }, orderBy: { attemptNumber: 'asc' } })).at(-1)!;
+  sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+  const delivered = await deliver(t, acc, await eventFor(t, acc, p.id));
+  if (delivered.outcome !== 'processed') throw new Error(`deposit webhook: ${JSON.stringify(delivered)}`);
+}
+
+/** Previews and applies a staff change, as the panel does. No extra nights and no extras unless given. */
+export async function staffAmend(t: TestApp, admin: Client, bookingId: string, change: { rooms: unknown[]; extraNightsBefore?: number; extraNightsAfter?: number; extras?: unknown[] }): Promise<void> {
+  const b = await t.prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { currentSnapshotVersion: true } });
+  const body = { expectedSnapshotVersion: b.currentSnapshotVersion, extraNightsBefore: 0, extraNightsAfter: 0, extras: [], reasonCode: 'customer_request', ...change };
+  const preview = (await must(admin.post(`/admin/bookings/${bookingId}/amendments/preview`, body), 'preview')).body as { previewDigest: string };
+  await must(admin.post(`/admin/bookings/${bookingId}/amendments`, { ...body, previewDigest: preview.previewDigest }).set('Idempotency-Key', randomUUID()), 'amendment', 201);
 }

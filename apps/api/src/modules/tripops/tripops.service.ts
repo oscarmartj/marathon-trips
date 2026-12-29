@@ -14,6 +14,8 @@ export type ListFormat = 'json' | 'csv';
 export interface ListResult<T> { data: T; csv: string | null; filename: string }
 
 const STATUSES = [...TRIP_LIST_BOOKING_STATUSES];
+/** As the booking stands: a change marks the places, rooms and extras it replaces, and keeps the rows (task 6.3). */
+const CURRENT = { removedInVersion: null };
 /** Letters, digits and hyphens only, so a slug typed in the catalogue can never shape a header. */
 const safe = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'trip';
 
@@ -69,8 +71,8 @@ export class TripOpsService {
         where: { packageId, status: { in: STATUSES } },
         select: {
           reference: true, status: true, departureDate: true, returnDate: true,
-          rooms: { select: { id: true, occupancy: true, travellerSlots: true, roomOption: { select: { roomType: true, name: true, packageHotel: { select: { displayOrder: true, hotel: { select: { id: true, name: true, city: true } } } } } } } },
-          travellers: { select: { slot: true, isLead: true, removedInVersion: true } },
+          rooms: { where: CURRENT, select: { id: true, occupancy: true, travellerSlots: true, roomOption: { select: { roomType: true, name: true, packageHotel: { select: { displayOrder: true, hotel: { select: { id: true, name: true, city: true } } } } } } } },
+          travellers: { where: CURRENT, select: { slot: true, isLead: true, removedInVersion: true } },
           travellerDetails: { select: { slot: true, givenName: true, familyName: true } },
         },
       });
@@ -90,14 +92,14 @@ export class TripOpsService {
     return this.prisma.$transaction(async (tx) => {
       const { trip, slugs } = await this.summary(tx, packageId);
       const extras = await tx.extra.findMany({
-        where: { packageId, kind: 'transfer', bookingExtras: { some: { booking: { status: { in: STATUSES } } } } },
+        where: { packageId, kind: 'transfer', bookingExtras: { some: { ...CURRENT, booking: { status: { in: STATUSES } } } } },
         select: {
           id: true, name: true, pricingUnit: true, schedule: true,
           bookingExtras: {
-            where: { booking: { status: { in: STATUSES } } },
+            where: { ...CURRENT, booking: { status: { in: STATUSES } } },
             select: {
               quantity: true, travellerSlot: true,
-              booking: { select: { reference: true, departureDate: true, returnDate: true, travellers: { select: { slot: true, isLead: true, removedInVersion: true } }, travellerDetails: { select: { slot: true, givenName: true, familyName: true } } } },
+              booking: { select: { reference: true, departureDate: true, returnDate: true, travellers: { where: CURRENT, select: { slot: true, isLead: true, removedInVersion: true } }, travellerDetails: { select: { slot: true, givenName: true, familyName: true } } } },
             },
           },
         },
