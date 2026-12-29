@@ -2,6 +2,36 @@
 
 Todo lo que en modo autónomo se decidió, se dejó sin verificar o necesita tus ojos. Lo actualiza el hilo de cierre de cada fase. Nada de esta lista detuvo el trabajo, pero **nada se abre al público ni cobra dinero real hasta haberla repasado.**
 
+## Prioridad al cerrar la fase 21 (2026-12-30)
+
+Fase 21 = seis arreglos (#188 a #193). Detalle en `docs/done/21.*.md` y `docs/reviews/21.*.md`.
+
+### Qué hacer
+
+1. **Staging:** reconstruye las imágenes y borra las antiguas (`docs/deploy/guide.md`, "Imágenes construidas antes de la tarea 21.1"). Cualquier imagen construida cuando existía `deploy/*.env` lo lleva dentro. Si alguna imagen antigua se subió a un registro o se copió a otra máquina, cambia los secretos.
+2. **Antes de desplegar la migración 0054** (es decir, antes de actualizar el servidor), ejecuta la consulta de comprobación de `docs/done/21.4.md`.
+3. **Correo:** contrata un proveedor SMTP antes de abrir producción y rellena las variables nuevas (`SMTP_USER`, `SMTP_PASSWORD`, `SMTP_TLS`, además del servidor y `MAIL_FROM`). En staging, lee el correo en el buzón interno por túnel SSH (guía, "Leer el correo de staging"); no se ha probado aquí porque no hay Docker. Staging solo envía a `@example.test` y `@example.com`.
+4. **En un servidor nuevo,** enciende en `/admin/flags` el acceso de clientes (`auth.customer_sign_in`) y los módulos que quieras.
+5. **Stripe:** nada se ha probado contra Stripe real (no hay claves de prueba).
+
+### Elecciones que esperan tu confirmación
+
+- Una edición cancelada no admite ningún pago (ni enlaces ni recordatorios); una terminada admite el saldo si el depósito ya estaba pagado.
+- Cuando el negocio cancela una edición, el cliente no puede cancelar por su cuenta; el personal elige entre "cancelada por nosotros" (devolución completa) y la política de penalización. **Decide** si quieres devolver todo automáticamente o reserva a reserva (el borrador de condiciones distingue si cancelamos nosotros o el organizador).
+- No se avisa automáticamente a los clientes de que una edición se ha cancelado: la tarea del personal dice que hay que contactarles.
+- `/about`, `/contact`, `/faq`, `/legal/*` y `/docs/api` no se pueden redirigir; `/races/<slug>` y `/pages/<slug>` sí. Crear, cambiar, apagar o borrar una redirección a un sitio externo pide step-up.
+- No se añadió el listado de disputas al adaptador de Stripe: una disputa cuyo webhook de apertura se pierda sigue sin descubrirse en el barrido.
+
+Ya decidido por ti (2026-12-30) y **sin construir**: cambiar las fechas de un paquete con reservas vivas se rechazará, y mover las reservas exigirá una acción explícita que deje registro.
+
+### Seguimientos anotados, sin hacer
+
+- La exportación de datos personales lee habitaciones y extras sin marcar cuáles retiró un cambio.
+- En el listado de conciliación de disputas nuevas, una lectura fallida de la pasarela detiene el listado entero; y una disputa registrada por webhook mientras el barrido la resuelve puede abrir una tarea de más. Solo ocurre con un adaptador que liste actividad (el simulador).
+- La huella del presupuesto de cancelación guarda un sí o no de "cancelada", no la hora de la cancelación.
+- `finance-reports.test.ts > forecast_brisbane_dates` puede fallar si se reutiliza una base.
+- Los paneles de cobros pendientes y de previsión de caja siguen contando el saldo de las reservas de una edición cancelada hasta que se cancelan.
+
 ## Prioridad al cerrar la fase 20 (2026-12-24)
 
 Fase 20 = el cliente paga con tarjeta sin salir de la web (Stripe) y el panel dice si los clientes pueden pagar. Tareas 20.1 a 20.4, 20.fix-1 y 20.fix-2 (#181 a #186), plan #179. Detalle en `docs/done/20.*.md`. **Nada de esto se ha probado contra Stripe real:** solo contra un Stripe falso y el simulador.
@@ -330,7 +360,7 @@ Sección «Revisión de Oscar» de `docs/phases/phase-4.md`: crear, pausar y ret
 - **4.2:** un cliente cuyo intento vivo coincidió con la caída de la pasarela sigue bloqueado en esa reserva hasta que conteste (P2 intacto; el aviso `live_attempts_on_unreachable_account` lista esas reservas).
 - **4.3 (PayPal):** cancelar la reserva justo antes de la captura deja un cobro tardío (se registra); un 422 desconocido en `drive` vuelve a mandar a PayPal sin `failureCode`; la tarea de M2 enlaza al WebhookEvent, no al pago ni a la reserva; una captura con 401/404 se reintenta sin fin y el intento sigue vivo hasta la tarea de 24 h. Quien elige "Card" puede acabar en la página de PayPal.
 - **4.4 (Pin):** contrato enmendado por capacidad (`preCardSession` da `NO_GATEWAY_EVENT` y `refundEventOurId: 'via_retrieve'`, solo `CardSessionProvider`; precedente: sujeto de Stripe en `subjects/stripe.ts:119`); un estado de webhook desconocido queda `ignored` sin tarea; sin FK de pago, reserva ni reembolso en las tablas de sesiones de tarjeta; la `returnUrl` lleva la referencia de la reserva; `settle` no relee sesiones `succeeded`; un 3-D Secure abandonado bloquea la reserva hasta la tarea de 24 h; decidir si se aceptan tarjetas sin 3-D Secure.
-- **4.5:** ventana de `resolve`; sin barrido de disputas si se pierde el webhook final (lo cubre 4.6); `courtesy_refund_lowers_total_without_reopening_balance` sin tarea dueña (seguimiento); seguimiento de reembolsos externos. Un pago en disputa no se reembolsa; el paquete de pruebas no se envía por API.
+- **4.5:** ventana de `resolve`; si se pierde el webhook final de una disputa conocida, el barrido diario la aplica desde 21.6 (con Stripe, solo contra un Stripe falso); no descubre una disputa de Stripe cuyo webhook de apertura se perdió; `courtesy_refund_lowers_total_without_reopening_balance` sin tarea dueña (seguimiento); seguimiento de reembolsos externos. Un pago en disputa no se reembolsa; el paquete de pruebas no se envía por API.
 - **4.6:** Stripe y PayPal no listan actividad (el informe dice "fees not imported"); el consumidor espera al barrido horario; la tarea de atraso trata `mismatch` y `partial` como correctos; `fundsAfterMinor` por `createdTxId` (ver arriba); sin exportación CSV; sin e2e propios.
 - **6.4:** la penalización por encima de lo cobrado no se reclama; la fecha de una solicitud bloqueada vale 14 días; ruta `operator_cancelled`; los reembolsos los envía el personal; el editor de tramos de importe fijo solo admite AUD.
 - **6.2:** solo registra pagos ya hechos, no envía dinero; desviaciones D2 (`CostItem` sin `mode`), D3 (sin conversión de moneda; pasa a 6.6), D4 y D7; el catálogo en-AU entero va en el JavaScript público y el presupuesto de bytes no tiene margen: tarea para sacar `admin.*` (mirar el PR de 6.6).
