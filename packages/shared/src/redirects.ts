@@ -86,9 +86,12 @@ export function parseRedirectTarget(target: string): RedirectTarget | null {
 
 /**
  * The address to send for a destination outside the site, always with a fragment of its own. Without one, browsers carry the
- * fragment of the page the visitor asked for over to the destination; an empty fragment (`https://example.com/#`) stops that.
+ * fragment of the page the visitor asked for, which may hold a secret, over to the destination. An empty fragment would do
+ * for the browser, but Next.js drops it from the header on its way out (redirects.spec.ts checks the real answer), so the
+ * one used is `#top`, which HTML defines as the top of the page: where the visitor would land anyway.
  */
 export function externalLocation(target: string): string {
-  const href = new URL(target).href;
-  return href.includes('#') ? href : `${href}#`;
+  const url = new URL(target);
+  if (url.hash === '') url.hash = 'top';
+  return url.href;
 }

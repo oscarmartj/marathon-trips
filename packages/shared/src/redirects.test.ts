@@ -24,5 +24,5 @@ describe('parseRedirectTarget', () => {
 });
 
 describe('externalLocation', () => {
-  it.each([['https://a.example', 'https://a.example/#'], ['https://a.example/x?y=1', 'https://a.example/x?y=1#'], ['https://a.example/x#', 'https://a.example/x#'], ['https://a.example/x#z', 'https://a.example/x#z']])('%s is sent as %s', (to, sent) => expect(externalLocation(to)).toBe(sent));
+  it.each([['https://a.example', 'https://a.example/#top'], ['https://a.example/x?y=1', 'https://a.example/x?y=1#top'], ['https://a.example/x#', 'https://a.example/x#top'], ['https://a.example/x#z', 'https://a.example/x#z']])('%s is sent as %s', (to, sent) => expect(externalLocation(to)).toBe(sent));
 });

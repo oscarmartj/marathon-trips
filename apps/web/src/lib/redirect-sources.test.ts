@@ -1,8 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isReservedRedirectSource } from '@mt/shared/redirects';
-import { TOKEN_PAGES, apiDocsRewrites, mediaRewrites } from '../../next.config.mjs';
+import { TOKEN_PAGES, isReservedRedirectSource } from '@mt/shared/redirects';
 import { findRedirect } from './redirects';
 
 // Task 21.5: no address the application serves can be the source of a redirect. The routes are read from the files that make
@@ -43,8 +42,9 @@ describe('the addresses the application serves', () => {
     for (const p of variants(example(route))) expect(redirectable(p), p).toBe(false);
   });
 
-  it('nor can the addresses the web server or the framework answers without a page', () => {
-    const rewrites = [...mediaRewrites(), ...apiDocsRewrites()].map((r) => r.source.replace(/:path\*/, 'a/b'));
+  it('nor can the addresses the web server or the framework answers without a page', async () => {
+    const config = (await import('../../next.config.mjs' as string)) as Record<'mediaRewrites' | 'apiDocsRewrites', () => Array<{ source: string }>>;
+    const rewrites = [...config.mediaRewrites(), ...config.apiDocsRewrites()].map((r) => r.source.replace(/:path\*/, 'a/b'));
     expect(rewrites.length).toBeGreaterThan(2);
     for (const p of [...rewrites, '/health', '/_next/static/chunks/a', '/_next/image', '/favicon.ico', '/.well-known/x', '/any/file.css']) for (const v of variants(p)) expect(redirectable(v), v).toBe(false);
   });

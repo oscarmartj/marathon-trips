@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import { TOKEN_PAGES } from '@mt/shared/redirects';
 import { resetRedirectCache } from '@/lib/redirects';
 import { loadSiteLocales } from '@/lib/site-locales';
-import { TOKEN_PAGES } from '../next.config.mjs';
 import { proxy } from './proxy';
 
 // Task 21.5: what the proxy does with the redirects the API hands it, hostile rows from before the rule included. The API is
@@ -41,10 +41,10 @@ describe('a stored redirect never takes over a page that receives a secret', () 
 describe('a redirect that leaves the site takes nothing of the visitor with it', () => {
   it('the query string stays behind, and the address has a fragment of its own, so the browser does not pass on the one it has', async () => {
     rules(['/away', 'https://elsewhere.example/x'], ['/away-query', 'https://elsewhere.example/x?a=1', 302], ['/away-root', 'https://elsewhere.example'], ['/away-fragment', 'https://elsewhere.example/x#part']);
-    expect(await visit('/away?token=one-time')).toBe('https://elsewhere.example/x#');
-    expect(await visit('/es-ES/away/?token=one-time')).toBe('https://elsewhere.example/x#');
-    expect(await visit('/away-query?token=one-time')).toBe('https://elsewhere.example/x?a=1#');
-    expect(await visit('/away-root?token=one-time')).toBe('https://elsewhere.example/#');
+    expect(await visit('/away?token=one-time')).toBe('https://elsewhere.example/x#top');
+    expect(await visit('/es-ES/away/?token=one-time')).toBe('https://elsewhere.example/x#top');
+    expect(await visit('/away-query?token=one-time')).toBe('https://elsewhere.example/x?a=1#top');
+    expect(await visit('/away-root?token=one-time')).toBe('https://elsewhere.example/#top');
     expect(await visit('/away-fragment?token=one-time')).toBe('https://elsewhere.example/x#part');
   });
 

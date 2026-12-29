@@ -162,4 +162,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_2030 = create();
   // The fallback when the payment form does not load, and every way back (embedded-fallback.spec.ts, task 20.4): an owner.
   process.env.E2E_STAFF_2040 = create();
+  // Redirects from the content manager (redirects.spec.ts, task 21.5): not an owner, so the step-up prompt appears.
+  process.env.E2E_STAFF_2150 = create('--permissions', 'content.content.read,content.redirect.manage');
 }
