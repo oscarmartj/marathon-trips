@@ -1,8 +1,39 @@
+# Everything here stays out of the build context, and so out of the images (docker/Dockerfile does "COPY . .").
+# Patterns are rooted at the context: "**/" is needed to match below the root. scripts/check-deploy-config.mjs checks this file.
 **/node_modules
 **/dist
 **/.next
 **/.turbo
-.git
-.env
-.env.*
-!.env.example
+**/.git
+
+# Env files with secrets, at any depth, with their editor and backup copies. Only the examples are put back.
+**/.env
+**/.env.*
+**/*.env
+**/*.env.*
+**/*.env~
+**/*.env-*
+**/*.env_*
+deploy/*.env
+!**/*.env.example
+
+# Keys, certificates, passphrases and remote storage credentials.
+**/*.pem
+**/*.key
+**/*.crt
+**/*.p12
+**/*.pfx
+**/id_rsa*
+**/id_ed25519*
+**/backup-passphrase*
+**/*.passphrase
+**/rclone.conf
+
+# Database dumps and backup bundles, local file storage (uploads) and test reports.
+**/*.dump
+**/mt-backup-*
+**/var
+**/coverage
+**/test-results
+**/playwright-report
+**/blob-report

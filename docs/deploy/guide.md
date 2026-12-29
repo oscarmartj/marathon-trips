@@ -169,6 +169,29 @@ Registro de la prueba hecha en la tarea 8.6 (en este repositorio, con PostgreSQL
 - **Actualizar:** haz una copia a mano, activa el modo mantenimiento, `git fetch && git checkout <nueva etiqueta>`, y de nuevo el paso 7. Si falla, `git checkout` de la etiqueta anterior y paso 7 (las migraciones no se deshacen solas: lee las notas de cada versión; si una migración dañó datos, restaura la copia de antes). Apaga el modo mantenimiento al comprobar que todo está `healthy`.
 - **Sistema:** `sudo apt full-upgrade` cada mes y reinicio si lo pide el kernel.
 
+### Imágenes construidas antes de la tarea 21.1: reconstruir y borrar
+
+Hasta la tarea 21.1, `deploy/staging.env` y `deploy/production.env` (contraseñas de la base y claves de la aplicación) se copiaban **dentro de las imágenes `api` y `web`**. Si construiste alguna antes, actualizar el código no basta: la imagen vieja y la caché de construcción siguen guardando el archivo. Después de actualizar, desde la raíz del repositorio (en `staging`, `deploy/staging.env` y añade `-f deploy/docker-compose.staging.yml`):
+
+```bash
+docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml build --no-cache api web
+docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml up -d
+docker image prune -f           # borra las imágenes viejas, ya sin etiqueta
+docker builder prune --all -f   # borra la caché de construcción
+docker image ls                 # si queda alguna imagen vieja de marathon-trips (otro nombre o etiqueta): docker image rm <id>
+```
+
+Comprueba que no quedan archivos (solo deben salir los `.example`): `docker compose ... exec web sh -c 'ls -A /app /app/deploy'`, y lo mismo con `api`. En un ordenador donde hayas usado el `docker-compose.yml` de desarrollo con esos archivos presentes, `docker compose down --rmi local` y las dos órdenes `prune`.
+
+**Si una imagen vieja se subió a un registro o se copió a otra máquina (`push`, `save`), da los secretos por filtrados:** bórrala allí y cámbialos. Si nunca salió del servidor, cambiarlos es opcional.
+
+- **Staging sin datos que conservar** (lo más simple): `docker compose ... down -v` (**destruye los datos**), borra `deploy/staging.env` y ejecuta otra vez `scripts/deploy/bootstrap.sh`, que genera todo nuevo.
+- **Contraseñas de la base** (`POSTGRES_ADMIN_PASSWORD`, `MT_OWNER_PASSWORD`, `MT_APP_PASSWORD`): cambiar solo el `.env` no cambia la base. Ejecuta `docker compose ... exec db psql -U postgres`, usa `\password postgres`, `\password mt_owner` y `\password mt_app` (usa valores sin `/` ni `+`, como en el paso 5), escribe los mismos en el `.env` y `up -d`.
+- **`FILE_SIGNING_KEY`:** cámbiala y `up -d`; solo dejan de valer los enlaces firmados ya emitidos.
+- **`APP_ENCRYPTION_KEY`** (no hay herramienta para volver a cifrar): lo guardado con la anterior deja de poder leerse. Hay que volver a dar de alta al personal (`staff:reset`), quitar la verificación en dos pasos a los clientes que la tengan (`customer:2fa-reset`, que tarda 7 días), volver a meter las credenciales de las pasarelas y volver a pedir los datos de destino de reembolsos manuales pendientes.
+- **`AUTH_HMAC_KEY`:** dejan de valer las claves de API (créalas de nuevo), los códigos de recuperación (`staff:reset`, `customer:2fa-reset`) y las URL de webhook de las pasarelas (genera otras en el panel y cámbialas en el proveedor).
+- **`EMAIL_HASH_KEY`: con datos reales, no la cambies todavía.** La lista de bajas de correo se guarda como huella con esa clave: con otra, quien se dio de baja podría volver a recibir correo, y no hay herramienta para recalcularla. Si está filtrada, pide antes una tarea que lo resuelva.
+
 ## Lo que sigue sin hacer (queda para Oscar y para otras tareas)
 
 - Crear cuenta, servidor y dominio; el correo real y su dominio; el modo real de las pasarelas (no existe todavía y requiere sandbox verificado).
