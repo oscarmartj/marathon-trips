@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { z } from 'zod';
-import type { CreateQuote, EditionStatus, listQuotesQuerySchema } from '@mt/shared';
+import type { CreateQuote, listQuotesQuerySchema } from '@mt/shared';
 import { Prisma } from '../../generated/prisma/client';
 import { AuditService, SYSTEM_ACTOR } from '../../platform/audit/audit.service';
 import type { AuditActor } from '../../platform/audit/audit.service';
@@ -11,7 +11,7 @@ import { SettingsService } from '../../platform/flags/flags.service';
 import { conflict, notFound } from '../../platform/http/api-error';
 import { MailService } from '../../platform/mail/mail.service';
 import { ReferenceGenerator, dbNow, jsonOf, snapshotBreakdownSchema, snapshotConfigurationSchema, type SnapshotConfiguration, startOfDayInBrisbane, todayInBrisbane } from '../bookings';
-import { editionTakesSales, lockForSale } from '../catalogue';
+import { EDITION_SALE_SELECT, editionTakesSales, lockForSale } from '../catalogue';
 import { CancellationPolicyService, QuoteService as PricingQuoteService, REDEEM_TX_OPTIONS, publicPromoStatus } from '../pricing';
 import { safeError } from '../../platform/errors/safe-error';
 import { QUOTE_SENT_TEMPLATE } from './emails';
@@ -196,7 +196,7 @@ export class QuoteService {
       where: { reference },
       select: {
         reference: true, status: true, currency: true, totalMinor: true, depositMinor: true, departureDate: true, returnDate: true, balanceDueDate: true, expiresAt: true,
-        priceBreakdown: true, packageId: true, package: { select: { slug: true, name: true, edition: { select: { year: true, status: true, race: { select: { slug: true, name: true } } } } } },
+        priceBreakdown: true, packageId: true, package: { select: { slug: true, name: true, edition: { select: { year: true, ...EDITION_SALE_SELECT, race: { select: { slug: true, name: true } } } } } },
         booking: { select: { reference: true } },
       },
     });
@@ -204,7 +204,7 @@ export class QuoteService {
     const at = await this.prisma.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at`;
     const held = q.priceBreakdown as unknown as z.infer<typeof snapshotBreakdownSchema>;
     // Task 21.4: a sent quote of a closed edition can no longer be accepted, and says why.
-    const closed = q.status === 'sent' && !editionTakesSales(q.package.edition.status as EditionStatus);
+    const closed = q.status === 'sent' && !editionTakesSales(q.package.edition);
     const acceptable = !closed && q.status === 'sent' && q.expiresAt !== null && q.expiresAt.getTime() > at[0]!.at.getTime();
     // Task 6.4 (plan section 13, M2): the cancellation policy accepting would bind the customer to; sent back on accept.
     const { policy } = await this.policies.publicForPackage(q.packageId);

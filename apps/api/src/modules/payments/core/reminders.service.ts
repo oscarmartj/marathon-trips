@@ -12,7 +12,6 @@ import { QUEUES } from '../../../platform/jobs/queues';
 import { MAIL_NOT_SENDABLE } from '../../../platform/mail/mail.service';
 import type { RenderContext, RenderedMail } from '../../../platform/mail/templates';
 import { lockPaymentsOpen, readBookingForPayments, todayInBrisbane } from '../../bookings';
-import { UNPAYABLE_EDITION_STATUSES } from '../../catalogue';
 import { TemplatesService } from '../../templates';
 import { ProviderGateway } from './gateway';
 import { formatMinor } from './format';
@@ -123,7 +122,7 @@ export class PaymentRemindersService implements OnApplicationBootstrap {
       WHERE i.state = 'active' AND i.kind::text = ANY(${[...REMINDABLE_KINDS]}::text[])
         AND i."dueDate" >= ${today}::date AND i."dueDate" <= ${addDays(today, Math.max(...offsets))}::date
         AND b.status::text = ANY(${[...REMINDABLE_STATES]}::text[])
-        AND e.status::text <> ALL(${[...UNPAYABLE_EDITION_STATUSES]}::text[])
+        AND e."cancelledAt" IS NULL
         AND w.off IS NOT NULL
         AND (${only.bookingId ?? null}::uuid IS NULL OR i."bookingId" = ${only.bookingId ?? null}::uuid)
         AND NOT EXISTS (SELECT 1 FROM outbound_emails m WHERE m."dedupeKey" IN (

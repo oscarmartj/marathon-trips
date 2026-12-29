@@ -1,6 +1,6 @@
 import { safeError } from '../../platform/errors/safe-error';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { AmendmentReason, EditionStatus } from '@mt/shared';
+import type { AmendmentReason } from '@mt/shared';
 import { Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor } from '../../platform/audit/audit.service';
@@ -11,7 +11,7 @@ import { runTransaction } from '../../platform/database/transaction';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { ApiError, conflict, notFound, unauthorised, unprocessable } from '../../platform/http/api-error';
-import { InventoryService, assertEditionTakesSales, editionClosed, editionTakesSales } from '../catalogue';
+import { EDITION_SALE_SELECT, InventoryService, assertEditionTakesSales, editionClosed, editionTakesSales } from '../catalogue';
 import { PromoRedemptionService, QuoteService, priceDifference, publicPromoStatus } from '../pricing';
 import type { AmendmentBasis, PriceBreakdown } from '../pricing';
 import { BookingAmendmentHooks } from './amendment-hooks';
@@ -263,12 +263,12 @@ export class BookingAmendmentService {
   private async evaluate(tx: Tx, ref: { id: string }, req: AmendmentRequest, settings: AmendmentSettings, at: Date): Promise<Evaluation> {
     const b = await tx.booking.findUnique({
       where: { id: ref.id },
-      select: { id: true, reference: true, customerId: true, packageId: true, currency: true, status: true, edition: { select: { status: true } }, currentSnapshotVersion: true, departureDate: true, snapshots: { select: { version: true, configuration: true, priceBreakdown: true, totalMinor: true, priceVersionId: true } } },
+      select: { id: true, reference: true, customerId: true, packageId: true, currency: true, status: true, edition: { select: EDITION_SALE_SELECT }, currentSnapshotVersion: true, departureDate: true, snapshots: { select: { version: true, configuration: true, priceBreakdown: true, totalMinor: true, priceVersionId: true } } },
     });
     if (!b) throw notFound('booking_not_found', 'Booking not found');
     if (req.initiatedBy === 'customer' && !settings.customerEnabled) throw conflict('amendments_unavailable', 'Changes cannot be made online yet. Contact us to change your booking.');
     if (!(AMENDABLE_STATES as readonly string[]).includes(b.status)) throw conflict('amendment_not_allowed', 'This booking cannot be changed in its current state');
-    if (!editionTakesSales(b.edition.status as EditionStatus)) throw editionClosed();
+    if (!editionTakesSales(b.edition)) throw editionClosed();
     if (req.expectedSnapshotVersion !== b.currentSnapshotVersion) throw conflict('version_conflict', 'Someone else changed this booking. Reload and try again.');
     const today = todayInBrisbane(at);
     const lastDay = (departure: string) => (req.initiatedBy === 'customer' ? addDays(departure, -settings.customerCutoffDays) : addDays(departure, -1));

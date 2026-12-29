@@ -55,7 +55,11 @@ export const staffCancelBookingSchema = z.strictObject({
   version: versionSchema,
   reason: staffReason,
   quoteDigest: digestSchema,
-  operatorCancelled: z.boolean().default(false),
+  /**
+   * We called it off, so nothing is kept. Left out, the booking's policy applies; for a race that was called off it must be
+   * stated either way (task 21.4: 409 cancellation_choice_required), so a penalty is never kept by default.
+   */
+  operatorCancelled: z.boolean().optional(),
 });
 export type StaffCancelBooking = z.infer<typeof staffCancelBookingSchema>;
 
@@ -97,6 +101,8 @@ export const cancellationQuoteViewSchema = z.object({
   penaltyMinor: minor,
   waivedMinor: minor,
   refundableMinor: minor,
+  /** Task 21.4: the race was called off (and not announced again since). */
+  editionCalledOff: z.boolean(),
   /** Why cancelling is not possible now (money moving, state, departure…); null when it is. */
   blockedReason: z.string().nullable(),
   quoteDigest: digestSchema,

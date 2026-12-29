@@ -27,7 +27,7 @@ export function editionTaskText(trip: string, bookings: ReadonlyArray<{ referenc
     title: `${trip} was called off: ${n} ${n === 1 ? 'booking' : 'bookings'} to sort out`,
     description: [
       'This edition was called off and sells nothing any more. Its bookings were not changed and nobody was told: contact these customers.',
-      'Decline the requests. Cancel the others as called off by us, so nothing is kept, and refund what was paid. No payment can be started for them.',
+      'Staff must resolve each booking: customers cannot cancel by themselves, and no payment can be started. Decline the requests. For the others, cancel them as called off by us to keep nothing, or decide otherwise on the booking page, and refund what is due.',
       ...(n > EDITION_TASK_LIMIT ? [`Only the first ${EDITION_TASK_LIMIT} are listed here: the bookings list has them all.`] : []),
       '', ...lines,
     ].join('\n'),
@@ -37,10 +37,18 @@ export function editionTaskText(trip: string, bookings: ReadonlyArray<{ referenc
 /**
  * Task 21.4: calling an edition off opens one staff task that lists its live bookings, in the same transaction. The
  * edition's row is already written there, so every sale in progress has committed and is on the list. It reads without
- * locks. Calling it off again (after going back to draft) replaces the open task with one that is up to date.
+ * locks. Back in draft the task stays open, because everything it says still holds, and says so; announcing the edition
+ * again closes it. Calling it off again replaces the open task with one that is up to date.
  */
 export const editionCancelledHook = (tasks: TasksService): EditionStatusHook => async (tx: Tx, change) => {
-  if (change.to !== 'cancelled') return;
+  if (change.to === 'draft') {
+    await tasks.noteSystemIn(tx, editionCancelledRef(change.editionId), 'This edition went back to draft. It still sells nothing and takes no payment until it is announced again.');
+    return;
+  }
+  if (change.to !== 'cancelled') {
+    await tasks.noteSystemIn(tx, editionCancelledRef(change.editionId), 'This edition was reopened: it was announced again, so its packages sell and its bookings can be paid. What follows no longer applies.', { close: true });
+    return;
+  }
   const rows = await tx.booking.findMany({
     where: { editionId: change.editionId, status: { in: LIVE.map(([s]) => s) } }, select: { reference: true, status: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });

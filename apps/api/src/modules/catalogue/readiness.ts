@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { EditionStatus, PackageSetupStep, ReadinessItem, ReadinessStepState, SaleStatus } from '@mt/shared';
+import type { PackageSetupStep, ReadinessItem, ReadinessStepState, SaleStatus } from '@mt/shared';
 import { PackageOpenGates, type GatedPackage, type OpenGateResult } from './open-gates';
-import { EDITION_CLOSED, editionTakesSales } from './sellability';
+import { EDITION_CLOSED, EDITION_SALE_SELECT, editionTakesSales } from './sellability';
 import { LIVE_SALE_STATUSES } from './transitions';
 import type { Tx } from './support';
 
@@ -80,7 +80,7 @@ export async function loadReadinessFacts(tx: Tx, packageId: string, opts: { lock
     where: { id: packageId, deletedAt: null, edition: { race: { deletedAt: null } } },
     select: {
       id: true, editionId: true, currency: true, saleStatus: true, depositMode: true,
-      edition: { select: { status: true, race: { select: { isDemo: true } } } },
+      edition: { select: { ...EDITION_SALE_SELECT, race: { select: { isDemo: true } } } },
       participationOptions: { where: { enabled: true }, select: { type: true }, orderBy: { type: 'asc' } },
       entryOptions: { select: { entryPoolId: true } },
       hotels: { select: { rooms: { select: { roomPoolId: true } } } },
@@ -99,7 +99,7 @@ export async function loadReadinessFacts(tx: Tx, packageId: string, opts: { lock
     id: p.id, editionId: p.editionId, currency: p.currency,
     saleStatus: p.saleStatus as SaleStatus,
     isDemo: p.edition.race.isDemo,
-    editionClosed: !editionTakesSales(p.edition.status as EditionStatus),
+    editionClosed: !editionTakesSales(p.edition),
     hasDeposit: p.depositMode !== null,
     participationTypes: p.participationOptions.map((o) => o.type),
     entryCapacities: entryPools.map((id) => capacity.get(id) ?? 0),

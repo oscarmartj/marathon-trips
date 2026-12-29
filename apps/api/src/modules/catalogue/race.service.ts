@@ -310,7 +310,9 @@ export class RaceService {
       const before = await tx.raceEdition.findFirst({ where: { id, race: { deletedAt: null } } });
       assertVersion(before, input.version, 'Edition not found');
       if (!canMove(EDITION_TRANSITIONS, before.status as EditionStatus, input.status)) throw conflict('transition_not_allowed', 'This status change is not allowed');
-      const res = await tx.raceEdition.updateMany({ where: { id, version: input.version, status: before.status }, data: { status: input.status, version: { increment: 1 } } });
+      // It stays called off while it is a draft again: only announcing it brings its sales and payments back (sellability.ts).
+      const calledOff = input.status === 'cancelled' ? { cancelledAt: new Date() } : input.status === 'draft' ? {} : { cancelledAt: null };
+      const res = await tx.raceEdition.updateMany({ where: { id, version: input.version, status: before.status }, data: { status: input.status, ...calledOff, version: { increment: 1 } } });
       if (res.count !== 1) throw versionConflict();
       await this.audit.record(tx, { actor, action: 'catalogue.edition.status_changed', entityType: 'RaceEdition', entityId: id, reason: input.reason, before: { status: before.status }, after: { status: input.status } });
       await this.editionHooks.run(tx, { editionId: id, from: before.status as EditionStatus, to: input.status });

@@ -124,6 +124,26 @@ export class TasksService {
     return closed;
   }
 
+  /**
+   * Writes what changed at the top of the open system task with this `sourceRef`, if any, so its words stay true (task
+   * 21.4), and with `close` marks it done. The line is generated text, like the task's own: never personal data.
+   */
+  async noteSystemIn(tx: Prisma.TransactionClient, sourceRef: string, line: string, opts: { close?: boolean } = {}): Promise<number> {
+    const open = await tx.task.findMany({ where: { sourceRef, source: 'system', status: 'open', deletedAt: null } });
+    for (const before of open) {
+      const after = await tx.task.update({
+        where: { id: before.id },
+        data: { description: before.description ? `${line}\n\n${before.description}` : line, ...(opts.close ? { status: 'done' as const } : {}), version: { increment: 1 } },
+      });
+      await this.audit.record(tx, {
+        actor: SYSTEM_ACTOR, action: 'common.task.updated', entityType: 'Task', entityId: before.id,
+        before: pick(before as unknown as Record<string, unknown>), after: pick(after as unknown as Record<string, unknown>), context: { sourceRef },
+      });
+      await this.search.sync(tx, this.table, after as unknown as Record<string, unknown>);
+    }
+    return open.length;
+  }
+
   /** Closes (done) the open system task with this `sourceRef`, if any, when what it was about has resolved itself. */
   async closeSystemIn(tx: Prisma.TransactionClient, sourceRef: string): Promise<number> {
     const open = await tx.task.findMany({ where: { sourceRef, source: 'system', status: 'open', deletedAt: null }, select: { id: true } });

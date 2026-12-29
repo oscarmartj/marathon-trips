@@ -1,4 +1,4 @@
-import type { BookingStatus, EditionStatus } from '@mt/shared';
+import type { BookingStatus } from '@mt/shared';
 import { editionTakesPayment, lockEditionTakesPayment } from '../catalogue';
 import type { Tx } from './support';
 
@@ -53,19 +53,19 @@ export async function readBookingForPayments(tx: Tx, where: { id: string } | { r
   // that moved `currentSnapshotVersion`, re-check the old snapshot row against the new version and find nothing (READ
   // COMMITTED re-evaluates only the locked row): a 404 for a booking that exists.
   if (lock) await tx.$queryRawUnsafe(`SELECT b.id FROM bookings b WHERE ${byId ? 'b.id = $1::uuid' : 'b.reference = $1'} FOR UPDATE OF b`, value);
-  const rows = await tx.$queryRawUnsafe<Array<Omit<BookingForPayments, 'paymentsClosed'> & { editionStatus: EditionStatus }>>(
+  const rows = await tx.$queryRawUnsafe<Array<Omit<BookingForPayments, 'paymentsClosed'> & { editionStatus: string; editionCancelledAt: Date | null }>>(
     `SELECT b.id::text AS id, b.reference, b."customerId"::text AS "customerId", b.status::text AS status, b.currency,
             s."totalMinor", s."depositMinor", b."balanceDueDate", b."departureDate", b."residenceCountry", b."approvalExpiresAt",
             p."autoConfirmOnDeposit", p."instantBooking", b."approvedInstantly",
-            b."editionId"::text AS "editionId", e.status::text AS "editionStatus"
+            b."editionId"::text AS "editionId", e.status::text AS "editionStatus", e."cancelledAt" AS "editionCancelledAt"
        FROM bookings b JOIN booking_snapshots s ON s."bookingId" = b.id AND s.version = b."currentSnapshotVersion"
        JOIN packages p ON p.id = b."packageId" JOIN race_editions e ON e.id = b."editionId"
       WHERE ${byId ? 'b.id = $1::uuid' : 'b.reference = $1'}`,
     value,
   );
   if (!rows[0]) return null;
-  const { editionStatus, ...b } = rows[0];
-  return { ...b, paymentsClosed: !editionTakesPayment(editionStatus, SOLD.includes(b.status)) };
+  const { editionStatus, editionCancelledAt, ...b } = rows[0];
+  return { ...b, paymentsClosed: !editionTakesPayment({ status: editionStatus, cancelledAt: editionCancelledAt }, SOLD.includes(b.status)) };
 }
 
 /**

@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { brand } from '@mt/shared';
 import type { z } from 'zod';
-import type { EditionStatus, listWaitlistQuerySchema } from '@mt/shared';
+import type { listWaitlistQuerySchema } from '@mt/shared';
 import { Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor } from '../../platform/audit/audit.service';
@@ -13,7 +13,7 @@ import { APP_CONFIG } from '../../platform/database/prisma.service';
 import { AppError } from '../../platform/errors/safe-error';
 import { MAIL_NOT_SENDABLE, MailService } from '../../platform/mail/mail.service';
 import type { RenderContext, RenderedMail } from '../../platform/mail/templates';
-import { editionTakesSales } from '../catalogue';
+import { EDITION_SALE_SELECT, editionTakesSales } from '../catalogue';
 import { WAITLIST_EVENTS } from './manifest';
 import { OFFER_TEMPLATE, WAITLIST_SETTINGS } from './tokens';
 
@@ -261,8 +261,8 @@ export class WaitlistService {
   /** The offer email. It is not sent if the offer has ended, or its edition closed (task 21.4), since it was queued. */
   async renderOffer(ctx: RenderContext): Promise<RenderedMail> {
     const id = ctx.email.relatedEntityId;
-    const e = id ? await ctx.tx.waitlistEntry.findUnique({ where: { id }, select: { status: true, offerExpiresAt: true, package: { select: { name: true, edition: { select: { year: true, status: true, race: { select: { name: true } } } } } } } }) : null;
-    if (!e || !editionTakesSales(e.package.edition.status as EditionStatus) || e.status !== 'offered' || !e.offerExpiresAt || e.offerExpiresAt.getTime() <= Date.now()) throw new AppError(MAIL_NOT_SENDABLE, 'The offer is no longer open');
+    const e = id ? await ctx.tx.waitlistEntry.findUnique({ where: { id }, select: { status: true, offerExpiresAt: true, package: { select: { name: true, edition: { select: { year: true, ...EDITION_SALE_SELECT, race: { select: { name: true } } } } } } } }) : null;
+    if (!e || !editionTakesSales(e.package.edition) || e.status !== 'offered' || !e.offerExpiresAt || e.offerExpiresAt.getTime() <= Date.now()) throw new AppError(MAIL_NOT_SENDABLE, 'The offer is no longer open');
     const en = (v: unknown): string => {
       const o = (v ?? {}) as Record<string, string>;
       return o['en-AU'] ?? Object.values(o)[0] ?? '';

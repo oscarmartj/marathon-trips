@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { BookingStatus, EditionStatus, SaleStatus } from '@mt/shared';
+import type { BookingStatus, SaleStatus } from '@mt/shared';
 import type { AuditActor } from '../../platform/audit/audit.service';
 import { notFound } from '../../platform/http/api-error';
 import { editionTakesSales, effectiveSaleStatus, lockEditionTakesSales } from '../catalogue';
@@ -69,24 +69,25 @@ export class BookingInstantApproval {
 
   /** The check, in the caller's transaction; `share` locks the package (the caller must hold the booking). */
   async check(tx: Tx, bookingId: string, share: boolean): Promise<InstantCheck> {
-    type Row = Omit<InstantFacts, 'editionClosed' | 'saleStatus'> & { saleStatus: SaleStatus; editionStatus: EditionStatus; editionId: string; autoConfirmOnDeposit: boolean };
+    type Row = Omit<InstantFacts, 'editionClosed' | 'saleStatus'> & { saleStatus: SaleStatus; editionStatus: string; editionCancelledAt: Date | null; editionId: string; autoConfirmOnDeposit: boolean };
     const rows = share
       ? await tx.$queryRaw<Row[]>`
           SELECT b.status::text AS status, (b.kind = 'catalogue') AS "fromCatalogue", p."instantBooking", p."deletedAt" IS NOT NULL AS "packageDeleted",
-                 p."saleStatus"::text AS "saleStatus", e.status::text AS "editionStatus", b."editionId"::text AS "editionId", p."autoConfirmOnDeposit", b."requestExpiresAt", to_char(b."departureDate", 'YYYY-MM-DD') AS "departureDate",
+                 p."saleStatus"::text AS "saleStatus", e.status::text AS "editionStatus", e."cancelledAt" AS "editionCancelledAt", b."editionId"::text AS "editionId", p."autoConfirmOnDeposit", b."requestExpiresAt", to_char(b."departureDate", 'YYYY-MM-DD') AS "departureDate",
                  b."totalMinor", b."depositMinor", (SELECT count(*)::int FROM inventory_claims c WHERE c."bookingId" = b.id AND c.status <> 'held') AS "claimsNotHeld"
             FROM bookings b JOIN packages p ON p.id = b."packageId" JOIN race_editions e ON e.id = b."editionId" WHERE b.id = ${bookingId}::uuid FOR SHARE OF p`
       : await tx.$queryRaw<Row[]>`
           SELECT b.status::text AS status, (b.kind = 'catalogue') AS "fromCatalogue", p."instantBooking", p."deletedAt" IS NOT NULL AS "packageDeleted",
-                 p."saleStatus"::text AS "saleStatus", e.status::text AS "editionStatus", b."editionId"::text AS "editionId", p."autoConfirmOnDeposit", b."requestExpiresAt", to_char(b."departureDate", 'YYYY-MM-DD') AS "departureDate",
+                 p."saleStatus"::text AS "saleStatus", e.status::text AS "editionStatus", e."cancelledAt" AS "editionCancelledAt", b."editionId"::text AS "editionId", p."autoConfirmOnDeposit", b."requestExpiresAt", to_char(b."departureDate", 'YYYY-MM-DD') AS "departureDate",
                  b."totalMinor", b."depositMinor", (SELECT count(*)::int FROM inventory_claims c WHERE c."bookingId" = b.id AND c.status <> 'held') AS "claimsNotHeld"
             FROM bookings b JOIN packages p ON p.id = b."packageId" JOIN race_editions e ON e.id = b."editionId" WHERE b.id = ${bookingId}::uuid`;
     const f = rows[0];
     if (!f) throw notFound('booking_not_found', 'Booking not found');
     // Task 21.4: with the package shared, the edition too (Package → Edition), read again under its own lock.
-    const editionOpen = share ? await lockEditionTakesSales(tx, f.editionId) : editionTakesSales(f.editionStatus);
+    const edition = { status: f.editionStatus, cancelledAt: f.editionCancelledAt };
+    const editionOpen = share ? await lockEditionTakesSales(tx, f.editionId) : editionTakesSales(edition);
     const at = await dbNow(tx);
-    return { reason: instantEligibility({ ...f, editionClosed: !editionOpen, saleStatus: effectiveSaleStatus(f.editionStatus, f.saleStatus) }, at), at, requestExpiresAt: f.requestExpiresAt, autoConfirmOnDeposit: f.autoConfirmOnDeposit };
+    return { reason: instantEligibility({ ...f, editionClosed: !editionOpen, saleStatus: effectiveSaleStatus(edition, f.saleStatus) }, at), at, requestExpiresAt: f.requestExpiresAt, autoConfirmOnDeposit: f.autoConfirmOnDeposit };
   }
 
   /**

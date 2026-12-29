@@ -78,6 +78,8 @@ export class CardSessionsService {
     if (!session) throw notFound();
     const status = session.status === 'open' ? 'open' : session.status === 'submitting' || session.status === 'authenticating' ? 'processing' : 'finished';
     const view: CardSessionView = { status, amountMinor: session.amountMinor.toString(), currency: session.currency };
+    // Task 21.4: no card is asked for once the booking's race was called off or finished; the submission is refused too.
+    if (status === 'open' && (await readBookingForPayments(this.prisma, { id: session.bookingId }))?.paymentsClosed) return { ...view, bookingClosed: true };
     if (status === 'open' && account.status === 'active' && page?.publishableKey && provider.manifest.cardFields) {
       view.card = { publishableKey: page.publishableKey, sandbox: session.mode === 'test', scriptUrl: provider.manifest.cardFields.scriptUrl };
     }
