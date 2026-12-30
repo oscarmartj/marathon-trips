@@ -91,3 +91,45 @@ test('race_form_links_country_city_zone_and_creates_the_first_edition', async ({
   expect(String(race.editions[0].startDate).slice(0, 10)).toBe('2027-12-31');
   expect(String(race.editions[0].endDate).slice(0, 10)).toBe('2028-01-01');
 });
+
+// Task 22.9: whether "New race" starts open is decided once, by the first list. The list is answered here by the test, so it
+// can be held back and be empty or not whatever other specs have left in the database.
+const cardOwner = (): Staff => JSON.parse(process.env.E2E_STAFF_2290 ?? '{}') as Staff;
+
+test('new_race_card_waits_for_the_first_list_and_later_lists_do_not_move_it', async ({ page }) => {
+  let items: unknown[] = [];
+  let release = () => {};
+  let held = new Promise<void>((resolve) => (release = resolve));
+  await signIn(page, cardOwner());
+  await page.route(
+    (url) => url.pathname === '/api/admin/catalogue/races' && url.searchParams.get('pageSize') === '20',
+    async (route) => {
+      await held;
+      await route.fulfill({ json: { items, page: 1, pageSize: 20, total: items.length } });
+    },
+  );
+  const card = page.locator('section', { has: page.locator('#races-new-title') });
+  const disclosure = card.locator('details');
+  const name = card.getByLabel(/^Name( \*)?$/);
+
+  // While the list loads there is nothing to fold or unfold, so no click can be undone by the list arriving.
+  await page.goto('/admin/races');
+  await expect(card.getByRole('heading', { name: 'New race' })).toBeVisible();
+  await expect(card.getByRole('status')).toHaveText('Loading…');
+  await expect(disclosure).toHaveCount(0);
+  release();
+  await expect(name).toBeVisible();
+
+  // With races in the first list the card starts folded, and a search that finds nothing leaves it folded.
+  items = [{ id: '00000000-0000-4000-8000-000000000000', slug: 'a-race', name: { 'en-AU': 'A race' }, city: 'Perth', countryCode: 'AU', status: 'draft', editionCount: 0, isDemo: false }];
+  held = Promise.resolve();
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'A race' })).toBeVisible();
+  await expect(disclosure).not.toHaveAttribute('open');
+  items = [];
+  const search = page.getByRole('search', { name: 'Search races' });
+  await search.getByLabel('Search', { exact: true }).fill('nothing like it');
+  await search.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'A race' })).toHaveCount(0);
+  await expect(disclosure).not.toHaveAttribute('open');
+});
