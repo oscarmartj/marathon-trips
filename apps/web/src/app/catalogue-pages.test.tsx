@@ -134,7 +134,11 @@ describe('opening alerts', () => {
     const confirm = renderToStaticMarkup(await ConfirmPage());
     expect(confirm).toContain('Confirm your alert');
     expect(confirm).not.toContain('Confirm my alert'); // the button appears only once a token is found in the link
-    expect(renderToStaticMarkup(await UnsubscribePage())).toContain('Unsubscribing');
+    const unsubscribe = renderToStaticMarkup(await UnsubscribePage());
+    expect(unsubscribe).toContain('Unsubscribe from alerts');
+    // Nothing happens on opening: the button appears only once the link has been read in the browser (task 22.6).
+    expect(unsubscribe).not.toContain('Unsubscribing');
+    expect(unsubscribe).toContain('<noscript>');
   });
 });
 
