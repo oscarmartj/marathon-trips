@@ -7,7 +7,7 @@ import { Status } from '../../auth/field';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { type TemplateDefinition, type TemplateRow, actionsFor, revisionInUse, canTestSend, createBody, customTemplateBody, customTemplates, mayTestSend, pickDefinition, placeholder } from '@/lib/templates-panel';
-import { Section, useLoad } from '../catalogue/kit';
+import { Section, catalogueError, useLoad } from '../catalogue/kit';
 import { ConfirmButton } from '../kit';
 
 interface Preview {
@@ -16,7 +16,8 @@ interface Preview {
   problems: Array<{ field: 'subject' | 'body'; kind: 'unknown_variable' | 'malformed' | 'body_only_variable' | 'missing_variable'; name?: string }>;
 }
 
-function errorText(r: { status: number; body: { code?: string; details?: { rules?: number } } }): string {
+function errorText(r: { status: number; body: { code?: string; field?: unknown; word?: unknown; details?: { rules?: number } } }): string {
+  if (r.body?.code === 'claim_text') return catalogueError(r);
   if (r.body?.code === 'custom_template_in_use') return t('admin.templates.errors.custom_template_in_use', { rules: r.body.details?.rules ?? 1 });
   if (r.status === 429) return t('admin.templates.errors.rate_limited');
   try {

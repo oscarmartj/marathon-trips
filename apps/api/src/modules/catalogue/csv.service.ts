@@ -7,7 +7,9 @@ import { CsvParseError, parseCsv, toCsv, unguardCell } from '../../platform/comm
 import { CustomFieldsService } from '../../platform/common/custom-fields/custom-fields.service';
 import type { RuleDef } from '../../platform/common/custom-fields/values';
 import { PrismaService } from '../../platform/database/prisma.service';
+import { NO_CLAIMS, claimsIn, type AllowedClaims, type ClaimModel } from '../../platform/claims';
 import { notFound } from '../../platform/http/api-error';
+import { raceAllowed } from './claims';
 import { orConflict, fromDate } from './support';
 import type { Tx } from './support';
 import { PackageService } from './package.service';
@@ -60,6 +62,10 @@ function zodIssues(error: z.ZodError, columnOf: (key: string) => string): CsvIss
   }
   return out;
 }
+
+/** Task 22.5: the check run names the same claim words that the write would refuse. */
+const claimIssues = (model: ClaimModel, value: object, allowed: AllowedClaims): CsvIssue[] =>
+  claimsIn(model, value as Record<string, unknown>, allowed).map((hit) => ({ column: hit.field.slice(model.length + 1), code: 'claim_text' }));
 
 /**
  * CSV for races and for the packages of one edition (task 1.2), in the shape of the shared table CSV (task 0.5): a check
@@ -117,7 +123,8 @@ export class CatalogueCsvService {
         const geo = raceGeoProblem(parsed.data.countryCode, parsed.data.timeZone);
         if (geo) return { issues: [{ column: geo === 'country_code_unknown' ? 'countryCode' : 'timeZone', code: 'invalid_value' }] };
         const custom = this.readCustomFields(cf, c);
-        return custom.issues.length > 0 ? { issues: custom.issues } : { value: { ...parsed.data, customFields: custom.values }, issues: [] };
+        const issues = [...custom.issues, ...claimIssues('Race', { ...parsed.data, customFields: custom.values }, NO_CLAIMS)];
+        return issues.length > 0 ? { issues } : { value: { ...parsed.data, customFields: custom.values }, issues: [] };
       },
       slugOf: (v) => v.slug,
       taken: async (slugs) => new Set((await this.prisma.race.findMany({ where: { slug: { in: slugs } }, select: { slug: true } })).map((r) => r.slug)),
@@ -148,7 +155,8 @@ export class CatalogueCsvService {
 
   /** Packages arrive as drafts without a deposit: the deposit is money, so it is set in the panel, not from a file. */
   async importPackages(actor: Actor, editionId: string, input: { csv: string; dryRun: boolean }): Promise<ImportResult> {
-    await this.edition(editionId);
+    const { raceId } = await this.edition(editionId);
+    const allowed = await raceAllowed(this.prisma, raceId);
     const cf = await this.customFields.csvColumns('Package');
     const int = (s: string | undefined): number | undefined => (s === undefined || s === '' ? undefined : /^\d{1,3}$/.test(s) ? Number(s) : Number.NaN);
     const bool = (s: string | undefined): boolean | undefined | null => (s === undefined || s === '' ? undefined : s === 'true' ? true : s === 'false' ? false : null);
@@ -175,7 +183,7 @@ export class CatalogueCsvService {
         if (v.balanceDueDate > v.checkInDate) issues.push({ column: 'balanceDueDate', code: 'balance_due_after_check_in' });
         if (v.maxTravellers < v.minTravellers) issues.push({ column: 'maxTravellers', code: 'travellers_range_invalid' });
         const custom = this.readCustomFields(cf, c);
-        issues.push(...custom.issues);
+        issues.push(...custom.issues, ...claimIssues('Package', { ...v, customFields: custom.values }, allowed));
         return issues.length > 0 ? { issues } : { value: { ...v, customFields: custom.values }, issues: [] };
       },
       slugOf: (v) => v.slug,
@@ -188,8 +196,9 @@ export class CatalogueCsvService {
   }
 
   private async edition(id: string) {
-    const e = await this.prisma.raceEdition.findFirst({ where: { id, race: { deletedAt: null } }, select: { id: true } });
+    const e = await this.prisma.raceEdition.findFirst({ where: { id, race: { deletedAt: null } }, select: { id: true, raceId: true } });
     if (!e) throw notFound('edition_not_found', 'Edition not found');
+    return e;
   }
 
   private async runImport<T>(spec: Spec<T>, input: { csv: string; dryRun: boolean }): Promise<ImportResult> {

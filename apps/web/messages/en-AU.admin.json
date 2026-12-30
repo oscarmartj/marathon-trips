@@ -481,6 +481,7 @@
         "unexpected_error": "Something went wrong. Try again."
       },
       "csvCodes": {
+        "claim_text": "uses a word such as official, accredited or guaranteed that is not switched on",
         "required": "a value is required",
         "too_long": "the value is too long",
         "invalid_date": "the date is not valid",
@@ -621,6 +622,7 @@
         "custom_field_not_customer_editable": "Customers cannot edit this kind of record.",
         "custom_field_not_visible": "A field customers edit must also be visible to them.",
         "option_cannot_be_removed": "An option cannot be removed once it exists. Mark it as retired instead.",
+        "claim_text": "The field {field} uses the word “{word}”, which is not switched on here. Remove it, or switch the claim on for the race.",
         "story_claim_text": "These texts cannot claim a partnership, accreditation or guaranteed entry that this race does not have switched on. Remove words such as official, accredited and guaranteed.",
         "itinerary_mixed_days": "Use dates for every day, or day numbers for every day, not both.",
         "itinerary_duplicate_day": "Two days have the same date or day number.",

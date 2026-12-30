@@ -117,6 +117,12 @@ describe('turning a claim off', () => {
 });
 
 describe('texts that no flag can allow', () => {
+  it('names the column of a claim word in the CSV check run, before anything is written', async () => {
+    const csv = `slug,name,countryCode,city,timeZone,raceType,summary\n${slug('csv')},Official Run,AU,Brisbane,Australia/Brisbane,road,A run\n`;
+    const res = await ok(admin.post(`${cat}/races/import`, { csv, dryRun: true }), 'import');
+    expect(res.errors).toEqual([expect.objectContaining({ row: 1, column: 'name', code: 'claim_text' })]);
+  });
+
   it('withholds an older published question that claims', async () => {
     const question = `Question ${slug('faq')}?`;
     const faq = await ok((await contentAdmin(t)).post('/admin/content/faqs', { question, answer: 'Answer.' }), 'faq');

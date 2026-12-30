@@ -8,8 +8,10 @@ import { errorMessage } from '../step-up';
 import { ConfirmButton, SectionCard } from '../kit';
 
 /** A message for an API error: the catalogue's own wording for the code when there is one, else the general one. */
-export function catalogueError(r: { status: number; body: { code?: string } }): string {
+export function catalogueError(r: { status: number; body: { code?: string; field?: unknown; word?: unknown } }): string {
   const code = r.body?.code;
+  // Task 22.5: this refusal names the field and the word.
+  if (code === 'claim_text') return t('admin.catalogue.errors.claim_text', { field: String(r.body.field ?? ''), word: String(r.body.word ?? '') });
   if (code) {
     try {
       return t(`admin.catalogue.errors.${code}`);
