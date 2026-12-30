@@ -1,6 +1,7 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import type { Response } from 'express';
 import { ZodError } from 'zod';
+import { Prisma } from '../../generated/prisma/client';
 import { isCustomerErasedError } from '../database/transaction';
 import { AppError, safeError } from '../errors/safe-error';
 import { ApiError } from './api-error';
@@ -33,6 +34,12 @@ export class ApiErrorFilter implements ExceptionFilter {
     }
     if (isCustomerErasedError(err)) return { status: 409, body: { code: 'customer_closed', message: 'This account is closed' }, headers: {} };
     const info = safeError(err);
+    // No connection in time (P2024), or a transaction Prisma closed before it committed (P2028): the database
+    // was too busy, so the caller may try again. Some modules map this themselves; this covers every other route (23.4).
+    if (err instanceof Prisma.PrismaClientKnownRequestError && (err.code === 'P2024' || err.code === 'P2028')) {
+      this.logger.warn(`busy: ${info.code}`);
+      return { status: 409, body: { code: 'busy_try_again', message: 'Many people are doing this at once. Try again.' }, headers: {} };
+    }
     if (!(err instanceof AppError)) this.logger.error(`unhandled error: ${info.code}`);
     return { status: 500, body: { code: 'unexpected_error', message: 'An unexpected error occurred' }, headers: {} };
   }
