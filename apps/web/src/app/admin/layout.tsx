@@ -25,7 +25,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       <body>
         <SkipLink />
         {children}
-        <ErrorReference />
+        <ErrorReference label={t('common.errorReference')} close={t('common.closeReference')} />
       </body>
     </html>
   );

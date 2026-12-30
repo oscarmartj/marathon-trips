@@ -9,13 +9,3 @@ export const isUnconfirmed = (code: unknown): boolean => code === OUTCOME_UNCONF
 
 /** For pages that only tell "done" from "this link or code is wrong": what to say when the server failed instead, or null. */
 export const serverFailureText = (status: number): string | null => (status >= 500 ? t('common.unconfirmed') : null);
-
-/** Sent on `window` when an answer carries a reference, for the one notice each layout has (components/error-reference.tsx). */
-export const ERROR_REFERENCE_EVENT = 'mt:error-reference';
-
-/** Announces the request id of a failed answer. Only an id in the API's own shape is ever shown. */
-export function announceReference(status: number, body: unknown): void {
-  const id = (body as { requestId?: unknown } | null)?.requestId;
-  if (status < 500 || typeof window === 'undefined' || typeof id !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(id)) return;
-  window.dispatchEvent(new CustomEvent(ERROR_REFERENCE_EVENT, { detail: id }));
-}

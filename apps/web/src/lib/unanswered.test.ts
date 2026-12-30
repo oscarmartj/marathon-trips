@@ -24,7 +24,8 @@ import { offerAfter, startErrorKey } from './payment-start';
 import { secureFieldsErrorKey } from './secure-fields-page';
 import { paymentErrorMessage } from './supplier-payments';
 import { saveErrorKey } from './travellers';
-import { ERROR_REFERENCE_EVENT, OUTCOME_UNCONFIRMED as CODE, serverFailureText } from './unanswered';
+import { ERROR_REFERENCE_EVENT } from './error-reference';
+import { OUTCOME_UNCONFIRMED as CODE, serverFailureText } from './unanswered';
 
 // Task 24.1: a 503 `outcome_unconfirmed` means the database ran out of time and what was asked may or may not have been done.
 
@@ -119,7 +120,8 @@ describe('the reference of an unexpected failure', () => {
     expect(await announced(200, { requestId: id })).toEqual([]);
   });
 
-  it('both layouts have the notice', () => {
-    for (const f of ['app/[locale]/layout.tsx', 'app/admin/layout.tsx']) expect(readFileSync(join(__dirname, '..', f), 'utf8')).toContain('<ErrorReference />');
+  it('both layouts have the notice, which brings no message catalogue to every page', () => {
+    for (const f of ['app/[locale]/layout.tsx', 'app/admin/layout.tsx']) expect(readFileSync(join(__dirname, '..', f), 'utf8')).toContain("<ErrorReference label={t('common.errorReference')} close={t('common.closeReference')} />");
+    for (const f of ['components/error-reference.tsx', 'lib/error-reference.ts']) expect(readFileSync(join(__dirname, '..', f), 'utf8')).not.toMatch(/from '[^']*(i18n|unanswered)/);
   });
 });

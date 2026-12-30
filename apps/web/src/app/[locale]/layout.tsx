@@ -59,7 +59,7 @@ export default async function LocaleLayout({ children, params }: Props) {
         <SiteHeader />
         <main id="main">{children}</main>
         <SiteFooter />
-        <ErrorReference />
+        <ErrorReference label={t('common.errorReference')} close={t('common.closeReference')} />
       </body>
     </html>
   );

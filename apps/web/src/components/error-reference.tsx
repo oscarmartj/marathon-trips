@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { t } from '@/lib/i18n';
-import { ERROR_REFERENCE_EVENT } from '@/lib/unanswered';
+import { ERROR_REFERENCE_EVENT } from '@/lib/error-reference';
 
 /**
  * Task 24.1: the reference of an unexpected failure, for the customer to quote; it finds the failure in the API's log. The page
  * itself says what went wrong; this only adds the reference, and goes when it is closed or the visitor moves to another page.
+ * The layouts give it its words: it is on every page, so it must not bring the message catalogues with it.
  */
-export function ErrorReference() {
+export function ErrorReference({ label, close }: { label: string; close: string }) {
   const path = usePathname();
   const [reference, setReference] = useState<string | null>(null);
   useEffect(() => {
@@ -27,9 +27,9 @@ export function ErrorReference() {
       {reference ? (
         <div className="error-reference">
           <p>
-            {t('common.errorReference')} <code>{reference}</code>
+            {label} <code>{reference}</code>
           </p>
-          <button className="link-button" type="button" onClick={() => setReference(null)}>{t('common.closeReference')}</button>
+          <button className="link-button" type="button" onClick={() => setReference(null)}>{close}</button>
         </div>
       ) : null}
     </div>
