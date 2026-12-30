@@ -47,7 +47,7 @@ export async function CmsPage({ slug, fallback, page: given }: { slug: string; f
       <div className="container stack">
         {page.legalReviewPending ? <p className="notice" role="note">{t('common.legalPending')}</p> : null}
         {page.heroMedia ? <ContentImage media={page.heroMedia} /> : null}
-        <Prose text={page.body} />
+        {page.beingUpdated ? <p>{t('common.beingUpdated')}</p> : <Prose text={page.body} />}
       </div>
     </>
   );

@@ -8,6 +8,10 @@ export interface ClaimRow {
   raceId?: string;
   /** A content page's address, and the paragraphs the website leaves out of it. */
   slug?: string; omitted?: Array<{ number: number; text: string }>;
+  /** Every paragraph of the page is left out, so the website shows none of its own words. */
+  emptied?: boolean;
+  /** Set for a document template in use: another wording is used in its place. */
+  document?: { key: string; locale: string };
 }
 
 type Row = { id: string } & Record<string, unknown>;
@@ -66,15 +70,21 @@ export async function claimsReport(db: Prisma.TransactionClient, opts: { raceId?
     const legal = isLegalAddress(p.slug);
     for (const hit of claimsIn('ContentPage', p, NO_CLAIMS, { legal })) {
       const value = hit.field === 'ContentPage.intro' ? p.intro : hit.field === 'ContentPage.body' ? p.body : null;
-      const omitted = !legal && value !== null ? omitClaims(value, NO_CLAIMS).omitted : [];
-      out.push({ model: 'ContentPage', id: p.id, ...hit, slug: p.slug, ...(omitted.length ? { omitted } : {}) });
+      const shown = !legal && value !== null ? omitClaims(value, NO_CLAIMS) : null;
+      const emptied = hit.field === 'ContentPage.body' && p.status === 'published' && shown?.text === '';
+      out.push({ model: 'ContentPage', id: p.id, ...hit, slug: p.slug, ...(shown?.omitted.length ? { omitted: shown.omitted } : {}), ...(emptied ? { emptied } : {}) });
     }
   }
   add('ContentFaq', await db.contentFaq.findMany());
   add('ContentBanner', await db.contentBanner.findMany());
   add('ContentMenuItem', await db.contentMenuItem.findMany());
   add('MediaAsset', await db.mediaAsset.findMany());
-  add('MessageTemplate', await db.messageTemplate.findMany({ where: { status: { not: 'archived' } } }));
+  for (const template of await db.messageTemplate.findMany({ where: { status: { not: 'archived' } } })) {
+    const inUse = template.channel === 'document' && template.status === 'active';
+    for (const hit of claimsIn('MessageTemplate', template, NO_CLAIMS)) {
+      out.push({ model: 'MessageTemplate', id: template.id, ...hit, ...(inUse ? { document: { key: template.key, locale: template.locale } } : {}) });
+    }
+  }
   add('CancellationPolicy', await db.cancellationPolicy.findMany({ where: { status: { not: 'archived' } } }), NO_CLAIMS, { legal: true });
   add('PaymentMethodConfig', await db.paymentMethodConfig.findMany());
   add('CustomFieldDefinition', await db.customFieldDefinition.findMany({ where: { archivedAt: null } }));

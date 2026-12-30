@@ -19,9 +19,12 @@ const UNTITLED = 'Information';
  */
 function words(p: { slug: string; title: string; intro: string; body: string; seoTitle: string; seoDescription: string }) {
   const { slug, title, intro, body, seoTitle, seoDescription } = p;
-  if (isLegalAddress(slug)) return { title, intro, body, seoTitle, seoDescription };
+  if (isLegalAddress(slug)) return { title, intro, body, seoTitle, seoDescription, beingUpdated: false };
+  const shown = omitClaims(body, NO_CLAIMS);
   return {
-    title: publicString(title, NO_CLAIMS, UNTITLED), intro: omitClaims(intro, NO_CLAIMS).text, body: omitClaims(body, NO_CLAIMS).text,
+    // Every paragraph left out: the website says the page is being updated, in its own words, instead of showing nothing.
+    beingUpdated: shown.omitted.length > 0 && shown.text === '',
+    title: publicString(title, NO_CLAIMS, UNTITLED), intro: omitClaims(intro, NO_CLAIMS).text, body: shown.text,
     seoTitle: publicString(seoTitle, NO_CLAIMS), seoDescription: publicString(seoDescription, NO_CLAIMS),
   };
 }

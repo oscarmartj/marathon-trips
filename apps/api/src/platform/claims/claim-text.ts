@@ -50,8 +50,13 @@ const BY_THE_RACE = `${whole('endorsed')}${GAP}by${GAP}(?:the${GAP})?${whole('ra
 const POR_LA_CARRERA = `${whole('avalad[oa]s?')}${GAP}por${GAP}(?:(?:la|el|los|las)${GAP})?${whole('carrera|organizacion|organizador|organizadores|evento|maraton')}`;
 // Spaces or hyphens only: the adjective and the noun stand side by side.
 const NEXT = '[\\s\\p{Pd}]+';
-// "confirmed" is normal agency wording ("your place is confirmed once we..."): only the noun phrase is a claim.
-const CONFIRMED_PLACE = `${whole('confirmed')}${NEXT}${PLACE}(?!${NEXT}lists?(?!\\p{L}))`;
+// "confirmed" is normal agency wording ("your place is confirmed once we..."): only the noun phrase is a claim. Up to two
+// words may sit inside it ("confirmed race entry"), none of them one that starts a new phrase ("confirmed your place").
+const PHRASE_BREAK = 'a|an|the|my|your|his|her|its|our|their|we|you|is|are|as|at|by|for|in|of|on|to|with|and|or|once|then|tu|tus|su|sus|el|la|los|las|un|una|de|del|por|para|en|y|o|al|que';
+const INSIDE = `(?:(?!(?:${PHRASE_BREAK})(?!\\p{L}))\\p{L}+${NEXT}){0,2}`;
+const before = (adjective: string): string => `${whole(adjective)}${NEXT}${INSIDE}${PLACE}(?!${NEXT}lists?(?!\\p{L}))`;
+const CONFIRMED_PLACE = before('confirmed');
+const CONFIRMADA_PLAZA = before('confirmad[oa]s?');
 const PLAZA_CONFIRMADA = `${PLACE}${NEXT}${whole('confirmad[oa]s?')}`;
 // A secured place for bags, and a first place secured by a runner, say nothing about an entry.
 const SECURED = [
@@ -81,7 +86,7 @@ const WORDS = compile([
   { kind: 'guaranteed_entry', word: 'secured', near: SECURED },
   { kind: 'guaranteed_entry', word: 'confirmed', near: [CONFIRMED_PLACE] },
   { kind: 'guaranteed_entry', word: 'asegurado', near: besidePlace('asegurad[oa]s?') },
-  { kind: 'guaranteed_entry', word: 'confirmado', near: [PLAZA_CONFIRMADA] },
+  { kind: 'guaranteed_entry', word: 'confirmado', near: [PLAZA_CONFIRMADA, CONFIRMADA_PLAZA] },
 ]);
 
 /** Exact words that say nothing about the agency: "race officials" are people. */

@@ -199,6 +199,48 @@ describe('a general page published before the check', () => {
     await t.prisma.task.deleteMany({ where: { sourceRef: ref } });
   });
 
+  it('with every paragraph left out, says it is being updated, and the task puts that page first', async () => {
+    const content = await contentAdmin(t);
+    const locale = 'de-DE';
+    await onlyOurs();
+    const make = async (address: string) => {
+      const page = await ok(content.post('/admin/content/pages', { slug: address, locale, title: 'About us', body: 'Body.' }), 'page');
+      await ok(content.post(`/admin/content/pages/${page.id}/status`, { status: 'published', version: page.version }), 'publish');
+      return page;
+    };
+    // The one that keeps a paragraph sorts first by address and is made first.
+    const partly = await make(slug('a-partly'));
+    await t.prisma.contentPage.update({ where: { id: partly.id }, data: { body: 'We run race trips.\n\nWe are the official operator.' } });
+    const emptied = await make(slug('b-emptied'));
+    await t.prisma.contentPage.update({ where: { id: emptied.id }, data: { body: 'We are the official operator.' } });
+
+    const served = await ok(t.http().get(`/content/pages/${emptied.slug}?locale=${locale}`), 'served');
+    expect([served.body, served.beingUpdated]).toEqual(['', true]);
+    expect((await ok(t.http().get(`/content/pages/${partly.slug}?locale=${locale}`), 'partly')).beingUpdated).toBe(false);
+
+    await t.prisma.task.deleteMany({ where: { sourceRef: ref } });
+    const text = (await sweepNow())[0]!.description!;
+    expect(text).toContain(`Nothing is left to show on /${emptied.slug}`);
+    expect(text).toContain('This page is being updated.');
+    expect(text.indexOf(emptied.id)).toBeGreaterThan(-1);
+    expect(text.indexOf(emptied.id)).toBeLessThan(text.indexOf(partly.id));
+    await onlyOurs();
+    await t.prisma.task.deleteMany({ where: { sourceRef: ref } });
+  });
+
+  it('says which document templates are replaced by the built-in wording, and what that loses', async () => {
+    await onlyOurs();
+    // A row from before the check: wording with the word can no longer be saved.
+    await t.prisma.messageTemplate.deleteMany({ where: { channel: 'document', key: 'voucher', locale: 'de-DE' } });
+    const template = await t.prisma.messageTemplate.create({ data: { channel: 'document', key: 'voucher', locale: 'de-DE', revision: 1, status: 'active', subject: 'Voucher', body: 'Your official voucher.' } });
+    await t.prisma.task.deleteMany({ where: { sourceRef: ref } });
+    const text = (await sweepNow())[0]!.description!;
+    expect(text).toContain('Document template voucher (de-DE) is not used because of a claim word');
+    expect(text).toMatch(/anything staff had added to it is missing/);
+    await t.prisma.messageTemplate.delete({ where: { id: template.id } });
+    await t.prisma.task.deleteMany({ where: { sourceRef: ref } });
+  });
+
   it('a later start does not repeat the texts of a race that already has its task', async () => {
     const w = await pricedWorld(admin);
     await claim(w, 'guaranteed_entry', true);

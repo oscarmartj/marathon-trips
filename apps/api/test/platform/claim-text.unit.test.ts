@@ -52,11 +52,12 @@ describe('"confirmed" is a claim only as a noun phrase', () => {
   it.each([
     ['confirmed entry', 'confirmed'], ['Confirmed place', 'confirmed'], ['We sell confirmed-entry packages', 'confirmed'], ['confirmed bibs', 'confirmed'],
     ['entrada confirmada', 'confirmado'], ['plaza confirmada', 'confirmado'], ['Paquete con dorsal confirmado', 'confirmado'],
+    ['Confirmed race entry', 'confirmed'], ['a confirmed marathon entry', 'confirmed'], ['Confirmed Gold Coast places', 'confirmed'], ['confirmado dorsal de maratón', 'confirmado'], ['Con confirmada media maratón plaza', 'confirmado'],
   ])('finds it in %j', (text, word) => expect(findClaimWord(text, NO_CLAIMS)).toBe(word));
 
   it.each([
     'Your place is confirmed once we receive the deposit', 'When is my entry confirmed?', 'Your places are confirmed', 'See the confirmed entry list', 'Meeting place confirmed by email',
-    'Entry confirmed', 'Once confirmed, places cannot be moved', 'Tu dorsal queda confirmado al pagar', 'Tus plazas quedan confirmadas', 'Tu entrada está confirmada',
+    'Entry confirmed', 'Once confirmed, places cannot be moved', 'Once your booking is confirmed your place is held', 'We confirmed by email the meeting place', 'Once confirmed we hold your entry', 'See the confirmed race entry list', 'Una vez confirmado tu dorsal', 'Tu dorsal queda confirmado al pagar', 'Tus plazas quedan confirmadas', 'Tu entrada está confirmada',
   ])('leaves %j alone', (text) => expect(findClaimWord(text, NO_CLAIMS)).toBeNull());
 });
 
