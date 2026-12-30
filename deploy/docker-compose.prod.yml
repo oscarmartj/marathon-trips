@@ -54,6 +54,9 @@ services:
       PUBLIC_MEDIA_DIR: /data/public-media
       # Written by the backup service after each good backup; the system monitor reads it (read-only mount).
       BACKUP_STATUS_FILE: /backups/last-backup.json
+      # Task 23.1: background work (workers and schedules). "off" only for a while, for example right after restoring a
+      # backup (docs/deploy/guide.md): emails, gateway events and expiries then wait in the database.
+      JOBS_WORKERS: ${JOBS_WORKERS:-on}
     volumes:
       - filedata:/data/files
       - publicmedia:/data/public-media
