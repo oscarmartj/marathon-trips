@@ -20,7 +20,7 @@ import { cleanBookingEvents } from '../../support/bookings';
 import { closeCatalogue } from '../../support/catalogue';
 import { setEdition } from '../../support/closed-edition';
 import { ledgerOf } from '../../support/ledger';
-import { PayingCustomer, approvedBooking, cleanPayments, expireNow, onlyAccount, payingCustomer, paymentsStaff, resetGatewayHealth, sendWebhook } from '../../support/payments';
+import { PayingCustomer, approvedBooking, cleanPayments, expireNow, onlyAccount, payingCustomer, paymentsStaff, resetGatewayHealth, sendWebhook, chargedLater } from '../../support/payments';
 import { pricedWorld } from '../../support/pricing';
 import { FakePin } from '../../contract/subjects/pin-fake';
 
@@ -140,6 +140,19 @@ async function payWith3ds(ref: string, outcome: 'pay' | 'decline' = 'pay') {
 }
 
 describe('Pin card page through the API (plan 4.4)', () => {
+  it('money_on_hold_is_never_joined_by_a_card (task 22.2): the card page open since before takes none while other money is being checked', async () => {
+    const b = await approvedBooking(t, admin, await pricedWorld(admin), c);
+    const first = await chargedLater(t, c, b, acc.id);
+    expect((await c.pay(b.reference, { method: 'card' })).status).toBe(201);
+    const p = await t.prisma.payment.findFirstOrThrow({ where: { liveBookingId: b.bookingId } });
+    await first.charged();
+    const charges = () => fake.requests.filter((r) => r.method === 'POST' && r.url.endsWith('/1/charges')).length;
+    const before = charges();
+    const r = await submit(p.providerPaymentRef!, fake.tokenise(acc.publishableKey, 'pay'));
+    expect([r.status, r.body.code]).toEqual([409, 'payment_being_checked']);
+    expect(charges()).toBe(before);
+  });
+
   it('end to end: card page, the one submission, 3-D Secure, the way back, one posting; a later webhook changes nothing', async () => {
     const { reference, bookingId, res, p, ref } = await checkout();
     expect(res.body.nextAction.url).toBe(`${WEB_ORIGIN}/pay/card/${ref}`);

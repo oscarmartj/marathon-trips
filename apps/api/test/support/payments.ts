@@ -186,5 +186,29 @@ export async function gatewayEnds(t: TestApp, a: SimAccount, paymentId: string, 
   return deliver(t, a, await eventFor(t, a, paymentId, { status }));
 }
 
+/**
+ * An attempt of the booking that ended here (on its own simulator account), and whose object the gateway charges later in
+ * another currency (task 22.2): call it before the attempt under test, and `charged` once that one is open. Leaves only
+ * `account` taking payments.
+ */
+export async function chargedLater(t: TestApp, c: PayingCustomer, b: { reference: string; bookingId: string }, account: string): Promise<{ charged: () => Promise<void> }> {
+  const first = await simulatorAccount(t);
+  await onlyAccount(t, first.id);
+  const started = await c.pay(b.reference, { method: 'card' });
+  if (started.status !== 201) throw new Error(`chargedLater: ${started.status}`);
+  const p = await t.prisma.payment.findFirstOrThrow({ where: { bookingId: b.bookingId }, orderBy: { attemptNumber: 'desc' } });
+  await gatewayEnds(t, first, p.id, 'failed');
+  await t.prisma.providerAccount.update({ where: { id: account }, data: { status: 'active', lastConnectionTestResult: 'ok', lastConnectionTestAt: new Date() } });
+  await onlyAccount(t, account);
+  return {
+    charged: async () => {
+      sim.alterPayment(first.id, p.providerPaymentRef!, { currency: 'NZD' });
+      sim.settle(first.id, p.providerPaymentRef!, 'succeeded');
+      const r = await deliver(t, first, await eventFor(t, first, p.id, { currency: 'NZD' }));
+      if (r.outcome !== 'processed') throw new Error(`chargedLater: ${r.outcome}`);
+    },
+  };
+}
+
 export const digestOf = (p: { title: string; intro?: string; body: string }, intro = 'Read these before you pay.'): string =>
   termsDigest({ slug: 'terms', locale: 'en-AU', title: p.title, intro: p.intro ?? intro, body: p.body });

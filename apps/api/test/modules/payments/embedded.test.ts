@@ -20,7 +20,7 @@ import { cleanBookingEvents } from '../../support/bookings';
 import { closeCatalogue } from '../../support/catalogue';
 import { pricedWorld } from '../../support/pricing';
 import { allRoutes } from '../../support/routes';
-import { PayingCustomer, SimAccount, approvedBooking, cleanPayments, expireNow, onlyAccount, payingCustomer, paymentsStaff, sendWebhook, sim, simulatorAccount } from '../../support/payments';
+import { PayingCustomer, SimAccount, approvedBooking, cleanPayments, expireNow, onlyAccount, payingCustomer, paymentsStaff, sendWebhook, sim, simulatorAccount, chargedLater } from '../../support/payments';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -74,6 +74,18 @@ async function processAll(): Promise<void> {
   const evs = await t.prisma.webhookEvent.findMany({ where: { providerAccountId: acc.id, status: { in: ['received', 'failed'] } }, orderBy: { receivedAt: 'asc' } });
   for (const ev of evs) await t.app.get(PaymentWebhooksService).process(ev.id);
 }
+
+describe('while money of the booking is being checked (task 22.2)', () => {
+  it('an embedded payment already open is not shown to be paid', async () => {
+    const b = await booking();
+    const first = await chargedLater(t, c, b, acc.id);
+    expect((await c.pay(b.reference, { method: 'card', presentation: 'embedded' })).status).toBe(201);
+    expect((await read(b.reference)).status).toBe(200);
+    await first.charged();
+    const r = await read(b.reference);
+    expect([r.status, r.body.code, r.body.mount]).toEqual([409, 'payment_being_checked', undefined]);
+  });
+});
 
 describe('the start answer (C1, C2)', () => {
   it('embedded_action_names_our_page_and_carries_no_secret; the attempt stores what was asked', async () => {

@@ -13,7 +13,7 @@ import { walkTo } from '../../support/customer-portal';
 import { cleanBookingEvents, insertBareCancellation } from '../../support/bookings';
 import { closeCatalogue, staffClient } from '../../support/catalogue';
 import { pricedWorld } from '../../support/pricing';
-import { PayingCustomer, SimAccount, approvedBooking, cleanPayments, ensureTerms, onlyAccount, payingCustomer, paymentsStaff, sim, simulatorAccount } from '../../support/payments';
+import { PayingCustomer, SimAccount, approvedBooking, cleanPayments, ensureTerms, onlyAccount, payingCustomer, paymentsStaff, sim, simulatorAccount, deliver, eventFor } from '../../support/payments';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -306,6 +306,23 @@ describe('the start page list agrees with the reminders', () => {
 });
 
 describe('the email', () => {
+  it('queued_before_the_money_went_on_hold (task 22.2): the reminder knows that it is no longer wanted, and never leaves', async () => {
+    await setOffsets([14, 3]);
+    const w = await depositPaid();
+    await runFor(w, at(w.due, 3));
+    const [row] = await remindersOf(w.balance);
+    expect((await c.pay(w.reference, { method: 'card' })).status).toBe(201);
+    const p = await t.prisma.payment.findFirstOrThrow({ where: { liveBookingId: w.bookingId } });
+    sim.alterPayment(acc.id, p.providerPaymentRef!, { currency: 'NZD' });
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    expect((await deliver(t, acc, await eventFor(t, acc, p.id, { currency: 'NZD' }))).outcome).toBe('processed');
+    // Asked as the send step does: the reminder itself says no, before the link it carries is looked at.
+    const email = await t.prisma.outboundEmail.findUniqueOrThrow({ where: { id: row!.id } });
+    await expect(t.prisma.$transaction((tx) => reminders().renderEmail({ tx, email } as never))).rejects.toThrow('The reminder is no longer needed');
+    const { mail } = await sentNow(row!.id);
+    expect(mail).toBeUndefined();
+  });
+
   it('reminder_email: amount from the plan, the link only in the body, a single-use link that opens the pay page', async () => {
     await setOffsets([14, 3]);
     const w = await depositPaid();
