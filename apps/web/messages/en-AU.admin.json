@@ -15,6 +15,7 @@
       "signIn": "Staff sign-in",
       "enrol": "Set up your account",
       "signOut": "Sign out",
+      "signOutFailed": "We could not sign you out. Try again.",
       "tasks": "To do",
       "hotels": "Hotels",
       "race": "Race",

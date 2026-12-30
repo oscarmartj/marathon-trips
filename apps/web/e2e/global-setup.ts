@@ -170,4 +170,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_2230 = create('--permissions', 'content.content.read,content.content.manage');
   process.env.E2E_STAFF_2231 = create('--permissions', 'content.content.read,content.content.manage,content.content.publish');
   process.env.E2E_STAFF_2232 = create();
+  // Signing out that the server refuses, then accepts (sign-out-and-unsubscribe.spec.ts, task 22.6): an owner.
+  process.env.E2E_STAFF_2260 = create();
 }
