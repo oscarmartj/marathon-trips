@@ -290,6 +290,7 @@ describe('permissions and the panel', () => {
     const routes = allRoutes(t.app).filter((r) => r.path.startsWith('/admin/bookings'));
     expect(routes.map((r) => `${r.method} ${r.path}`).sort()).toEqual([
       'GET /admin/bookings', 'GET /admin/bookings/:id', 'GET /admin/bookings/:id/cancellation-quote', 'GET /admin/bookings/:id/overview', 'GET /admin/bookings/summary', 'POST /admin/bookings/:id/amendments', 'POST /admin/bookings/:id/amendments/preview', 'POST /admin/bookings/:id/approve', 'POST /admin/bookings/:id/cancel', 'POST /admin/bookings/:id/confirm', 'POST /admin/bookings/:id/decline',
+      'POST /admin/bookings/packages/:id/move-dates',
     ]);
     for (const r of routes) {
       const path = r.path.replace(':id', bookingId);
