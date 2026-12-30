@@ -165,7 +165,7 @@ export function AccountSecurity({ initial }: { initial?: { view: AccountSecurity
             </div>
           </>
         ) : setup ? (
-          <form className="stack form" onSubmit={confirmSetup}>
+          <form method="post" className="stack form" onSubmit={confirmSetup}>
             <p>{t('account.security.twoFactor.scanHelp')}</p>
             <p>
               {t('account.security.twoFactor.secretLabel')}: <code className="secret">{setup.secret}</code>

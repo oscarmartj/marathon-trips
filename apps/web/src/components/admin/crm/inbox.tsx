@@ -60,7 +60,7 @@ export function BookingsInbox() {
   const tabs = ['', ...BOOKING_STATUSES.filter((s) => (counts[s] ?? 0) > 0 || s === 'requested')];
   return (
     <div className="stack">
-      <form className="form" role="search" onSubmit={search}>
+      <form method="post" className="form" role="search" onSubmit={search}>
         <div className="field">
           <label htmlFor="inbox-search">{t('admin.crm.inbox.searchLabel')}</label>
           <input id="inbox-search" type="search" value={draft} maxLength={100} onChange={(e) => setDraft(e.target.value)} aria-describedby="inbox-search-hint" />

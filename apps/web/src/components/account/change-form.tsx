@@ -74,7 +74,7 @@ export function ChangeForm(p: ChangeFormProps) {
 
   return (
     <div className="stack">
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); void show(); }}>
+      <form method="post" className="stack" onSubmit={(e) => { e.preventDefault(); void show(); }}>
         {p.nights.maxBefore > 0 ? (
           <div className="field">
             <label htmlFor="change-before">{t('amendments.nightsBefore')}</label>

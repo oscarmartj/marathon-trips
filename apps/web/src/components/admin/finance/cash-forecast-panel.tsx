@@ -30,7 +30,7 @@ export function CashForecastPanel() {
   }
   return (
     <Section id="cash-forecast" title={t('admin.tripResults.forecast.title')}>
-      <form className="stack form" onSubmit={apply} aria-label={t('admin.tripResults.forecast.title')}>
+      <form method="post" className="stack form" onSubmit={apply} aria-label={t('admin.tripResults.forecast.title')}>
         <Field label={t('admin.tripResults.forecast.from')} id="forecastFrom" type="date" />
         <Field label={t('admin.tripResults.forecast.to')} id="forecastTo" type="date" />
         <div className="actions"><button className="btn" type="submit">{t('admin.tripResults.forecast.show')}</button></div>

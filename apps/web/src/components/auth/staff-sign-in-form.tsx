@@ -49,7 +49,7 @@ export function StaffSignInForm() {
 
   if (step === 'password') {
     return (
-      <form className="stack form" onSubmit={submitPassword} noValidate>
+      <form method="post" className="stack form" onSubmit={submitPassword} noValidate>
         <Status message={error} />
         <Field label={t('auth.staff.email')} id="email" type="email" autoComplete="username" required />
         <Field label={t('auth.staff.password')} id="password" type="password" autoComplete="current-password" required />
@@ -60,7 +60,7 @@ export function StaffSignInForm() {
     );
   }
   return (
-    <form className="stack form" onSubmit={submitCode} noValidate>
+    <form method="post" className="stack form" onSubmit={submitCode} noValidate>
       <Status message={error} />
       <p>{t('auth.staff.codeIntro')}</p>
       {recovery ? (

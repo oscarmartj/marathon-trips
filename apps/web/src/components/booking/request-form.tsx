@@ -102,7 +102,7 @@ export function BookingRequestForm({ pkg, state, here }: { pkg: PackageDetail; s
         </div>
       ) : null}
       {session === 'signed-in' ? (
-        <form className="stack form" onSubmit={submit} noValidate>
+        <form method="post" className="stack form" onSubmit={submit} noValidate>
           <h2>{t('bookingRequest.contactHeading')}</h2>
           <Field label={t('bookingRequest.givenName')} id="givenName" autoComplete="given-name" required maxLength={100} />
           <Field label={t('bookingRequest.familyName')} id="familyName" autoComplete="family-name" required maxLength={100} />

@@ -201,7 +201,7 @@ export function PriceGrid({ grid, prices, currency, packageId }: { grid: PriceGr
 
   const changedCount = Object.keys(form.changed).length;
   return (
-    <form className="form stack price-grid-form" aria-labelledby="price-grid-caption" onSubmit={(e) => { e.preventDefault(); void grid.save(); }}>
+    <form method="post" className="form stack price-grid-form" aria-labelledby="price-grid-caption" onSubmit={(e) => { e.preventDefault(); void grid.save(); }}>
       {!prices.canEdit ? <p className="notice" role="note">{t('admin.catalogue.packages.setup.prices.readOnly')}</p> : null}
       {liveUnread ? <p className="notice" role="note">{t(`${G}.liveUnread`)}</p> : null}
       {scheduled ? <p className="notice" role="note">{t(`${G}.liveScheduled`)}</p> : null}

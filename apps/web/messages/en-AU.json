@@ -632,6 +632,19 @@
     "notFoundTitle": "Page not found",
     "notFoundIntro": "That page has moved or never existed. Head back home or find your next race."
   },
+  "formNotSent": {
+    "title": "This page wasn't ready yet",
+    "what": "The form was sent before the page had finished loading, so we didn't use it. Nothing was saved, booked or paid, and we didn't keep what you typed.",
+    "next": "Open the page again, wait a moment for it to finish loading, then fill in the form and send it.",
+    "fromEmail": "If you got here from a link in an email, open that link again instead.",
+    "stillHappening": "If this keeps happening, check that JavaScript is turned on in your browser or try another browser.",
+    "link": "Open the page again",
+    "payment": {
+      "what": "We can't tell from here whether your payment went through.",
+      "next": "Before you try to pay again, open the page again or check your booking in your account. If you still can't tell, contact us before paying.",
+      "account": "Go to your account"
+    }
+  },
   "waitlist": {
     "heading": "You are on the waiting list: this is not a booking request",
     "notABooking": "We have added you to the waiting list for {name}. This is not a booking request and it is not a booking.",

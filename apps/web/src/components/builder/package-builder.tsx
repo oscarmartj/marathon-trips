@@ -83,7 +83,7 @@ export function PackageBuilder({ pkg, initial, urlBase }: { pkg: PackageDetail; 
 
   return (
     <div className="builder">
-      <form className="stack" onSubmit={(e) => e.preventDefault()} aria-label={t('races.build.title')}>
+      <form method="post" className="stack" onSubmit={(e) => e.preventDefault()} aria-label={t('races.build.title')}>
         <h2>{t('builder.roomsHeading')}</h2>
         <p className="field__hint">{t('builder.travellerLimits', { min: pkg.minTravellers, max: pkg.maxTravellers })}</p>
         {state.rooms.map((room, ri) => {

@@ -35,7 +35,7 @@ export function TaskEditor({ row, saved }: { row: TableRow | null; saved: () => 
   }
 
   return (
-    <form onSubmit={submit} className="form stack">
+    <form method="post" onSubmit={submit} className="form stack">
       <div className="field">
         <label htmlFor={`${id}-title`}>{t('admin.tasks.form.title')}</label>
         <input id={`${id}-title`} value={title} maxLength={200} required onChange={(e) => setTitle(e.target.value)} />

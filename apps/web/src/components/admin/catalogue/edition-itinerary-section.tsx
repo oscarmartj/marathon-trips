@@ -40,7 +40,7 @@ export function EditionItinerarySection({ editionId, itinerary, version, accent,
   return (
     <Section id="edition-itinerary" title={t('admin.catalogue.story.itineraryTitle')}>
       <p>{t('admin.catalogue.story.itineraryHelp', { max: MAX_ITINERARY_DAYS })}</p>
-      <form onSubmit={save} className="form stack catalogue-form">
+      <form method="post" onSubmit={save} className="form stack catalogue-form">
         <div className="field">
           <label htmlFor="itinerary-mode">{t('admin.catalogue.story.dayMode')}</label>
           <select id="itinerary-mode" value={draft.mode} onChange={(e) => setDraft({ mode: e.target.value as DayMode, days: draft.days.map((d) => ({ ...d, when: '' })) })}>

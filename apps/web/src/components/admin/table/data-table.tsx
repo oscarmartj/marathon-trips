@@ -126,7 +126,7 @@ export function DataTable({ entityType, prefix, editor }: Props) {
 
   return (
     <div className="stack">
-      <form role="search" onSubmit={onSearch} className="inline-form">
+      <form method="post" role="search" onSubmit={onSearch} className="inline-form">
         <div className="field">
           <label htmlFor="tbl-search">{t('admin.table.searchTable')}</label>
           <input id="tbl-search" type="search" value={text} onChange={(e) => setText(e.target.value)} />

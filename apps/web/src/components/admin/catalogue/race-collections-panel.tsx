@@ -90,7 +90,7 @@ function CollectionRaces({ collection, onChanged }: { collection: CollectionDeta
           </table>
         </div>
       )}
-      <form className="inline-form" role="search" aria-label={t('admin.catalogue.collections.findForm')} onSubmit={(e) => void search(e)}>
+      <form method="post" className="inline-form" role="search" aria-label={t('admin.catalogue.collections.findForm')} onSubmit={(e) => void search(e)}>
         <div className="field">
           <label htmlFor={`collection-find-${collection.id}`}>{t('admin.catalogue.collections.findLabel')}</label>
           <input id={`collection-find-${collection.id}`} type="search" value={term} onChange={(e) => setTerm(e.target.value)} />

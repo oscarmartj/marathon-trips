@@ -105,7 +105,7 @@ export function ComplaintsPanel() {
       </Section>
 
       <Section id="complaints-list" title={t('admin.complaints.list.title')}>
-        <form className="form" role="search" aria-label={t('admin.complaints.filters.label')} onSubmit={submit}>
+        <form method="post" className="form" role="search" aria-label={t('admin.complaints.filters.label')} onSubmit={submit}>
           <div className="field">
             <label htmlFor="complaint-search">{t('admin.complaints.filters.search')}</label>
             <input id="complaint-search" type="search" maxLength={100} value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} />

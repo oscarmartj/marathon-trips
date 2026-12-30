@@ -238,7 +238,7 @@ export function SecretForm({ id, title, intro, fields, required, problem, submit
 }) {
   const errors = problem ? Object.entries(problem.fields) : [];
   return (
-    <form className="card stack form" onSubmit={onSubmit} aria-labelledby={`${id}-title`} autoComplete="off">
+    <form method="post" className="card stack form" onSubmit={onSubmit} aria-labelledby={`${id}-title`} autoComplete="off">
       <h3 id={`${id}-title`}>{title}</h3>
       <p>{intro} {t('admin.gatewaySetup.secrets.neverShown')}</p>
       {problem && (errors.length > 0 || problem.general) ? (

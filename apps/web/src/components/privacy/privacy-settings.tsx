@@ -82,7 +82,7 @@ export function PrivacySettings({ initial }: { initial?: AccountPrivacyView | nu
       {prompt}
       <section className="card stack" aria-labelledby="privacy-marketing">
         <h2 id="privacy-marketing">{t('account.privacy.marketing.heading')}</h2>
-        <form className="stack form" onSubmit={saveConsent}>
+        <form method="post" className="stack form" onSubmit={saveConsent}>
           <p id="marketing-wording">{t('account.privacy.marketing.wording')}</p>
           <label className="checkbox">
             <input type="checkbox" name="marketing" value="yes" defaultChecked={view.marketingConsent.granted} aria-describedby="marketing-wording" />{' '}

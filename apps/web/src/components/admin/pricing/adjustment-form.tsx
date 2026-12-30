@@ -103,7 +103,7 @@ export function AdjustmentFormView({ audience, row, editions, packages, defaultS
   }
 
   return (
-    <form className="form stack catalogue-form" onSubmit={submit} aria-label={t(`admin.pricing.form.${audience}.${editing ? 'edit' : 'new'}`)}>
+    <form method="post" className="form stack catalogue-form" onSubmit={submit} aria-label={t(`admin.pricing.form.${audience}.${editing ? 'edit' : 'new'}`)}>
       {runner.prompt}
       <p className="field__hint">{t('admin.catalogue.common.requiredNote')}</p>
 

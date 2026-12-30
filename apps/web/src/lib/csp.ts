@@ -70,7 +70,7 @@ export function contentSecurityPolicy(opts: { nonce?: string; dev: boolean; card
 
 /**
  * Task 22.6: the HTML 404 answers under `/_next` and `/api` that are neither a build file nor the API proxy. The page reads
- * without scripts, so none runs.
+ * without scripts, so none runs. Task 23.10: also the answer to a form sent before the page's scripts loaded.
  */
 export const NOT_FOUND_POLICY = [
   `default-src 'self'`,

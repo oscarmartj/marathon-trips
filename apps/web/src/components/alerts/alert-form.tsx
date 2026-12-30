@@ -25,7 +25,7 @@ export function AlertForm({ raceSlug }: { raceSlug: string }) {
 
   if (state === 'sent') return <Status tone="info" message={t('alerts.sent')} />;
   return (
-    <form className="stack" onSubmit={submit} noValidate>
+    <form method="post" className="stack" onSubmit={submit} noValidate>
       <Field label={t('alerts.email')} id={`alert-email-${raceSlug}`} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
       <Status message={error} />
       <button className="btn" type="submit" disabled={state === 'sending'}>

@@ -107,7 +107,7 @@ export function AutomationDetail({ id }: { id: string }) {
 
       <Section id="automation-test" title={t('admin.automations.testTitle')}>
         <p>{t('admin.automations.testIntro')}</p>
-        <form className="form stack" onSubmit={test}>
+        <form method="post" className="form stack" onSubmit={test}>
           {r.triggerType === 'event' ? (
             <div className="field">
               <label htmlFor="testRecord">{t('admin.automations.testRecord')}</label>

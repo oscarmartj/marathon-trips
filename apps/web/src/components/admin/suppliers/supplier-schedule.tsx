@@ -38,7 +38,7 @@ export function SupplierSchedulePanel() {
   return (
     <div className="stack">
       <div className="card stack">
-        <form className="stack form" onSubmit={apply} aria-label={t('admin.nav.supplierPayments')}>
+        <form method="post" className="stack form" onSubmit={apply} aria-label={t('admin.nav.supplierPayments')}>
           <Field label={t('admin.catalogue.editions.startDate')} id="from" type="date" />
           <Field label={t('admin.catalogue.editions.endDate')} id="to" type="date" />
           <Field label={t('admin.suppliers.fields.currencyShort')} id="currency" maxLength={3} />

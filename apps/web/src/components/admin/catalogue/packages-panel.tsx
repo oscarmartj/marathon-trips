@@ -43,6 +43,7 @@ export function PackagesPanel() {
       <Section id="packages-list" title={t('admin.catalogue.packages.listTitle')}>
         <p>{t('admin.catalogue.packages.createdFromEdition')}</p>
         <form
+          method="post"
           className="inline-form"
           role="search"
           aria-label={t('admin.catalogue.packages.searchLabel')}

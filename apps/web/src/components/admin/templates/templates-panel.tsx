@@ -145,7 +145,7 @@ export function TemplatesPanel() {
           </Section>
 
           <Section id="tpl-editor" title={t('admin.templates.editorTitle')}>
-            <form className="form stack" onSubmit={save}>
+            <form method="post" className="form stack" onSubmit={save}>
               {editing ? <p role="note">{t('admin.templates.editing', { revision: editing.revision })}</p> : null}
               <div className="field">
                 <label htmlFor="tpl-subject">{subjectLabel}</label>
@@ -307,7 +307,7 @@ export function CustomTemplates({ defs, onChanged }: CustomTemplatesProps) {
   return (
     <Section id="tpl-custom" title={t('admin.templates.custom.title')}>
       <p>{t('admin.templates.custom.intro')}</p>
-      <form className="form stack" onSubmit={create}>
+      <form method="post" className="form stack" onSubmit={create}>
         <div className="field">
           <label htmlFor="tpl-custom-name">{t('admin.templates.custom.name')}</label>
           <input id="tpl-custom-name" type="text" required maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)} />

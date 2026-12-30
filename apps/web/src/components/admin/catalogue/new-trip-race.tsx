@@ -144,7 +144,7 @@ export function RaceStep({ trip, setIds, next }: StepProps) {
   const otherLength = v.distanceKind === 'ultra' || v.distanceKind === 'other';
 
   return (
-    <form className="form stack form--wide" noValidate aria-labelledby="new-trip-step-title" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form method="post" className="form stack form--wide" noValidate aria-labelledby="new-trip-step-title" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <ErrorSummary problems={problems} />
       {race ? (
         <div className="stack">

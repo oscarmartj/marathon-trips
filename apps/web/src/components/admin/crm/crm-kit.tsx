@@ -80,7 +80,7 @@ export function RecordNotes({ entityType, id }: { entityType: 'Booking' | 'Custo
           ))}
         </ul>
       )}
-      <form className="form stack" onSubmit={add}>
+      <form method="post" className="form stack" onSubmit={add}>
         <div className="field">
           <label htmlFor={fieldId}>{t('admin.crm.notes.label')}</label>
           <textarea id={fieldId} rows={3} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} aria-describedby={`${fieldId}-hint`} />

@@ -208,7 +208,7 @@ export function NewExtraRow({ raceId, packageId, currency, prices, onChanged }: 
 
   const id = 'new-extra';
   return (
-    <form className="form stack form--wide" aria-labelledby={`${id}-title`} onSubmit={(e) => { e.preventDefault(); void run(); }}>
+    <form method="post" className="form stack form--wide" aria-labelledby={`${id}-title`} onSubmit={(e) => { e.preventDefault(); void run(); }}>
       <h3 id={`${id}-title`}>{t(`${E}.newExtra.title`)}</h3>
       <div className="inline-row">
         <div className="field">
@@ -321,7 +321,7 @@ export function NewHotelForm({ packageId, race, hotels, onChanged }: {
   }
   const id = 'new-hotel-here';
   return (
-    <form className="form stack form--wide" aria-labelledby={`${id}-title`} onSubmit={(e) => { e.preventDefault(); void run(); }}>
+    <form method="post" className="form stack form--wide" aria-labelledby={`${id}-title`} onSubmit={(e) => { e.preventDefault(); void run(); }}>
       <h3 id={`${id}-title`}>{t(`${E}.newHotel.title`, { city: race.city })}</h3>
       <div className="inline-row">
         <div className="field">

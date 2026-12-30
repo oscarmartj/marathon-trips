@@ -86,7 +86,7 @@ export function SupplierPayments({ supplierId, costs, onChange }: { supplierId: 
       <Status message={message?.text ?? null} tone={message?.tone} />
 
       {owed.length === 0 ? <p role="status">{t('admin.suppliers.payments.owedEmpty')}</p> : (
-        <form className="stack form" onSubmit={(e) => void record(e)} aria-describedby="supplier-payments-notice">
+        <form method="post" className="stack form" onSubmit={(e) => void record(e)} aria-describedby="supplier-payments-notice">
           <fieldset>
             <legend>{t('admin.suppliers.payments.chooseFirst')}</legend>
             {owed.map((c) => (
@@ -119,7 +119,7 @@ export function SupplierPayments({ supplierId, costs, onChange }: { supplierId: 
             {p.status === 'voided' ? <span>{t('admin.suppliers.payments.voidedLine', { description: p.voidReason ?? '' })}</span> : (
               <details>
                 <summary>{t('admin.suppliers.payments.void')}</summary>
-                <form className="stack form" data-mutation="supplier-payment-void" onSubmit={(e) => { e.preventDefault(); void voidPayment(p, String(new FormData(e.currentTarget).get(`void-${p.id}`) ?? '').trim()); }}>
+                <form method="post" className="stack form" data-mutation="supplier-payment-void" onSubmit={(e) => { e.preventDefault(); void voidPayment(p, String(new FormData(e.currentTarget).get(`void-${p.id}`) ?? '').trim()); }}>
                   <p className="field__hint">{t('admin.suppliers.payments.voidHint')}</p>
                   <Field label={t('admin.suppliers.payments.voidReason')} id={`void-${p.id}`} required maxLength={500} />
                   <div className="actions"><button className="btn btn--danger" type="submit">{t('admin.suppliers.payments.void')}</button></div>

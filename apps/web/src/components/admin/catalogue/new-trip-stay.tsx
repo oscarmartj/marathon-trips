@@ -141,7 +141,7 @@ export function StayStep({ trip, setIds, next, back }: StepProps) {
   );
 
   return (
-    <form className="form stack form--wide" noValidate aria-labelledby="new-trip-step-title" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form method="post" className="form stack form--wide" noValidate aria-labelledby="new-trip-step-title" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <ErrorSummary problems={problems} />
       <WField id="new-trip-package-name" label={t(`${S}.name`)} hint={t(`${S}.nameHint`)} error={err('new-trip-package-name')}>
         <input id="new-trip-package-name" type="text" maxLength={150} required value={v.name} aria-describedby={describedBy('new-trip-package-name', true, !!err('new-trip-package-name'))} aria-invalid={err('new-trip-package-name') ? true : undefined} onChange={(e) => { setNameTyped(true); setMatch(null); setV((prev) => ({ ...prev, name: e.target.value })); }} />

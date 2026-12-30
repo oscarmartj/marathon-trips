@@ -95,7 +95,7 @@ export function VersionsPanel({ packageId }: { packageId: string }) {
 
       <Section id="versions-new" title={t('admin.pricing.versions.newTitle')}>
         <p>{t('admin.pricing.versions.newHelp')}</p>
-        <form className="form stack catalogue-form" onSubmit={create}>
+        <form method="post" className="form stack catalogue-form" onSubmit={create}>
           <p className="field__hint">{t('admin.catalogue.common.requiredNote')}</p>
           <TextField id="version-label" label={t('admin.pricing.versions.fields.label')} hint={t('admin.pricing.versions.fields.labelHint')} required maxLength={100} value={label} onChange={setLabel} error={labelError} />
           {list.currentId ? <CheckField id="version-copy" label={t('admin.pricing.versions.fields.copy', { label: current?.label ?? '' })} checked={copyCurrent} onChange={setCopyCurrent} /> : null}

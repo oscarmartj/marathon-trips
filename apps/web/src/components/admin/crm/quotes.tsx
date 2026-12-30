@@ -73,7 +73,7 @@ export function NewQuoteForm({ customerId }: { customerId: string }) {
   }
 
   return (
-    <form className="form stack" onSubmit={submit}>
+    <form method="post" className="form stack" onSubmit={submit}>
       <h3>{t('admin.crm.quote.new')}</h3>
       <p>{t('admin.crm.quote.newHelp')}</p>
       <Status message={packages.error} />

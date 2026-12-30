@@ -101,7 +101,7 @@ export function VideoForm({
     }
   }
   return (
-    <form className="stack catalogue-form" onSubmit={(e) => void submit(e)} aria-describedby="media-video-note">
+    <form method="post" className="stack catalogue-form" onSubmit={(e) => void submit(e)} aria-describedby="media-video-note">
       {!enabled ? <p id="media-video-note" className="notice" role="note">{t('admin.catalogue.media.video.disabled')}</p> : <p id="media-video-note" className="field__hint">{t('admin.catalogue.media.video.note')}</p>}
       <fieldset className="stack" disabled={off}>
         <legend>{t('admin.catalogue.media.video.title')}</legend>
