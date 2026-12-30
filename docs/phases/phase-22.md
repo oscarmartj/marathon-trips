@@ -15,7 +15,7 @@
 | 22.7 | La exportación de datos marca las filas reemplazadas; texto de la baja en los correos. | #200 | Medio | — | Hecha |
 | 22.8 | Plazos nunca después de la salida, traslados, digest de cancelación y auditoría de entradas (migración 0060). | #203 | Alto | 22.1, 22.4 | Hecha |
 | 22.9 | La tarjeta "New race" del panel decide una sola vez si está abierta (prueba de navegador fiable). | #202 | Medio | — | Hecha |
-| 22.close | Cierre de fase 22 y documentos de cierre. | | Bajo | todas las hechas | Hecha |
+| 22.close | Cierre de fase 22 y documentos de cierre. | #204 | Bajo | todas las hechas | Hecha |
 
 ## Criterios de aceptación
 
