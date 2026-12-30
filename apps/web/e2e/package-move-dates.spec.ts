@@ -99,13 +99,36 @@ test('dates_of_a_booked_package_are_refused_with_the_count_and_moved_together', 
   await expect(panel).toBeHidden();
   await expect(checkIn).toHaveValue('2027-07-09');
 
+  // ---- Bringing it forward makes the customer worse off: nothing moves until staff tick that booking ----
+  await checkIn.fill('2027-07-02');
+  await page.locator('#package-checkOutDate').fill('2027-07-05');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await panel.getByLabel('Why the dates change').fill('The organiser moved it again');
+  await panel.getByRole('button', { name: 'Move the package and 1 booking' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Nothing was moved yet.');
+  const worse = panel.getByRole('group', { name: 'These customers will be worse off if they cancel' });
+  await expect(worse).toContainText(`${reference}: the cancellation penalty goes up sooner. The trip leaves on 2 July 2027, not 9 July 2027.`);
+  expect((await call('get', `/admin/catalogue/packages/${pkg.id}`)).checkInDate).toBe('2027-07-09');
+  expect((await auditPage(page)).filter((f) => !frame(f))).toEqual([]);
+  await worse.getByRole('checkbox').check();
+  await panel.getByRole('button', { name: 'Move the package and 1 booking' }).click();
+  await expect(panel).toBeHidden();
+  await expect(checkIn).toHaveValue('2027-07-02');
+
+  // ---- The race day changes on its own, and says so ----
+  await page.goto(`/admin/editions/${edition.id}`);
+  await page.locator('#edition-startDate').fill('2027-07-04');
+  await page.locator('#edition-endDate').fill('2027-07-04');
+  await page.locator('form', { has: page.locator('#edition-startDate') }).getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('The race day changed, but 1 booking for this edition did not move.')).toBeVisible();
+
   // ---- The booking has the new dates, for staff and for the customer ----
   const booking = (await call('get', `/admin/bookings?status=requested&packageId=${pkg.id}`)).items.find((b: { reference: string }) => b.reference === reference) as { id: string };
   await page.goto(`/admin/bookings/${booking.id}`);
-  await expect(page.locator('section[aria-labelledby="booking-summary-title"]')).toContainText(/9 July? 2027/);
+  await expect(page.locator('section[aria-labelledby="booking-summary-title"]')).toContainText(/2 July? 2027/);
   await customer.goto(`/account/bookings/${reference}`);
-  await expect(customer.getByText(/9 July? 2027/).first()).toBeVisible();
-  await expect(customer.getByText('trip dates')).toBeVisible();
+  await expect(customer.getByText(/2 July? 2027/).first()).toBeVisible();
+  await expect(customer.getByText('trip dates').first()).toBeVisible();
   await context.close();
   expect(pageErrors).toEqual([]);
 });

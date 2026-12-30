@@ -13,7 +13,7 @@ import { Status } from '../../auth/field';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
 import { ActionButton, type ApiCall, EntityForm, type Outcome, Section, catalogueError, outcome, useLoad } from './kit';
 import { InstantBookingSection } from './instant-booking-section';
-import { MoveDatesPanel, type RefusedDates, refusedDates, refusedText } from './move-dates';
+import { MoveDatesPanel, type RefusedDates, alignText, outOfStepText, refusedDates, refusedText } from './move-dates';
 import { GoLiveChecklist, saleStatusHelp, useGoLive } from './go-live-checklist';
 import { SaleStatusStep, SetupChecklist, stepSectionId, usePackagePrices } from './package-setup';
 import { PriceGrid, focusPriceCell, usePriceGrid } from './price-grid';
@@ -92,6 +92,8 @@ export function PackageDetail({ id }: { id: string }) {
   const poolsSettled = pools !== null || poolsError !== null;
   const hotelsSettled = hotels !== null || hotelsError !== null;
   const { data: readiness, reload: reloadReadiness } = useLoad<PackageReadinessView>(`/admin/catalogue/packages/${id}/readiness`);
+  // Task 22.1: bookings that are not on the package's dates (sold before a move took them along). Nothing without the bookings permission.
+  const { data: bookingDates, reload: reloadBookingDates } = useLoad<{ liveBookings: number; outOfStep: number }>(`/admin/bookings/packages/${id}/dates`);
   const prices = usePackagePrices(id, pkg, reloadReadiness);
   const grid = usePriceGrid(prices, pkg);
   // Task 19.5: what is left before this package is on sale, and what the website really shows (19.6: this package always).
@@ -154,6 +156,7 @@ export function PackageDetail({ id }: { id: string }) {
     void reloadReadiness();
     void prices.reload();
     void goLive.reload();
+    void reloadBookingDates();
   };
   /**
    * The stock id for a room or entry option. "Create new stock" makes the pool first (or reuses one with that name that now
@@ -199,6 +202,12 @@ export function PackageDetail({ id }: { id: string }) {
 
       <Section id={stepSectionId('details')} title={t('admin.catalogue.packages.setup.stepTitles.details')}>
         <h3>{t('admin.catalogue.packages.detailsTitle')}</h3>
+        {bookingDates && bookingDates.outOfStep > 0 && !refused ? (
+          <div className="notice stack" role="note">
+            <p>{outOfStepText(bookingDates.outOfStep)}</p>
+            <p><button className="btn" type="button" onClick={() => { setMovedMessage(null); setRefused({ bookings: bookingDates.outOfStep, dates: { checkInDate: pkg.checkInDate, checkOutDate: pkg.checkOutDate, balanceDueDate: pkg.balanceDueDate }, align: true }); }}>{alignText(bookingDates.outOfStep)}</button></p>
+          </div>
+        ) : null}
         <EntityForm
           key={pkg.version}
           id="package"
