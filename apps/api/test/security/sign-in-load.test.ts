@@ -1,7 +1,8 @@
 import type { AddressInfo } from 'node:net';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { STATE_HEADERS, StaffFixture, TestApp, cookieFrom, createStaff, freshCode, makeApp, uniqueEmail } from '../support/auth';
+import { WITHHELD_AUDITS_PER_HOUR } from '../../src/platform/auth/staff-auth.service';
+import { STATE_HEADERS, StaffFixture, TestApp, accountKeyOf, cookieFrom, createStaff, freshCode, makeApp, uniqueEmail } from '../support/auth';
 
 // Task 22.4, review round 1: a flood of attempts on one address must not take the API down, keep the person out or make
 // the time of an answer say what its text does not. Real HTTP server, real pool (10 connections), real password hashes.
@@ -68,6 +69,27 @@ async function burst(s: StaffFixture): Promise<void> {
 
 describe('a burst of 400 attempts on one address from 400 places', () => {
   it('no 500, everyone else is served, and the person signs in', async () => burst(await createStaff(t, { owner: true })));
+
+  it('the same after a day of attack: 300,000 places have already tried this address', async () => {
+    const s = await createStaff(t, { owner: true });
+    await pastTheLimit(s);
+    const accountKey = accountKeyOf(t, s.email);
+    await t.prisma.$executeRaw`
+      INSERT INTO staff_sign_in_sources ("accountKey", "sourceKey", failures, "lastAttemptAt")
+      SELECT ${accountKey}, encode(sha256(i::text::bytea), 'hex'), 1, now() - interval '5 hours' FROM generate_series(1, 300000) i`;
+    try {
+      await burst(s);
+    } finally {
+      await t.prisma.$executeRaw`DELETE FROM staff_sign_in_sources WHERE "accountKey" = ${accountKey}`;
+    }
+  });
+
+  it('attempts without a verdict leave a bounded trail in the audit', async () => {
+    const s = await createStaff(t);
+    await pastTheLimit(s);
+    for (let i = 0; i < WITHHELD_AUDITS_PER_HOUR + 10; i++) await (await passwordStep(anyone(), s.email, WRONG)).text();
+    expect(await t.prisma.auditLog.count({ where: { entityId: s.id, action: 'auth.staff.signInUnconfirmed' } })).toBe(WITHHELD_AUDITS_PER_HOUR);
+  });
 });
 
 describe('the second step under load', () => {
@@ -85,6 +107,7 @@ describe('the second step under load', () => {
       decoy.push(await probe(WRONG));
     }
     let running = true;
+    expect((await fetch(`${base}/catalogue/races`)).status).toBe(200);
     const load = Array.from({ length: 200 }, async () => {
       while (running) await (await fetch(`${base}/catalogue/races`)).text();
     });

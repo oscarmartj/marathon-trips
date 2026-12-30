@@ -109,9 +109,9 @@ describe('guesses per day', () => {
   it('a right password gives its answer back, so signing in all day uses none', async () => {
     const email = uniqueEmail('busy');
     for (let i = 0; i < ANSWERS_PER_SOURCE_PER_DAY + 5; i++) {
-      const a = await claimPasswordAttempt(t.prisma, keysFor(email, '203.0.113.200'));
-      expect(a.answered).toBe(true);
-      await refundPasswordAttempt(t.prisma, a.id);
+      const at = new Date();
+      expect((await claimPasswordAttempt(t.prisma, keysFor(email, '203.0.113.200'), at)).answered).toBe(true);
+      await refundPasswordAttempt(t.prisma, keysFor(email, '203.0.113.200'), at);
     }
   });
 
@@ -119,10 +119,12 @@ describe('guesses per day', () => {
     const s = await createStaff(t);
     const ip = freshIp();
     for (let i = 0; i < ANSWERS_PER_SOURCE_PER_DAY; i++) await claim(s.email, ip, Date.now() - 20 * HOUR + i * 61 * 60_000 * 0.9);
-    const before = await t.prisma.staffSignInAttempt.count({ where: { ...keysFor(s.email, ip), answered: true } });
+    const answers = async () => (await t.prisma.staffSignInSource.findUniqueOrThrow({ where: { accountKey_sourceKey: keysFor(s.email, ip) } })).answeredAt.length;
+    const before = await answers();
+    expect(before).toBeGreaterThan(15);
     const one = await passwordStep(ip, s.email, s.password);
     expect((await codeStep(ip, cookieFrom(one, 'mt_staff_mfa')!, { code: await freshCode(t, s) })).status).toBe(200);
-    expect(await t.prisma.staffSignInAttempt.count({ where: { ...keysFor(s.email, ip), answered: true } })).toBe(before);
+    expect(await answers()).toBe(before);
   });
 });
 
@@ -225,7 +227,7 @@ describe('past the limit the answers say nothing', () => {
     await timed(ghost); // warm-up
     const [known, unknown] = [await timed(s.email), await timed(ghost)];
     expect(Math.abs(known - unknown)).toBeLessThan(Math.max(60, 0.75 * Math.max(known, unknown)));
-    expect(await t.prisma.staffSignInAttempt.count({ where: { accountKey: accountKeyOf(t, s.email) } })).toBe(7);
+    expect(await t.prisma.staffSignInSource.count({ where: { accountKey: accountKeyOf(t, s.email) } })).toBe(7);
   });
 });
 
@@ -234,13 +236,13 @@ describe('what is kept', () => {
     const s = await createStaff(t);
     await passwordStep('203.0.113.99', s.email, WRONG);
     const where = { accountKey: accountKeyOf(t, s.email) };
-    const rows = await t.prisma.staffSignInAttempt.findMany({ where });
-    expect(rows).toHaveLength(1);
+    const rows = [...(await t.prisma.staffSignInSource.findMany({ where })), ...(await t.prisma.staffSignInAccount.findMany({ where }))];
+    expect(rows).toHaveLength(2);
     expect(JSON.stringify(rows)).not.toMatch(/203\.0\.113|example\.test/);
     const maintenance = t.app.get(AuthMaintenanceService);
     await maintenance.run();
-    expect(await t.prisma.staffSignInAttempt.count({ where })).toBe(1);
+    expect([await t.prisma.staffSignInSource.count({ where }), await t.prisma.staffSignInAccount.count({ where })]).toEqual([1, 1]);
     await maintenance.run(new Date(Date.now() + DAY + 1000));
-    expect(await t.prisma.staffSignInAttempt.count({ where })).toBe(0);
+    expect([await t.prisma.staffSignInSource.count({ where }), await t.prisma.staffSignInAccount.count({ where })]).toEqual([0, 0]);
   });
 });

@@ -53,7 +53,7 @@ model User {
   totpSetUpAt      DateTime?      @db.Timestamptz(3)
   /// @nopii task 10.3: a customer's second factor is removed at this instant unless they sign in with it first (console)
   totpResetDueAt       DateTime?      @db.Timestamptz(3)
-  /// @nopii consecutive failed second-factor or step-up attempts (staff passwords: StaffSignInAttempt, task 22.4)
+  /// @nopii consecutive failed second-factor or step-up attempts (staff passwords: StaffSignInSource, task 22.4)
   failedLoginCount     Int            @default(0)
   /// @nopii last counted attempt; the count starts again after an hour without attempts (same as unknown addresses)
   lastFailedLoginAt    DateTime?      @db.Timestamptz(3)
@@ -146,7 +146,7 @@ model LoginToken {
   id         String            @id @default(uuid(7)) @db.Uuid
   /// @nopii magic_link, staff_mfa, staff_enrolment, customer_mfa or customer_step_up
   purpose    LoginTokenPurpose
-  /// @pii address the token was issued for
+  /// @pii address the token was issued for; in a staff_mfa step with verdictWithheld, only its HMAC (task 22.4)
   email      String            @db.Citext
   userId     String?           @db.Uuid
   user       User?             @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -173,25 +173,36 @@ model LoginToken {
   @@map("login_tokens")
 }
 
-/// Task 22.4: one row per password tried on the staff sign-in, for addresses with and without an account; kept 24 hours.
-model StaffSignInAttempt {
-  id            String    @id @default(uuid(7)) @db.Uuid
+/// Task 22.4: passwords tried on the staff sign-in from one source on one address, with or without an account. Updated in
+/// place; removed a day after its last attempt.
+model StaffSignInSource {
   /// @secret HMAC of the address typed, with AUTH_HMAC_KEY; the address itself is never kept
   accountKey    String
   /// @secret HMAC of the client address (IPv4, or IPv6 /64), with AUTH_HMAC_KEY; the address itself is never kept
   sourceKey     String
-  /// @nopii failures in a row from this source, this one included; 0 once the source signed in
+  /// @nopii failures in a row, the attempt being checked included; 0 once the source signed in
   failures      Int
   /// @nopii this source may not try this account again before this instant
-  nextAllowedAt DateTime? @db.Timestamptz(3)
-  /// @nopii whether the answer said if the password was right (it counts against the daily limits)
-  answered      Boolean
+  nextAllowedAt DateTime?  @db.Timestamptz(3)
+  /// @nopii when it was told whether a password was right, in the last 24 hours (as many as the daily limit at most)
+  answeredAt    DateTime[] @default([]) @db.Timestamptz(3)
   /// @nopii
-  createdAt     DateTime  @db.Timestamptz(3)
+  lastAttemptAt DateTime   @db.Timestamptz(3)
 
-  @@index([accountKey, createdAt])
-  @@index([createdAt])
-  @@map("staff_sign_in_attempts")
+  @@id([accountKey, sourceKey])
+  @@map("staff_sign_in_sources")
+}
+
+/// Task 22.4: the same answers for all sources of one address together.
+model StaffSignInAccount {
+  /// @secret HMAC of the address typed, with AUTH_HMAC_KEY; the address itself is never kept
+  accountKey   String     @id
+  /// @nopii when somebody was told whether a password was right, in the last 24 hours (as many as the daily limit at most)
+  answeredAt   DateTime[] @default([]) @db.Timestamptz(3)
+  /// @nopii
+  lastAnswerAt DateTime   @db.Timestamptz(3)
+
+  @@map("staff_sign_in_accounts")
 }
 
 model Role {

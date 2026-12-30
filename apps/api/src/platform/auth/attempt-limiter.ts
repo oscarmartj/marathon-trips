@@ -114,6 +114,36 @@ export async function refundAccountAttempt(db: Db, userId: string): Promise<void
     WHERE id = ${userId}::uuid`;
 }
 
+/**
+ * Task 22.4: one statement, so one round trip and one commit, for a staff step that withholds the password's verdict. It
+ * counts the attempt on the step and, if the account's second-factor delay allows, on the account. A decoy passes the nil id:
+ * the same statement finds no account. A row someone else holds counts as not allowed instead of waiting, because only a
+ * real step could ever wait.
+ */
+export async function claimWithheldStep(db: Db, step: { id: string; userId: string; maxAttempts: number }, now: Date): Promise<{ counted: boolean; allowed: boolean }> {
+  const [r] = await db.$queryRaw<Array<{ counted: boolean; allowed: boolean }>>`
+    WITH step AS (
+      UPDATE login_tokens SET attempts = attempts + 1
+      WHERE id = ${step.id}::uuid AND attempts < ${step.maxAttempts} AND "consumedAt" IS NULL AND "expiresAt" > ${now}::timestamptz
+      RETURNING id
+    ), c AS (
+      SELECT u.id, CASE WHEN u."lastFailedLoginAt" IS NULL OR u."lastFailedLoginAt" <= ${now}::timestamptz - ${COUNT_WINDOW_SECONDS} * interval '1 second'
+        THEN 1 ELSE u."failedLoginCount" + 1 END AS n
+      FROM users u WHERE u.id = ${step.userId}::uuid AND EXISTS (SELECT 1 FROM step)
+        AND (u."nextLoginAllowedAt" IS NULL OR u."nextLoginAllowedAt" <= ${now}::timestamptz)
+      FOR NO KEY UPDATE SKIP LOCKED
+    ), account AS (
+      UPDATE users u SET "failedLoginCount" = c.n, "lastFailedLoginAt" = ${now}::timestamptz,
+        "nextLoginAllowedAt" = CASE WHEN c.n >= 3
+          THEN ${now}::timestamptz + make_interval(secs => LEAST(power(2, LEAST(c.n, 20) - 3), 900))
+          ELSE NULL END
+      FROM c WHERE u.id = c.id
+      RETURNING u.id
+    )
+    SELECT EXISTS (SELECT 1 FROM step) AS counted, EXISTS (SELECT 1 FROM account) AS allowed`;
+  return r ?? { counted: false, allowed: false };
+}
+
 /** Retry-After for an address refused because the table is full or its client added too many new addresses (S-06). */
 export const SATURATION_SECONDS = 60;
 /** Sign-in attempts one client (an IPv4 address or an IPv6 /64) may make per hour, new addresses and renewals (S-06). */
