@@ -133,7 +133,6 @@ export async function erasePlatformRows(tx: Tx, who: { customerId: string | null
        SET "to" = 'erased+' || id::text || '@invalid',
            subject = CASE WHEN subject = '' THEN '' ELSE ${ERASED_TEXT} END,
            error = CASE WHEN status = 'queued' THEN 'recipient_erased' ELSE NULL END,
-           "resentAt" = NULL,
            status = CASE WHEN status = 'queued' THEN 'suppressed'::"OutboundEmailStatus" ELSE status END,
            "updatedAt" = clock_timestamp()
      WHERE ("customerId" = ${who.customerId}::uuid OR lower("to") = ANY(${emails}::text[]))
