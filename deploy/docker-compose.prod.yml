@@ -5,7 +5,9 @@
 # nobody can reach the API directly and forge X-Forwarded-For (docs/done/0.3.md).
 name: marathon-trips-prod
 services:
+  # Task 24.1: every service limits its log (Docker's own has no limit): five files of 20 MB at most.
   db:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     image: postgres:16
     restart: unless-stopped
     environment:
@@ -21,6 +23,7 @@ services:
       retries: 30
 
   api:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     # WEB_ORIGIN is passed to the api build too so both targets share one cached build of the web app.
     build: { context: .., dockerfile: docker/Dockerfile, target: api, args: { WEB_ORIGIN: "${WEB_ORIGIN:?set the public https:// address}" } }
     restart: unless-stopped
@@ -70,6 +73,7 @@ services:
       start_period: 30s
 
   web:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     # WEB_ORIGIN at build time (static pages bake canonical and Open Graph addresses) and at run time. The languages
     # served are switched in the panel (/admin/settings/languages) and read from the API at run time: no variable here.
     build: { context: .., dockerfile: docker/Dockerfile, target: web, args: { WEB_ORIGIN: "${WEB_ORIGIN:?set the public https:// address}" } }
@@ -90,6 +94,7 @@ services:
       start_period: 15s
 
   caddy:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     image: caddy:2
     restart: unless-stopped
     depends_on:
@@ -107,6 +112,7 @@ services:
   # Not started by "up": run it with --profile tools (docs/deploy/guide.md, "Copias de seguridad"). It reads the database
   # as mt_owner, reads the uploaded files read-only, and writes only to the "backups" volume and the off-server store.
   backup:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     profiles: ["tools"]
     image: marathon-trips-backup:local
     build: { context: .., dockerfile: docker/backup.Dockerfile }

@@ -3,8 +3,66 @@
 #
 # Task 15.2a: three mutually exclusive handle blocks (named matchers keep this order; the one without a matcher is last).
 # The body limit lives inside each block, never at site level: two request_body directives would chain and the smaller would win.
+
+# Task 24.1: Caddy's own log (docker compose logs caddy). A request that could not be passed on is written here with its
+# address and headers, so it has the same filter as the access log below.
+{
+	log default {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers>Set-Cookie delete
+				resp_headers>Location delete
+				request>uri regexp `\?.*|[A-Za-z0-9_.~-]{40,}` `[removed]`
+				request>remote_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>client_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+			}
+		}
+	}
+}
+
 {$SITE_ADDRESS} {
 	encode zstd gzip
+
+	# Task 24.1: the access log, one JSON line a request, 30 days or 200 MB at most. Never a request header (Cookie, Authorization,
+	# Referer...), Set-Cookie, a redirect's target, a query string, or a path segment of 40 characters or more (webhook and
+	# unsubscribe tokens travel in the path); addresses lose their last part. X-Request-Id of the response stays: it is the
+	# reference a customer sees and the API's log has. Rules: scripts/check-deploy-config.mjs.
+	log {
+		output file /data/logs/access.log {
+			roll_size 20MiB
+			roll_keep 10
+			roll_keep_for 720h
+		}
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers>Set-Cookie delete
+				resp_headers>Location delete
+				request>uri regexp `\?.*|[A-Za-z0-9_.~-]{40,}` `[removed]`
+				request>remote_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>client_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+			}
+		}
+	}
+
+	# The API gives every request its own id; one sent by the visitor is dropped, so nobody can choose what the logs say.
+	request_header -X-Request-Id
 
 	# Approved race images, straight from the read-only public volume (docs/plans/15.2-race-media.md, section 1). Only
 	# generated file names (.webp and .jpg) match; any other /media address is 404. The headers are the table in

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { checkDeployConfig, checkDockerignore, checkStagingConfig, inBuildContext } from './check-deploy-config.mjs';
+import { checkDeployConfig, checkDockerignore, checkLogging, checkStagingConfig, inBuildContext } from './check-deploy-config.mjs';
 
 const compose = readFileSync(new URL('../deploy/docker-compose.prod.yml', import.meta.url), 'utf8');
 const caddy = readFileSync(new URL('../deploy/Caddyfile', import.meta.url), 'utf8');
@@ -385,4 +385,71 @@ test('staging must pass JOBS_WORKERS, on unless the env file says otherwise', ()
   assert.ok(stagingCompose.includes(WORKERS_LINE));
   assert.match(stagingProblems(stagingCompose.replace(WORKERS_LINE, '')), /JOBS_WORKERS/);
   assert.match(stagingProblems(stagingCompose.replace(WORKERS_LINE, '      JOBS_WORKERS: "off"\n')), /JOBS_WORKERS/);
+});
+
+// Task 24.1: access log and bounded logs. Neither Caddy nor Docker runs here: these rules stand in for them, and the deploy
+// guide has the command that validates the Caddyfile on the server.
+const devCompose = readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8');
+const stagingLogs = readFileSync(new URL('../deploy/docker-compose.staging.yml', import.meta.url), 'utf8');
+const stagingCaddyLogs = readFileSync(new URL('../deploy/Caddyfile.staging', import.meta.url), 'utf8');
+
+for (const [name, file, check] of [
+  ['Caddyfile', caddy, (f) => checkDeployConfig(compose, f, dockerfile).join('|')],
+  ['Caddyfile.staging', stagingCaddyLogs, (f) => checkStagingConfig(stagingLogs, f).join('|')],
+]) {
+  test(`task 24.1: ${name} keeps a JSON access log, rotated by size, count and age`, () => {
+    assert.equal(check(file), '');
+    assert.match(check(file.replace(/\n\tlog \{[\s\S]*?\n\t\}\n(?=\n\t[^\s])/, '\n')), /must have one access log/);
+    for (const line of ['roll_size 20MiB', 'roll_keep 10', 'roll_keep_for 720h']) {
+      assert.ok(file.includes(line), line);
+      assert.match(check(file.replace(line, '')), /access log must be a file with/, line);
+    }
+    assert.match(check(file.replace('roll_keep_for 720h', 'roll_keep_for 87600h')), /access log must be a file with/);
+    assert.match(check(file.replaceAll('wrap json', 'wrap console')), /log filter/);
+  });
+
+  test(`task 24.1: ${name} writes no header with a secret, no query string and no token from the path, in either log`, () => {
+    for (const line of ['request>headers delete', 'resp_headers>Set-Cookie delete', 'resp_headers>Location delete', 'request>uri regexp', 'request>remote_ip ip_mask', 'request>client_ip ip_mask']) {
+      assert.equal(file.split(line).length, 3, `${line}: once in the default log and once in the access log`);
+      const at = [file.indexOf(line), file.lastIndexOf(line)];
+      for (const i of at) assert.match(check(`${file.slice(0, i)}# ${file.slice(i)}`), /log filter/, line);
+    }
+    // The error log of a failed proxy goes to the default logger.
+    assert.match(check(file.replace(/^\{\n[\s\S]*?\n\}\n/m, '')), /default log/);
+  });
+
+  test(`task 24.1: ${name} cannot switch the filter off elsewhere, and drops the visitor's own X-Request-Id`, () => {
+    assert.match(check(file.replace('\tencode zstd gzip\n', '\tencode zstd gzip\n\tlog_skip /api/*\n')), /log_skip/);
+    assert.match(check(file.replace('\tencode zstd gzip\n', '\tencode zstd gzip\n\tlog other {\n\t\toutput stdout\n\t}\n')), /one access log/);
+    assert.match(check(file.replace(/^\{\n/m, '{\n\tservers {\n\t\tlog_credentials\n\t}\n')), /log_credentials/);
+    assert.match(check(file.replace('\trequest_header -X-Request-Id\n', '')), /X-Request-Id/);
+  });
+}
+
+test('task 24.1: the address filter removes queries and tokens and keeps ordinary addresses', () => {
+  const pattern = new RegExp(/request>uri regexp `([^`]+)`/.exec(caddy)[1], 'g');
+  const shown = (uri) => uri.replace(pattern, '[removed]');
+  assert.equal(shown('/api/admin/customers?q=jane@example.com&page=2'), '/api/admin/customers[removed]');
+  assert.equal(shown(`/api/payments/webhooks/${'aB3_-'.repeat(8)}xyz`), '/api/payments/webhooks/[removed]');
+  assert.equal(shown(`/api/unsubscribe/0c0d3f4e-6a51-4c4b-9d0f-24f1a2b3c4d5.${'a'.repeat(43)}`), '/api/unsubscribe/[removed]');
+  for (const uri of ['/', '/races/gold-coast-marathon', '/api/admin/bookings/0c0d3f4e-6a51-4c4b-9d0f-24f1a2b3c4d5', '/api/account/bookings/MT-ABC123/documents/voucher']) assert.equal(shown(uri), uri);
+});
+
+test('task 24.1: every service of every compose file has a bounded log', () => {
+  const line = /^ {4}logging: .*\n/m;
+  for (const [label, file, check] of [
+    ['production', compose, (c) => problems(c)],
+    ['staging', stagingLogs, (c) => checkStagingConfig(c, stagingCaddyLogs).join('|')],
+    ['development', devCompose, (c) => checkLogging(c, 'docker-compose.yml').join('|')],
+  ]) {
+    assert.equal(check(file), '', label);
+    assert.match(check(file.replace(line, '')), /must limit its log/, label);
+    assert.match(check(file.replace(/max-size: "\w+"/, 'max-size: "10g"')), /must limit its log/, label);
+    assert.match(check(file.replace(/, max-file: "\d+"/, '')), /must limit its log/, label);
+    assert.match(check(file.replace('driver: json-file', 'driver: none')), /must limit its log/, label);
+  }
+  // Each service, not only the first.
+  const services = [...compose.matchAll(/^ {4}logging: .*\n/gm)];
+  assert.equal(services.length, 5);
+  for (const m of services) assert.match(problems(compose.slice(0, m.index) + compose.slice(m.index + m[0].length)), /must limit its log/);
 });
