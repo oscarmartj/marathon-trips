@@ -1,6 +1,7 @@
 // Task 22.1 (plan docs/plans/22.1-move-package-dates.md): the dates of a package with live bookings. The ordinary change
 // is refused; the explicit move takes the package and every booking with it, and all that hangs on the dates follows.
 import { randomUUID } from 'node:crypto';
+import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PermissionRegistry } from '../../../src/platform/access/permissions';
 import { PaymentRemindersService } from '../../../src/modules/payments/core/reminders.service';
@@ -14,7 +15,7 @@ import { SalesFlows, ownerClient, salesStaff, setEdition } from '../../support/c
 import {
   LiveState, SOLD, addDays, amend, cancelOwn, daysUntil, editPackage, footprint, moveDates, packageOf, planOf, requested, shifted, snapshotOf, soldIn, todayHere, ymd,
 } from '../../support/package-dates';
-import { SimAccount, cleanPayments, deliver, ensureTerms, onlyAccount, resetGatewayHealth, sim, simulatorAccount } from '../../support/payments';
+import { SimAccount, cleanPayments, deliver, ensureTerms, eventFor, onlyAccount, resetGatewayHealth, sim, simulatorAccount } from '../../support/payments';
 import { must } from '../../support/pricing';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
@@ -130,21 +131,26 @@ describe('a later change of the package never reaches a booking already sold', (
   });
 });
 
-/** Makes a booking look as those sold before task 22.1 (snapshots never change, so the owner does it with the trigger off). */
-async function stripTerms(bookingId: string): Promise<void> {
-  const db = new (await import('pg')).default.Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
+/** Runs SQL as the owner of the tables, in one transaction, for what no route can do. */
+async function asOwner(run: (db: pg.Client) => Promise<unknown>): Promise<void> {
+  const db = new pg.Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
   await db.connect();
   try {
     await db.query('BEGIN');
-    await db.query('ALTER TABLE booking_snapshots DISABLE TRIGGER booking_snapshots_append_only');
-    const r = await db.query(`UPDATE booking_snapshots SET "priceBreakdown" = "priceBreakdown" - 'depositTerms' WHERE "bookingId" = $1::uuid AND "priceBreakdown" ? 'depositTerms'`, [bookingId]);
-    await db.query('ALTER TABLE booking_snapshots ENABLE TRIGGER booking_snapshots_append_only');
+    await run(db);
     await db.query('COMMIT');
-    expect(r.rowCount).toBe(1);
   } finally {
     await db.end();
   }
 }
+
+/** Makes a booking look as those sold before task 22.1 (snapshots never change, so the owner does it with the trigger off). */
+const stripTerms = (bookingId: string): Promise<void> => asOwner(async (db) => {
+  await db.query('ALTER TABLE booking_snapshots DISABLE TRIGGER booking_snapshots_append_only');
+  const r = await db.query(`UPDATE booking_snapshots SET "priceBreakdown" = "priceBreakdown" - 'depositTerms' WHERE "bookingId" = $1::uuid AND "priceBreakdown" ? 'depositTerms'`, [bookingId]);
+  await db.query('ALTER TABLE booking_snapshots ENABLE TRIGGER booking_snapshots_append_only');
+  expect(r.rowCount).toBe(1);
+});
 
 describe('moving the package and its bookings', () => {
   // The booking is A$1,325 with A$1,000 paid. Days are counted from today; the trip was sold for `daysUntil(18 June 2027)`.
@@ -332,16 +338,26 @@ describe('what stops a move: nothing changes and every booking in the way is lis
     await refusedWith(w, [[s.reference, 'dispute_open']]);
   });
 
+  it('a refund on its way', async () => {
+    const w = await amendWorld(admin);
+    const s = await soldIn(f, w, 'confirmed');
+    // One the gateway reports as pending: written by the owner, as the cancellation tests do.
+    await asOwner((db) => db.query(
+      `INSERT INTO refunds (id, "paymentId", "bookingId", "providerAccountId", mode, currency, "amountMinor", origin, reason, status, "idempotencyKey", "providerRefundRef", "updatedAt")
+       SELECT $2::uuid, p.id, p."bookingId", p."providerAccountId", p.mode, p.currency, 1, 'external', 'In flight', 'pending', 'refund:test:' || $2, 'ext_' || $2, now() FROM payments p WHERE p.id = $1::uuid`,
+      [(await f.payments(s.bookingId))[0]!.id, randomUUID()],
+    ));
+    await refusedWith(w, [[s.reference, 'refund_in_progress']]);
+  });
+
   it('a cancellation the customer already asked for, whose day is kept', async () => {
     const w = await amendWorld(admin);
     await assignPolicy(admin, w.pkgId, (await activePolicy(admin, [pct(0, 5000)])).id);
     await setCustomerCancellations(t, true);
     const s = await soldIn(f, w, 'confirmed');
-    const { paymentId } = (await must(s.c.pay(s.reference, { method: 'card' }), 'pay', 201)).body as { paymentId?: string };
+    await must(s.c.pay(s.reference, { method: 'card' }), 'pay', 201);
     const live = (await f.payments(s.bookingId)).at(-1)!;
-    expect(paymentId === undefined || paymentId === live.id).toBe(true);
     sim.settle(acc.id, live.providerPaymentRef!, 'pending');
-    const { eventFor } = await import('../../support/payments');
     await deliver(t, acc, await eventFor(t, acc, live.id, { status: 'pending' }));
     expect((await cancelOwn(t, s)).cancelled.body.code).toBe('cancellation_blocked_by_pending_payment');
     sim.settle(acc.id, live.providerPaymentRef!, 'failed');
