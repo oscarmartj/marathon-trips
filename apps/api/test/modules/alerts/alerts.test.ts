@@ -244,6 +244,9 @@ describe('the opening notice (phase 5 criterion)', () => {
     const msg = opens(confirmed.email)[0]!;
     expect(msg.text).toContain(`/races/${w.race.slug}`);
     expect(msg.text).toMatch(/alerts\/unsubscribe\?s=[0-9a-f-]{36}&t=[0-9a-f]{64}/);
+    // Task 22.6: the page behind the link has a button, so the email does not promise one click.
+    expect(msg.text).not.toMatch(/one[ -]click/i);
+    expect(msg.text).toContain('To stop these alerts, open this link and press the button: ');
     expect((await t.prisma.alertSubscription.findUniqueOrThrow({ where: { id: confirmed.id } })).lastNotifiedAt).not.toBeNull();
     expect((await t.prisma.alertSubscription.findFirstOrThrow({ where: { email: pendingEmail } })).lastNotifiedAt).toBeNull();
   });
