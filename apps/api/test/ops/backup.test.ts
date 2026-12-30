@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -46,6 +46,7 @@ const restore = (bundle: string, db: string, filesTo: string, extra: string[] = 
   return run('bash', [join(scripts, 'restore.sh'), bundle, '--database', db, '--files-dir', filesTo, ...extra], { RESTORE_LIVE_DATABASE: src, ...env });
 };
 const newDb = () => `mt_bk_dst_${randomBytes(4).toString('hex')}`;
+const lists = (dir = outDir) => readdirSync(dir).filter((f) => /^mt-lists-.*\.tar(\.enc)?$/.test(f)).sort();
 const sha = (p: string) => createHash('sha256').update(readFileSync(p)).digest('hex');
 
 beforeAll(() => {
@@ -222,10 +223,52 @@ describe('backup and restore (task 8.6)', { timeout: SLOW }, () => {
     expect(rclone.code).toBe(1);
   });
 
+  it('each_backup_also_stores_the_lists_to_apply_again_after_a_restore', () => {
+    const [erased, retired] = [randomUUID(), randomUUID()];
+    // Stand-ins for what the API writes: the lists are read from these two tables, never from a log.
+    expect(psql(src, `INSERT INTO users (id, kind, email, "updatedAt") VALUES ('${erased}', 'customer', 'lists@example.test', now());
+      INSERT INTO privacy_requests (id, "userId", kind, status, "requestedBy", "completedAt") VALUES (gen_random_uuid(), '${erased}', 'erasure', 'completed', 'customer', now());
+      INSERT INTO image_assets (id, "ownerModule", "ownerId", "checksumSha256", "masterKey", width, height, "uploadedById", status, "retiredAt", "updatedAt")
+      VALUES ('${retired}', 'catalogue', gen_random_uuid(), repeat('a', 64), 'media/${retired}/${'b'.repeat(32)}-master-1.jpg', 1, 1, gen_random_uuid(), 'retired', now(), now());`).code).toBe(0);
+    const b = backup({ BACKUP_PASSPHRASE_FILE: passFile });
+    expect(b.code, b.err).toBe(0);
+    const name = lists().at(-1)!;
+    expect(name).toMatch(/^mt-lists-\d{8}T\d{6}Z\.tar\.enc$/);
+    expect(sha(join(remoteDir, name))).toBe(sha(join(outDir, name)));
+    expect(existsSync(join(remoteDir, `${name}.sha256`))).toBe(true);
+    expect(readFileSync(join(outDir, name)).includes(erased)).toBe(false);
+
+    const to = join(tmp, 'opened');
+    const open = run('bash', [join(scripts, 'open-lists.sh'), join(remoteDir, name), to], { BACKUP_PASSPHRASE_FILE: passFile });
+    expect(open.code, open.err).toBe(0);
+    const erasures = JSON.parse(readFileSync(join(to, 'erasures.json'), 'utf8'));
+    expect(erasures).toEqual([{ customerId: null, userId: erased, completedAt: expect.stringMatching(/Z$/) }]);
+    const retirements = JSON.parse(readFileSync(join(to, 'media-retirements.json'), 'utf8'));
+    expect(retirements).toEqual([{ id: retired, checksumSha256: 'a'.repeat(64), retiredAt: expect.stringMatching(/Z$/), reason: 'retired' }]);
+    expect(readFileSync(join(to, 'erasures.json'), 'utf8')).not.toContain('lists@example.test');
+
+    const bad = run('bash', [join(scripts, 'open-lists.sh'), join(remoteDir, name), join(tmp, 'opened-wrong')], { BACKUP_PASSPHRASE_FILE: wrongPassFile });
+    expect(bad.code).toBe(1);
+    expect(bad.err).toContain('cannot decrypt');
+  });
+
+  it('a_backup_whose_lists_cannot_be_copied_off_the_server_fails', () => {
+    const before = readFileSync(join(outDir, 'last-backup.json'), 'utf8');
+    // The bundle copies, the lists do not: a directory stands where the temporary file of the lists has to be written.
+    const shim = join(tmp, 'shim');
+    mkdirSync(shim, { recursive: true });
+    writeFileSync(join(shim, 'cp'), '#!/bin/sh\ncase "$1" in *mt-lists-*) exit 1 ;; esac\nexec /bin/cp "$@"\n', { mode: 0o755 });
+    const r = backup({ PATH: `${shim}:${process.env.PATH}` });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('lists');
+    expect(readFileSync(join(outDir, 'last-backup.json'), 'utf8')).toBe(before);
+  });
+
   it('only_the_newest_bundles_are_kept_locally', () => {
     for (let i = 0; i < 3; i++) expect(backup({ BACKUP_KEEP: '2', BACKUP_REMOTE_KIND: 'none', BACKUP_ALLOW_LOCAL_ONLY: 'yes' }).code).toBe(0);
     expect(bundles().length).toBe(2);
-    expect(readdirSync(outDir).filter((f) => f.endsWith('.sha256')).length).toBe(2);
+    expect(lists().length).toBe(2);
+    expect(readdirSync(outDir).filter((f) => f.endsWith('.sha256')).length).toBe(4);
   });
 
   it('verify_restore_restores_into_a_throwaway_database_and_removes_it', () => {
