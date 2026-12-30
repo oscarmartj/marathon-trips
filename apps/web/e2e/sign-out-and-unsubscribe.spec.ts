@@ -75,7 +75,7 @@ test('customer_sign_out_that_fails_says_so_and_success_leaves_nothing_behind', a
   const loaded = page.waitForEvent('load', { timeout: 15_000 });
   await button.click();
   await loaded;
-  await expect(page.getByText('You are not signed in', { exact: false })).toBeVisible();
+  await expect(page.getByText("You're not signed in.", { exact: false })).toBeVisible();
   await expect(bookings).toHaveCount(0);
   expect(await page.content()).not.toContain(email);
 });

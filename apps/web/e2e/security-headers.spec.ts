@@ -57,7 +57,9 @@ test('dotted_page_addresses_carry_the_policy_and_the_nonce', async ({ request })
     '/pay/card/abc.x', '/en-AU/pay/card/abc.x', '/pay/secure-fields/abc.js',
     '/account/bookings/MT-ABC123.a', '/en-AU/account/bookings/MT-ABC123.a', '/account/bookings/MT-ABC123.a/cancel',
   ]) {
-    const res = await request.get(path);
+    // The panel: the first answer itself, because signed out it redirects to its sign-in page, which has another policy.
+    // Elsewhere the redirect of the default language's prefix (/en-AU/...) is followed to the page.
+    const res = await request.get(path, path.startsWith('/admin') ? { maxRedirects: 0 } : {});
     const csp = res.headers()['content-security-policy'];
     expect(csp, path).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
     expect(csp, path).toContain("frame-ancestors 'none'");
@@ -112,7 +114,7 @@ test('signed_in_panel_and_pdf_preview_run_under_the_policy', async ({ page, cont
   await page.getByLabel('Authenticator code').fill(code(s.secret));
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/admin$/);
-  for (const path of ['/admin/bookings', '/admin/races', '/admin/templates', '/admin/content']) {
+  for (const path of ['/admin/bookings', '/admin/races', '/admin/templates', '/admin/content', '/admin/bookings/abc.js']) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     expect((await page.locator('script[nonce]').count()) > 0, path).toBe(true);
