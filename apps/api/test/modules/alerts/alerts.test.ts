@@ -117,6 +117,14 @@ describe('subscribing', () => {
     // Two scopes, so at most two emails could ever exist; the limiter is on requests: 5 got through, 3 were dropped silently.
     expect((await mailTo(email)).length).toBeLessThanOrEqual(2);
     expect((await post('/alerts/subscriptions', { email, raceSlug: w.race.slug })).status).toBe(202);
+
+    // Task 23.6: more subscriptions than the cap, so that only the cap can decide how many emails go out.
+    const other = uniqueEmail('flood');
+    const worlds = [w];
+    while (worlds.length < 7) worlds.push(await publishedWorld());
+    for (const x of worlds) await service.subscribe({ email: other, raceSlug: x.race.slug });
+    expect(await mailTo(other)).toHaveLength(5);
+    expect(await t.prisma.alertSubscription.count({ where: { email: other } })).toBe(5);
   });
 });
 
