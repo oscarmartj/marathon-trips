@@ -20,7 +20,11 @@ if [ "$mode" != --live ]; then
 fi
 
 [ -n "$network" ] || fail "--live needs a Docker network"
-trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+upstream=mt-caddy-upstream; broken=mt-caddy-broken; control=$(mktemp)
+# Any image with node: the one the running stack was built with.
+node_image=marathon-trips-web
+chmod 644 "$control"
+trap 'docker rm -f "$name" "$upstream" >/dev/null 2>&1 || true; docker network rm "$broken" >/dev/null 2>&1 || true; rm -f "$control"' EXIT
 site=http://localhost:18080
 email=jane.citizen@example.com
 session=cs_0123456789abcdef0123456789abcdef
@@ -28,9 +32,9 @@ token=aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-xyz
 booking=MT-ABC123
 id=0c0d3f4e-6a51-4c4b-9d0f-24f1a2b3c4d5
 
-start() { # <file> <docker network>
+start() { # <path of the Caddyfile> <docker network>
   docker rm -f "$name" >/dev/null 2>&1 || true
-  docker run -d --name "$name" --network "$2" -p 18080:8080 -e SITE_ADDRESS=:8080 -v "$PWD/deploy/$1:/etc/caddy/Caddyfile:ro" "$image" >/dev/null
+  docker run -d --name "$name" --network "$2" -p 18080:8080 -e SITE_ADDRESS=:8080 -v "$1:/etc/caddy/Caddyfile:ro" "$image" >/dev/null
   for _ in $(seq 1 30); do curl -s -o /dev/null "$site/" && return 0; sleep 1; done
   docker logs "$name" >&2
   fail "$1: Caddy did not start"
@@ -59,8 +63,35 @@ clean() { # <what> <log>
   done
 }
 
+# Breaks connections half-way from a container with an address of its own, and leaves it in $visitor and the two logs in
+# $own and $log. The network's error text names the visitor.
+break_off() { # <path of the Caddyfile>
+  start "$1" "$broken"
+  visitor=$(docker run --rm --network "$broken" --entrypoint node -v "$PWD/scripts/check-caddy-reset.cjs:/reset.cjs:ro" "$node_image" /reset.cjs client "$name" | tail -1)
+  [[ "$visitor" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || fail "the client gave no address"
+  own=$(docker logs "$name" 2>&1)
+  log=$(docker exec "$name" cat /data/logs/access.log)
+}
+docker network create "$broken" >/dev/null
+docker run -d --name "$upstream" --network "$broken" --network-alias web --network-alias api --entrypoint node \
+  -v "$PWD/scripts/check-caddy-reset.cjs:/reset.cjs:ro" "$node_image" /reset.cjs server >/dev/null
+# First without the rules, to know that these requests do bring the address out, in the message and in the error field.
+sed -E '/message_key ""/d; /^\t+error(Verbose)? regexp /d' deploy/Caddyfile > "$control"
+break_off "$control"
+for field in msg error; do
+  grep -qE "\"$field\":\"[^\"]*$visitor" <<<"$own" || { echo "$own" >&2; fail "the broken connections do not bring the address out in \"$field\": this check proves nothing"; }
+done
 for file in Caddyfile Caddyfile.staging; do
-  start "$file" "$network"
+  break_off "$PWD/deploy/$file"
+  if grep -F -- "$visitor" <<<"$own"$'\n'"$log" >&2; then fail "$file: a log holds the visitor's address"; fi
+  grep -qE '"error":"[^"]*\[address\]' <<<"$own" || { echo "$own" >&2; fail "$file: no error text with its address removed"; }
+  grep -E '"logger":"http\.log\.error' <<<"$own" | grep -qE '"status":50[0-9]' || { echo "$own" >&2; fail "$file: the broken request is not in Caddy's own log"; }
+  if grep -E '"logger":"http\.(log\.error|stdlib)' <<<"$own" | grep '"msg"' >&2; then fail "$file: a failure is written with its message"; fi
+  echo "== $file, broken connections: ok"
+done
+
+for file in Caddyfile Caddyfile.staging; do
+  start "$PWD/deploy/$file" "$network"
   visit "$file"
   log=$(docker exec "$name" cat /data/logs/access.log)
   clean "$file: the access log" "$log"
@@ -75,7 +106,7 @@ for file in Caddyfile Caddyfile.staging; do
   docker exec "$name" grep -qF "\"request_id\":\"$reference\"" /data/logs/access.log || fail "$file: the reference is not in the access log"
 
   # Without the web app behind it, every request fails and is written to Caddy's own log.
-  start "$file" bridge
+  start "$PWD/deploy/$file" bridge
   visit "$file"
   own=$(docker logs "$name" 2>&1)
   grep -qF '"uri":"/races[removed]"' <<<"$own" || { echo "$own" >&2; fail "$file: a failed request is not in Caddy's own log"; }

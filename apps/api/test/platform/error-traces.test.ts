@@ -331,6 +331,16 @@ describe('an unhandled error in a request', () => {
   });
 });
 
+describe('stopping', () => {
+  it('the count of traces withheld is written when the application stops before the minute ends', async () => {
+    const app = await makeApp();
+    for (let i = 0; i < TRACES_PER_FAILURE + 3; i++) traces.write((line) => console.error(line), 'job failed', { queue: 'q' }, new Error('x'));
+    expect(entries('traces withheld')).toEqual([]);
+    await app.close();
+    expect(entries('traces withheld')).toEqual([expect.objectContaining({ count: 3 })]);
+  });
+});
+
 describe('a failed background job', () => {
   let jobs: JobsService;
   let next: () => Promise<void>;

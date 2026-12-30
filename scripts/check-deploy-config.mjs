@@ -129,15 +129,22 @@ export function checkCaddyMedia(caddyfile, label) {
  * Task 24.1: the filter of both Caddy logs. Written once and compared whole, so a field cannot be dropped or added by
  * accident. All headers go, both ways: deleting them by name would let the next one through (Next.js repeats the address, with
  * its query string, in headers of its own). In the address, the query string goes, and so does every segment with anything
- * but lowercase letters and hyphens: the words of our routes stay, and ids, references and tokens, of any length, do not.
+ * but lowercase letters and hyphens: the words of our routes stay, and ids, references and tokens, of any length, do not. A
+ * booking or quote reference typed in lowercase goes by its shape (BOOKING_REFERENCE_PATTERN, QUOTE_REFERENCE_PATTERN).
  */
+/** Any IPv4 or IPv6 address, with its port if it has one, in the text of a network error. */
+const ADDRESSES = '`\\[[0-9A-Fa-f:.]+(?:%[^\\]]*)?\\](?::\\d+)?|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f.]{1,15}|\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d+)?`';
 const LOG_FILTER = [
   'format filter {', 'wrap json', 'fields {',
   'request>headers delete', 'resp_headers delete',
-  'request>uri regexp `\\?.*|[^/?]*[^a-z/?-][^/?]*` `[removed]`',
+  'request>uri regexp `\\?.*|[MmQq][Tt]-[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{6}\\b|[^/?]*[^a-z/?-][^/?]*` `[removed]`',
+  `error regexp ${ADDRESSES} \`[address]\``, `errorVerbose regexp ${ADDRESSES} \`[address]\``,
   'request>remote_ip ip_mask {', 'ipv4 24', 'ipv6 48', '}', 'request>client_ip ip_mask {', 'ipv4 24', 'ipv6 48', '}',
   '}', '}',
 ].join('\n');
+/** Loggers whose message is an error text with addresses in it. No filter reaches a message, so theirs is not written. */
+const NO_MESSAGE = 'http.log.error http.stdlib';
+const FAILURES_FILTER = LOG_FILTER.replace('wrap json\n', 'wrap json {\nmessage_key ""\n}\n');
 /** The headers that are logged, one by one. Each is ours or a fixed word, never something a visitor wrote. */
 const LOGGED_HEADERS = [
   'log_append request_id {http.response.header.X-Request-Id}',
@@ -157,8 +164,11 @@ export function checkCaddyLogs(caddyfile, label) {
     if (access[0].body.slice(access[0].body.indexOf('format')) !== LOG_FILTER) errors.push(`${label}: the access log must have the log filter of check-deploy-config.mjs, exactly`);
   }
   const own = globalBlocks.filter(isLog);
-  if (own.length !== 1 || own[0].name !== 'log default') errors.push(`${label}: the global options must set the default log, and only it (failed requests are written there)`);
-  else if (own[0].body !== `output stderr\n${LOG_FILTER}`) errors.push(`${label}: the default log must go to stderr with the log filter of check-deploy-config.mjs, exactly`);
+  if (own.map((b) => b.name).join() !== 'log default,log failures') errors.push(`${label}: the global options must set the default log and the failures log, and only them`);
+  else {
+    if (own[0].body !== `output stderr\nexclude ${NO_MESSAGE}\n${LOG_FILTER}`) errors.push(`${label}: the default log must go to stderr, leave out ${NO_MESSAGE} and have the log filter of check-deploy-config.mjs, exactly`);
+    if (own[1].body !== `output stderr\ninclude ${NO_MESSAGE}\n${FAILURES_FILTER}`) errors.push(`${label}: the failures log must go to stderr, take ${NO_MESSAGE} and have the log filter without the message, exactly`);
+  }
   const live = uncommented(caddyfile);
   const word = /^\s*(log_credentials|log_skip|skip_log|log_name|debug)\b/m.exec(live)?.[1];
   if (word) errors.push(`${label}: ${word} is not allowed (it changes what the logs hold)`);

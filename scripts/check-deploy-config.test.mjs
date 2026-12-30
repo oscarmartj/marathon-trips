@@ -414,9 +414,10 @@ for (const [name, file, check] of [
   });
 
   test(`task 24.1: ${name} logs no request or response header, but for the listed ones, in either log`, () => {
-    for (const line of ['request>headers delete', 'resp_headers delete', 'request>uri regexp', 'request>remote_ip ip_mask', 'request>client_ip ip_mask']) {
-      assert.equal(file.split(line).length, 3, `${line}: once in the default log and once in the access log`);
-      for (const i of [file.indexOf(line), file.lastIndexOf(line)]) assert.match(check(`${file.slice(0, i)}# ${file.slice(i)}`), /log filter/, line);
+    for (const line of ['request>headers delete', 'resp_headers delete', 'request>uri regexp', 'error regexp', 'errorVerbose regexp', 'request>remote_ip ip_mask', 'request>client_ip ip_mask']) {
+      const places = [...file.matchAll(new RegExp(`^\\t+${line}`, 'gm'))].map((m) => m.index);
+      assert.equal(places.length, 3, `${line}: once in each of the three logs`);
+      for (const i of places) assert.match(check(`${file.slice(0, i)}# ${file.slice(i)}`), /log filter|must set the default log/, line);
     }
     // Deleting headers by name is not enough: the next header a framework adds would be logged.
     assert.match(check(file.replaceAll('resp_headers delete', 'resp_headers>Set-Cookie delete')), /log filter/);
@@ -427,7 +428,10 @@ for (const [name, file, check] of [
     for (const more of ['referer {http.request.header.Referer}', 'to {http.response.header.Location}', 'query {query}', 'uri {uri}']) {
       assert.match(check(file.replace('\tencode zstd gzip\n', `\tencode zstd gzip\n\tlog_append ${more}\n`)), /log_append/, more);
     }
-    // The error log of a failed proxy goes to the default logger.
+    // A message is an error text in these two loggers, and can hold the visitor's address.
+    assert.match(check(file.replace('message_key ""', 'message_key msg')), /failures log/);
+    assert.match(check(file.replace('exclude http.log.error http.stdlib', 'exclude http.stdlib')), /default log/);
+    assert.match(check(file.replace('include http.log.error http.stdlib', 'include http.stdlib')), /failures log/);
     assert.match(check(file.replace(/^\{\n[\s\S]*?\n\}\n/m, '')), /default log/);
   });
 
@@ -455,7 +459,8 @@ const PUBLIC_WORDS = new Set(['slug', 'raceSlug', 'packageSlug', 'kind', 'locale
 /** What the other parameters look like, in every form the code makes them. None may be read in the log. */
 const PRIVATE_VALUES = [
   '0c0d3f4e-6a51-4c4b-9d0f-24f1a2b3c4d5', // an id
-  'MT-ABC123', 'MT-R-104', 'q-7K2M9P', // booking, receipt and quote references
+  'MT-ABC123', 'MT-R-104', 'QT-7K2M9P', // booking, receipt and quote references
+  'mt-abc123', 'mt-abcdef', 'qt-hjkmnp', 'Mt-abcdef', // typed in lowercase, with no digit too
   `cs_${'0123456789abcdef'.repeat(2)}`, // a card session: 35 characters, a bearer value
   'aB3_-'.repeat(8) + 'xyz', // 32 random bytes: webhook addresses, checkout tokens
   `0c0d3f4e-6a51-4c4b-9d0f-24f1a2b3c4d5.${'aB3_-'.repeat(8)}xyz`, // an unsubscribe link
@@ -485,6 +490,22 @@ test('task 24.1: the logged address keeps the words of the route and none of the
   for (const route of ['/api/payments/webhooks/:pathToken', '/api/payments/card-sessions/:ref/authenticated', '/[locale]/pay/card/[ref]', '/[locale]/pay/secure-fields/[ref]']) assert.ok([...apiRoutes, ...webRoutes].includes(route), route);
   assert.equal(shown('/payments/return?ref=MT-ABC123&token=x&PayerID=y'), `/payments/return${by}`);
   for (const uri of ['/', '/races/gold-coast-marathon', '/api/admin/bookings', '/account/sign-in/verify']) assert.equal(shown(uri), uri);
+});
+
+test('task 24.1: the references the log hides have the shape the API gives them', () => {
+  const alphabet = '0-9A-HJKMNP-TV-Z';
+  assert.ok(readFileSync(join(root, 'packages/shared/src/schemas/bookings.ts'), 'utf8').includes(`BOOKING_REFERENCE_PATTERN = /^MT-[${alphabet}]{6}$/`));
+  assert.ok(readFileSync(join(root, 'packages/shared/src/schemas/crm.ts'), 'utf8').includes(`QUOTE_REFERENCE_PATTERN = /^QT-[${alphabet}]{6}$/`));
+  assert.ok(caddy.includes(`[MmQq][Tt]-[${alphabet}a-hjkmnp-tv-z]{6}`));
+});
+
+test('task 24.1: no address is left in the text of a network error', () => {
+  const [, source, by] = /\berror regexp `([^`]+)` `([^`]+)`/.exec(caddy);
+  const shown = (text) => text.replace(new RegExp(source, 'g'), by);
+  for (const visitor of ['203.0.113.77:51234', '203.0.113.77', '[2001:db8:1:2:3:4:5:77]:51234', '[2001:db8::77]:443', '[::ffff:203.0.113.77]:80', '[fe80::77%eth0]:80', '2001:db8::77', '::ffff:203.0.113.77', '2001:db8:1:2:3:4:5:77']) {
+    assert.equal(shown(`read tcp 172.18.0.5:8080->${visitor}: read: connection reset by peer`), `read tcp ${by}->${by}: read: connection reset by peer`, visitor);
+  }
+  for (const text of ['context canceled', 'dial tcp: lookup web on 127.0.0.11: no such host'.replace(' on 127.0.0.11', ''), 'write: broken pipe', 'HTTP/1.1 502']) assert.equal(shown(text), text);
 });
 
 test('task 24.1: a route parameter that may be read in the log is one this file names', () => {
