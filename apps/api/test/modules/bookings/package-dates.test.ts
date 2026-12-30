@@ -119,7 +119,7 @@ describe('a later change of the package never reaches a booking already sold', (
     const s = await soldIn(f, w, 'confirmed');
     await editPackage(admin, w.pkgId, shifted(21));
     // A package moved before this rule existed: its dates and those of the booking differ.
-    await t.prisma.$executeRawUnsafe(`UPDATE packages SET "checkInDate" = daysFromToday(191), "checkOutDate" = daysFromToday(194), "balanceDueDate" = daysFromToday(130) WHERE id = $1::uuid`, w.pkgId);
+    await t.prisma.$executeRawUnsafe(`UPDATE packages SET "checkInDate" = '${daysFromToday(191)}', "checkOutDate" = '${daysFromToday(194)}', "balanceDueDate" = '${daysFromToday(130)}' WHERE id = $1::uuid`, w.pkgId);
     const p = await amend(t, admin, s.bookingId, { extraNightsAfter: 1 });
     expect([p.departureDate, p.returnDate, p.price.balanceDueDate]).toEqual([trip.start, daysFromToday(174), trip.balanceDue]);
     expect(await datesOf(s.bookingId)).toEqual({ departure: trip.start, return: daysFromToday(174), balance: trip.balanceDue });
@@ -437,7 +437,7 @@ describe('a package that moved before its bookings could', () => {
   it('brings the bookings left behind into line, and only those', async () => {
     const w = await amendWorld(admin);
     const behind = await soldIn(f, w, 'confirmed');
-    await t.prisma.$executeRawUnsafe(`UPDATE packages SET "checkInDate" = daysFromToday(191), "checkOutDate" = daysFromToday(194), "balanceDueDate" = daysFromToday(130) WHERE id = $1::uuid`, w.pkgId);
+    await t.prisma.$executeRawUnsafe(`UPDATE packages SET "checkInDate" = '${daysFromToday(191)}', "checkOutDate" = '${daysFromToday(194)}', "balanceDueDate" = '${daysFromToday(130)}' WHERE id = $1::uuid`, w.pkgId);
     const fine = await requested(t, w);
     const { version } = await packageOf(admin, w.pkgId);
     const dates = async () => (await must(admin.get(`/admin/bookings/packages/${w.pkgId}/dates`), 'dates')).body;

@@ -627,12 +627,12 @@ describe('what a sent quote offers is still true when it is sent (review 2.5, ro
     const r1 = await sendIt();
     expect([r1.status, r1.body.code]).toEqual([409, 'quote_price_changed']);
     await setBalanceDue(w.pkg.id, trip.balanceDue);
-    await owner.query(`UPDATE packages SET "checkInDate" = daysFromToday(169), "checkOutDate" = trip.raceDay WHERE id = $1`, [w.pkg.id]);
+    await owner.query(`UPDATE packages SET "checkInDate" = '${daysFromToday(169)}', "checkOutDate" = '${trip.raceDay}' WHERE id = $1`, [w.pkg.id]);
     const r2 = await sendIt();
     expect([r2.status, r2.body.code]).toEqual([409, 'quote_price_changed']);
-    await owner.query(`UPDATE packages SET "checkInDate" = daysFromToday(171), "checkOutDate" = daysFromToday(174) WHERE id = $1`, [w.pkg.id]);
+    await owner.query(`UPDATE packages SET "checkInDate" = '${daysFromToday(171)}', "checkOutDate" = '${daysFromToday(174)}' WHERE id = $1`, [w.pkg.id]);
     expect((await sendIt()).body.code).toBe('quote_price_changed');
-    await owner.query(`UPDATE packages SET "checkInDate" = trip.start, "checkOutDate" = trip.end WHERE id = $1`, [w.pkg.id]);
+    await owner.query(`UPDATE packages SET "checkInDate" = '${trip.start}', "checkOutDate" = '${trip.end}' WHERE id = $1`, [w.pkg.id]);
     expect((await sendIt()).status).toBe(200);
   });
 
@@ -661,7 +661,7 @@ describe('what a sent quote offers is still true when it is sent (review 2.5, ro
     const r = await acceptQuote(t, client, q.reference);
     expect([r.status, r.body.code]).toEqual([409, 'quote_not_available']);
     expect(await t.prisma.booking.count({ where: { customerId } })).toBe(0);
-    await owner.query(`UPDATE packages SET "checkInDate" = trip.start, "checkOutDate" = trip.end WHERE id = $1`, [w.pkg.id]);
+    await owner.query(`UPDATE packages SET "checkInDate" = '${trip.start}', "checkOutDate" = '${trip.end}' WHERE id = $1`, [w.pkg.id]);
     expect((await acceptQuote(t, client, q.reference)).status).toBe(200);
   });
 });
