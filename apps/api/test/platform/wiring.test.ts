@@ -207,6 +207,10 @@ describe('end to end, with no handler called by the test (task 23.1)', () => {
   beforeAll(async () => {
     admin = await paymentsStaff(t);
     account = await simulatorAccount(t);
+  });
+
+  // First: the tests below act as this customer.
+  it('a queued email reaches the sender, and its sign-in link works', async () => {
     customer = await signInThroughTheMailWorker();
   });
 
