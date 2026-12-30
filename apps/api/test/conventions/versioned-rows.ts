@@ -77,10 +77,12 @@ export function unfilteredReads(source: string, v: Versioned): Unfiltered[] {
   };
 
   const visit = (n: ts.Node): void => {
-    // tx.bookingRoom.findMany({ where })
+    // tx.bookingRoom.findMany({ where }) and tx['bookingRoom'].findMany({ where })
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && READS.has(n.expression.name.text)) {
       const target = n.expression.expression;
-      const model = ts.isPropertyAccessExpression(target) ? v.delegates.get(target.name.text) : undefined;
+      const delegate = ts.isPropertyAccessExpression(target) ? target.name.text
+        : ts.isElementAccessExpression(target) && ts.isStringLiteralLike(target.argumentExpression) ? target.argumentExpression.text : undefined;
+      const model = delegate ? v.delegates.get(delegate) : undefined;
       if (model && !filters(property(n.arguments[0], 'where', constants), model)) report(n, `${model}.${n.expression.name.text}`);
     }
     // { select: { rooms: … } }, { include: { rooms: true } }, { where: { rooms: { some: … } } }
@@ -109,4 +111,32 @@ export function unfilteredReads(source: string, v: Versioned): Unfiltered[] {
   };
   visit(file);
   return out;
+}
+
+const CLIENT = /^(tx|db|prisma|client|trx)$/i;
+
+const unwrap = (e: ts.Expression): ts.Expression =>
+  ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e) ? unwrap(e.expression) : e;
+/** `tx`, `ctx.tx`, `this.prisma`, however they are cast. */
+const isClient = (e: ts.Expression): boolean => {
+  const x = unwrap(e);
+  return CLIENT.test(ts.isIdentifier(x) ? x.text : ts.isPropertyAccessExpression(x) ? x.name.text : '');
+};
+const castToRecord = (e: ts.Expression): boolean =>
+  ts.isAsExpression(e) ? /^Record</.test(e.type.getText()) || castToRecord(e.expression)
+    : (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e)) && castToRecord(e.expression);
+
+/** The lines where a Prisma delegate is chosen at run time: the reads above cannot tell which table such code reads. */
+export function computedDelegates(source: string): number[] {
+  const file = ts.createSourceFile('x.ts', source, ts.ScriptTarget.Latest, true);
+  const lines: number[] = [];
+  const visit = (n: ts.Node): void => {
+    const computed = ts.isElementAccessExpression(n) && !ts.isStringLiteralLike(n.argumentExpression) && isClient(n.expression) && !castToRecord(n.expression);
+    const cast = ts.isAsExpression(n) && /^Record</.test(n.type.getText()) && isClient(n.expression);
+    const reflected = ts.isCallExpression(n) && n.expression.getText() === 'Reflect.get' && !!n.arguments[0] && isClient(n.arguments[0]);
+    if (computed || cast || reflected) lines.push(file.getLineAndCharacterOfPosition(n.getStart()).line + 1);
+    ts.forEachChild(n, visit);
+  };
+  visit(file);
+  return lines;
 }

@@ -217,9 +217,11 @@ describe('privacy', () => {
   });
 
   it('follows the APPs: access, correction, marketing, security, retention, the OAIC and data breaches', () => {
-    for (const s of ['Australian Privacy Principles', 'Access and correction', 'one-click unsubscribe', 'How we protect it', 'How long we keep it', 'Office of the Australian Information Commissioner', 'Notifiable Data Breaches']) {
+    for (const s of ['Australian Privacy Principles', 'Access and correction', 'unsubscribe link', 'How we protect it', 'How long we keep it', 'Office of the Australian Information Commissioner', 'Notifiable Data Breaches']) {
       expect(privacy.body).toContain(s);
     }
+    // Task 22.7: the link opens a page with a button, so the text does not promise one click.
+    expect(privacy.body).not.toMatch(/one[- ]click/i);
   });
 
   // Task 12.7 (Oscar, 2026-12-04): the guard now accepts ONE bounded sentence in 5.7 that lists every recipient. That exact sentence
