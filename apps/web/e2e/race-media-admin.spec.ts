@@ -2,6 +2,7 @@ import { deflateSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { daysFromToday } from '../../api/test/support/trip';
 
 // Task 15.2b: staff upload a generated PNG for a race, describe it, confirm the rights, set the focal point and use it as
 // the main image and in the gallery, all from the keyboard where it matters. Also: a clash with another change (409), and a
@@ -66,7 +67,7 @@ function png(width = 1600, height = 900): Buffer {
 async function newRace(page: Page, name: string): Promise<string> {
   const created = await page.request.post('/api/admin/catalogue/races', {
     headers: WRITE,
-    data: { slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name: { 'en-AU': name }, countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: { 'en-AU': 'A flat, fast course.' }, firstEdition: { startDate: '2027-07-04' } },
+    data: { slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name: { 'en-AU': name }, countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: { 'en-AU': 'A flat, fast course.' }, firstEdition: { startDate: daysFromToday(186) } },
   });
   expect(created.status()).toBe(201);
   return (await created.json()).id as string;

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { STATE_HEADERS, TestApp, clearDelay, createStaff, freshCode, makeApp, signInStaff, cookieFrom } from '../../support/auth';
 import { anonymous, clientFor, closeCatalogue, raceBody, slug } from '../../support/catalogue';
 import { CP, must, pageBody } from '../../support/content';
+import { trip } from '../../support/trip';
 
 // Task 22.3: content.content.manage writes drafts. Whatever visitors already see changes only with content.content.publish,
 // and a legal page also needs a recent authenticator code. Everything here goes through the admin routes, and what visitors
@@ -67,7 +68,7 @@ const KINDS: Record<string, Kind> = {
     kind: 'guides',
     make: async () => {
       const race = must(await staff.owner.post('/admin/catalogue/races', raceBody()), 'race').body;
-      must(await staff.owner.post(`/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' }), 'edition');
+      must(await staff.owner.post(`/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' }), 'edition');
       must(await staff.owner.post(`/admin/catalogue/races/${race.id}/status`, { status: 'published', version: race.version }), 'publish race');
       return { raceId: race.id, course: 'Flat and fast.' };
     },

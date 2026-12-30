@@ -19,6 +19,7 @@ import { addDays, editPackage, moveConfirmed, moveDates, planOf, requested, sold
 import { SimAccount, acceptCurrentTerms, cleanPayments, ensureTerms, onlyAccount, resetGatewayHealth, simulatorAccount } from '../../support/payments';
 import { must } from '../../support/pricing';
 import type { PricedWorld } from '../../support/pricing';
+import { trip } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -73,9 +74,16 @@ type Entry = 'approve' | 'instant' | 'quote';
 const ENTRIES: Entry[] = ['approve', 'instant', 'quote'];
 const DAYS = [1, 2, 7, 30];
 
+/**
+ * A request for a trip that leaves tomorrow is held only until midnight in Brisbane, and it is paid on its own only while
+ * a payment attempt (15 minutes here) still fits before that; a test that starts later would also find the trip leaving
+ * today half way through (task 23.3). So close to midnight "tomorrow" is the day after: every assertion is still made.
+ */
+const tooLateForTomorrow = (entry: Entry): boolean => endOf(todayHere()).getTime() - Date.now() < (entry === 'instant' ? 20 : 2) * 60_000;
+
 async function worldLeaving(entry: Entry, days: number): Promise<{ w: PricedWorld; departure: string }> {
   const w = await f.world(entry === 'instant' ? 'instant' : 'auto');
-  const { departure, dates } = leavingIn(days);
+  const { departure, dates } = leavingIn(days === 1 && tooLateForTomorrow(entry) ? 2 : days);
   await must(editPackage(admin, w.pkg.id, dates), 'dates');
   return { w, departure };
 }
@@ -120,6 +128,23 @@ describe('a sale close to its departure', () => {
     expect(await planOf(t, bookingId)).toEqual([['deposit', b.depositMinor, want.deposit], ['balance', b.totalMinor - b.depositMinor, want.balance]]);
   });
 
+  it('a request whose hold ends before a payment attempt would is not offered for payment on its own', async () => {
+    // The longest attempt (a day) never fits before the midnight that starts the departure day, whatever the time now.
+    await t.app.get(SettingsService).set(PAYMENT_SETTINGS.attemptExpiryMinutes.key, 1440);
+    try {
+      const w = await f.world('instant');
+      await must(editPackage(admin, w.pkg.id, leavingIn(1).dates), 'dates'); // tomorrow, whatever the time now
+      const s = await f.requested(w);
+      await acceptCurrentTerms(t, s.c, s.reference);
+      const checkout = (await must(planSeen(s), 'plan')).body;
+      expect([checkout.instant, checkout.items]).toEqual([undefined, []]);
+      const paid = await s.c.pay(s.reference, { method: 'card' });
+      expect([paid.status, paid.body.code, paid.body.reason]).toEqual([409, 'instant_booking_unavailable', 'request_expired']);
+    } finally {
+      await t.app.get(SettingsService).set(PAYMENT_SETTINGS.attemptExpiryMinutes.key, 15);
+    }
+  });
+
   it('the emails say the real end: a payment link sent for a trip that leaves tomorrow works until tonight', async () => {
     const { w, departure } = await worldLeaving('approve', 1);
     const s = await f.requested(w);
@@ -137,7 +162,7 @@ describe('a sale close to its departure', () => {
     await must(f.approve(s.bookingId), 'approve');
     const b = await f.booking(s.bookingId);
     expect(b.approvalExpiresAt!.getTime() - b.approvedAt!.getTime()).toBe(APPROVAL_HOURS * HOUR);
-    expect((await planOf(t, s.bookingId)).map((i) => i[2])).toEqual([dayOf(b.approvalExpiresAt!), '2027-04-18']);
+    expect((await planOf(t, s.bookingId)).map((i) => i[2])).toEqual([dayOf(b.approvalExpiresAt!), trip.balanceDue]);
   });
 });
 

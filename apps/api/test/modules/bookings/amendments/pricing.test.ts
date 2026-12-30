@@ -14,6 +14,7 @@ import type { CustomerClient } from '../../../support/bookings';
 import { STATE_HEADERS } from '../../../support/auth';
 import { AmendWorld, Traveller, amendWorld, requestIn, runner, setCustomerAmendments, supporter } from '../../../support/amendments';
 import { retireAmendWorlds } from '../../../support/amendments';
+import { daysFromToday } from '../../../support/trip';
 
 vi.setConfig({ testTimeout: 240_000, hookTimeout: 240_000 });
 
@@ -175,7 +176,7 @@ describe('promo codes and rules are re-evaluated on the price basis', () => {
 
 describe('boundary dates and more codes', () => {
   it('fullPaymentDue: past the balance date the whole new total is the deposit, and the plan still adds up', async () => {
-    const world = await amendWorld(admin, { balanceDueDate: '2026-11-01' });
+    const world = await amendWorld(admin, { balanceDueDate: daysFromToday(-59) });
     const b = await booked(world, A(world));
     const v1 = await t.prisma.bookingSnapshot.findUniqueOrThrow({ where: { bookingId_version: { bookingId: b.bookingId, version: 1 } } });
     expect([v1.depositMinor, (v1.priceBreakdown as { fullPaymentDue: boolean }).fullPaymentDue]).toEqual([132500n, true]);

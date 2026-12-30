@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { daysFromToday, yearOf } from '../../api/test/support/trip';
 
 // Task 19.6 (plan docs/plans/19.6.md): the package editor with one main action. An extra with its price and a hotel are
 // made without leaving the package page (and a failed second step is recovered without doubling anything); one price is
@@ -41,8 +42,8 @@ async function call(page: Page, method: 'get' | 'post' | 'put' | 'patch', path: 
 async function trip(page: Page, run: string) {
   const race = await call(page, 'post', '/admin/catalogue/races', { slug: `editor-${run}`, name: text(`Editor ${run} Marathon`), countryCode: 'AU', city: 'Noosa', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A river course.') });
   await call(page, 'post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') });
-  const edition = await call(page, 'post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-08-01', endDate: '2027-08-01', dateStatus: 'confirmed' });
-  const pkg = await call(page, 'post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: `weekend-${run}`, name: text(`Weekend ${run}`), checkInDate: '2027-07-30', checkOutDate: '2027-08-02', balanceDueDate: '2027-06-01', maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' } });
+  const edition = await call(page, 'post', `/admin/catalogue/races/${race.id}/editions`, { year: yearOf(daysFromToday(214)), startDate: daysFromToday(214), endDate: daysFromToday(214), dateStatus: 'confirmed' });
+  const pkg = await call(page, 'post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: `weekend-${run}`, name: text(`Weekend ${run}`), checkInDate: daysFromToday(212), checkOutDate: daysFromToday(215), balanceDueDate: daysFromToday(153), maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' } });
   await call(page, 'put', `/admin/catalogue/packages/${pkg.id}/participation`, { types: ['runner_with_entry', 'supporter'] });
   return { race, edition, pkg };
 }

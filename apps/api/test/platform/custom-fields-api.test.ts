@@ -7,6 +7,7 @@ import { SUPPLIERS_PERMISSIONS } from '../../src/modules/suppliers';
 import { STATE_HEADERS, TestApp, createStaff, makeApp, signInStaff } from '../support/auth';
 import { Client, ALL_CATALOGUE_PERMISSIONS, anonymous, buildWorld, closeCatalogue, packageBody, raceBody, slug, staffClient } from '../support/catalogue';
 import { setSuppliersFlag, supplierBody } from '../support/suppliers';
+import { daysFromToday, trip, yearOf } from '../support/trip';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -306,12 +307,12 @@ describe('values on races, packages and suppliers', () => {
       await define('Race', 'sl', 'select', { options: [{ value: 'a', label: text('A') }, { value: 'b', label: text('B') }] }),
       await define('Race', 'ms', 'multiselect', { options: [{ value: 'x', label: text('X') }, { value: 'y', label: text('Y') }], validation: { maxItems: 2 } }),
     ];
-    const race = await newRace({ [txt.key]: ' hello ', [num.key]: 42, [date.key]: '2027-03-04', [bool.key]: false, [sel.key]: 'a', [multi.key]: ['y', 'x'] });
+    const race = await newRace({ [txt.key]: ' hello ', [num.key]: 42, [date.key]: daysFromToday(64), [bool.key]: false, [sel.key]: 'a', [multi.key]: ['y', 'x'] });
     const got = ok(await admin.get(`/admin/catalogue/races/${race.id}`), 'get').body;
-    expect(got.customFields).toEqual({ [txt.key]: 'hello', [num.key]: 42, [date.key]: '2027-03-04', [bool.key]: false, [sel.key]: 'a', [multi.key]: ['x', 'y'] });
+    expect(got.customFields).toEqual({ [txt.key]: 'hello', [num.key]: 42, [date.key]: daysFromToday(64), [bool.key]: false, [sel.key]: 'a', [multi.key]: ['x', 'y'] });
     // A patch merges: only the named keys change.
     const upd = ok(await admin.patch(`/admin/catalogue/races/${race.id}`, { customFields: { [num.key]: 7, [sel.key]: null }, version: got.version }), 'patch').body;
-    expect(upd.customFields).toEqual({ [txt.key]: 'hello', [num.key]: 7, [date.key]: '2027-03-04', [bool.key]: false, [multi.key]: ['x', 'y'] });
+    expect(upd.customFields).toEqual({ [txt.key]: 'hello', [num.key]: 7, [date.key]: daysFromToday(64), [bool.key]: false, [multi.key]: ['x', 'y'] });
     // A patch without customFields leaves them alone.
     const again = ok(await admin.patch(`/admin/catalogue/races/${race.id}`, { city: 'Cairns', version: upd.version }), 'patch city').body;
     expect(again.customFields).toEqual(upd.customFields);
@@ -337,8 +338,8 @@ describe('values on races, packages and suppliers', () => {
   it('a duplicated package keeps its custom field values', async () => {
     const f = await define('Package', 'dupval', 'text');
     const w = await buildWorld(admin, { priced: false, packageOver: { customFields: { [f.key]: 'Carried over' } } });
-    const target = ok(await admin.post(`/admin/catalogue/races/${w.race.id}/editions`, { year: 2028, startDate: '2028-06-20', endDate: '2028-06-20', dateStatus: 'confirmed' }), 'edition').body;
-    const copy = ok(await admin.post(`/admin/catalogue/packages/${w.pkg.id}/duplicate`, { targetEditionId: target.id, slug: slug('copy'), checkInDate: '2028-06-18', checkOutDate: '2028-06-21', balanceDueDate: '2028-04-18' }), 'duplicate').body;
+    const target = ok(await admin.post(`/admin/catalogue/races/${w.race.id}/editions`, { year: yearOf(daysFromToday(538)), startDate: daysFromToday(538), endDate: daysFromToday(538), dateStatus: 'confirmed' }), 'edition').body;
+    const copy = ok(await admin.post(`/admin/catalogue/packages/${w.pkg.id}/duplicate`, { targetEditionId: target.id, slug: slug('copy'), checkInDate: daysFromToday(536), checkOutDate: daysFromToday(539), balanceDueDate: daysFromToday(475) }), 'duplicate').body;
     expect(copy.customFields).toEqual({ [f.key]: 'Carried over' });
   });
 
@@ -348,7 +349,7 @@ describe('values on races, packages and suppliers', () => {
     ['a number out of range', async () => ({ [(await define('Race', 'rng', 'number', { validation: { max: 5 } })).key]: 6 })],
     ['an unknown option', async () => ({ [(await define('Race', 'uo', 'select', { options: [{ value: 'a', label: text('A') }] })).key]: 'zz' })],
     ['text over its limit', async () => ({ [(await define('Race', 'tl', 'text', { validation: { maxLength: 3 } })).key]: 'abcd' })],
-    ['a date outside its range', async () => ({ [(await define('Race', 'dr', 'date', { validation: { minDate: '2027-01-01' } })).key]: '2026-12-31' })],
+    ['a date outside its range', async () => ({ [(await define('Race', 'dr', 'date', { validation: { minDate: daysFromToday(2) } })).key]: daysFromToday(1) })],
   ])('refuses %s with 422 and does not write', async (_n, build) => {
     const body = await build();
     const before = await t.prisma.race.count();
@@ -415,8 +416,8 @@ describe('filters', () => {
     const bl = await define('Race', 'fbl', 'boolean');
     const sl = await define('Race', 'fsl', 'select', { options: [{ value: 'a', label: text('A') }, { value: 'b', label: text('B') }] });
     const ms = await define('Race', 'fms', 'multiselect', { options: [{ value: 'x', label: text('X') }, { value: 'y', label: text('Y') }] });
-    const r1 = await newRace({ [txt.key]: 'Sunrise Start', [num.key]: 10, [dt.key]: '2027-01-10', [bl.key]: true, [sl.key]: 'a', [ms.key]: ['x'] });
-    const r2 = await newRace({ [txt.key]: 'Night run', [num.key]: 20, [dt.key]: '2027-06-10', [bl.key]: false, [sl.key]: 'b', [ms.key]: ['x', 'y'] });
+    const r1 = await newRace({ [txt.key]: 'Sunrise Start', [num.key]: 10, [dt.key]: daysFromToday(11), [bl.key]: true, [sl.key]: 'a', [ms.key]: ['x'] });
+    const r2 = await newRace({ [txt.key]: 'Night run', [num.key]: 20, [dt.key]: daysFromToday(162), [bl.key]: false, [sl.key]: 'b', [ms.key]: ['x', 'y'] });
     const r3 = await newRace();
     const ids = async (filters: object[]) => {
       const res = ok(await admin.get('/admin/catalogue/races').query({ cf: cf(filters), pageSize: 50 }), 'list').body;
@@ -428,9 +429,9 @@ describe('filters', () => {
     expect(await ids([{ key: num.key, op: 'gte', value: 10 }])).toEqual(only(r1, r2));
     expect(await ids([{ key: num.key, op: 'gt', value: 10 }])).toEqual(only(r2));
     expect(await ids([{ key: num.key, op: 'lt', value: 20 }])).toEqual(only(r1));
-    expect(await ids([{ key: dt.key, op: 'gt', value: '2027-03-01' }])).toEqual(only(r2));
-    expect(await ids([{ key: dt.key, op: 'lte', value: '2027-03-01' }])).toEqual(only(r1));
-    expect(await ids([{ key: dt.key, op: 'eq', value: '2027-06-10' }])).toEqual(only(r2));
+    expect(await ids([{ key: dt.key, op: 'gt', value: daysFromToday(61) }])).toEqual(only(r2));
+    expect(await ids([{ key: dt.key, op: 'lte', value: daysFromToday(61) }])).toEqual(only(r1));
+    expect(await ids([{ key: dt.key, op: 'eq', value: daysFromToday(162) }])).toEqual(only(r2));
     expect(await ids([{ key: bl.key, op: 'eq', value: true }])).toEqual(only(r1));
     expect(await ids([{ key: bl.key, op: 'eq', value: false }])).toEqual(only(r2));
     expect(await ids([{ key: sl.key, op: 'eq', value: 'b' }])).toEqual(only(r2));
@@ -602,7 +603,7 @@ describe('CSV', () => {
     expect(exp[0]).toContain(`cf:${f.key}`);
     expect(exp.find((r) => r[0] === pkg.slug)![exp[0]!.indexOf(`cf:${f.key}`)]).toBe('true');
     const s = slug('pk');
-    const csv = [`slug,name,checkInDate,checkOutDate,balanceDueDate,maxTravellers,cf:${f.key}`, `${s},Weekend,2027-06-18,2027-06-21,2027-04-18,4,false`].join('\r\n');
+    const csv = [`slug,name,checkInDate,checkOutDate,balanceDueDate,maxTravellers,cf:${f.key}`, `${s},Weekend,${trip.start},${trip.end},${trip.balanceDue},4,false`].join('\r\n');
     ok(await admin.post(`/admin/catalogue/editions/${world.edition.id}/packages/import`, { csv, dryRun: false }), 'import');
     expect((await t.prisma.package.findFirstOrThrow({ where: { slug: s } })).customFields).toEqual({ [f.key]: false });
   });

@@ -5,6 +5,7 @@ import type { StaffFixture } from './auth';
 import { CATALOGUE_AND_PRICING, Client, staffClient } from './catalogue';
 import { quoteBody } from './pricing';
 import type { PricedWorld } from './pricing';
+import { trip } from './trip';
 
 export const ALL_BOOKING_PERMISSIONS = Object.values(BOOKINGS_PERMISSIONS);
 
@@ -30,7 +31,7 @@ export async function makeBookingFor(t: TestApp, w: { pkg: { id: string }; editi
     const b = await tx.booking.create({
       data: {
         reference: reference(), customerId: cid, kind: 'catalogue', packageId: w.pkg.id, editionId: w.edition.id, status: 'requested', currentSnapshotVersion: 1,
-        departureDate: new Date('2027-06-18'), returnDate: new Date('2027-06-21'), currency: 'AUD', totalMinor: amounts.totalMinor, depositMinor: amounts.depositMinor, balanceDueDate: new Date('2027-04-18'),
+        departureDate: new Date(trip.start), returnDate: new Date(trip.end), currency: 'AUD', totalMinor: amounts.totalMinor, depositMinor: amounts.depositMinor, balanceDueDate: new Date(trip.balanceDue),
         residenceCountry: 'AU', requestedAt: now, requestExpiresAt: new Date(now.getTime() + 86_400_000), sourceChannel: 'panel',
         requestKeyHash: hex64(), requestConfigHash: hex64(), requestContactHmac: hex64(), ...(opts.isDemo ? { isDemo: true } : {}),
       },

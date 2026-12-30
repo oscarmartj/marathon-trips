@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { openNewRace } from './new-race';
+import { daysFromToday, yearOf } from '../../api/test/support/trip';
 
 interface Staff {
   email: string;
@@ -53,6 +54,9 @@ async function publishPricesThroughApi(page: Page, packageId: string) {
 
 // Phase 1 criterion: create a race with an edition, package, hotel and extra in the panel, publish it and see it on the website.
 // The public pages are task 1.3, so "see it" is checked on the public catalogue API that those pages read.
+const raceDate = daysFromToday(186);
+const year = yearOf(raceDate);
+
 test('create_publish_and_view_race', async ({ page }) => {
   test.setTimeout(150_000);
   const run = `e2e${Date.now().toString(36)}`;
@@ -115,9 +119,9 @@ test('create_publish_and_view_race', async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/races\/[0-9a-f-]{36}\?tab=editions$/);
   await expect(page.getByRole('tab', { name: 'Editions & packages' })).toHaveAttribute('aria-selected', 'true');
   f = formWith(page, 'Add edition');
-  await f.getByLabel('Year').fill('2027');
-  await f.getByLabel('Start date').fill('2027-07-04');
-  await f.getByLabel('End date').fill('2027-07-04');
+  await f.getByLabel('Year').fill(String(year));
+  await f.getByLabel('Start date').fill(raceDate);
+  await f.getByLabel('End date').fill(raceDate);
   await f.getByRole('button', { name: 'Add edition', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/editions\/[0-9a-f-]{36}$/);
   const editionUrl = page.url();
@@ -147,9 +151,9 @@ test('create_publish_and_view_race', async ({ page }) => {
   f = formWith(page, 'Add package');
   await f.getByLabel(label('Name')).fill('Race weekend');
   await f.getByLabel('Web address ending').fill('race-weekend');
-  await f.getByLabel('Check-in date').fill('2027-07-02');
-  await f.getByLabel('Check-out date').fill('2027-07-06');
-  await f.getByLabel('Balance due date').fill('2027-05-02');
+  await f.getByLabel('Check-in date').fill(daysFromToday(184));
+  await f.getByLabel('Check-out date').fill(daysFromToday(188));
+  await f.getByLabel('Balance due date').fill(daysFromToday(123));
   await f.getByRole('button', { name: 'Add package', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/packages\/[0-9a-f-]{36}$/);
   const packageUrl = page.url();
@@ -235,14 +239,14 @@ test('create_publish_and_view_race', async ({ page }) => {
   await page.getByRole('button', { name: 'Open for booking' }).click();
   await expect(page.getByText('Current status: Open for booking.')).toBeVisible();
   const body = await (await publicRace(page, slug)).json();
-  expect(body).toMatchObject({ slug, editions: [{ year: 2027, dateConfirmed: false, packages: [{ slug: 'race-weekend', saleStatus: 'open', guaranteedEntry: false }] }] });
+  expect(body).toMatchObject({ slug, editions: [{ year, dateConfirmed: false, packages: [{ slug: 'race-weekend', saleStatus: 'open', guaranteedEntry: false }] }] });
   expect(JSON.stringify(body)).not.toMatch(/capacity|consumed/);
-  const pub = await (await page.request.get(`/api/catalogue/races/${slug}/editions/2027/packages/race-weekend`)).json();
+  const pub = await (await page.request.get(`/api/catalogue/races/${slug}/editions/${year}/packages/race-weekend`)).json();
   expect(pub).toMatchObject({ hotels: [{ rooms: [{ availability: 'available' }] }], extras: [{ availability: 'available' }], entries: [{ availability: 'available' }] });
   // And on the website itself (task 1.3): the race page lists the open package and flags the unconfirmed date.
   await page.goto(`/races/${slug}`);
   await expect(page.getByRole('heading', { level: 1 })).toContainText(raceName);
-  await expect(page.getByRole('heading', { level: 3, name: '2027 edition' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 3, name: `${year} edition` })).toBeVisible();
   await expect(page.getByRole('heading', { level: 4, name: 'Race weekend' })).toBeVisible();
   await expect(page.getByRole('note').filter({ hasText: /not (yet )?confirmed/i })).toBeVisible();
   await expect(page.getByText('Guaranteed entry')).toHaveCount(0);
@@ -255,7 +259,7 @@ test('create_publish_and_view_race', async ({ page }) => {
   // Copy the package to the next edition.
   await page.goto(`${raceUrl}?tab=editions`);
   f = formWith(page, 'Add edition');
-  await f.getByLabel('Year').fill('2028');
+  await f.getByLabel('Year').fill(String(year + 1));
   await f.getByRole('button', { name: 'Add edition', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/editions\/[0-9a-f-]{36}$/);
   await page.goto(packageUrl);
@@ -264,17 +268,17 @@ test('create_publish_and_view_race', async ({ page }) => {
   await bar.getByText('More', { exact: true }).click();
   await bar.getByRole('button', { name: 'Duplicate package' }).click();
   f = formWith(page, 'Duplicate package');
-  await f.getByLabel('Copy into edition').selectOption({ label: '2028' });
-  await f.getByLabel('Web address ending').fill('race-weekend-2028');
-  await f.getByLabel('Check-in date').fill('2028-07-07');
-  await f.getByLabel('Check-out date').fill('2028-07-10');
-  await f.getByLabel('Balance due date').fill('2028-05-07');
+  await f.getByLabel('Copy into edition').selectOption({ label: String(year + 1) });
+  await f.getByLabel('Web address ending').fill(`race-weekend-${year + 1}`);
+  await f.getByLabel('Check-in date').fill(daysFromToday(555));
+  await f.getByLabel('Check-out date').fill(daysFromToday(558));
+  await f.getByLabel('Balance due date').fill(daysFromToday(494));
   await f.getByRole('button', { name: 'Duplicate package' }).click();
   await expect(page).toHaveURL(/\/admin\/packages\/[0-9a-f-]{36}$/);
   await expect(page.getByText('Current status: Draft.')).toBeVisible();
   await expect(page.getByText('Deposit: AUD 500.00 per person.')).toBeVisible();
   await expect(page.getByText('Marathon, from Entry places')).toBeVisible();
-  expect((await page.request.get(`/api/catalogue/races/${slug}/editions/2028/packages/race-weekend-2028`)).status()).toBe(404);
+  expect((await page.request.get(`/api/catalogue/races/${slug}/editions/${year + 1}/packages/race-weekend-${year + 1}`)).status()).toBe(404);
 });
 
 test('catalogue_csv_check_import_and_export', async ({ page }) => {

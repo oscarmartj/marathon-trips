@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
+import { daysFromToday } from '../../api/test/support/trip';
 
 // Task 21.5: redirects from the content manager against the real build. A page of the application is never redirected, even
 // by a row stored before the API refused it, and one that leaves the site asks for a code and takes nothing with it.
@@ -107,7 +108,7 @@ test('the old address of a renamed race leads to the new one, and a race that ex
   const publish = async (slug: string) => {
     const made = await page.request.post('/api/admin/catalogue/races', {
       headers,
-      data: { slug, name: { 'en-AU': `Race ${slug}` }, countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: { 'en-AU': 'A flat, fast course.' }, firstEdition: { startDate: '2027-07-04' } },
+      data: { slug, name: { 'en-AU': `Race ${slug}` }, countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: { 'en-AU': 'A flat, fast course.' }, firstEdition: { startDate: daysFromToday(186) } },
     });
     expect(made.status()).toBe(201);
     const { id, version } = (await made.json()) as { id: string; version: number };

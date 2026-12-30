@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { daysFromToday, yearOf } from '../../api/test/support/trip';
 
 // Task 19.9: the "New trip" assistant. From zero to a race page the public can see, counting clicks and fields the way
 // docs/research/admin-audit/B-flows.md counted F1 (36 clicks, 28 fields, 5 screens); resuming half-way without making
@@ -103,7 +104,7 @@ test('a_trip_goes_from_nothing_to_a_public_race_page_in_fewer_than_half_the_audi
   await expect(page.locator('#new-trip-race-type')).toHaveValue('road');
   await fill(page.locator('#new-trip-geo-city'), 'Townsville');
   await expect(page.locator('#new-trip-geo-zone')).toHaveValue('Australia/Brisbane');
-  await fill(page.locator('#new-trip-date'), '2027-08-01');
+  await fill(page.locator('#new-trip-date'), daysFromToday(214));
   await fill(page.locator('#new-trip-summary'), 'A flat course along The Strand.');
   await click(next(page));
 
@@ -112,9 +113,9 @@ test('a_trip_goes_from_nothing_to_a_public_race_page_in_fewer_than_half_the_audi
   await expect(stepHeading(page)).toBeFocused();
   await expect(page).toHaveURL(/\/admin\/new-trip\?edition=[0-9a-f-]{36}&step=2$/);
   await expect(page.locator('#new-trip-package-name')).toHaveValue('Race weekend, 3 nights');
-  await expect(page.locator('#new-trip-check-in')).toHaveValue('2027-07-30');
-  await expect(page.locator('#new-trip-check-out')).toHaveValue('2027-08-02');
-  await expect(page.locator('#new-trip-balance')).toHaveValue('2027-05-31');
+  await expect(page.locator('#new-trip-check-in')).toHaveValue(daysFromToday(212));
+  await expect(page.locator('#new-trip-check-out')).toHaveValue(daysFromToday(215));
+  await expect(page.locator('#new-trip-balance')).toHaveValue(daysFromToday(152));
   await expect(page.locator('#new-trip-type-runner_with_entry')).toBeChecked();
   await expect(page.locator('#new-trip-type-supporter')).toBeChecked();
   await click(next(page));
@@ -201,7 +202,7 @@ test('a_trip_left_half_way_is_resumed_without_making_anything_twice', async ({ p
   await page.goto('/admin/new-trip');
   await page.locator('#new-trip-name').fill(raceName);
   await page.locator('#new-trip-geo-city').fill('Cairns');
-  await page.locator('#new-trip-date').fill('2027-06-13');
+  await page.locator('#new-trip-date').fill(daysFromToday(165));
   await page.locator('#new-trip-distance-kind').selectOption('half');
   await page.locator('#new-trip-summary').fill('Along the Esplanade.');
   await next(page).click();
@@ -241,7 +242,7 @@ test('a_trip_left_half_way_is_resumed_without_making_anything_twice', async ({ p
   await page.goto('/admin/new-trip');
   await page.locator('#new-trip-name').fill(raceName.toLowerCase());
   await page.locator('#new-trip-geo-city').fill('Cairns');
-  await page.locator('#new-trip-date').fill('2027-06-13');
+  await page.locator('#new-trip-date').fill(daysFromToday(165));
   await page.locator('#new-trip-summary').fill('Again.');
   await next(page).click();
   const exists = page.getByTestId('new-trip-race-exists');
@@ -286,7 +287,7 @@ test('entries_and_a_room_refused_once_are_saved_on_retry_without_stray_stock', a
   const W = writeHeaders(page);
   // A race that exists already, with two distances and its edition.
   const race = await must(page.request.post('/api/admin/catalogue/races', {
-    headers: W, data: { slug: `two-${run}-run`, name: text(`Two Distances ${run} Run`), countryCode: 'AU', city: 'Hervey Bay', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('Two.'), firstEdition: { startDate: '2027-09-12' } },
+    headers: W, data: { slug: `two-${run}-run`, name: text(`Two Distances ${run} Run`), countryCode: 'AU', city: 'Hervey Bay', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('Two.'), firstEdition: { startDate: daysFromToday(256) } },
   }), 'race');
   const full = await must(page.request.post(`/api/admin/catalogue/races/${race.id}/distances`, { headers: W, data: { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') } }), 'marathon');
   const half = await must(page.request.post(`/api/admin/catalogue/races/${race.id}/distances`, { headers: W, data: { kind: 'half', distanceMetres: 21097, name: text('Half marathon') } }), 'half');
@@ -361,14 +362,14 @@ async function seedReadyTrip(page: Page, run: string) {
   const W = writeHeaders(page);
   const slug = `retry-${run}-marathon`;
   const race = await must(api.post('/api/admin/catalogue/races', {
-    headers: W, data: { slug, name: text(`Retry ${run} Marathon`), countryCode: 'AU', city: 'Noosa', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('Retry.'), firstEdition: { startDate: '2027-11-07' } },
+    headers: W, data: { slug, name: text(`Retry ${run} Marathon`), countryCode: 'AU', city: 'Noosa', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('Retry.'), firstEdition: { startDate: daysFromToday(312) } },
   }), 'race');
   const editionId = (await (await api.get(`/api/admin/catalogue/races/${race.id}`)).json()).editions[0].id as string;
   const distance = await must(api.post(`/api/admin/catalogue/races/${race.id}/distances`, { headers: W, data: { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') } }), 'distance');
   const pool = async (kind: string) => (await must(api.post(`/api/admin/catalogue/editions/${editionId}/pools`, { headers: W, data: { kind, label: `${kind} ${run}`, capacity: 20 } }), `${kind} pool`)).id as string;
   const [entryPoolId, roomPoolId] = [await pool('entry'), await pool('room')];
   const pkg = await must(api.post(`/api/admin/catalogue/editions/${editionId}/packages`, {
-    headers: W, data: { slug: `retry-${run}-weekend`, name: text(`Retry ${run} weekend`), checkInDate: '2027-11-05', checkOutDate: '2027-11-08', balanceDueDate: '2027-09-06', maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' } },
+    headers: W, data: { slug: `retry-${run}-weekend`, name: text(`Retry ${run} weekend`), checkInDate: daysFromToday(310), checkOutDate: daysFromToday(313), balanceDueDate: daysFromToday(250), maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' } },
   }), 'package');
   await must(api.post(`/api/admin/catalogue/packages/${pkg.id}/entry-options`, { headers: W, data: { raceDistanceId: distance.id, entryPoolId } }), 'entry option');
   const hotel = await must(api.post('/api/admin/catalogue/hotels', { headers: W, data: { name: `Retry ${run} Hotel`, address: '3 Hastings Street', city: 'Noosa', countryCode: 'AU', starRating: 4 } }), 'hotel');
@@ -441,7 +442,7 @@ test('who_can_book_refused_once_keeps_the_ticks_and_the_message_and_is_sent_on_r
   await page.goto('/admin/new-trip');
   await page.locator('#new-trip-name').fill(`Gold Coast Ticks ${run} Run`);
   await page.locator('#new-trip-geo-city').fill('Gold Coast');
-  await page.locator('#new-trip-date').fill('2027-07-04');
+  await page.locator('#new-trip-date').fill(daysFromToday(186));
   await page.locator('#new-trip-summary').fill('Ticks.');
   await next(page).click();
   await expect(step(page)).toHaveAttribute('data-step', 'stay');
@@ -498,7 +499,7 @@ test('stock_made_by_a_refused_room_is_offered_when_the_room_type_changes_and_nev
   await page.goto('/admin/new-trip');
   await page.locator('#new-trip-name').fill(`Noosa Stock ${run} Run`);
   await page.locator('#new-trip-geo-city').fill('Noosa');
-  await page.locator('#new-trip-date').fill('2027-11-07');
+  await page.locator('#new-trip-date').fill(daysFromToday(312));
   await page.locator('#new-trip-summary').fill('Stock.');
   await next(page).click();
   await expect(step(page)).toHaveAttribute('data-step', 'stay');
@@ -570,7 +571,7 @@ test('stock_made_by_a_refused_room_can_be_used_for_the_room_after_the_type_chang
   await page.goto('/admin/new-trip');
   await page.locator('#new-trip-name').fill(`Hobart Use ${run} Run`);
   await page.locator('#new-trip-geo-city').fill('Hobart');
-  await page.locator('#new-trip-date').fill('2028-01-16');
+  await page.locator('#new-trip-date').fill(daysFromToday(382));
   await page.locator('#new-trip-summary').fill('Use.');
   await next(page).click();
   await expect(step(page)).toHaveAttribute('data-step', 'stay');
@@ -623,8 +624,8 @@ async function api(page: Page, method: 'get' | 'post' | 'put', path: string, dat
 async function tripByApi(page: Page, run: string, nights: boolean) {
   const race = await api(page, 'post', '/admin/catalogue/races', { slug: `priced-${run}`, name: text(`Priced ${run} Marathon`), countryCode: 'AU', city: 'Mackay', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A harbour course.') });
   await api(page, 'post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') });
-  const edition = await api(page, 'post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-09-05', endDate: '2027-09-05', dateStatus: 'confirmed' });
-  const pkg = await api(page, 'post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: `weekend-${run}`, name: text(`Weekend ${run}`), checkInDate: '2027-09-03', checkOutDate: '2027-09-06', balanceDueDate: '2027-07-01', maxTravellers: 4, maxExtraNightsAfter: nights ? 2 : 0, deposit: { mode: 'per_person', amountMinor: '50000' } });
+  const edition = await api(page, 'post', `/admin/catalogue/races/${race.id}/editions`, { year: yearOf(daysFromToday(249)), startDate: daysFromToday(249), endDate: daysFromToday(249), dateStatus: 'confirmed' });
+  const pkg = await api(page, 'post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: `weekend-${run}`, name: text(`Weekend ${run}`), checkInDate: daysFromToday(247), checkOutDate: daysFromToday(250), balanceDueDate: daysFromToday(183), maxTravellers: 4, maxExtraNightsAfter: nights ? 2 : 0, deposit: { mode: 'per_person', amountMinor: '50000' } });
   await api(page, 'put', `/admin/catalogue/packages/${pkg.id}/participation`, { types: ['runner_with_entry', 'supporter'] });
   const entries = await api(page, 'post', `/admin/catalogue/editions/${edition.id}/pools`, { kind: 'entry', label: 'Marathon entries', capacity: 30 });
   const rooms = await api(page, 'post', `/admin/catalogue/editions/${edition.id}/pools`, { kind: 'room', label: 'Twin rooms', capacity: 8 });

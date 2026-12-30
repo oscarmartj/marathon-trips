@@ -5,6 +5,7 @@ import { Client, P, World, buildWorld, staffClient, closeCatalogue } from '../..
 import { ALL, must, setSuppliersFlag, supplierWithContract } from '../../support/suppliers';
 import { makeBookingFor } from '../../support/bookings';
 import { pricedWorld } from '../../support/pricing';
+import { daysFromToday, trip } from '../../support/trip';
 
 // These tests make many HTTP and database calls; a loaded machine must not fail them on the 5 s default.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -113,7 +114,7 @@ describe('stock never goes below zero or above capacity (plan 7)', () => {
 
   it('options must use pools of the right kind and edition', async () => {
     const w = await buildWorld(admin);
-    const other = await buildWorld(admin, { year: 2029 });
+    const other = await buildWorld(admin, { year: trip.year + 2 });
     const pkg = (await admin.get(`/admin/catalogue/packages/${w.pkg.id}`)).body;
     const room = (poolId: string) => admin.post(`/admin/catalogue/packages/${w.pkg.id}/hotels/${pkg.hotels[0].id}/rooms`, { roomType: 'single', name: { 'en-AU': 'S' }, minOccupancy: 1, maxOccupancy: 1, roomPoolId: poolId });
     expect((await room(w.entryPoolId)).body.code).toBe('pool_wrong_kind');
@@ -239,7 +240,7 @@ describe('deleting a pool and changing its kind (task 16.2)', () => {
     const fresh = async (label: string) => (await admin.post(`/admin/catalogue/editions/${w.edition.id}/pools`, { kind: 'entry', label, capacity: 4 })).body;
 
     const withAllotment = await fresh('Allotment entries');
-    must(await suppliers.post(`/admin/suppliers/contracts/${contract.id}/allotments`, { poolId: withAllotment.id, quantity: 1, releaseDate: '2027-03-01', unitCostMinor: '1000', currency: 'DKK' }), 'allotment');
+    must(await suppliers.post(`/admin/suppliers/contracts/${contract.id}/allotments`, { poolId: withAllotment.id, quantity: 1, releaseDate: daysFromToday(61), unitCostMinor: '1000', currency: 'DKK' }), 'allotment');
     await check(withAllotment, 'allotment');
 
     const withClaim = await fresh('Claim entries');

@@ -1,5 +1,6 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
+import { trip } from '../../api/test/support/trip';
 
 interface Staff {
   email: string;
@@ -41,11 +42,11 @@ test('package_entry_option_survives_a_late_race_answer', async ({ page }) => {
     return body;
   };
   const race = await call('post', '/admin/catalogue/races', { slug: `late-${run}`, name: text(`Late Race ${run}`), countryCode: 'AU', city: 'Cairns', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('Reef.') });
-  const edition = await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' });
+  const edition = await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' });
   await call('post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') });
   const pool = await call('post', `/admin/catalogue/editions/${edition.id}/pools`, { kind: 'entry', label: 'Shared entries', capacity: 10, lowStockThreshold: 2 });
   const pkg = await call('post', `/admin/catalogue/editions/${edition.id}/packages`, {
-    slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4,
+    slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4,
   });
 
   const raceUrl = new RegExp(`/api/admin/catalogue/races/${race.id}$`);
