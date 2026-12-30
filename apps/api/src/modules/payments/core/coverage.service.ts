@@ -67,10 +67,11 @@ export class PaymentCoverageService {
    */
   private async afterDeclineWithMoney(tx: Tx, b: HookedBooking): Promise<void> {
     if (b.from !== 'requested') return;
+    await this.tasks.closeSystemIn(tx, `bookings:expired_request_payment:${b.id}`);
+    // Money in another currency is not in these figures: its own task says that it has to go back (task 22.2).
     if ((await bookingCash(tx, b.id, this.gateway.mode)).collectedMinor <= 0n) return;
     const paid = await tx.payment.findMany({ where: { bookingId: b.id, status: 'succeeded' }, select: { id: true } });
     for (const p of paid) await this.tasks.closeSystemIn(tx, `payments:instant_review:${p.id}`);
-    await this.tasks.closeSystemIn(tx, `bookings:expired_request_payment:${b.id}`);
     const ref = await tx.booking.findUnique({ where: { id: b.id }, select: { reference: true } });
     await this.tasks.createSystemIn(tx, {
       title: `Overpayment on booking ${ref?.reference ?? 'unknown'}`,

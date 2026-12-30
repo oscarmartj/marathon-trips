@@ -159,6 +159,12 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
               <li key={m.paymentId}>
                 {t('admin.crm.refunds.mismatchRow', { expected: amountOf(m.expectedMinor, m.expectedCurrency), reported: amountOf(m.reportedMinor, m.reportedCurrency), state: t(`admin.crm.refunds.mismatchStates.${m.state}`) })}
                 {m.state === 'held' ? <> {m.heldMinor === '0' ? t('admin.crm.refunds.mismatchDone') : t('admin.crm.refunds.mismatchLeft', { amount: amountOf(m.heldMinor, m.reportedCurrency) })}</> : null}
+                {m.movements.length > 0 ? (
+                  <ul>
+                    {m.movements.map((v) => <li key={`${v.kind}:${v.providerRef}`}>{t(`admin.crm.refunds.mismatchMovements.${v.kind}`, { amount: amountOf(v.amountMinor, m.reportedCurrency), when: formatMoment(v.at), reference: v.providerRef })}</li>)}
+                  </ul>
+                ) : null}
+                {m.action === 'refund' ? <p>{t('admin.crm.refunds.mismatchRefundOnly')}</p> : null}
                 {m.action === 'accept_or_refund' ? (
                   <p>
                     <ConfirmButton className="btn" text={t('admin.crm.refunds.acceptMismatch')} body={t('admin.crm.refunds.acceptMismatchConfirm', { amount: amountOf(m.heldMinor, m.reportedCurrency) })} disabled={busy} onConfirm={async () => { await run(() => api(`/admin/payments/payments/${m.paymentId}/mismatch/accept`, { method: 'POST', body: { version: m.version } }), 'admin.crm.refunds.mismatchAccepted'); }} />

@@ -29,7 +29,7 @@ export function secureAuthoriseBody(ref: string, accessCode: string, secureField
 export function secureFieldsErrorKey(status: number, code: string | undefined): string {
   if (status === 409 && code === 'card_session_phone_required') return 'phoneRequired';
   if (status === 404) return 'notFound';
-  if (status === 409) return code === 'booking_payment_under_review' ? 'underReview' : code === 'edition_closed' ? 'bookingClosed' : 'notOpen';
+  if (status === 409) return code === 'payment_being_checked' ? 'beingChecked' : code === 'booking_payment_under_review' ? 'underReview' : code === 'edition_closed' ? 'bookingClosed' : 'notOpen';
   if (status === 422 || status === 400) return 'invalid';
   if (status === 429) return 'tooMany';
   return 'generic';

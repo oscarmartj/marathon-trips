@@ -78,7 +78,7 @@ const inNzd = () => ({ currency: 'NZD' });
 
 describe('nobody asks the customer to pay again (22.2 B)', () => {
   for (const [name, to] of [['another amount', more], ['another currency', inNzd]] as const) {
-    it(`${name}: no new link, the page of an old one says why, no email with one leaves, and no reminder`, async () => {
+    it(`${name}: no new link, the page of an old one says why, and nothing else to pay with`, async () => {
       const a = await attempt();
       const links = `/admin/payments/bookings/${a.bookingId}/payment-links`;
       const linkMail = async () => {
@@ -326,6 +326,24 @@ describe('money in another currency after it was recorded (22.2 B)', () => {
     expect((await mismatch(a)).heldMinor).toBe('600');
     expect(await t.app.get(DisputeSyncService).apply(g.acc.id, d, 'sweep:test')).toBe('applied');
     expect(await movementsOf(a)).toHaveLength(3);
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+  });
+});
+
+describe('money on hold in the booking\'s own currency, taken by the bank (22.2 B)', () => {
+  it('its task closes when nothing is left to decide, and opens again if we win it', async () => {
+    const a = await collectedFor(more);
+    expect(await taskOf(a)).not.toBeNull();
+    const d = sim.openDispute(g.acc.id, a.p.providerPaymentRef!, { withdrawn: true });
+    const tell = async () => (await deliver(t, g.acc, sim.disputeEvent(g.acc.secret, g.acc.id, d.ref))).outcome;
+    expect(await tell()).toBe('processed');
+    expect(await taskOf(a)).toBeNull();
+    expect(await mismatch(a)).toMatchObject({ heldMinor: '0', action: null });
+    sim.moveDispute(g.acc.id, d.ref, { status: 'won', fundsReinstated: true });
+    expect(await tell()).toBe('processed');
+    expect(await taskOf(a)).not.toBeNull();
+    expect(await mismatch(a)).toMatchObject({ heldMinor: (a.p.amountMinor + 1n).toString(), action: 'accept_or_refund' });
+    expect((await c.pay(a.reference, { method: 'card' })).body.code).toBe('payment_being_checked');
     expect(await checkLedger(a.bookingId)).toEqual([]);
   });
 });

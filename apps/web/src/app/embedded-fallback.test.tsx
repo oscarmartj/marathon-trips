@@ -62,6 +62,7 @@ describe('each state and what it offers (review point 6)', () => {
     ['notOpen', ['checkout', 'result'], /no longer open/],
     ['notPayable', ['booking'], /cannot take a payment/],
     ['underReview', ['contact', 'booking'], /being reviewed/],
+    ['beingChecked', ['contact', 'booking'], /already come in and we are checking it/],
     ['notFound', ['booking'], /could not find/],
     ['signedOut', ['signIn'], /session has ended/],
     ['start.processing', ['result'], /being processed/],
@@ -77,6 +78,7 @@ describe('each state and what it offers (review point 6)', () => {
     ['start.provider_unavailable', ['provider', 'transfer', 'checkout', 'retry'], /not answering/],
     ['start.payment_attempt_in_progress', ['checkout', 'retry', 'contact'], /already in progress/],
     ['start.underReview', ['contact', 'booking'], /being reviewed/],
+    ['start.beingChecked', ['contact', 'booking'], /received a payment for this booking and we are checking it/],
     ['start.approval_expired', ['booking'], /has run out/],
     ['start.edition_closed', ['contact', 'booking'], /this race are closed/],
     ['start.booking_not_payable', ['booking'], /cannot take a payment/],
@@ -96,7 +98,7 @@ describe('each state and what it offers (review point 6)', () => {
     expect(table.map(([s]) => s).sort()).toEqual(Object.keys(WAYS).sort());
     expect(waysFor('start.something_new')).toEqual(['retry', 'checkout', 'contact']);
     // Every message the read route can lead to is a row.
-    for (const [s, c] of [[401], [404], [429], [503], [409, 'payment_not_open'], [409, 'payment_not_embedded'], [409, 'embedded_component_unavailable'], [409, 'booking_payment_under_review'], [409, 'approval_expired'], [409, 'payment_attempt_in_progress'], [500]] as Array<[number, string?]>) {
+    for (const [s, c] of [[401], [404], [429], [503], [409, 'payment_not_open'], [409, 'payment_not_embedded'], [409, 'embedded_component_unavailable'], [409, 'booking_payment_under_review'], [409, 'payment_being_checked'], [409, 'approval_expired'], [409, 'payment_attempt_in_progress'], [500]] as Array<[number, string?]>) {
       expect(WAYS[embeddedPageErrorKey(s, c)], `${s} ${c}`).toBeDefined();
     }
   });

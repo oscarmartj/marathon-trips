@@ -14,7 +14,7 @@ const refunds = (over: object) => {
   answers['/admin/payments/bookings/b-1/refunds'] = { refundable: [], refunds: [], disputes: [], mismatches: [], depositReversed: false, ...over };
   return words(renderToStaticMarkup(<RefundsPanel bookingId="b-1" />));
 };
-const mismatch = (over: object) => ({ paymentId: 'p-1', state: 'held', version: 0, expectedMinor: '50000', expectedCurrency: 'AUD', reportedMinor: '50100', reportedCurrency: 'AUD', heldMinor: '50100', returnedRef: null, action: 'accept_or_refund', ...over });
+const mismatch = (over: object) => ({ paymentId: 'p-1', state: 'held', version: 0, expectedMinor: '50000', expectedCurrency: 'AUD', reportedMinor: '50100', reportedCurrency: 'AUD', heldMinor: '50100', returnedRef: null, movements: [], action: 'accept_or_refund', ...over });
 
 beforeEach(() => { for (const k of Object.keys(answers)) delete answers[k]; });
 
@@ -27,12 +27,28 @@ describe('money for another amount or currency (task 22.2)', () => {
     const other = refunds({ mismatches: [mismatch({ reportedMinor: '50000', reportedCurrency: 'NZD', heldMinor: '50000', action: 'record_return' })] });
     expect(other).toContain('Record that it went back');
     expect(other).not.toContain('Accept this money');
-    for (const [state, text] of [['no_money', 'no money was collected'], ['accepted', 'accepted as part of'], ['returned', 'given back to the customer']] as const) {
+    for (const [state, text] of [['no_money', 'no money was collected'], ['accepted', 'accepted as part of'], ['returned', 'given back to the customer'], ['charged_back', "taken by the customer's bank"]] as const) {
       const done = refunds({ mismatches: [mismatch({ state, heldMinor: '0', action: null })] });
       expect(done).toContain(text);
       expect(done).not.toMatch(/Accept this money|Record that it went back/);
     }
     expect(refunds({})).not.toContain('Money for another amount');
+  });
+
+  it('a booking that can no longer take the money: only a refund is offered', () => {
+    const only = refunds({ mismatches: [mismatch({ action: 'refund' })] });
+    expect(only).toContain('This booking can no longer take this money, so it can only be given back');
+    expect(only).not.toMatch(/Accept this money|Record that it went back/);
+  });
+
+  it('each part that went back or was taken is listed with its reference, and what is left', () => {
+    const at = '2026-12-30T00:00:00.000Z';
+    const parts = refunds({ mismatches: [mismatch({ reportedMinor: '50000', reportedCurrency: 'NZD', heldMinor: '20000', action: 'record_return', movements: [
+      { kind: 'refund', providerRef: 're_1', amountMinor: '10000', at }, { kind: 'refund_reversed', providerRef: 're_1', amountMinor: '10000', at }, { kind: 'chargeback', providerRef: 'dp_1', amountMinor: '30000', at }, { kind: 'chargeback_reversed', providerRef: 'dp_1', amountMinor: '30000', at },
+    ] })] });
+    expect(parts).toMatch(/100\.00 given back .*re_1.*100\.00 came back to us.*re_1.*300\.00 taken by the customer's bank.*dp_1.*300\.00 returned to us by the bank.*dp_1/);
+    expect(parts).toMatch(/200\.00 on hold/);
+    expect(parts).toContain('in one refund or several');
   });
 
   it('a refund waiting for its gateway reference can be marked as refunded; one that has it cannot', () => {

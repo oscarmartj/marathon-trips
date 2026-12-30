@@ -882,4 +882,27 @@ describe('a deposit the gateway collected for another amount (task 22.2)', () =>
     expect((await booking(r.bookingId)).status).toBe('confirmed');
     expect(await t.app.get(PaymentLedgerCheckService).check({ bookingIds: [r.bookingId] })).toEqual([]);
   });
+
+  it('a_request_does_not_run_out_with_money_on_hold, whatever its currency: it waits for staff, who decline it, and the money goes back', async () => {
+    const r = await request(await instantWorld());
+    const p = await payDeposit(r);
+    sim.alterPayment(acc.id, p.providerPaymentRef!, { currency: 'NZD' });
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    expect((await deliver(t, acc, await eventFor(t, acc, p.id, { currency: 'NZD' }))).outcome).toBe('processed');
+    expect((await r.c.plan(r.reference)).body).toMatchObject({ payable: false, notPayableReason: 'payment_being_checked' });
+    expect((await r.c.pay(r.reference, { method: 'card' })).body.code).toBe('payment_being_checked');
+    await expireNowSql(r.bookingId);
+    expect((await t.app.get(BookingExpiryService).run()).failed).toBe(0);
+    expect((await booking(r.bookingId)).status).toBe('requested');
+    await expect(t.prisma.$transaction((tx) => t.app.get(BookingStateMachine).transition(tx, r.bookingId, 'expire_request', { actor: { type: 'system', id: null } as never }))).rejects.toMatchObject({ code: 'request_holds_payment' });
+    const mine = () => t.prisma.task.findMany({ where: { sourceRef: { in: [`bookings:expired_request_payment:${r.bookingId}`, `payments:mismatch:${p.id}`] }, status: 'open' }, orderBy: { sourceRef: 'asc' }, select: { sourceRef: true } });
+    expect((await mine()).map((x) => x.sourceRef)).toEqual([`bookings:expired_request_payment:${r.bookingId}`, `payments:mismatch:${p.id}`]);
+    expect((await admin.post(`/admin/bookings/${r.bookingId}/decline`, { version: (await booking(r.bookingId)).version, reason: 'Request expired' })).status).toBe(200);
+    expect((await mine()).map((x) => x.sourceRef)).toEqual([`payments:mismatch:${p.id}`]);
+    const ref = sim.gatewayRefund(acc.id, p.providerPaymentRef!, p.amountMinor).ref;
+    expect((await deliver(t, acc, sim.refundEvent(acc.secret, acc.id, ref))).outcome).toBe('processed');
+    expect(await mine()).toEqual([]);
+    expect((await booking(r.bookingId)).status).toBe('declined');
+    expect(await t.app.get(PaymentLedgerCheckService).check({ bookingIds: [r.bookingId] })).toEqual([]);
+  });
 });

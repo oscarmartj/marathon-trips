@@ -265,6 +265,8 @@ export type PaymentLinkView = z.infer<typeof paymentLinkViewSchema>;
 /** Answer of POST /payment-links/refresh: the latest attempt started through this link, and whether the link has served. */
 export const paymentLinkRefreshViewSchema = z.strictObject({
   used: z.boolean(),
+  /** Task 22.2: as in paymentRefreshViewSchema. */
+  moneyOnHold: z.boolean(),
   attempt: paymentAttemptViewSchema.omit({ nextAction: true, manual: true }).nullable(),
 });
 export type PaymentLinkRefreshView = z.infer<typeof paymentLinkRefreshViewSchema>;

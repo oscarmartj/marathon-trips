@@ -4371,14 +4371,22 @@
         "gatewayReference": "Gateway reference of the refund",
         "markedRefunded": "Recorded with the gateway's reference.",
         "mismatchHeading": "Money for another amount or currency",
-        "mismatchIntro": "The gateway did not collect what we asked for. Money on hold does not count towards the booking until you decide.",
+        "mismatchIntro": "The gateway did not collect what we asked for. Money on hold does not count towards the booking until you decide. Meanwhile the customer is told that we are checking a payment and cannot pay again, and the booking does not expire.",
         "mismatchRow": "Asked for {expected}, the gateway says {reported}: {state}",
         "mismatchStates": {
           "no_money": "no money was collected and the payment is closed",
           "held": "collected and on hold",
           "accepted": "accepted as part of what the booking owes",
-          "returned": "given back to the customer"
+          "returned": "given back to the customer",
+          "charged_back": "none is left: some of it was taken by the customer's bank"
         },
+        "mismatchMovements": {
+          "refund": "{amount} given back on {when} (gateway reference {reference})",
+          "refund_reversed": "{amount} came back to us on {when}: that refund did not go through ({reference})",
+          "chargeback": "{amount} taken by the customer's bank on {when} (dispute {reference})",
+          "chargeback_reversed": "{amount} returned to us by the bank on {when} (dispute {reference})"
+        },
+        "mismatchRefundOnly": "This booking can no longer take this money, so it can only be given back: refund this payment below.",
         "mismatchLeft": "{amount} on hold.",
         "mismatchDone": "Nothing is left on hold.",
         "mismatchRefundHint": "To give it back, refund this payment below.",
@@ -4386,8 +4394,8 @@
         "acceptMismatchConfirm": "{amount} will count towards what this booking owes and may move the booking to its next step. This cannot be undone: afterwards only what is beyond what the booking owes can be refunded.",
         "mismatchAccepted": "Accepted. It now counts towards the booking.",
         "recordReturn": "Record that it went back",
-        "recordReturnIntro": "This money is in another currency than the booking, so it can only go back. Refund all of it at the gateway in one refund, then copy that refund's reference here if it has not been recorded by itself. The gateway is asked to confirm it.",
-        "returnRecorded": "Recorded as given back.",
+        "recordReturnIntro": "This money is in another currency than the booking, so it can only go back. Refund it at the gateway, in one refund or several, then copy each refund's reference here if it has not been recorded by itself. The gateway is asked to confirm it.",
+        "returnRecorded": "Recorded.",
         "evidenceMarked": "Marked as submitted.",
         "stepUpCancelled": "This needs your authenticator code.",
         "forbidden": "You do not have permission to do this.",

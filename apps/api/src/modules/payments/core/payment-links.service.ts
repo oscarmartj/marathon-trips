@@ -21,7 +21,7 @@ import { TemplatesService } from '../../templates';
 import { PaymentAttemptSyncService } from './attempt-sync.service';
 import { PaymentAttemptsService } from './attempts.service';
 import { ProviderGateway } from './gateway';
-import { payable, netCollectedSource } from './payable';
+import { moneyOnHold, payable, netCollectedSource } from './payable';
 import { PAYABLE_STATES, PAYMENT_TX_OPTIONS } from './payable-states';
 import { PaymentRouting } from './routing';
 import { isManualMethod } from './manual-methods.service';
@@ -330,6 +330,7 @@ export class PaymentLinksService {
     const after = await this.prisma.paymentLink.findUniqueOrThrow({ where: { id: link.id }, select: { status: true } });
     return {
       used: after.status === 'used',
+      moneyOnHold: await moneyOnHold(this.prisma, link.bookingId),
       attempt: latest ? { status: latest.status, method: latest.method as PaymentMethod, amountMinor: latest.amountMinor.toString(), currency: latest.currency } : null,
     };
   }

@@ -54,6 +54,8 @@ export interface AccountBookingDetail {
  */
 export function BookingOverview({ view, travellers = null, receipts = null }: { view: AccountBookingDetail; travellers?: BookingTravellersView | null; receipts?: AccountReceipt[] | null }) {
   const { booking: b, plan } = view;
+  // Task 22.2: we have a payment of theirs that is not in the plan yet. The API says so; nothing here asks for another.
+  const beingChecked = plan.notPayableReason === 'payment_being_checked';
   const cur = b.currency;
   const subtotals = b.price.subtotals ?? {};
   const docs = documentKinds(view.documents);
@@ -108,18 +110,18 @@ export function BookingOverview({ view, travellers = null, receipts = null }: { 
           </table>
         )}
         {plan.items.length > 0 ? <p>{t('account.detail.outstanding', { amount: formatMoney(plan.outstandingMinor, plan.currency) })}</p> : null}
-        {plan.depositDueBy ? <p>{t('checkout.payNowUntil', { when: formatInstant(plan.depositDueBy) })}</p> : null}
+        {plan.depositDueBy && !beingChecked ? <p>{t('checkout.payNowUntil', { when: formatInstant(plan.depositDueBy) })}</p> : null}
         {plan.instant ? <p className="notice" role="status">{t('checkout.instant.notice')}</p> : null}
         {plan.payable && plan.nextPayable ? (
           <p><Button href={`/checkout/${encodeURIComponent(b.reference)}`} variant="dark">{t('account.detail.payNow', { amount: formatMoney(plan.nextPayable.amountMinor, plan.currency) })}</Button></p>
-        ) : plan.items.length > 0 && plan.notPayableReason && plan.notPayableReason !== 'nothing_to_pay' && plan.notPayableReason !== 'booking_not_payable' ? (
+        ) : (plan.items.length > 0 || beingChecked) && plan.notPayableReason && plan.notPayableReason !== 'nothing_to_pay' && plan.notPayableReason !== 'booking_not_payable' ? (
           <p>{t(`checkout.notPayable.${notPayableKey(plan.notPayableReason)}`)}</p>
         ) : null}
       </section>
 
       <section className="stack" aria-labelledby="payments-heading">
         <h2 id="payments-heading">{t('account.detail.paymentsHeading')}</h2>
-        {view.payments.length === 0 ? <p>{t('account.detail.noPayments')}</p> : (
+        {view.payments.length === 0 ? <p>{t(beingChecked ? 'account.detail.paymentBeingChecked' : 'account.detail.noPayments')}</p> : (
           <ul>
             {view.payments.map((p, i) => (
               <li key={i}>{t('account.detail.paymentLine', { amount: formatMoney(p.amountMinor, p.currency), when: formatInstant(p.succeededAt), method: t(`checkout.methods.${p.method}`) })}</li>

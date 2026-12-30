@@ -73,12 +73,17 @@ export function PayLinkReturn() {
       </div>
     );
   }
-  const key = outcome ?? 'none';
+  return <PayLinkReturnPanel view={answer.view} tries={tries} checking={checking} check={() => { setTries(0); void check(); }} />;
+}
+
+/** What the page says of an answer of the API. It has no state of its own, so it is tested without a browser. */
+export function PayLinkReturnPanel({ view, tries, checking, check }: { view: PaymentLinkRefreshView; tries: number; checking: boolean; check: () => void }) {
+  const outcome = linkOutcome(view);
   return (
     <div className="stack" aria-live="polite">
-      <h2>{t(`paymentReturn.${key}Heading`)}</h2>
-      <p className={outcome === 'paid' ? 'notice' : undefined} role="status">{t(`payLink.return.${key}`)}</p>
-      {outcome === 'processing' && tries >= REFRESH_MAX_TRIES ? <p><button className="btn" type="button" disabled={checking} onClick={() => { setTries(0); void check(); }}>{t('paymentReturn.checkAgain')}</button></p> : null}
+      <h2>{t(`paymentReturn.${outcome}Heading`)}</h2>
+      <p className={outcome === 'paid' || outcome === 'beingChecked' ? 'notice' : undefined} role="status">{t(`payLink.return.${outcome}`)}</p>
+      {outcome === 'processing' && tries >= REFRESH_MAX_TRIES ? <p><button className="btn" type="button" disabled={checking} onClick={check}>{t('paymentReturn.checkAgain')}</button></p> : null}
       {outcome === 'failed' || outcome === 'none' ? <p><Link className="btn" href={lp('/pay')}>{t('paymentReturn.tryAgain')}</Link></p> : null}
       <p><Link href={lp('/account')}>{t('payLink.toAccount')}</Link></p>
     </div>

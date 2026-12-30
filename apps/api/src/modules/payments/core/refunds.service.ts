@@ -204,11 +204,8 @@ export class PaymentRefundStateMachine {
     if (to === 'succeeded') {
       await this.ledger.postRefundSucceeded(tx, booking, r);
       await this.afterMoneyOut(tx, booking, { refundId: r.id }, actor);
-      // Task 22.2: money of another amount that has gone back whole needs no decision any more.
-      if ((await this.heldLeft(tx, r.paymentId)) === 0n) {
-        await this.tasks.closeSystemIn(tx, mismatchTaskRef(r.paymentId));
-        await this.coverage.holdEnded(tx, booking.id, actor);
-      }
+      // Task 22.2: money of another amount that has gone back whole needs no decision any more, and the booking goes on.
+      if (await this.heldMoved(tx, booking, r.paymentId, 'refunded')) await this.coverage.holdEnded(tx, booking.id, actor);
     }
     if (to === 'failed' && r.origin === 'app' && !r.manualRefund && (ctx.source === 'webhook' || ctx.source === 'sweep')) {
       // Task 9.3 (plan docs/plans/9.3-stripe-pay-later.md, 19 point 2b): the gateway reported the failure after our
@@ -227,17 +224,32 @@ export class PaymentRefundStateMachine {
     }
     if (to === 'reversed') {
       await this.ledger.postRefundReversed(tx, booking, r);
-      if (((await this.heldLeft(tx, r.paymentId)) ?? 0n) > 0n) {
-        await this.tasks.createSystemIn(tx, {
-          title: `Payment amount mismatch on booking ${booking.reference}`,
-          description: 'A refund of a payment on hold came back: the payment gateway collected another amount than we asked, and we hold that money again. In the booking\'s payments, refund it or accept it as part of what the booking owes.',
-          entityType: 'Payment', entityId: r.paymentId, sourceRef: mismatchTaskRef(r.paymentId),
-        });
-      }
+      await this.heldMoved(tx, booking, r.paymentId, 'came_back');
       // Money back in: the coverage rule may move the booking forward again (it never moves it back).
       await this.coverage.apply(tx, booking, actor);
     }
     return to;
+  }
+
+  /**
+   * Task 22.2: money left, or came back to, a payment of another amount that is on hold (a refund, a chargeback): its task
+   * is closed when nothing is left to decide, and open again when there is. Returns whether it just stopped holding any.
+   */
+  async heldMoved(tx: Tx, booking: LockedBooking, paymentId: string, what: 'refunded' | 'taken' | 'came_back'): Promise<boolean> {
+    const left = await this.heldLeft(tx, paymentId);
+    if (left === null) return false;
+    if (left === 0n) {
+      await this.tasks.closeSystemIn(tx, mismatchTaskRef(paymentId));
+      return true;
+    }
+    if (what === 'came_back') {
+      await this.tasks.createSystemIn(tx, {
+        title: `Payment amount mismatch on booking ${booking.reference}`,
+        description: 'Money of a payment on hold came back to us (a refund that did not go through, or a dispute we won): the payment gateway had collected another amount than we asked. In the booking\'s payments, refund it or accept it as part of what the booking owes.',
+        entityType: 'Payment', entityId: paymentId, sourceRef: mismatchTaskRef(paymentId),
+      });
+    }
+    return false;
   }
 
   /** What a payment of another amount still holds for staff (task 22.2): null when it holds nothing of the kind. */
