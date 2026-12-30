@@ -14,7 +14,7 @@ Para ejecutar todo el sistema en un servidor tuyo. **Empieza siempre por `stagin
 4. **Ejecutar.** Desde la raíz del repositorio:
    `bash scripts/deploy/bootstrap.sh --domain staging.tudominio.com.au --env staging`
    Con `--dry-run` solo cuenta lo que haría. El script crea `deploy/staging.env` si no existe (modo 600, claves generadas con `openssl rand -base64 32`, **sin mostrarlas**), levanta la base, crea los roles, construye y arranca todo, espera a que esté sano e imprime los pasos siguientes. Se niega con `localhost`, una IP o `http://`, y nunca sobrescribe un `.env` existente. Se puede repetir sin riesgo. La primera construcción tarda varios minutos.
-5. **Primer owner.** `docker compose --env-file deploy/staging.env -f deploy/docker-compose.prod.yml -f deploy/docker-compose.staging.yml exec api pnpm api:cli staff:create --email <tu correo> --owner` imprime un enlace de un solo uso: ábrelo y configura contraseña y autenticador.
+5. **Primer owner.** `docker compose --env-file deploy/staging.env -f deploy/docker-compose.prod.yml -f deploy/docker-compose.staging.yml exec api pnpm api:cli staff:create --email <tu correo> --owner` imprime un enlace de un solo uso: ábrelo y configura contraseña y autenticador. Después, enciende los interruptores (sección "Primer arranque: interruptores").
 6. **Guarda `deploy/staging.env` fuera del servidor** (gestor de contraseñas), sobre todo `APP_ENCRYPTION_KEY`: sin ella los secretos de segundo factor y las credenciales de pasarela guardados no se pueden leer.
 7. **Qué comprobar.** `https://<dominio>/` responde con certificado válido y `http://` redirige a `https://`; `docker compose ... ps` con db, api y web `healthy`; entras en `/admin`; desde fuera `curl -m 5 http://<IP>:4000/health` falla.
 
@@ -106,6 +106,18 @@ Sin esto, el límite de intentos de entrada cuenta a todo el sitio junto (la API
 
 El primer acceso se crea por la línea de comandos de la tarea 0.3 (alta de personal por enlace de un solo uso); consulta `docs/done/0.3.md`. El seed de demostración no se ejecuta en producción.
 
+## Primer arranque: interruptores (tarea 23.7)
+
+En una base nueva **todos los interruptores están apagados** y nada se enciende solo. Entra en el panel como owner, abre **Feature switches** (`https://<dominio>/admin/flags`) y enciende, antes de que lleguen clientes:
+
+| Interruptor | Sin él |
+|---|---|
+| `auth.customer_sign_in` | Los clientes no pueden entrar: no pueden enviar una solicitud de reserva, ver su reserva, pagar el saldo ni descargar sus documentos. La web solo les enseña un mensaje genérico. |
+
+Mientras falte alguno, el panel lo avisa en la página de inicio y en la de interruptores. Antes comprueba que el correo funciona (sección "Correo"): los enlaces de entrada llegan por correo.
+
+Los demás no hacen falta para vender y se encienden solo si quieres esa función: verificación en dos pasos de clientes, documentación pública de la API, vídeos en las páginas de carreras (primero la política de privacidad debe nombrar a los proveedores) y los módulos (`module.*`). `platform.maintenance` debe estar apagado.
+
 ## Copias de seguridad y restauración (tarea 8.6)
 
 **Qué se copia:** la base de datos (una instantánea coherente con `pg_dump`, aunque la web esté recibiendo escrituras) y los archivos subidos (volumen `filedata`). **No** se copian los certificados de Caddy (se vuelven a emitir solos) ni `deploy/production.env` ni la contraseña de las copias: esos secretos los guardas tú en un gestor de contraseñas. Un paquete cifrado sin su contraseña no se puede abrir, y sin `APP_ENCRYPTION_KEY` los secretos TOTP restaurados no se leen.
@@ -145,6 +157,7 @@ Registro de la prueba hecha en la tarea 8.6 (en este repositorio, con PostgreSQL
 4. Si la base destino es la viva, el script exige además `--replace --i-know-this-replaces-live-data`: úsalo solo si has comprobado el paquete en otra base antes.
 5. Cambia las claves o contraseñas que pudieran haberse filtrado si el motivo del desastre fue una intrusión, y anota lo ocurrido.
 6. **Cierra todas las sesiones** (tarea 10.3): la copia trae de vuelta sesiones que ya se habían cerrado, también las que un cliente o un empleado cerró desde su lista de sesiones o al cambiar su verificación en dos pasos. Con la API parada, como `mt_owner`: `UPDATE sessions SET "revokedAt" = now(), "revokeReason" = 'restore' WHERE "revokedAt" IS NULL; UPDATE login_tokens SET "consumedAt" = now() WHERE "consumedAt" IS NULL;`. Todos vuelven a entrar. Un cliente que quitó su verificación en dos pasos después de la copia la tendrá otra vez: puede quitarla de nuevo desde su página de seguridad o pedir `customer:2fa-reset`.
+7. **Comprueba los interruptores** (sección "Primer arranque: interruptores"): la copia los trae como estaban cuando se hizo. Entra en `/admin/flags` y mira que los necesarios estén encendidos; el panel avisa si falta alguno.
 
 #### Arrancar sin tareas en segundo plano (después de restaurar)
 

@@ -12,7 +12,7 @@ describe('the switches notice in the panel (task 23.7)', () => {
     expect(text(html)).toContain('auth.customer_sign_in');
     expect(text(html)).toContain('Without it, customers cannot sign in.');
     expect(text(html)).toContain('other.switch');
-    expect(html).toContain('<a href="/admin/flags">Open the switches</a>');
+    expect(html).toContain('<a class="link-block" href="/admin/flags">Open the switches</a>');
   });
 
   it('is a region named by its heading', () => {

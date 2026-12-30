@@ -26,7 +26,7 @@ export function LiveSiteNoticeView({ off }: { off: readonly LiveSiteSwitch[] | n
       ) : (
         <p>{t('admin.liveSite.unavailable')}</p>
       )}
-      <p><a href="/admin/flags">{t('admin.liveSite.link')}</a></p>
+      <p><a className="link-block" href="/admin/flags">{t('admin.liveSite.link')}</a></p>
     </section>
   );
 }
