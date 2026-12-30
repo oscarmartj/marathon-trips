@@ -239,8 +239,9 @@ export class PaymentWebhooksService {
       }
       if (eventDiffers && !amountDiffers(p, remote)) {
         // The event says one thing and the gateway holds another, the right one: nothing is taken from this event. What
-        // the gateway holds is recorded by its own events, the customer coming back or the sweep.
-        await this.attempts.mismatchTask(tx, p, b.reference);
+        // the gateway holds is recorded by its own events, the customer coming back or the sweep. A payment already
+        // recorded for its real amount gets its older events late: those are expected, and its own task said it all.
+        if ((await tx.paymentMismatch.count({ where: { paymentId: p.id } })) === 0) await this.attempts.mismatchTask(tx, p, b.reference);
         return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
       }
       await this.machine.setReference(tx, p, remote.ref);

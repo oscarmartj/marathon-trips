@@ -145,7 +145,7 @@ describe('refused credentials, changed in the panel (22.2 C): Stripe', () => {
     await attempts(3);
     const row = await account();
     // As an account whose webhook secret was never entered: Stripe reports that only once the key is good.
-    await t.prisma.providerAccount.update({ where: { id: row.id }, data: { webhookSecretCiphertext: null, webhookKeyVersion: null, credentialsChangedAt: new Date(row.credentialsChangedAt.getTime() + 1000) } });
+    await t.prisma.providerAccount.update({ where: { id: row.id }, data: { webhookSecretCiphertext: null, webhookKeyVersion: null, credentialsChangedAt: new Date(row.credentialsChangedAt.getTime() + 1) } });
     const ok = await change(g.newKey());
     expect([ok.status, ok.body.connectionTest]).toEqual([200, 'webhook_secret_missing']);
     expect((await t.prisma.providerAccountHealth.findUniqueOrThrow({ where: { providerAccountId: g.acc.id } })).openUntil).toBeNull();

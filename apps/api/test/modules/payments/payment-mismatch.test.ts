@@ -311,6 +311,18 @@ describe('amount mismatch: failure paths (22.2 B)', () => {
     expect(await checkLedger(a.bookingId)).toEqual([]);
   });
 
+  it('an_older_event_after_staff_decided: it opens no new task', async () => {
+    const a = await attempt();
+    const older = await eventFor(t, g.acc, a.p.id, { status: 'requires_action' });
+    g.reprice(a.p.providerPaymentRef!, { amountMinor: a.p.amountMinor + 1n });
+    g.collect(a.p.providerPaymentRef!);
+    await g.notify(a.p.id);
+    expect((await accept(a.p.id, (await moneyView(a.bookingId)).mismatches[0]!.version)).status).toBe(200);
+    expect((await deliver(t, g.acc, older)).outcome).toBe('ignored');
+    expect(await openTasks(a)).toEqual([]);
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+  });
+
   it('refund_event_of_a_payment_never_seen_paid: the payment is caught up for its real amount, then its refund', async () => {
     const a = await attempt();
     g.reprice(a.p.providerPaymentRef!, { amountMinor: a.p.amountMinor + 2n });
