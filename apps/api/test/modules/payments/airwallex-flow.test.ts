@@ -178,14 +178,19 @@ describe('Airwallex checkout through the API (plan 9.2)', () => {
     expect(await t.prisma.ledgerTransaction.count({ where: { bookingId } })).toBe(0);
   });
 
-  it('amount_mismatch_opens_task (Airwallex charged A$1 more); nothing recorded as paid', async () => {
+  // Task 22.2: money Airwallex really took is recorded, held outside the plan; until then it was recorded nowhere.
+  it('amount_mismatch_opens_task (Airwallex charged A$1 more); recorded for what it is and on hold, nothing applied to the booking', async () => {
     const { p, bookingId } = await checkout();
     const intent = fake.pay(acc.clientId, p.providerPaymentRef!);
     intent.amount = `${(p.amountMinor + 100n) / 100n}.${((p.amountMinor + 100n) % 100n).toString().padStart(2, '0')}`;
     await sync().run(p.id, 'sync');
-    expect(await statusOf(p.id)).not.toBe('succeeded');
-    expect(await t.prisma.task.count({ where: { entityId: p.id, status: 'open' } })).toBeGreaterThan(0);
-    expect(await t.prisma.ledgerTransaction.count({ where: { bookingId } })).toBe(0);
+    expect(await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ status: 'succeeded', amountMinor: p.amountMinor + 100n, liveBookingId: null });
+    expect(await t.prisma.paymentMismatch.findUniqueOrThrow({ where: { paymentId: p.id } })).toMatchObject({ state: 'held', expectedMinor: p.amountMinor, reportedMinor: p.amountMinor + 100n });
+    expect(await t.prisma.task.count({ where: { entityId: p.id, status: 'open' } })).toBe(1);
+    expect((await t.prisma.booking.findUniqueOrThrow({ where: { id: bookingId } })).status).toBe('approved');
+    const entries = await t.prisma.ledgerEntry.findMany({ where: { bookingId }, select: { accountCode: true, amountMinor: true } });
+    expect(entries.filter((e) => e.accountCode === 'customer_overpayments')).toEqual([{ accountCode: 'customer_overpayments', amountMinor: -(p.amountMinor + 100n) }]);
+    expect(entries).toHaveLength(2);
   });
 
   it('foreign_order_id_event_is_unknown_payment: an event for an order id we do not hold opens a task', async () => {

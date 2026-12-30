@@ -336,7 +336,7 @@ describe('eWAY Secure Fields page through the API (plan 9.1)', () => {
     expect(await statusOf(a.p.id)).not.toBe('succeeded');
   });
 
-  it('approvals other than A2000 are charges; a different amount opens the mismatch task (M3, A10)', async () => {
+  it('approvals other than A2000 are charges; a different amount opens the mismatch task (M3, A10) and is held, not applied (task 22.2)', async () => {
     for (const code of ['A2008', 'A2010', 'A2011', 'A2016']) {
       const a = await checkout();
       fake.next.approval = code;
@@ -346,7 +346,9 @@ describe('eWAY Secure Fields page through the API (plan 9.1)', () => {
       await refresh(a.reference);
       if (code === 'A2010') {
         expect(await tasks(`payments:mismatch:${a.p.id}`)).toHaveLength(1);
-        expect(await statusOf(a.p.id)).not.toBe('succeeded');
+        expect(await t.prisma.payment.findUniqueOrThrow({ where: { id: a.p.id } })).toMatchObject({ status: 'succeeded', amountMinor: a.p.amountMinor - 100n });
+        expect(await t.prisma.paymentMismatch.findUniqueOrThrow({ where: { paymentId: a.p.id } })).toMatchObject({ state: 'held', expectedMinor: a.p.amountMinor });
+        expect((await t.prisma.booking.findUniqueOrThrow({ where: { id: a.bookingId } })).status).toBe('approved');
       } else {
         expect(await statusOf(a.p.id), code).toBe('succeeded');
       }
