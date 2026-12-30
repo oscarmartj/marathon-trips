@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
-import { daysFromToday, longDate, mediumDate, trip } from '../../api/test/support/trip';
+import { daysFromToday, longDate, trip } from '../../api/test/support/trip';
 
 // Task 22.1 (plan docs/plans/22.1-move-package-dates.md): staff change the dates of a package that a customer has booked.
 // The package page says how many bookings stop it and offers to move them together; the booking then has the new dates.
@@ -28,6 +28,9 @@ async function signIn(page: Page, s: Staff) {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/admin$/);
 }
+
+// The new check-in as a page writes it, with the month short or in full.
+const movedTo = new RegExp(longDate(daysFromToday(184)).replace(/ ([A-Z][a-z]{2})[a-z]* /, ' $1[a-z]* '));
 
 test('dates_of_a_booked_package_are_refused_with_the_count_and_moved_together', async ({ page, browser }) => {
   test.setTimeout(240_000);
@@ -134,9 +137,9 @@ test('dates_of_a_booked_package_are_refused_with_the_count_and_moved_together', 
   // ---- The booking has the new dates, for staff and for the customer ----
   const booking = (await call('get', `/admin/bookings?status=requested&packageId=${pkg.id}`)).items.find((b: { reference: string }) => b.reference === reference) as { id: string };
   await page.goto(`/admin/bookings/${booking.id}`);
-  await expect(page.locator('section[aria-labelledby="booking-summary-title"]')).toContainText(new RegExp(`${longDate(daysFromToday(184))}|${mediumDate(daysFromToday(184))}`));
+  await expect(page.locator('section[aria-labelledby="booking-summary-title"]')).toContainText(movedTo);
   await customer.goto(`/account/bookings/${reference}`);
-  await expect(customer.getByText(new RegExp(`${longDate(daysFromToday(184))}|${mediumDate(daysFromToday(184))}`)).first()).toBeVisible();
+  await expect(customer.getByText(movedTo).first()).toBeVisible();
   await expect(customer.getByText('trip dates').first()).toBeVisible();
   await context.close();
   expect(pageErrors).toEqual([]);
