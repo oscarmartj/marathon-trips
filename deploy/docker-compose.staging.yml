@@ -28,6 +28,8 @@ services:
       SMTP_PASSWORD: ""
       # Outside production outgoing webhooks go only to these exact origins; empty means none.
       WEBHOOK_DEV_ALLOWLIST: ${WEBHOOK_DEV_ALLOWLIST:-}
+      # As in production (task 23.1): on unless deploy/staging.env says "off".
+      JOBS_WORKERS: ${JOBS_WORKERS:-on}
     networks: [default, mailbox]
   mail:
     image: axllent/mailpit:v1.34.0
