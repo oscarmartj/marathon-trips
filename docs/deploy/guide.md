@@ -91,6 +91,10 @@ Lo contratas tú; el repositorio no crea cuentas ni incluye claves. Con los dato
 
 Con `MAIL_MODE=live`, la API no arranca si falta host, usuario o contraseña, si `SMTP_TLS` es `none` o si `MAIL_FROM` está vacío o usa un dominio reservado (`example.test`, `example.com`...); el registro dice qué variable, nunca su valor. El certificado del servidor se verifica siempre. Si un envío falla, la fila del correo guarda `smtp_send_failed` y el monitor lo cuenta. Comprueba el envío pidiendo un enlace de entrada a una dirección tuya, con `auth.customer_sign_in` encendido (ver "Primer arranque: interruptores").
 
+### Después de una caída del proveedor de correo (tarea 24.2)
+
+Si el servidor de correo no responde o contesta «prueba más tarde», cada correo se reintenta solo durante unas 12 horas; una caída corta no pide nada. Si duró más, o el monitor muestra `mail_failed`: arregla la causa (proveedor, contraseña, dominio) y vuelve a enviar lo fallido. Primero mira qué se haría, sin cambiar nada: `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml exec api pnpm api:cli mail:retry-failed --since <AAAA-MM-DD del inicio> --dry-run`; si cuadra, repítelo sin `--dry-run`. No sale nada fuera de plazo (enlaces y códigos de acceso, enlaces de pago, presupuestos y ofertas vencidos quedan como `expired`) ni a direcciones bloqueadas. Los que el proveedor rechazó (`smtp_refused`) y los de avisos automáticos y plantillas propias (que no se reintentan solos) revísalos en el panel, en «Failed emails»; los rechazados solo se reenvían desde ahí, uno a uno. Ese permiso (`platform.mail.resend`) lo tiene el propietario; dáselo en «Roles» a quien lleve las comunicaciones. Si una aprobación llegó tarde, aparece una tarea para alargar el plazo de esa reserva.
+
 ## Obligatorio: IP real del cliente y puerto 4000 (de `docs/done/0.3.md`)
 
 Sin esto, el límite de intentos de entrada cuenta a todo el sitio junto (la API solo vería la web), y un cliente podría falsificar su IP si pudiera llegar a la API.

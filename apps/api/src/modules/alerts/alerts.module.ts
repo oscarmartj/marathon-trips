@@ -3,6 +3,7 @@ import { PermissionRegistry } from '../../platform/access/permissions';
 import { EntityRegistry } from '../../platform/entities/entity-registry';
 import { ConsumerRegistry } from '../../platform/events/consumers';
 import { MailTemplateRegistry, staleAfter } from '../../platform/mail/templates';
+import { packageIsOpen } from '../catalogue';
 import { AlertsController } from './alerts.controller';
 import { AlertsService } from './alerts.service';
 import { alertsManifest } from './manifest';
@@ -35,9 +36,7 @@ export class AlertsModule implements OnModuleInit {
           const row = await ctx.tx.outboundEmail.findUniqueOrThrow({ where: { id: ctx.email.id }, select: { dedupeKey: true } });
           const packageId = /^alerts:open:([0-9a-f-]{36}):/.exec(row.dedupeKey)?.[1];
           if (await staleAfter(24)(ctx)) return true;
-          if (!packageId) return false;
-          const pkg = await ctx.tx.package.findUnique({ where: { id: packageId }, select: { saleStatus: true } });
-          return pkg?.saleStatus !== 'open';
+          return !!packageId && !(await packageIsOpen(ctx.tx, packageId));
         },
       },
     });

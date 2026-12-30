@@ -71,7 +71,8 @@ const SENTINEL_PHONE = '+61 498 765 432';
  * Personal columns whose own constraints refuse arbitrary text or a sentinel (review M2: listed, so a new one cannot go
  * untested silently). Each is still erased by its handler; the marker test simply cannot write into it.
  */
-const EXPECTED_REFUSED: string[] = [];
+// Task 24.2: a closed reason code (CHECK of migration 0063), never text about a person.
+const EXPECTED_REFUSED: string[] = ['outbound_emails.failureReason'];
 // The webhook's raw body is never edited, only cleared (trigger, 3.3): the G1 test checks it is cleared.
 const EXPECTED_REFUSED_PAID: string[] = ['webhook_events.rawBody'];
 
