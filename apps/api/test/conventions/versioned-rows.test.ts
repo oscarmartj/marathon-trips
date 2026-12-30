@@ -11,7 +11,6 @@ const v = versionedFromSchema(files(join(root, 'prisma/schema'), '.prisma').map(
 
 const PACKAGE = 'catalogue relation of a package, hotel or pool with the same name: no booking rows';
 const BY_ID = 'one line by its id, its state checked before it is used';
-const HISTORY = 'export of everything held about the customer, replaced rows included';
 const WAITLIST = 'waitlist_entries.travellers is a number column, not a relation';
 const SUPPLIER = 'items of a supplier payment, not of a payment plan';
 const LABELLED = 'exports history, labels removed rows';
@@ -23,7 +22,7 @@ const ALLOWED: Record<string, [number, string]> = {
   'modules/bookings/entities.ts BookingTraveller.findMany': [1, LABELLED],
   'modules/bookings/entities.ts BookingRoom.findMany': [1, LABELLED],
   'modules/bookings/entities.ts BookingExtra.findMany': [1, LABELLED],
-  'modules/payments/entities.ts PaymentScheduleItem.findMany': [1, HISTORY],
+  'modules/payments/entities.ts PaymentScheduleItem.findMany': [1, LABELLED],
   'modules/payments/admin.service.ts items': [1, 'the panel shows the whole plan history with the state of each line'],
   'modules/payments/core/reminders.service.ts PaymentScheduleItem.findUnique': [2, BY_ID],
   'modules/payments/core/reminders.service.ts PaymentScheduleItem.findUniqueOrThrow': [1, BY_ID],
@@ -46,12 +45,22 @@ const ALLOWED: Record<string, [number, string]> = {
 /**
  * A delegate chosen at run time hides which table is read from the scan above, so each place that does it is listed:
  * file → how many, and why it is no unlabelled reader of versioned rows. A new one, or one that is gone, fails.
+ * The detector goes by names within one file; what it cannot see is listed on `computedDelegates`.
  */
+const PANEL = 'the generic panel code: it reads only models that have a panel table, none of them versioned';
+
 const COMPUTED: Record<string, [number, string]> = {
   'modules/content/content.service.ts': [1, 'the content kinds only: no booking or payment rows'],
   'platform/audit/audit.service.ts': [1, 'one row by its id, to find whose it is'],
-  'platform/common/table-def.ts': [1, 'models that have a panel table; none of them is versioned'],
-  'platform/privacy/records.ts': [1, 'ids only, replaced rows included on purpose: their notes and audit values are erased too'],
+  'platform/common/table-def.ts': [1, PANEL],
+  'platform/common/bulk.service.ts': [1, PANEL],
+  'platform/common/history.service.ts': [1, PANEL],
+  'platform/common/notes.service.ts': [2, PANEL],
+  'platform/common/search.service.ts': [1, PANEL],
+  'platform/common/soft-delete.service.ts': [1, PANEL],
+  'platform/common/tables.service.ts': [3, PANEL],
+  'platform/common/tags.service.ts': [2, PANEL],
+  'platform/privacy/records.ts': [2, 'ids only, replaced rows included on purpose: their notes and audit values are erased too'],
 };
 
 describe('reads of rows that a change replaces', () => {
@@ -86,12 +95,20 @@ describe('reads of rows that a change replaces', () => {
     ['a cast to reach any delegate', `(tx as unknown as Record<string, D>)[model]!.findMany({})`],
     ['a cast kept for later', `const all = ctx.tx as unknown as Record<string, D>;`],
     ['reflection', `Reflect.get(tx, name).findMany()`],
+    ['an alias typed any', `const all: any = tx; all[name].findMany();`],
+    ['an alias of a cast', `const m = tx as unknown as DelegateMap; m[name].findMany();`],
+    ['an alias of an alias', `const a = this.prisma; const b = a; b[name].count();`],
+    ['a destructured delegate', `const { [name]: d } = tx; d.findMany();`],
+    ['a client called transaction', `transaction[name].findMany()`],
+    ['the generic helper', `await delegateOf(tx, def).findMany({})`],
   ])('sees %s', (_name, code) => expect(computedDelegates(code)).toHaveLength(1));
 
   it.each([
     ['a named delegate', `tx.bookingRoom.findMany({ where: { bookingId, removedInVersion: null } })`],
     ['an index into data', `const x = rows[i]; const y = map[key]; const z = tx['booking'];`],
     ['a record that is no client', `const c = row.changes as Record<string, unknown>;`],
+    ['an alias used by name', `const db = this.prisma; db.booking.findUnique({ where: { id } });`],
+    ['a destructured result', `const { [key]: value } = row;`],
   ])('leaves %s alone', (_name, code) => expect(computedDelegates(code)).toEqual([]));
 
   it('every delegate chosen at run time is listed with its reason', () => {

@@ -12,11 +12,15 @@ import { EntityRegistry } from '../../../src/platform/entities/entity-registry';
 import { MailService } from '../../../src/platform/mail/mail.service';
 import { PermissionRegistry } from '../../../src/platform/access/permissions';
 import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
-import { cleanBookingEvents, customerClient, requestBody } from '../../support/bookings';
-import { closeCatalogue } from '../../support/catalogue';
+import { amendWorld, payDeposit, requestIn, retireAmendWorlds, runner, staffAmend, supporter } from '../../support/amendments';
+import type { AmendWorld } from '../../support/amendments';
+import { ALL_BOOKING_PERMISSIONS, cleanBookingEvents, customerClient, requestBody } from '../../support/bookings';
+import { CATALOGUE_AND_PRICING, closeCatalogue, staffClient } from '../../support/catalogue';
+import type { Client } from '../../support/catalogue';
 import { pricedWorld } from '../../support/pricing';
 import type { PricedWorld } from '../../support/pricing';
-import { cleanPayments, onlyAccount, paymentsStaff, simulatorAccount } from '../../support/payments';
+import { ALL_PAYMENT_PERMISSIONS, cleanPayments, ensureTerms, onlyAccount, payingCustomer, paymentsStaff, simulatorAccount } from '../../support/payments';
+import type { PayingCustomer, SimAccount } from '../../support/payments';
 import { PRIVACY_ALL, bookingWithDates, brisbaneDay, privacyCustomer, privacyStaff, stepUpOld } from '../../support/privacy';
 import type { StaffHttp } from '../../support/privacy';
 
@@ -26,11 +30,12 @@ let t: TestApp;
 let owner: StaffHttp;
 let w: PricedWorld;
 let db: pg.Client;
+let acc: SimAccount;
 beforeAll(async () => {
   t = await makeApp();
   owner = await privacyStaff(t, { owner: true });
   const admin = await paymentsStaff(t);
-  const acc = await simulatorAccount(t);
+  acc = await simulatorAccount(t);
   await onlyAccount(t, acc.id);
   w = await pricedWorld(admin);
   db = new pg.Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
@@ -375,6 +380,63 @@ describe('concurrency, forced with barriers', () => {
 });
 
 /** Ends every open booking of the customer, so it can be erased (its first request is left as it was in these tests). */
+// Task 22.7: a changed booking keeps the rows it replaced; erasure has to reach what is in them too.
+describe('erasing a customer whose booking was changed', () => {
+  let admin: Client;
+  let c: PayingCustomer;
+  let amend: AmendWorld;
+  beforeAll(async () => {
+    admin = await staffClient(t, [...CATALOGUE_AND_PRICING, ...ALL_BOOKING_PERMISSIONS, ...ALL_PAYMENT_PERMISSIONS]);
+    await onlyAccount(t, acc.id);
+    await ensureTerms(t);
+    c = await payingCustomer(t);
+    amend = await amendWorld(admin);
+  });
+  afterAll(async () => {
+    await retireAmendWorlds(t);
+  });
+
+  /** The tables holding a row that mentions any of these, over the whole public schema. */
+  async function tablesMentioning(needles: string[]): Promise<string[]> {
+    const tables = await db.query<{ name: string }>(`SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1`);
+    const found: string[] = [];
+    for (const { name } of tables.rows) {
+      const hit = await db.query(`SELECT 1 FROM public."${name}" x WHERE EXISTS (SELECT 1 FROM unnest($1::text[]) n WHERE strpos(lower(x::text), lower(n)) > 0) LIMIT 1`, [needles]);
+      if (hit.rowCount) found.push(name);
+    }
+    return found;
+  }
+
+  it('after two changes nothing of the customer is left, and the export shows only rows without personal data', async () => {
+    const needles = [c.email, 'Zyxgiven', 'Zyxfamily', 'Zyxguest', 'Zyxsurname'];
+    const booked = await requestIn(t, c.cookie, amend, {
+      contact: { givenName: 'Zyxgiven', familyName: 'Zyxfamily', phone: '+61 400 987 123', countryOfResidence: 'AU' },
+      rooms: [{ roomOptionId: amend.doubleId, travellers: [runner(amend), supporter] }],
+    });
+    await payDeposit(t, admin, acc, c, booked);
+    const saved = await t.http().put(`/account/bookings/${booked.reference}/travellers/2`).set(STATE_HEADERS).set('Cookie', c.cookie).send({ givenName: 'Zyxguest', familyName: 'Zyxsurname' });
+    expect(saved.status).toBe(200);
+    const room = (second: unknown) => [{ roomOptionId: amend.doubleId, travellers: [{ keepSlot: 1 }, second] }];
+    await staffAmend(t, admin, booked.bookingId, { rooms: room({ keepSlot: 2 }), extraNightsAfter: 1 });
+    await staffAmend(t, admin, booked.bookingId, { rooms: room({ ...runner(amend), replacesSlot: 2 }), extraNightsAfter: 1 });
+    // The search does find them before the erasure.
+    expect((await tablesMentioning(needles)).length).toBeGreaterThan(0);
+
+    const { walkTo: walk } = await import('../../support/customer-portal');
+    await walk(t, booked.bookingId, 'completed', 'confirmed');
+    const { customerId } = await t.prisma.booking.findUniqueOrThrow({ where: { id: booked.bookingId }, select: { customerId: true } });
+    expect((await erase(owner, customerId)).status).toBe(200);
+    expect(await tablesMentioning(needles)).toEqual([]);
+
+    const after = await owner.get(`/admin/privacy/customers/${customerId}/export`);
+    expect(after.status).toBe(200);
+    for (const needle of [...needles, '987 123']) expect(JSON.stringify(after.body).toLowerCase()).not.toContain(needle.toLowerCase());
+    const sections = after.body.sections as Record<string, Array<Record<string, unknown>>>;
+    expect(sections.Customer![0]).toMatchObject({ givenName: '[redacted]', familyName: '[redacted]', phone: null });
+    expect(sections.BookingRoom).toHaveLength(3);
+  });
+});
+
 async function walkTo(customerId: string): Promise<void> {
   for (const b of await t.prisma.booking.findMany({ where: { customerId, status: 'requested' }, select: { id: true } })) {
     const { walkTo: walk } = await import('../../support/customer-portal');
