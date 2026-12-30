@@ -178,4 +178,9 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_2290 = create();
   // The switches a live site needs (live-site-switches.spec.ts, task 23.7): an owner.
   process.env.E2E_STAFF_2370 = create();
+  // Forms before the page's scripts (forms-before-scripts.spec.ts, task 23.10): the second step of sign-in and the payment
+  // gateways (owners), and someone who manages redirects, so the authenticator code is asked for.
+  process.env.E2E_STAFF_2310 = create();
+  process.env.E2E_STAFF_2311 = create('--permissions', 'content.content.read,content.redirect.manage');
+  process.env.E2E_STAFF_2312 = create();
 }
