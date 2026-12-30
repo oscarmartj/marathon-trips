@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { BOUGHT_NAMES, boughtNames } from '../../platform/claims';
 import { brand } from '@mt/shared';
 import type { AppConfig } from '../../platform/config/config';
 import { APP_CONFIG } from '../../platform/database/prisma.service';
@@ -7,6 +8,7 @@ import { AppError } from '../../platform/errors/safe-error';
 import { MAIL_NOT_SENDABLE, MailService } from '../../platform/mail/mail.service';
 import type { RenderContext, RenderedMail } from '../../platform/mail/templates';
 import { TemplatesService } from '../templates';
+import { publicTripNames } from '../catalogue';
 
 export const QUOTE_SENT_TEMPLATE = { key: 'crm.quote_sent', version: 1 } as const;
 
@@ -72,10 +74,12 @@ export class CrmEmails {
         reference: true, currency: true, totalMinor: true, departureDate: true, approvedAt: true,
         customer: { select: { givenName: true, anonymisedAt: true } },
         package: { select: { name: true, edition: { select: { year: true, race: { select: { name: true } } } } } },
+        snapshots: BOUGHT_NAMES,
       },
     });
     if (!b || b.customer.anonymisedAt) throw new AppError(MAIL_NOT_SENDABLE, 'The booking or its customer is no longer available');
-    const trip = `${en(b.package.edition.race.name)} ${b.package.edition.year}: ${en(b.package.name)}`;
+    const names = boughtNames(b.snapshots, b.package.edition.race.name, b.package.name);
+    const trip = `${en(names.raceName)} ${b.package.edition.year}: ${en(names.packageName)}`;
     const link = this.url(`/trips/requests/${b.reference}`);
     const total = formatMinor(b.totalMinor, b.currency);
     // Wording staff have put into use in the panel (task 5.4) wins over the built-in wording below.
@@ -125,18 +129,19 @@ export class CrmEmails {
       select: {
         reference: true, status: true, currency: true, totalMinor: true, depositMinor: true, expiresAt: true,
         customer: { select: { givenName: true, anonymisedAt: true, deletedAt: true } },
-        package: { select: { name: true, edition: { select: { year: true, race: { select: { name: true } } } } } },
+        package: { select: { id: true, edition: { select: { year: true } } } },
       },
     });
     // Withdrawn or expired before the send step ran: nothing to offer any more.
     if (!q || q.customer.anonymisedAt || q.customer.deletedAt || q.status !== 'sent' || !q.expiresAt) throw new AppError(MAIL_NOT_SENDABLE, 'The quote is no longer open');
-    const trip = `${en(q.package.edition.race.name)} ${q.package.edition.year}: ${en(q.package.name)}`;
+    const names = await publicTripNames(ctx.tx, q.package.id);
+    const trip = `${en(names.raceName)} ${q.package.edition.year}: ${en(names.packageName)}`;
     const custom = await this.templates.renderEmail(ctx.tx, QUOTE_SENT_TEMPLATE.key, ctx.email.locale, {
       givenName: q.customer.givenName, reference: q.reference, trip, total: formatMinor(q.totalMinor, q.currency), expiresAt: dateTime(q.expiresAt), link: this.url(`/quotes/${q.reference}`),
     });
     if (custom) return { subject: custom.subject, text: custom.text };
     return {
-      subject: `Your quote ${q.reference} for ${en(q.package.edition.race.name)} ${q.package.edition.year}`,
+      subject: `Your quote ${q.reference} for ${en(names.raceName)} ${q.package.edition.year}`,
       text: [
         `Hi ${q.customer.givenName},`, '',
         `We have prepared a quote for you: ${trip}.`, '',

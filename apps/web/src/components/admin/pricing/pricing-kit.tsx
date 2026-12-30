@@ -6,12 +6,15 @@ import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
 import { catalogueError, type ApiCall } from '../catalogue/kit';
 import { useStepUp } from '../step-up';
+import { claimRefusal } from '@/components/admin/claim-refusal';
 
 /**
  * A message for an API error in the pricing screens. The API's own codes have their own words; a 422 from the engine or
  * the schemas also carries fixed text (never a value from the request), which is used when there is no wording for the code.
  */
 export function pricingError(r: Pick<ApiResult, 'status' | 'body'>): string {
+  const claim = claimRefusal(r.body);
+  if (claim) return claim;
   const code = r.body?.code;
   if (code === 'validation_failed') {
     const fields = Array.isArray((r.body as { fields?: unknown }).fields) ? ((r.body as { fields: unknown[] }).fields.filter((f) => typeof f === 'string') as string[]) : [];

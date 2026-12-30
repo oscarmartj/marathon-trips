@@ -7,7 +7,7 @@ import { t } from '@/lib/i18n';
 import { catalogueError } from '../catalogue/kit';
 import { summaryOf } from './content-manager';
 
-const PARAMS = { kind: 'x', name: 'x', path: 'x', slug: 'x', locale: 'x', status: 'x', race: 'x', question: 'x', message: 'x', place: 'x', label: 'x', href: 'x', from: 'x', to: 'x', code: 'x', state: 'x' };
+const PARAMS = { kind: 'x', name: 'x', path: 'x', slug: 'x', locale: 'x', status: 'x', race: 'x', question: 'x', message: 'x', place: 'x', label: 'x', href: 'x', from: 'x', to: 'x', code: 'x', state: 'x', when: 'x', src: 'x', alt: 'x' };
 
 describe('content manager copy', () => {
   it('every literal message key used by the content manager exists', () => {
@@ -48,6 +48,7 @@ describe('content manager copy', () => {
     const codes = [
       'page_slug_taken', 'page_empty', 'page_not_legal', 'guide_exists', 'guide_empty', 'media_in_use', 'media_not_found', 'media_alt_text', 'banner_link_incomplete', 'banner_window_invalid',
       'redirect_exists', 'redirect_loop', 'redirect_chain_too_long', 'redirect_path_reserved', 'content_status_unchanged', 'content_not_found', 'version_conflict', 'race_not_found',
+      'page_slug_legal', 'content_not_published', 'content_unchanged', 'pending_change_outdated', 'pending_change_changed', 'pending_change_not_found',
     ];
     for (const code of codes) expect(catalogueError({ status: 409, body: { code } }), code).not.toBe(t('admin.common.error'));
   });

@@ -61,8 +61,15 @@ export class TasksService {
    * `sourceRef` while it is open: a second call with the same reference returns the open task instead of a new one.
    * Titles are generated from codes and references, never from personal data.
    */
-  async createSystemIn(tx: Prisma.TransactionClient, input: { title: string; description?: string | null; dueAt?: Date | null; entityType: string; entityId: string; sourceRef: string }) {
+  async createSystemIn(tx: Prisma.TransactionClient, input: { title: string; description?: string | null; dueAt?: Date | null; entityType: string; entityId: string; sourceRef: string }, opts: { refresh?: boolean } = {}) {
     const open = await tx.task.findFirst({ where: { sourceRef: input.sourceRef, source: 'system', status: 'open', deletedAt: null } });
+    // `refresh`: the open task's words follow the latest event (task 22.5: the list of texts to correct).
+    if (open && opts.refresh && (open.title !== input.title || open.description !== (input.description ?? null))) {
+      const after = await tx.task.update({ where: { id: open.id }, data: { title: input.title, description: input.description ?? null, version: { increment: 1 } } });
+      await this.audit.record(tx, { actor: SYSTEM_ACTOR, action: 'common.task.updated', entityType: 'Task', entityId: open.id, before: pick(open as unknown as Record<string, unknown>), after: pick(after as unknown as Record<string, unknown>), context: { sourceRef: input.sourceRef } });
+      await this.search.sync(tx, this.table, after as unknown as Record<string, unknown>);
+      return after;
+    }
     if (open) return open;
     const task = await tx.task.create({
       data: { title: input.title, description: input.description ?? null, dueAt: input.dueAt ?? null, entityType: input.entityType, entityId: input.entityId, source: 'system', sourceRef: input.sourceRef, createdById: null },

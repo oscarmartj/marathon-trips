@@ -8,6 +8,7 @@ import type { GatewaySetupGuide, LiveBlockerCode, SetupCopyTarget, SetupNoteCode
 import { t } from './i18n-admin';
 import { formatMinor } from './pricing-panel';
 import { testResultText } from './gateways-panel';
+import { claimRefusal } from '@/components/admin/claim-refusal';
 
 // ---- What the API sends (13.1a: GET /admin/payments/setup-guides and GET …/provider-accounts/:id/setup) ----
 
@@ -400,6 +401,8 @@ export const isVersionConflict = (r: { status: number; body: Record<string, unkn
  * know it, a cancelled authenticator prompt as such, and the generic text for its status otherwise. Never the raw code.
  */
 export function actionProblemText(r: { status: number; body: Record<string, unknown> }): string {
+  const claim = claimRefusal(r.body);
+  if (claim) return claim;
   const code = String(r.body.code ?? '');
   if (ACTION_CODES.includes(code)) return t(`admin.gatewaySetup.errors.action.${code}`);
   if (r.status === 403 && code === 'step_up_required') return t('admin.gatewaySetup.errors.stepUpCancelled');

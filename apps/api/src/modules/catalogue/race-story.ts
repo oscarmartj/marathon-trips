@@ -1,6 +1,6 @@
 import { RACE_ACCENT_KEYS, type StoryDay } from '@mt/shared';
 import { unprocessable } from '../../platform/http/api-error';
-import { withoutClaims } from './media-claims';
+import { withoutClaims } from '../../platform/claims';
 
 /**
  * Task 17.2 (plan docs/plans/17.2-race-story-data.md): pure helpers for the race story and the edition itinerary. Writes are

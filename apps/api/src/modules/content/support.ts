@@ -38,6 +38,12 @@ export function defined<T extends Record<string, unknown>>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
+/** The entries of `changes` whose value is not the one the row has. Content fields are single values; a date may come as text. */
+export function differences(row: Record<string, unknown>, changes: Record<string, unknown>): Record<string, unknown> {
+  const plain = (v: unknown, other: unknown): unknown => (v instanceof Date ? v.toISOString() : typeof v === 'string' && other instanceof Date ? new Date(v).toISOString() : (v ?? null));
+  return Object.fromEntries(Object.entries(changes).filter(([k, v]) => v !== undefined && plain(v, row[k]) !== plain(row[k], v)));
+}
+
 /** Splits plain text into paragraphs at blank lines. The web renders each as a <p>; nothing is ever treated as HTML. */
 export function paragraphs(text: string): string[] {
   return text.split(/\r?\n\s*\r?\n/).map((p) => p.trim()).filter(Boolean);

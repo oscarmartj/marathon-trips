@@ -24,11 +24,12 @@ import { RacePageRateLimitGuard } from './race-page-rate-limit.guard';
 import { RaceStoryService } from './race-story.service';
 import { MediaUploadGuard, RaceMediaController, UPLOAD_ROUTE } from './race-media.controller';
 import { RaceMediaService } from './race-media.service';
+import { ClaimsSweepService } from './claims-sweep.service';
 
 @Module({
   imports: [CommonModule],
   controllers: [CatalogueAdminController, CataloguePublicController, RaceMediaController],
-  providers: [RacePageRateLimitGuard, RaceService, RaceStoryService, RaceCollectionsService, RaceExtrasService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, PackageCopyHooks, PublicPackagePrices, PackageReadiness, CatalogueChangeGuards, EditionDatesHooks, EditionStatusHooks, PackagePricingReader, CataloguePanelService, CatalogueCsvService, EditionGoLiveReader],
+  providers: [RacePageRateLimitGuard, RaceService, RaceStoryService, RaceCollectionsService, RaceExtrasService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, PackageCopyHooks, PublicPackagePrices, PackageReadiness, CatalogueChangeGuards, EditionDatesHooks, EditionStatusHooks, PackagePricingReader, CataloguePanelService, CatalogueCsvService, EditionGoLiveReader, ClaimsSweepService],
   exports: [EditionGoLiveReader, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, PublicPackagePrices, PackageCopyHooks, CatalogueChangeGuards, EditionDatesHooks, EditionStatusHooks, PackagePricingReader],
 })
 export class CatalogueModule implements OnModuleInit, NestModule {

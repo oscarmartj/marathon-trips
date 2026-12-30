@@ -10,6 +10,7 @@ import { PrismaService } from './platform/database/prisma.service';
 import { FLAGS } from './platform/flags/flag-registry';
 import { FlagsAdminService } from './platform/flags/flags-admin.service';
 import { FeatureFlagService } from './platform/flags/flags.service';
+import { claimsReport } from './modules/catalogue';
 import { ProviderAccountsService } from './modules/payments';
 import { CardSessionsService } from './modules/payments/core/card-sessions/card-sessions.service';
 import { TEST_ADAPTER_ENVS } from './modules/payments/core/gateway';
@@ -34,6 +35,7 @@ import { AppError } from './platform/errors/safe-error';
  *   pnpm api:cli media:retirements-list > media-retirements.json
  *   pnpm api:cli media:retirements-reapply media-retirements.json
  *   pnpm api:cli media:takedown --image <image id> --reason "<complaint>"
+ *   pnpm api:cli claims:report
  *
  * The media commands (task 15.2a) belong to a restore (docs/deploy/guide.md): the public image area is derived data, so
  * after a restore run media:retirements-reapply with the list kept beside the server files, then media:rebuild.
@@ -41,6 +43,9 @@ import { AppError } from './platform/errors/safe-error';
  * customer:2fa-reset (task 10.3) never removes anything at once: it schedules the removal of a customer's two-step
  * verification in 7 days, emails the account, and a sign-in with the second factor cancels it. Nothing in the mailbox
  * proves who someone is (plan section 7).
+ *
+ * claims:report (task 22.5) only reads: it lists the stored texts that say "official", "accredited" or "guaranteed" where
+ * that claim is not switched on, so that staff can correct them. The website already leaves them out.
  *
  * The maintenance commands exist for the moment nobody can sign in to the panel (task 8.6); they are audited as "system".
  */
@@ -63,9 +68,10 @@ export async function runCli(argv: string[], print: (line: string) => void = con
   if (command === 'media:retirements-list') return runMediaRetirementsList(print);
   if (command === 'media:retirements-reapply') return runMediaRetirementsReapply(rest[0], print);
   if (command === 'media:takedown') return runMediaTakedown(value('image'), value('reason'), print);
+  if (command === 'claims:report') return runClaimsReport(print);
   if (command === 'content:legal-drafts') return (await import('./modules/content/legal-drafts/run')).runLegalDrafts(print);
   if (command !== 'staff:create' && command !== 'staff:reset') {
-    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel]');
+    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report');
     return 2;
   }
   const email = emailSchema.safeParse(value('email'));
@@ -334,6 +340,24 @@ async function runErasuresReapply(file: string | undefined, print: (line: string
       }
     }
     return failed > 0 ? 1 : 0;
+  } finally {
+    await app.close();
+  }
+}
+
+async function runClaimsReport(print: (line: string) => void): Promise<number> {
+  process.env.JOBS_WORKERS = 'off';
+  loadConfig();
+  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
+  try {
+    const rows = await claimsReport(app.get(PrismaService));
+    if (rows.length === 0) print('No text uses a claim word that is not switched on.');
+    else print(`${rows.length} text(s) use a claim word that is not switched on (record, id, field, word):`);
+    for (const r of rows) print(`${r.model} ${r.id} ${r.field} "${r.word}"`);
+    return 0;
+  } catch (e) {
+    print(e instanceof Error ? e.message : 'Failed');
+    return 1;
   } finally {
     await app.close();
   }

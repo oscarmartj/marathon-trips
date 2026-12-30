@@ -82,3 +82,13 @@ export function rateLimitKey(ip: string | undefined): string {
   const groups = ip.includes('::') ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
   return `${groups.slice(0, 4).map((g) => (g || '0').replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
+
+/**
+ * Task 22.4: the source a request for an email counts under when it spends another person's share of emails: an IPv4 address or an IPv6
+ * /48 (a site's allocation), so one site cannot pose as many by changing /64.
+ */
+export function mailSourceKey(ip: string | undefined): string {
+  const key = rateLimitKey(ip);
+  const m = /^([0-9a-f]+:[0-9a-f]+:[0-9a-f]+):[0-9a-f]+::\/64$/.exec(key);
+  return m ? `${m[1]}::/48` : key;
+}

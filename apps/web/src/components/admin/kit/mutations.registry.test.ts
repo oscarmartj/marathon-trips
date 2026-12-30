@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MUTATIONS, type Mutation } from './mutations.registry';
-import { Scanner, adminSources, sourceOf, type MutationSite } from './mutations.scan';
+import { Scanner, sourceOf, type MutationSite } from './mutations.scan';
 import ts from 'typescript';
 import { MESSAGES, SEND_SITES, STATUS_TABLES, apiRoutes, bookingDeadEnds, bookingMailStates, check, deadEnds, messageFindings, pairsOf, sendsIn, tableOf } from './mutations.check';
 import { noEnterSubmit } from '../pricing/publish-panel';
@@ -18,7 +18,7 @@ const findings = check(sites, MUTATIONS, routes);
 
 describe('every request that changes something is classified (mutations.registry.ts)', () => {
   it('reads the whole panel: components/admin, app/admin and the lib files they use', () => {
-    const files = new Set(adminSources().map((s) => s.file));
+    const files = new Set(scanner.sources.map((s) => s.file));
     expect([...files].some((f) => f.startsWith('app/admin/'))).toBe(true);
     expect([...files].some((f) => f.startsWith('lib/'))).toBe(true);
     expect(scanner.problems).toEqual([]);

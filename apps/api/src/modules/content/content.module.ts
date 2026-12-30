@@ -1,5 +1,6 @@
 import { Inject, Module, OnModuleInit } from '@nestjs/common';
 import { PermissionRegistry } from '../../platform/access/permissions';
+import { CommonModule } from '../../platform/common/common.module';
 import { ContentAdminController } from './admin.controller';
 import { ContentService } from './content.service';
 import { contentManifest } from './manifest';
@@ -11,6 +12,7 @@ import { SiteLocalesController } from './site-locales.controller';
 import { SiteLocalesService, defineSiteLocalesSetting } from './site-locales.service';
 
 @Module({
+  imports: [CommonModule],
   controllers: [SiteLocalesController, ContentAdminController, ContentPublicController],
   providers: [ContentService, RedirectService, PublicContentService, SiteLocalesService],
   exports: [PublicContentService],

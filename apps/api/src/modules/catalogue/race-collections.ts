@@ -1,6 +1,6 @@
 import { LEAVING_SOON_DAYS, LEAVING_SOON_SLUG } from '@mt/shared';
 import type { Prisma } from '../../generated/prisma/client';
-import { withoutClaims } from './media-claims';
+import { NO_CLAIMS, withoutClaims } from '../../platform/claims';
 
 /**
  * Task 17.3 (plan docs/plans/17.3-race-collections.md): pure helpers for race collections. The automatic collection
@@ -34,7 +34,7 @@ export function collectionWhere(slug: string, now: Date): Prisma.RaceWhereInput 
 }
 
 /** A name or description for the public API: no claim wording, only the site's languages. */
-export const publicText = (v: unknown): Localised => withoutClaims(v, new Set());
+export const publicText = (v: unknown): Localised => withoutClaims(v, NO_CLAIMS);
 /** True when a name still has its en-AU text after cleaning (a collection without it is not shown). */
 export const hasName = (v: Localised): boolean => typeof v['en-AU'] === 'string' && v['en-AU'].trim().length > 0;
 

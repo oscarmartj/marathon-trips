@@ -201,6 +201,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     priceVersionId: 'nopii',
     engineVersion: 'nopii',
     cancellationPolicyId: 'nopii',
+    shownNames: 'nopii',
     createdAt: 'nopii'
   },
   BookingTraveller: {
@@ -441,6 +442,19 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     seoDescription: 'nopii',
     legalReviewPending: 'nopii',
     heroMediaId: 'nopii',
+    version: 'nopii',
+    createdAt: 'nopii',
+    updatedAt: 'nopii'
+  },
+  ContentPendingChange: {
+    id: 'nopii',
+    pageId: 'nopii',
+    guideId: 'nopii',
+    faqId: 'nopii',
+    bannerId: 'nopii',
+    menuItemId: 'nopii',
+    changes: 'nopii',
+    base: 'nopii',
     version: 'nopii',
     createdAt: 'nopii',
     updatedAt: 'nopii'
@@ -751,6 +765,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     expiresAt: 'nopii',
     consumedAt: 'nopii',
     attempts: 'nopii',
+    verdictWithheld: 'nopii',
     sessionId: 'nopii',
     createdAt: 'nopii'
   },
@@ -1559,6 +1574,19 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     disputeId: 'nopii',
     bookingId: 'nopii',
     matchedAt: 'nopii'
+  },
+  StaffSignInAccount: {
+    accountKey: 'secret',
+    answeredAt: 'nopii',
+    lastAnswerAt: 'nopii'
+  },
+  StaffSignInSource: {
+    accountKey: 'secret',
+    sourceKey: 'secret',
+    failures: 'nopii',
+    nextAllowedAt: 'nopii',
+    answeredAt: 'nopii',
+    lastAttemptAt: 'nopii'
   },
   StoredFile: {
     id: 'nopii',
