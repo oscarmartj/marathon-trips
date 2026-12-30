@@ -9,7 +9,7 @@ Documento de referencia.
 - **Constructor de paquete**: el corredor elige hotel, ocupación, noches, acompañantes y extras, y ve el total, el depósito y el desglose al momento.
 - **Checkout**: solo muestra los métodos activos para el país del cliente. Antes de pagar, el cliente acepta las condiciones de reserva, y queda guardada la versión aceptada y la fecha. Si no hay ningún método activo, el flujo termina en solicitud sin cobro.
 - **About, FAQ, contacto** y **páginas legales** (términos, privacidad, reclamaciones) con contenido provisional marcado de forma visible como pendiente de revisión legal.
-- Consentimiento de marketing separado, con doble confirmación y baja en un clic en cada correo.
+- Consentimiento de marketing separado, con doble confirmación y baja en cada correo: el enlace abre una página con un botón, y el correo lleva además la cabecera de baja en un clic para el programa de correo.
 
 Qué he visto en otros operadores y quiero superar: tablas de precio por ocupación que obligan a calcular a mano y saltar a un portal de reservas distinto, avisos de fecha sin confirmar poco visibles, y paquetes agotados sin lista de espera formal. Inspírate en lo que hacen bien, pero no copies textos, diseño ni imágenes de nadie.
 

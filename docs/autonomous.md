@@ -234,6 +234,15 @@ Una tarea puede empezar cuando todas las de "Depende de" están hechas. La tarea
 | 21.4 | — | Alto |
 | 21.5 | — | Alto |
 | 21.6 | — | Alto |
+| 22.1 | — | Alto |
+| 22.2 | — | Alto · bloqueada: pendiente de que Oscar apruebe una cuarta ronda de revisión |
+| 22.3 | — | Alto |
+| 22.4 | — | Alto |
+| 22.5 | — | Medio |
+| 22.6 | — | Medio |
+| 22.7 | — | Medio |
+| 22.8 | 22.1, 22.4 | Alto |
+| 22.9 | — | Medio |
 
 **Fase N cerrada** significa: todas las tareas de la fase N tienen su `docs/done/N.M.md` en `main` y el PR del hilo de cierre de esa fase está fusionado.
 
