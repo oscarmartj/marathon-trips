@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { STATE_HEADERS, TestApp, createStaff, makeApp, signInStaff } from '../support/auth';
+import { setSuppliersFlag } from '../support/suppliers';
 
 // Task 23.6. Holding the read permission of a module is not enough for its writes: the other permission tests mostly use
 // someone with nothing of the module, which cannot tell "asks for approve" from "asks for read". The access check runs
@@ -8,8 +9,13 @@ import { STATE_HEADERS, TestApp, createStaff, makeApp, signInStaff } from '../su
 let t: TestApp;
 beforeAll(async () => {
   t = await makeApp();
+  // Off on a new database, and a module that is off answers 404 before anyone asks for a permission.
+  await setSuppliersFlag(t, true);
 });
-afterAll(async () => t.close());
+afterAll(async () => {
+  await setSuppliersFlag(t, false);
+  await t.close();
+});
 
 const ID = '00000000-0000-4000-8000-000000000000';
 

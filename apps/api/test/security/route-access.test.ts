@@ -190,6 +190,7 @@ const ROUTES: Record<string, string> = {
   'GET /admin/dashboard/needs-you/email-trouble': 'dashboard.home.read',
   'GET /admin/docs/openapi.json': 'platform.system.read',
   'GET /admin/flags': 'platform.flag.read',
+  'GET /admin/flags/needed-for-live': 'platform.flag.read',
   'PUT /admin/flags/:key': 'platform.flag.manage',
   'GET /admin/integrations/api-key-scopes': 'integrations.apiKey.read',
   'GET /admin/integrations/api-keys': 'integrations.apiKey.read',
