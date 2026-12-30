@@ -35,7 +35,8 @@ ALTER TABLE "booking_amendments" ADD CONSTRAINT "booking_amendments_packageDateM
 ALTER TABLE "package_date_moves"
   ADD CONSTRAINT "package_date_moves_dates_check" CHECK (
     "toCheckOutDate" > "toCheckInDate" AND "toBalanceDueDate" <= "toCheckInDate" AND "bookings" >= 0
-    AND ("fromCheckInDate", "fromCheckOutDate", "fromBalanceDueDate") IS DISTINCT FROM ("toCheckInDate", "toCheckOutDate", "toBalanceDueDate"));
+    -- The package itself may already have the new dates, when only its bookings were behind.
+    AND ("bookings" > 0 OR ("fromCheckInDate", "fromCheckOutDate", "fromBalanceDueDate") IS DISTINCT FROM ("toCheckInDate", "toCheckOutDate", "toBalanceDueDate")));
 CREATE TRIGGER package_date_moves_append_only BEFORE UPDATE OR DELETE ON "package_date_moves"
   FOR EACH ROW EXECUTE FUNCTION public.mt_reject_modification();
 CREATE TRIGGER package_date_moves_no_truncate BEFORE TRUNCATE ON "package_date_moves"

@@ -225,13 +225,15 @@ export class BookingStateMachine {
    * Moves a booking to its next snapshot (task 6.3), compare-and-set on the version read under the caller's lock: the
    * totals and dates mirror the new snapshot (checked at commit by 0014's trigger). It never touches the status, which
    * only `transition` changes; returns the rows moved (0 means someone else moved it first). Task 22.1: a request that
-   * nobody reviewed never expires after `requestExpiresBy`, the start of its new departure day.
+   * nobody reviewed never expires after `requestExpiresBy`, the start of its new departure day, and an approval never after
+   * `approvalExpiresBy`.
    */
-  async moveToSnapshot(tx: Tx, bookingId: string, fromVersion: number, to: { totalMinor: bigint; depositMinor: bigint; departureDate: Date; returnDate: Date; balanceDueDate: Date; at: Date; requestExpiresBy?: Date }): Promise<number> {
+  async moveToSnapshot(tx: Tx, bookingId: string, fromVersion: number, to: { totalMinor: bigint; depositMinor: bigint; departureDate: Date; returnDate: Date; balanceDueDate: Date; at: Date; requestExpiresBy?: Date; approvalExpiresBy?: Date }): Promise<number> {
     return tx.$executeRaw`
       UPDATE bookings SET "currentSnapshotVersion" = ${fromVersion + 1}, "totalMinor" = ${to.totalMinor}, "depositMinor" = ${to.depositMinor},
         "departureDate" = ${to.departureDate}, "returnDate" = ${to.returnDate}, "balanceDueDate" = ${to.balanceDueDate},
-        "requestExpiresAt" = LEAST("requestExpiresAt", ${to.requestExpiresBy ?? null}::timestamptz), version = version + 1, "updatedAt" = ${to.at}
+        "requestExpiresAt" = LEAST("requestExpiresAt", ${to.requestExpiresBy ?? null}::timestamptz),
+        "approvalExpiresAt" = LEAST("approvalExpiresAt", ${to.approvalExpiresBy ?? null}::timestamptz), version = version + 1, "updatedAt" = ${to.at}
       WHERE id = ${bookingId}::uuid AND "currentSnapshotVersion" = ${fromVersion}`;
   }
 

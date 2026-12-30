@@ -93,7 +93,7 @@ export class PaymentAmendmentService implements AmendmentMoneyPort {
     const schedule = await tx.paymentSchedule.findUnique({ where: { bookingId: booking.id }, select: { id: true, version: true, currency: true } });
     if (schedule) {
       const active = await tx.paymentScheduleItem.findMany({ where: { bookingId: booking.id, state: 'active' }, select: { kind: true, sequence: true, amountMinor: true, dueDate: true } });
-      const items = movedPlanItems(active.map((i) => ({ kind: i.kind, sequence: i.sequence, amountMinor: i.amountMinor, dueDate: ymd(i.dueDate) })), ctx.balanceDueDate, ctx.lastDay);
+      const items = movedPlanItems(active.map((i) => ({ kind: i.kind, sequence: i.sequence, amountMinor: i.amountMinor, dueDate: ymd(i.dueDate) })), ctx.balanceDueDate, ctx.departureDate);
       if (items) await this.writePlan(tx, booking.id, schedule, items, ctx, 'package_moved');
     } else if (booking.status !== 'requested') throw new AppError('plan_missing', 'An approved booking has no payment plan');
     const { collectedMinor } = await this.coverage.money(tx, booking.id);

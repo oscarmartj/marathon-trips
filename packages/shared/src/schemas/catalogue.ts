@@ -349,8 +349,16 @@ export const movePackageDatesSchema = z.strictObject({
   checkOutDate: isoDateSchema,
   balanceDueDate: isoDateSchema,
   reason: z.string().trim().min(1).max(500),
+  /**
+   * The digest of the bookings the API said need a person's yes (409 package_move_needs_confirmation): those worse off and
+   * those paid in full. It stands for exactly that list, amounts and dates included; any other list is asked about again.
+   */
+  confirmationDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
 export type MovePackageDates = z.infer<typeof movePackageDatesSchema>;
+/** Why a customer is worse off after a move: cancelling today costs more, or the penalty goes up on an earlier day. */
+export const PACKAGE_MOVE_WORSE = ['penalty_higher_today', 'penalty_rises_sooner'] as const;
+export type PackageMoveWorse = (typeof PACKAGE_MOVE_WORSE)[number];
 /** Why a booking cannot be moved with its package. One of them stops the whole move. */
 export const PACKAGE_MOVE_BLOCKERS = ['trip_started', 'new_dates_too_soon', 'paid_in_full', 'payment_in_progress', 'refund_in_progress', 'dispute_open', 'cancellation_requested'] as const;
 export type PackageMoveBlocker = (typeof PACKAGE_MOVE_BLOCKERS)[number];

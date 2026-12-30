@@ -170,6 +170,10 @@ export class PackageMovesController {
     @Inject(PrismaService) private readonly prisma: PrismaService,
   ) {}
 
+  /** How many live bookings the package has and how many are not on its dates, for the package page. Counts only. */
+  @Get(':id/dates') @RequirePermission(P.read)
+  dates(@Param('id', uuid()) id: string) { return this.moves.datesOf(id); }
+
   @Post(':id/move-dates') @RequirePermission(P.moveDates)
   async move(@Param('id', uuid()) id: string, @Body(new ZodPipe(movePackageDatesSchema)) b: In<typeof movePackageDatesSchema>, @Headers('idempotency-key') key: string | undefined, @Req() req: ApiRequest, @Res({ passthrough: true }) res: Response) {
     await this.access.assertPermission(this.prisma, req.auth, CATALOGUE_PERMISSIONS.packageManage);

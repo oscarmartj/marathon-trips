@@ -146,13 +146,14 @@ export class PackageService {
    * Task 22.1: the package's side of moving its dates together with its live bookings, in the caller's transaction, with
    * the package already locked FOR UPDATE. Bookings calls it (PackageMoveService) and moves its rows next; no route does.
    */
-  async moveDatesIn(tx: Tx, actor: Actor, id: string, input: PackageDatesInput & { version: number; reason: string }): Promise<{ before: PackageDatesInput }> {
+  async moveDatesIn(tx: Tx, actor: Actor, id: string, input: PackageDatesInput & { version: number; reason: string }): Promise<{ before: PackageDatesInput; changed: boolean }> {
     const { version, reason, ...dates } = input;
     const before = await tx.package.findFirst({ where: { id, deletedAt: null, edition: { race: { deletedAt: null } } } });
     assertVersion(before, version, 'Package not found');
     this.checkDates({ ...dates, minTravellers: before.minTravellers, maxTravellers: before.maxTravellers });
     const old = { checkInDate: fromDate(before.checkInDate)!, checkOutDate: fromDate(before.checkOutDate)!, balanceDueDate: fromDate(before.balanceDueDate)! };
-    if (DATE_FIELDS.every((k) => old[k] === dates[k])) throw unprocessable('package_dates_unchanged', 'These are the dates the package already has');
+    // The package may already be there, and only its bookings behind: then there is nothing to write here.
+    if (DATE_FIELDS.every((k) => old[k] === dates[k])) return { before: old, changed: false };
     const res = await tx.package.updateMany({
       where: { id, version }, data: { checkInDate: toDate(dates.checkInDate), checkOutDate: toDate(dates.checkOutDate), balanceDueDate: toDate(dates.balanceDueDate), version: { increment: 1 } },
     });
@@ -160,7 +161,7 @@ export class PackageService {
     const after = await tx.package.findUniqueOrThrow({ where: { id } });
     await this.audit.record(tx, { actor, action: 'catalogue.package.dates_moved', entityType: 'Package', entityId: id, reason, before: view(before), after: view(after) });
     await this.recheckOnSale(tx, after);
-    return { before: old };
+    return { before: old, changed: true };
   }
 
   /**

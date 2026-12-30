@@ -19,8 +19,8 @@ export {
   effectiveSaleStatus, lockEditionCalledOff, lockEditionTakesPayment, lockEditionTakesSales, lockForSale,
 } from './sellability';
 export type { EditionSaleFacts } from './sellability';
-export { EditionStatusHooks } from './open-gates';
-export type { EditionStatusHook, EditionStatusChange } from './open-gates';
+export { EditionDatesHooks, EditionStatusHooks } from './open-gates';
+export type { EditionBookings, EditionDatesChange, EditionDatesHook, EditionStatusHook, EditionStatusChange } from './open-gates';
 export { PublicCatalogueService, guaranteedEntryOf } from './public.service';
 export { SALE_TRANSITIONS } from './transitions';
 export { readPackageForAutomations, existingCatalogueIds, readEditionLabels, listEditionLabels } from './automation-read';

@@ -4,7 +4,7 @@ import { PrismaService } from '../../platform/database/prisma.service';
 import { EntityRegistry } from '../../platform/entities/entity-registry';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { CommonModule } from '../../platform/common/common.module';
-import { CatalogueChangeGuards, CatalogueModule, EditionStatusHooks } from '../catalogue';
+import { CatalogueChangeGuards, CatalogueModule, EditionDatesHooks, EditionStatusHooks } from '../catalogue';
 import { TasksService } from '../../platform/common/tasks/tasks.service';
 import { FromPriceLimits, PricingModule } from '../pricing';
 import { WaitlistModule } from '../waitlist';
@@ -19,6 +19,7 @@ import { BookingRequestsController, BookingsAdminController, CustomersAdminContr
 import { CustomerAdminService } from './customer-admin.service';
 import { QuotedBookingService } from './quoted-booking.service';
 import { CustomerService } from './customer.service';
+import { editionDatesHook } from './edition-dates-task';
 import { editionCancelledHook } from './edition-task';
 import { BOOKING_ENTITIES } from './entities';
 import { BookingExpiryService } from './expiry.service';
@@ -55,6 +56,7 @@ export class BookingsModule implements OnModuleInit {
     @Inject(EditionStatusHooks) private readonly editionHooks: EditionStatusHooks,
     @Inject(TasksService) private readonly tasks: TasksService,
     @Inject(CatalogueChangeGuards) private readonly changeGuards: CatalogueChangeGuards,
+    @Inject(EditionDatesHooks) private readonly editionDates: EditionDatesHooks,
   ) {}
 
   /** Permissions, settings, the customer links of every bookings table and the ownership check, before serving. */
@@ -69,5 +71,6 @@ export class BookingsModule implements OnModuleInit {
     this.editionHooks.register('bookings.edition_cancelled', editionCancelledHook(this.tasks));
     // Task 22.1: the dates its bookings copied do not change under them.
     this.changeGuards.register('bookings.live_bookings', liveBookingsGuard);
+    this.editionDates.register(editionDatesHook(this.tasks));
   }
 }

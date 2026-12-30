@@ -28,8 +28,8 @@ export interface MovePlanContext {
   actor: AuditActor;
   toVersion: number;
   balanceDueDate: string;
-  /** The day before the new departure: nothing of the plan falls due later. */
-  lastDay: string;
+  /** The new departure: the balance is never due after it, and nothing else after the day before. */
+  departureDate: string;
 }
 
 /** What the change left the booking owing or owed, derived by payments right after it restated the plan. */

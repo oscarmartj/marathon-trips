@@ -33,7 +33,7 @@ export { CustomerService } from './customer.service';
 export { BookingCancellationHooks } from './cancellation-hooks';
 export type { CancellationMoneyFacts, CancellationMoneyPort } from './cancellation-hooks';
 export { BookingCancellationService, CANCELLATION_REQUEST_HOLD_DAYS } from './cancellation.service';
-export { CANCELLATION_SETTINGS } from './settings';
+export { CANCELLATION_SETTINGS, PACKAGE_MOVE_SETTINGS } from './settings';
 export type { LockedCustomer } from './customer.service';
 export { BookingInstantApproval, instantEligibility, INSTANT_INELIGIBILITY } from './instant';
 export type { InstantCheck, InstantFacts, InstantIneligibility } from './instant';

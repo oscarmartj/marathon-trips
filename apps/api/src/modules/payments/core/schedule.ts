@@ -58,16 +58,20 @@ export interface ActivePlanItem {
 }
 
 /**
- * The plan of a booking whose package moved (task 22.1). Pure; every amount stays. The balance takes the new date, never
- * before the last deposit item. Anything else but the deposit keeps its date unless it now falls after `lastDay` (the day
- * before the new departure); two adjustments that end up on one day become one, as in `amendedPlanItems`. Null when no
- * date changes.
+ * The plan of a booking whose package moved (task 22.1). Pure; every amount stays. Nothing falls due after the trip has
+ * left: the deposit and adjustments keep their dates, at the latest the day before departure, and the balance takes the new
+ * date, at the latest the departure itself. The balance is never due before the deposit. An unpaid plan ends up as
+ * `planItems` writes it for a new sale on those dates (its approval then expires the day before departure at the latest). Two
+ * adjustments that end up on one day become one, as in `amendedPlanItems`. Null when no date changes.
  */
-export function movedPlanItems(active: readonly ActivePlanItem[], balanceDueDate: string, lastDay: string): PlannedItem[] | null {
+export function movedPlanItems(active: readonly ActivePlanItem[], balanceDueDate: string, departureDate: string): PlannedItem[] | null {
   const old = [...active].sort((a, b) => a.sequence - b.sequence);
+  const eve = new Date(Date.parse(`${departureDate}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
+  const min = (a: string, b: string) => (a < b ? a : b);
   const lastDeposit = old.filter((i) => i.kind === 'deposit').reduce((d, i) => (i.dueDate > d ? i.dueDate : d), '');
-  const notBeforeDeposit = (due: string) => (due > lastDeposit ? due : lastDeposit);
-  const dueOf = (i: ActivePlanItem): string => (i.kind === 'deposit' ? i.dueDate : i.kind === 'balance' ? notBeforeDeposit(balanceDueDate) : i.dueDate > lastDay ? notBeforeDeposit(lastDay) : i.dueDate);
+  const depositDue = min(lastDeposit, eve);
+  const balance = min(balanceDueDate, departureDate);
+  const dueOf = (i: ActivePlanItem): string => (i.kind === 'balance' ? (balance > depositDue ? balance : depositDue) : min(i.dueDate, eve));
   if (old.every((i) => dueOf(i) === i.dueDate)) return null;
   const items: Array<{ kind: PlannedItem['kind']; amountMinor: bigint; dueDate: string; order: number }> = [];
   for (const [order, i] of old.entries()) {

@@ -78,6 +78,37 @@ export class EditionStatusHooks {
   }
 }
 
+export interface EditionDatesChange {
+  editionId: string;
+  from: { startDate: string | null; endDate: string | null };
+  to: { startDate: string | null; endDate: string | null };
+}
+/** The live bookings of an edition whose race day changed, by package. */
+export interface EditionBookings {
+  bookings: number;
+  packages: Array<{ packageId: string; bookings: number }>;
+}
+export type EditionDatesHook = (tx: Tx, change: EditionDatesChange) => Promise<EditionBookings>;
+
+/**
+ * Task 22.1: who keeps bookings answers how many are live when the race day of an edition changes, and tells staff. The
+ * change is never refused: the day of a race is the organiser's. Runs in its transaction, with the new dates written; it
+ * takes no lock that a sale takes (as EditionStatusHooks).
+ */
+@Injectable()
+export class EditionDatesHooks {
+  private hook: EditionDatesHook | null = null;
+
+  register(hook: EditionDatesHook): void {
+    if (this.hook) throw new AppError('edition_dates_hook_duplicate', 'The hook for the dates of an edition is already registered');
+    this.hook = hook;
+  }
+
+  async run(tx: Tx, change: EditionDatesChange): Promise<EditionBookings> {
+    return this.hook ? this.hook(tx, change) : { bookings: 0, packages: [] };
+  }
+}
+
 /** Something about to be removed or changed in the catalogue; ids and flags only. */
 export type ChangeTarget =
   | { kind: 'room'; roomOptionId: string; packageId: string }

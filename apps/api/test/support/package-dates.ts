@@ -38,9 +38,16 @@ export async function editPackage(admin: Client, id: string, change: object): Pr
 }
 
 /** The explicit move of a package and its bookings. */
-export async function moveDates(admin: Client, id: string, dates: PackageDates, opts: { key?: string; version?: number; reason?: string } = {}): Promise<Answer> {
+export async function moveDates(admin: Client, id: string, dates: PackageDates, opts: { key?: string; version?: number; reason?: string; confirm?: string } = {}): Promise<Answer> {
   const version = opts.version ?? (await packageOf(admin, id)).version;
-  return admin.post(`/admin/bookings/packages/${id}/move-dates`, { version, ...dates, reason: opts.reason ?? 'The organiser moved the race' }).set('Idempotency-Key', opts.key ?? randomUUID());
+  return admin.post(`/admin/bookings/packages/${id}/move-dates`, { version, ...dates, reason: opts.reason ?? 'The organiser moved the race', ...(opts.confirm ? { confirmationDigest: opts.confirm } : {}) }).set('Idempotency-Key', opts.key ?? randomUUID());
+}
+
+/** The move of somebody who reads the list the API asks about and says yes to it. */
+export async function moveConfirmed(admin: Client, id: string, dates: PackageDates): Promise<{ asked: Answer; moved: Answer }> {
+  const asked = await moveDates(admin, id, dates);
+  if (asked.body.code !== 'package_move_needs_confirmation') throw new Error(`nothing to confirm: ${asked.status} ${JSON.stringify(asked.body)}`);
+  return { asked, moved: await must(moveDates(admin, id, dates, { confirm: asked.body.confirmationDigest as string }), 'confirmed move', 201) };
 }
 
 /** A request for a runner and a supporter in the double room (A$1,325; deposit A$1,000), or the rooms given. */
