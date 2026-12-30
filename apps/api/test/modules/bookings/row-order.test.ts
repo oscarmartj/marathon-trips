@@ -1,6 +1,6 @@
 // Task 23.4: what the API says about the rows of a booking does not depend on where PostgreSQL happens to keep them.
 // The app of this file may not use an index scan, so a query without ORDER BY returns rows in their physical order, and
-// each case moves the rows (same values, one at a time, in reverse) before it reads them. Both are things the database
+// each case rewrites the tables with the rows in reverse (same values) before it reads them. Both are things the database
 // is free to do on its own (a sequential scan, an updated row taking another place).
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
@@ -41,21 +41,25 @@ afterAll(async () => {
 });
 
 /**
- * Moves the rows to the end of their table, one by one in the reverse of `order`, without changing a value: afterwards a
- * sequential scan finds them in the opposite order. `guard` names the trigger that refuses even such an update; it is
- * off only inside this one transaction, which holds the table meanwhile.
+ * Rewrites a table so a sequential scan finds the rows of `bookingId` in the reverse of `order`, without changing a value:
+ * CLUSTER on a temporary index in the opposite direction, which leaves the order exactly known (moving rows by updating
+ * them does not: PostgreSQL may put a new row version back into an earlier free place). Checked before it is relied on.
  */
-async function reverse(table: string, where: string, value: string, order: string, guard?: string): Promise<void> {
+async function reverse(table: string, bookingId: string, order: string[]): Promise<void> {
   const owner = new pg.Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
   await owner.connect();
   try {
+    const columns = order.map((c) => `"${c}" DESC`).join(', ');
+    await owner.query('SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off');
     await owner.query('BEGIN');
-    if (guard) await owner.query(`ALTER TABLE ${table} DISABLE TRIGGER ${guard}`);
-    const { rows } = await owner.query<{ id: string }>(`SELECT id FROM ${table} WHERE "${where}" = $1 ORDER BY ${order} DESC`, [value]);
-    expect(rows.length, `${table}: nothing to reorder`).toBeGreaterThan(1);
-    for (const r of rows) await owner.query(`UPDATE ${table} SET id = id WHERE id = $1`, [r.id]);
-    if (guard) await owner.query(`ALTER TABLE ${table} ENABLE TRIGGER ${guard}`);
+    await owner.query(`CREATE INDEX mt_test_reverse ON ${table} ("bookingId", ${columns})`);
+    await owner.query(`CLUSTER ${table} USING mt_test_reverse`);
+    await owner.query('DROP INDEX mt_test_reverse');
     await owner.query('COMMIT');
+    const found = await owner.query<{ id: string }>(`SELECT id FROM ${table} WHERE "bookingId" = $1`, [bookingId]);
+    const wanted = await owner.query<{ id: string }>(`SELECT id FROM ${table} WHERE "bookingId" = $1 ORDER BY ${columns}`, [bookingId]);
+    expect(wanted.rows.length, `${table}: nothing to reorder`).toBeGreaterThan(1);
+    expect(found.rows, `${table}: the set-up did not reorder the rows`).toEqual(wanted.rows);
   } finally {
     await owner.end();
   }
@@ -85,9 +89,7 @@ describe('booking rows kept in another order', () => {
     expect(preview.status).toBe(200);
 
     // Between the preview and the apply the rows move. Nothing about the booking changes.
-    await reverse('booking_travellers', 'bookingId', b.bookingId, 'slot');
-    const asKept = await t.prisma.$queryRaw<Array<{ slot: number }>>`SELECT slot FROM booking_travellers WHERE "bookingId" = ${b.bookingId}::uuid`;
-    expect(asKept.map((r) => r.slot), 'the set-up did not reorder the rows').toEqual([4, 3, 2, 1]);
+    await reverse('booking_travellers', b.bookingId, ['slot']);
 
     const applied = await admin.post(`/admin/bookings/${b.bookingId}/amendments`, { ...body, previewDigest: preview.body.previewDigest }).set('Idempotency-Key', randomUUID());
     expect([applied.status, applied.body.code]).toEqual([201, undefined]);
@@ -98,9 +100,9 @@ describe('booking rows kept in another order', () => {
   it('the panel lists rooms, extras and stock holds in the same order', async () => {
     const b = await twoRooms();
     await staffAmend(t, admin, b.bookingId, { rooms: rooms({ keepSlot: 2 }, { keepSlot: 4 }), extras: extras(2) });
-    await reverse('booking_rooms', 'bookingId', b.bookingId, 'id', 'booking_rooms_guard');
-    await reverse('booking_extras', 'bookingId', b.bookingId, 'id', 'booking_extras_guard');
-    await reverse('inventory_claims', 'bookingId', b.bookingId, '"poolId", id', 'inventory_claims_guard');
+    await reverse('booking_rooms', b.bookingId, ['id']);
+    await reverse('booking_extras', b.bookingId, ['id']);
+    await reverse('inventory_claims', b.bookingId, ['poolId', 'id']);
 
     const res = await admin.get(`/admin/bookings/${b.bookingId}`);
     expect(res.status).toBe(200);
@@ -129,7 +131,7 @@ describe('booking rows kept in another order', () => {
       const { version } = await t.prisma.booking.findUniqueOrThrow({ where: { id: b.bookingId }, select: { version: true } });
       expect((await staffCancel(admin, b.bookingId, { version, reason: 'test' })).status).toBe(200);
     }
-    for (const b of [first, second]) await reverse('booking_amendments', 'bookingId', b.bookingId, '"toVersion"', 'booking_amendments_append_only');
+    for (const b of [first, second]) await reverse('booking_amendments', b.bookingId, ['toVersion']);
 
     const res = await t.http().get('/account/privacy/export').set('Cookie', who.cookie);
     expect(res.status).toBe(200);
