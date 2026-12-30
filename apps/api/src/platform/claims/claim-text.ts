@@ -50,14 +50,17 @@ const BY_THE_RACE = `${whole('endorsed')}${GAP}by${GAP}(?:the${GAP})?${whole('ra
 const POR_LA_CARRERA = `${whole('avalad[oa]s?')}${GAP}por${GAP}(?:(?:la|el|los|las)${GAP})?${whole('carrera|organizacion|organizador|organizadores|evento|maraton')}`;
 // Spaces or hyphens only: the adjective and the noun stand side by side.
 const NEXT = '[\\s\\p{Pd}]+';
-// "confirmed" is normal agency wording ("your place is confirmed once we..."): only the noun phrase is a claim. Up to two
-// words may sit inside it ("confirmed race entry"), none of them one that starts a new phrase ("confirmed your place").
-const PHRASE_BREAK = 'a|an|the|my|your|his|her|its|our|their|we|you|is|are|as|at|by|for|in|of|on|to|with|and|or|once|then|tu|tus|su|sus|el|la|los|las|un|una|de|del|por|para|en|y|o|al|que';
-const INSIDE = `(?:(?!(?:${PHRASE_BREAK})(?!\\p{L}))\\p{L}+${NEXT}){0,2}`;
-const before = (adjective: string): string => `${whole(adjective)}${NEXT}${INSIDE}${PLACE}(?!${NEXT}lists?(?!\\p{L}))`;
+// "confirmed" is normal agency wording ("your place is confirmed once we..."): only the noun phrase is a claim. Only these
+// words about the race may sit inside it ("confirmed 2027 race entry"); anything else ("confirmed if places remain") is a
+// sentence about something else. A year is matched as folded text, where 0 reads as o and 1 as i.
+const RACE_WORD = whole('race|marathon|half|ultra|trail|run|event|[0-9oi]{4}|carrera|maraton|media|medio|prueba');
+const RACE_WORDS = `(?:${RACE_WORD}${NEXT})`;
+const before = (adjective: string): string => `${whole(adjective)}${NEXT}${RACE_WORDS}{0,4}${PLACE}(?!${NEXT}lists?(?!\\p{L}))`;
 const CONFIRMED_PLACE = before('confirmed');
 const CONFIRMADA_PLAZA = before('confirmad[oa]s?');
-const PLAZA_CONFIRMADA = `${PLACE}${NEXT}${whole('confirmad[oa]s?')}`;
+// Spanish puts the race after the noun: "plaza de maratón confirmada".
+const OF_THE_RACE = `(?:(?:de|del)${NEXT}(?:(?:la|el)${NEXT})?${RACE_WORDS}{1,4})?`;
+const PLAZA_CONFIRMADA = `${PLACE}${NEXT}${OF_THE_RACE}${whole('confirmad[oa]s?')}`;
 // A secured place for bags, and a first place secured by a runner, say nothing about an entry.
 const SECURED = [
   `${whole('secured')}${GAP}${LINK}${PLACE}(?!${NEXT}for${NEXT}(?:your${NEXT})?(?:bags?|luggage)(?!\\p{L}))`,

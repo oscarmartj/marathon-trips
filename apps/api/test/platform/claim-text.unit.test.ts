@@ -52,12 +52,17 @@ describe('"confirmed" is a claim only as a noun phrase', () => {
   it.each([
     ['confirmed entry', 'confirmed'], ['Confirmed place', 'confirmed'], ['We sell confirmed-entry packages', 'confirmed'], ['confirmed bibs', 'confirmed'],
     ['entrada confirmada', 'confirmado'], ['plaza confirmada', 'confirmado'], ['Paquete con dorsal confirmado', 'confirmado'],
-    ['Confirmed race entry', 'confirmed'], ['a confirmed marathon entry', 'confirmed'], ['Confirmed Gold Coast places', 'confirmed'], ['confirmado dorsal de maratón', 'confirmado'], ['Con confirmada media maratón plaza', 'confirmado'],
+    ['Confirmed race entry', 'confirmed'], ['a confirmed marathon entry', 'confirmed'], ['confirmed 2027 race entry', 'confirmed'], ['Confirmed half-marathon places', 'confirmed'], ['confirmed 2027 half marathon entry', 'confirmed'], ['Plaza de maratón confirmada', 'confirmado'], ['plaza de medio maratón confirmada', 'confirmado'], ['confirmado dorsal de maratón', 'confirmado'], ['Con confirmada media maratón plaza', 'confirmado'],
   ])('finds it in %j', (text, word) => expect(findClaimWord(text, NO_CLAIMS)).toBe(word));
 
   it.each([
     'Your place is confirmed once we receive the deposit', 'When is my entry confirmed?', 'Your places are confirmed', 'See the confirmed entry list', 'Meeting place confirmed by email',
-    'Entry confirmed', 'Once confirmed, places cannot be moved', 'Once your booking is confirmed your place is held', 'We confirmed by email the meeting place', 'Once confirmed we hold your entry', 'See the confirmed race entry list', 'Una vez confirmado tu dorsal', 'Tu dorsal queda confirmado al pagar', 'Tus plazas quedan confirmadas', 'Tu entrada está confirmada',
+    'Entry confirmed', 'Once confirmed, places cannot be moved', 'Once your booking is confirmed your place is held', 'We confirmed by email the meeting place', 'Once confirmed we hold your entry', 'See the confirmed race entry list', 'Una vez confirmado tu dorsal',
+    // Words other than the race's own between the adjective and the noun: ordinary sentences.
+    'Your booking is confirmed if places remain.', 'Start times are confirmed after entries close.', 'Tu reserva queda confirmada si hay plazas.',
+    'Your booking stays unconfirmed until places are released', 'Dates are confirmed until places run out', 'It is confirmed when places open', 'It is confirmed while places last',
+    'Nothing is confirmed before places are released', 'Dates are confirmed but places are limited', 'We have confirmed more places', 'See you at the confirmed meeting place',
+    'Tu reserva queda confirmada cuando haya plazas', 'Confirmed Gold Coast places', 'Tu dorsal queda confirmado al pagar', 'Tus plazas quedan confirmadas', 'Tu entrada está confirmada',
   ])('leaves %j alone', (text) => expect(findClaimWord(text, NO_CLAIMS)).toBeNull());
 });
 
