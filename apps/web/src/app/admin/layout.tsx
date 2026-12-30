@@ -5,6 +5,7 @@ import { SkipLink } from '@/components/skip-link';
 import { siteUrl } from '@/lib/site';
 import { t } from '@/lib/i18n-admin';
 import '../globals.css';
+import { ErrorReference } from '@/components/error-reference';
 
 // The admin area is never indexed, and the staff panel is in the default language only.
 export const metadata: Metadata = {
@@ -24,6 +25,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       <body>
         <SkipLink />
         {children}
+        <ErrorReference />
       </body>
     </html>
   );

@@ -1,6 +1,7 @@
 'use client';
 
 import type { ApiResult } from './api-client';
+import { announceReference } from './unanswered';
 
 /**
  * Task 10.3 (review): the data download goes through fetch, not a plain link, so a refusal (a step-up needed with
@@ -15,6 +16,7 @@ export async function fetchExport(fetchImpl: typeof fetch = fetch): Promise<ApiR
     } catch {
       body = {};
     }
+    announceReference(res.status, body);
     return { status: res.status, body: body as ApiResult['body'] };
   }
   const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'data.json';

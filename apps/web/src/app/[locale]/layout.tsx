@@ -14,6 +14,7 @@ import { t } from '@/lib/i18n';
 import '../fonts';
 import '../globals.css';
 import '@/components/ui/ui.css';
+import { ErrorReference } from '@/components/error-reference';
 
 // Brand colours and fonts become CSS custom properties here, from the single brand config file.
 const brandStyles = brandCssVariables();
@@ -58,6 +59,7 @@ export default async function LocaleLayout({ children, params }: Props) {
         <SiteHeader />
         <main id="main">{children}</main>
         <SiteFooter />
+        <ErrorReference />
       </body>
     </html>
   );

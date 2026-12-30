@@ -57,8 +57,8 @@ export function PaymentReturn({ reference }: { reference: string }) {
   if ('error' in answer) {
     return (
       <div className="stack">
-        <Status message={t(answer.error === 'signedOut' ? 'paymentReturn.signedOut' : answer.error === 'delayed' ? 'paymentReturn.delayed' : answer.error === 'unavailable' ? 'paymentReturn.unavailable' : 'paymentReturn.network')} />
-        {answer.error === 'unavailable' || answer.error === 'network' ? <p><button className="btn" type="button" disabled={checking} onClick={() => void check()}>{t('paymentReturn.checkAgain')}</button></p> : null}
+        <Status message={t(answer.error === 'signedOut' ? 'paymentReturn.signedOut' : answer.error === 'unconfirmed' ? 'paymentReturn.unconfirmed' : answer.error === 'delayed' ? 'paymentReturn.delayed' : answer.error === 'unavailable' ? 'paymentReturn.unavailable' : 'paymentReturn.network')} />
+        {answer.error === 'unavailable' || answer.error === 'unconfirmed' || answer.error === 'network' ? <p><button className="btn" type="button" disabled={checking} onClick={() => void check()}>{t('paymentReturn.checkAgain')}</button></p> : null}
         <p><Link href={answer.error === 'signedOut' ? lp('/account/sign-in') : booking}>{t(answer.error === 'signedOut' ? 'paymentReturn.signIn' : 'paymentReturn.viewBooking')}</Link></p>
       </div>
     );
