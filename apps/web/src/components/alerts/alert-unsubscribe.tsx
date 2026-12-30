@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { unsubscribeOutcome } from '@/lib/alert-unsubscribe';
 import { api } from '@/lib/api-client';
 import { t, lp } from '@/lib/i18n';
 import { Status } from '../auth/field';
@@ -44,7 +45,7 @@ export function AlertUnsubscribe() {
     setState('working');
     try {
       const { status } = await api('/alerts/unsubscribe', { method: 'POST', body: link });
-      setState(status === 200 ? 'done' : status === 400 ? 'invalid' : 'failed');
+      setState(unsubscribeOutcome(status));
     } catch {
       setState('failed');
     }

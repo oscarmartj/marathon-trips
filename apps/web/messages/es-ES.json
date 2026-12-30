@@ -436,6 +436,7 @@
       "signInLink": "Iniciar sesión",
       "signOut": "Cerrar sesión",
       "signOutFailed": "No hemos podido cerrar tu sesión. Inténtalo de nuevo.",
+      "sessionUnknown": "No hemos podido comprobar si has iniciado sesión. Recarga la página para intentarlo de nuevo.",
       "error": "Algo ha ido mal. Inténtalo de nuevo.",
       "secondFactor": {
         "heading": "Verificación en dos pasos",
@@ -453,7 +454,7 @@
   },
   "alerts": {
     "heading": "Sé el primero en saber cuándo se abren los paquetes",
-    "intro": "Dinos tu correo electrónico y te escribiremos una sola vez cuando se abra un paquete para esta carrera. Antes te pediremos que confirmes tu dirección, y podrás darte de baja con un clic desde cualquier correo.",
+    "intro": "Dinos tu correo electrónico y te escribiremos una sola vez cuando se abra un paquete para esta carrera. Antes te pediremos que confirmes tu dirección, y cada correo de aviso incluye un enlace para darte de baja.",
     "email": "Correo electrónico",
     "submit": "Avisadme",
     "sending": "Enviando",

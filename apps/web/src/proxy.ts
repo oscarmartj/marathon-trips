@@ -1,7 +1,7 @@
 import { externalLocation } from '@mt/shared/redirects';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { contentSecurityPolicy, newNonce, paymentPage, usesNonce, usesRaceVideos } from '@/lib/csp';
+import { NOT_FOUND_POLICY, contentSecurityPolicy, newNonce, paymentPage, usesNonce, usesRaceVideos } from '@/lib/csp';
 import { REDIRECTS_FRESH_MS, findRedirect, loadRedirects } from '@/lib/redirects';
 import { routeLocale } from '@/lib/locale-routing';
 import { DEFAULT_LOCALE, LOCALE_COOKIE, localePath, splitLocale } from '@/lib/locales';
@@ -45,6 +45,9 @@ const withCsp = (res: NextResponse, csp: string): NextResponse => {
  */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+  // The matcher lets the build files and the API proxy by; what else is under these prefixes is a 404 page (task 22.6).
+  // No redirects or languages here, only its policy.
+  if (pathname === '/api' || pathname === '/_next' || pathname.startsWith('/_next/')) return withCsp(NextResponse.next(), NOT_FOUND_POLICY);
   const { locale: prefixed, rest } = splitLocale(pathname);
   const { csp, requestHeaders } = security(request, isAdmin(pathname) ? pathname : rest);
   const next = () => withCsp(requestHeaders ? NextResponse.next({ request: { headers: requestHeaders } }) : NextResponse.next(), csp);
@@ -89,9 +92,9 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except the API proxy, build output, race images and the files listed by name. A dot in an address does not
+  // Everything except the API proxy (`/api/<something>`), build files and the image optimiser, race images and the files listed by name. A dot in an address does not
   // make it a file: `[ref]`, `[reference]` and `[id]` pages take any last segment, and each page needs its policy (task
   // 22.6). A new file served as it is (public/, or a metadata file in src/app) is added here; proxy-matcher.test.ts checks.
   // The panel is included for its Content-Security-Policy only (task 8.5).
-  matcher: ['/((?!api(?:/|$)|_next(?:/|$)|media(?:/|$)|(?:robots\\.txt|sitemap\\.xml|docs/api/openapi\\.json|admin/api-docs/openapi\\.json)$).*)'],
+  matcher: ['/((?!api/.|_next/static/.|_next/image$|media/.|(?:robots\\.txt|sitemap\\.xml|docs/api/openapi\\.json|admin/api-docs/openapi\\.json)$).*)'],
 };

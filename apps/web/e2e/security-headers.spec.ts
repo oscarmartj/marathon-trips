@@ -75,6 +75,32 @@ test('dotted_page_addresses_carry_the_policy_and_the_nonce', async ({ request })
   }
 });
 
+// Task 22.6: the HTML 404 answers under the build output and the API prefix carry a policy too; the real ones are untouched.
+test('not_found_pages_under_the_build_and_api_prefixes_carry_a_strict_policy', async ({ page, request }) => {
+  for (const path of ['/api', '/_next', '/_next/x', '/_next/x.js', '/_next/image/x', '/_next/..%2fadmin/bookings']) {
+    const res = await request.get(path, { maxRedirects: 0 });
+    expect(res.status(), path).toBe(404);
+    expect(res.headers()['content-type'], path).toContain('text/html');
+    const csp = res.headers()['content-security-policy'];
+    expect(csp, path).toContain("script-src 'none'");
+    expect(csp, path).toContain("frame-ancestors 'none'");
+    expect(csp, path).toContain("object-src 'none'");
+    expect(csp, path).toContain("base-uri 'none'");
+  }
+  // The page still reads without its scripts.
+  await page.goto('/_next/x');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('navigation').first()).toBeVisible();
+  // Real assets and the API proxy are not touched.
+  await page.goto('/');
+  const script = await page.locator('script[src^="/_next/static/"]').first().getAttribute('src');
+  const asset = await request.get(script!);
+  expect(asset.status()).toBe(200);
+  expect(asset.headers()['content-security-policy']).toBeUndefined();
+  expect((await request.get('/api/health')).headers()['content-security-policy']).toBeUndefined();
+  expect((await request.get('/api/auth/staff/session')).headers()['content-security-policy']).toBe("default-src 'none'; frame-ancestors 'none'");
+});
+
 test('language_redirects_never_leave_the_site', async ({ request }) => {
   for (const path of ['/en-AU//example.com', '/en-AU//example.com/x', '/en-AU/%5Cexample.com', '/en-AU/%2F%2Fexample.com', '//example.com', '/\\example.com']) {
     const res = await request.get(`http://localhost:3000${path}`, { maxRedirects: 0 });

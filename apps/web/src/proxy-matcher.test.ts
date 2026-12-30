@@ -24,11 +24,13 @@ describe('proxy matcher', () => {
     '/en-AU/robots.txt', '/robots.txt/x', '/robotsxtxt', '/sitemapxxml', '/admin/sitemap.xml', '/pages/robots.txt', '/mediax/a.jpg', '/apix.js',
     // No such file in this application: its 404 page carries the policy too.
     '/favicon.ico', '/wp-login.php',
+    // Under the build output or the API prefix but neither: Next.js answers these with its HTML 404 page.
+    '/api', '/_next', '/_next/x', '/_next/x.js', '/_next/..%2fadmin/x', '/_next/image/x', '/media',
   ])('runs for the page address %s', (url) => expect(runs(url)).toBe(true));
 
   it.each([
     '/robots.txt', '/sitemap.xml', '/docs/api/openapi.json', '/admin/api-docs/openapi.json',
-    '/media/0b0c/hero-800.webp', '/api/health', '/api/auth/staff/session', '/_next/static/chunks/a.js',
+    '/media/0b0c/hero-800.webp', '/api/health', '/api/auth/staff/session', '/_next/static/chunks/a.js', '/_next/image?url=%2Fa.png&w=64&q=75',
   ])('skips %s', (url) => expect(runs(url)).toBe(false));
 
   it('skips every file in public/, whatever is added to it', () => {

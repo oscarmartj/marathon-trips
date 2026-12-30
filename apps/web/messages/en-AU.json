@@ -477,6 +477,7 @@
       "signInLink": "Sign in",
       "signOut": "Sign out",
       "signOutFailed": "We could not sign you out. Try again.",
+      "sessionUnknown": "We could not check whether you are signed in. Reload the page to try again.",
       "error": "Something went wrong. Try again.",
       "secondFactor": {
         "heading": "Two-step verification",
@@ -494,7 +495,7 @@
   },
   "alerts": {
     "heading": "Be first to know when packages open",
-    "intro": "Tell us your email and we will write once when a package for this race opens. We will ask you to confirm your address first, and you can unsubscribe in one click from any email.",
+    "intro": "Tell us your email and we will write once when a package for this race opens. We will ask you to confirm your address first, and every alert email has a link to unsubscribe.",
     "email": "Email address",
     "submit": "Alert me",
     "sending": "Sending",

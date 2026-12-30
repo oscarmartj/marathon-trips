@@ -15,10 +15,11 @@ const code = (secret: string) => new TOTP({ secret: Secret.fromBase32(secret), d
 const apiDir = join(__dirname, '..', '..', 'api');
 const FAILED = 'We could not sign you out. Try again.';
 const REFUSALS = [502, 429, 403, 'network'] as const;
+type Refusal = (typeof REFUSALS)[number] | 401;
 
 test.use({ actionTimeout: 15_000 });
 
-const refuse = (page: Page, url: string, how: (typeof REFUSALS)[number]) =>
+const refuse = (page: Page, url: string, how: Refusal) =>
   page.route(url, (route) => (how === 'network' ? route.abort() : route.fulfill({ status: how, contentType: 'application/json', body: '{}' })));
 
 test('staff_sign_out_that_fails_says_so', async ({ page }) => {
@@ -58,6 +59,27 @@ test('customer_sign_out_that_fails_says_so_and_success_leaves_nothing_behind', a
   const signedIn = page.getByText(`Signed in as ${email}`);
   const bookings = page.getByRole('heading', { name: 'Your bookings' });
   const button = page.getByRole('button', { name: 'Sign out', exact: true });
+  await expect(signedIn).toBeVisible();
+
+  // A session that cannot be checked is not a session that has ended: say so and keep the way out.
+  const session = '**/api/auth/customer/session';
+  const signedOut = page.getByText("You're not signed in.", { exact: false });
+  for (const how of [429, 502, 'network'] as const) {
+    await refuse(page, session, how);
+    await page.reload();
+    await expect(page.getByRole('alert').filter({ hasText: 'We could not check whether you are signed in.' }), String(how)).toBeVisible();
+    await expect(button).toBeVisible();
+    await expect(bookings).toBeVisible();
+    await expect(signedOut).toHaveCount(0);
+    await page.unroute(session);
+  }
+  // Only a clear "no session" answer shows signed out.
+  await refuse(page, session, 401);
+  await page.reload();
+  await expect(signedOut).toBeVisible();
+  await expect(button).toHaveCount(0);
+  await page.unroute(session);
+  await page.reload();
   await expect(signedIn).toBeVisible();
 
   const url = '**/api/auth/customer/sign-out';
@@ -119,6 +141,17 @@ test('opening_an_alert_unsubscribe_link_changes_nothing_until_the_button_is_pres
   await button.click();
   await expect(page.getByRole('status').filter({ hasText: 'You are unsubscribed.' })).toBeFocused();
   await expect(button).toHaveCount(0);
+
+  // A link cut short by a mail client: the real API refuses its shape, and no retry would help.
+  await page.unroute(url);
+  for (const cut of [`/alerts/unsubscribe?s=${subscriptionId}&t=${'a'.repeat(50)}`, `/alerts/unsubscribe?s=${subscriptionId.slice(0, 20)}&t=${token}`]) {
+    await page.goto(cut);
+    const answer = page.waitForResponse((r) => r.url().endsWith('/api/alerts/unsubscribe'), { timeout: 15_000 });
+    await button.click();
+    expect((await answer).status()).toBe(422);
+    await expect(page.getByRole('alert').filter({ hasText: 'This unsubscribe link is not valid.' })).toBeVisible();
+    await expect(button).toHaveCount(0);
+  }
 
   // An address without the link's parts.
   await page.goto('/alerts/unsubscribe');
