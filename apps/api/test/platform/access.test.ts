@@ -202,11 +202,11 @@ describe('permissions (plan 4.3)', () => {
         with: ['content.content.manage'],
         refused: [
           content('post', `pages/${pages.legalDraft.id}/status`, { status: 'published' }), content('post', `pages/${pages.legal.id}/status`, { status: 'draft' }), content('patch', `pages/${pages.legal.id}`, { title: 'y' }),
-          content('delete', `pages/${pages.legal.id}`), content('post', `pages/${pages.waiting.id}/pending/publish`, { pendingVersion: 0 }), content('patch', `media/${onLegal.id}`, { altText: 'y' }), content('delete', `media/${onLegal.id}`),
+          content('delete', `pages/${pages.legal.id}`), content('post', `pages/${pages.waiting.id}/pending/publish`, { change: { id: pages.waiting.id, digest: '0'.repeat(64) } }), content('patch', `media/${onLegal.id}`, { altText: 'y' }), content('delete', `media/${onLegal.id}`),
         ],
         allowed: [
-          content('patch', `pages/${pages.legalDraft.id}`, { title: 'y' }), content('patch', `media/${onOrdinary.id}`, { altText: 'y' }), content('patch', `pages/${pages.ordinary.id}`, { title: 'y' }),
-          content('post', `pages/${pages.ordinary.id}/status`, { status: 'draft', version: 1 }), content('delete', `pages/${pages.gone.id}`),
+          content('patch', `pages/${pages.legalDraft.id}`, { title: 'y' }), content('patch', `pages/${pages.ordinary.id}`, { title: 'y' }), content('patch', `media/${onOrdinary.id}`, { altText: 'y' }),
+          content('post', `pages/${pages.ordinary.id}/status`, { status: 'draft', version: 2 }), content('delete', `pages/${pages.gone.id}`),
         ],
       },
       'content.redirect.manage': {

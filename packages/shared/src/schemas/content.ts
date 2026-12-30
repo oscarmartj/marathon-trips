@@ -146,10 +146,13 @@ export const contentStatusSchema = z.strictObject({ status: z.enum(CONTENT_STATU
 
 // ---- A change to something published, waiting to be published (task 22.3) ----
 
-/** `changes` is checked against the update schema of its kind. `pendingVersion` is the waiting change being replaced, if any. */
-export const pendingChangeSchema = z.strictObject({ changes: z.record(z.string(), z.unknown()), version: versionSchema, pendingVersion: versionSchema.nullable().default(null), reason });
-/** Both versions, so that what is published is what the person read. */
-export const publishPendingChangeSchema = z.strictObject({ version: versionSchema, pendingVersion: versionSchema, reason });
+/** A waiting change exactly as someone read it: which one, and a digest of all it would put up (its image as it was included). */
+export const pendingChangeReadSchema = z.strictObject({ id: z.uuid(), digest: z.string().regex(/^[0-9a-f]{64}$/) });
+export type PendingChangeRead = z.infer<typeof pendingChangeReadSchema>;
+/** `changes` is checked against the update schema of its kind. `replaces` is the waiting change it takes the place of, if any. */
+export const pendingChangeSchema = z.strictObject({ changes: z.record(z.string(), z.unknown()), version: versionSchema, replaces: pendingChangeReadSchema.nullable().default(null), reason });
+/** The published version and the change, both as they were read: only that is published. */
+export const publishPendingChangeSchema = z.strictObject({ version: versionSchema, change: pendingChangeReadSchema, reason });
 
 /** What the person asking may do with a row, for the panel to offer. Each request is checked again. */
 export interface ContentAllowed {

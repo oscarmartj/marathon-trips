@@ -1,12 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
-import type { ContentAllowed, ContentKind, contentListQuerySchema, contentStatusSchema, legalReviewSchema, pendingChangeSchema, publishPendingChangeSchema } from '@mt/shared';
+import type { ContentAllowed, ContentKind, contentListQuerySchema, contentStatusSchema, legalReviewSchema, PendingChangeRead, pendingChangeSchema, publishPendingChangeSchema } from '@mt/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { AccessService } from '../../platform/access/access.service';
 import type { AuthContext } from '../../platform/access/auth-context';
 import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor } from '../../platform/audit/audit.service';
 import { TasksService } from '../../platform/common/tasks/tasks.service';
+import { canonicalJson, sha256Hex } from '../../platform/crypto/hmac';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { conflict, notFound } from '../../platform/http/api-error';
 import { type Delegate, KINDS, type KindSpec, mediaExists } from './kinds';
@@ -19,11 +20,25 @@ type Auth = AuthContext | undefined;
 
 interface Pending { id: string; version: number; changes: Record<string, unknown>; base: Record<string, unknown>; updatedAt: Date | string }
 
+/** Whether a published row already says nothing: one from before it had to. It can be corrected without filling it in. */
+const isEmpty = (spec: KindSpec, row: Row): boolean => {
+  try {
+    spec.publishGuard?.(row);
+    return false;
+  } catch {
+    return true;
+  }
+};
+
 /** What was published changed, in a field this would change, after the change was written. */
 const isOutdated = (row: Row, p: Pick<Pending, 'base'>): boolean => Object.keys(differences(row, p.base)).length > 0;
 
 /** What visitors see of an image. Its name in the library and its credit are for staff. */
-const SHOWN_OF_AN_IMAGE = ['src', 'altText', 'decorative', 'width', 'height'];
+const SHOWN_OF_AN_IMAGE = { src: true, altText: true, decorative: true, width: true, height: true } as const;
+type Image = Record<keyof typeof SHOWN_OF_AN_IMAGE, unknown>;
+
+/** Names exactly what someone read: this change and no other, its words, and its image as it is shown. */
+const digestOf = (p: Pending, image: Image | null): string => sha256Hex(canonicalJson(view({ id: p.id, changes: p.changes, image })));
 
 /**
  * Staff-side content: pages, race guides, FAQs, banners, menu items and the image library. One service for all of them,
@@ -47,11 +62,17 @@ export class ContentService {
     return (tx as unknown as Record<string, Delegate>)[spec.model]!;
   }
 
+  /** The pages and guides that use an image, drafts included. */
+  private async using(tx: Tx, imageId: string): Promise<{ pages: Row[]; guides: Row[] }> {
+    const where = { heroMediaId: imageId };
+    return { pages: await tx.contentPage.findMany({ where }), guides: await tx.contentGuide.findMany({ where }) };
+  }
+
   /** The published rows a change to this one would alter: itself, or the pages and guides that show the image. */
   private async visible(tx: Tx, spec: KindSpec, row: Row): Promise<Row[]> {
     if (spec.hasStatus) return row.status === 'published' ? [row] : [];
-    const where = { heroMediaId: row.id, status: 'published' as const };
-    return [...(await tx.contentPage.findMany({ where })), ...(await tx.contentGuide.findMany({ where }))];
+    const { pages, guides } = await this.using(tx, row.id);
+    return [...pages, ...guides].filter((r) => r.status === 'published');
   }
 
   /** The publishing permission when visitors see any of these rows, with step-up when one is a legal page. */
@@ -69,10 +90,16 @@ export class ContentService {
     return row;
   }
 
-  /** Writes checked changes to a row. A legal page whose words change goes back to pending review in the same write. */
-  private async write(tx: Tx, actor: Actor, spec: KindSpec, before: Row, changes: Record<string, unknown>, action: string, reason?: string): Promise<Row> {
+  /** Whether a row may have these changes, just before they are written or kept to be published. */
+  private async assertAcceptable(tx: Tx, spec: KindSpec, before: Row, changes: Record<string, unknown>): Promise<void> {
     if (spec.prepareUpdate) await spec.prepareUpdate(tx, before, changes);
-    if (before.status === 'published') spec.publishGuard?.({ ...before, ...changes });
+    const merged = { ...before, ...changes };
+    if (before.status === 'published' && !isEmpty(spec, before)) spec.publishGuard?.(merged);
+  }
+
+  /** Writes changes to a row once they are checked. A legal page whose words change goes back to pending review in the same write. */
+  private async write(tx: Tx, actor: Actor, spec: KindSpec, before: Row, changes: Record<string, unknown>, action: string, reason?: string): Promise<Row> {
+    await this.assertAcceptable(tx, spec, before, changes);
     const review = before.kind === 'legal' && Object.keys(differences(before, changes)).length > 0 ? { legalReviewPending: true } : {};
     const d = this.delegate(tx, spec);
     const res = await d.updateMany({ where: { id: before.id, version: before.version }, data: { ...changes, ...review, version: { increment: 1 } } });
@@ -108,6 +135,9 @@ export class ContentService {
       const where = { status: 'published' as const, heroMediaId: { in: rows.map((r) => r.id) } };
       for (const r of [...(await this.prisma.contentPage.findMany({ where, select: { heroMediaId: true } })), ...(await this.prisma.contentGuide.findMany({ where, select: { heroMediaId: true } }))]) shown.add(r.heroMediaId);
     }
+    const pendingImage = (r: Row) => (r.pendingChange as Pending | null | undefined)?.changes.heroMediaId as string | null | undefined;
+    const imageIds = rows.map(pendingImage).filter((id): id is string => typeof id === 'string');
+    const images = new Map(imageIds.length === 0 ? [] : (await this.prisma.mediaAsset.findMany({ where: { id: { in: imageIds } }, select: { id: true, ...SHOWN_OF_AN_IMAGE } })).map(({ id, ...image }) => [id, image]));
     const items = rows.map((row) => {
       const live = spec.hasStatus ? row.status === 'published' : shown.has(row.id);
       const allowed: ContentAllowed = {
@@ -116,7 +146,8 @@ export class ContentService {
       };
       if (!spec.pendingOwner) return { ...row, allowed };
       const p = row.pendingChange as Pending | null;
-      return { ...row, allowed, pendingChange: p && { changes: p.changes, base: p.base, version: p.version, updatedAt: p.updatedAt, outdated: isOutdated(row, p) } };
+      const image = images.get(pendingImage(row) ?? '') ?? null;
+      return { ...row, allowed, pendingChange: p && { id: p.id, digest: digestOf(p, image), changes: p.changes, base: p.base, image, updatedAt: p.updatedAt, outdated: isOutdated(row, p) } };
     });
     return { items, allowed: { create: manage } };
   }
@@ -165,22 +196,28 @@ export class ContentService {
         const by = await this.authoriseVisible(tx, actor, auth, visible);
         assertVersion(before, version, 'Not found');
         await this.write(tx, by, spec, before, changes, 'updated', reason);
-        if (spec.model === 'mediaAsset' && Object.keys(differences(before, changes)).some((f) => SHOWN_OF_AN_IMAGE.includes(f))) {
-          for (const page of visible) if (page.kind === 'legal') await this.reviewAgain(tx, by, page);
-        }
+        if (spec.model === 'mediaAsset' && Object.keys(differences(before, changes)).some((f) => f in SHOWN_OF_AN_IMAGE)) await this.imageChanged(tx, by, id);
       }),
     );
     return this.get(kind, id);
   }
 
-  /** A legal page whose image changed: back to pending review, like a change to its words. */
-  private async reviewAgain(tx: Tx, actor: Actor, page: Row): Promise<void> {
-    if (page.legalReviewPending) return;
-    const res = await tx.contentPage.updateMany({ where: { id: page.id, version: page.version }, data: { legalReviewPending: true, version: { increment: 1 } } });
-    if (res.count !== 1) throw versionConflict();
-    const after = await tx.contentPage.findUniqueOrThrow({ where: { id: page.id } });
-    await this.audit.record(tx, { actor, action: 'content.page.legal_review_requested', entityType: 'ContentPage', entityId: page.id, before: view(page), after: view(after), context: { cause: 'image_changed' } });
-    await this.syncReviewTask(tx, after);
+  /**
+   * Whatever uses the image is no longer what anyone read, published or not: its version moves on, so publishing what was
+   * read before is a conflict, and a legal page goes back to pending review as it does when its words change.
+   */
+  private async imageChanged(tx: Tx, actor: Actor, imageId: string): Promise<void> {
+    const { pages, guides } = await this.using(tx, imageId);
+    for (const g of guides) if ((await tx.contentGuide.updateMany({ where: { id: g.id, version: g.version }, data: { version: { increment: 1 } } })).count !== 1) throw versionConflict();
+    for (const page of pages) {
+      const legal = page.kind === 'legal';
+      const res = await tx.contentPage.updateMany({ where: { id: page.id, version: page.version }, data: { ...(legal ? { legalReviewPending: true } : {}), version: { increment: 1 } } });
+      if (res.count !== 1) throw versionConflict();
+      if (!legal) continue;
+      const after = await tx.contentPage.findUniqueOrThrow({ where: { id: page.id } });
+      await this.audit.record(tx, { actor, action: 'content.page.legal_review_requested', entityType: 'ContentPage', entityId: page.id, before: view(page), after: view(after), context: { cause: 'image_changed' } });
+      await this.syncReviewTask(tx, after);
+    }
   }
 
   // ---- A change to something published, waiting to be published ----
@@ -199,13 +236,13 @@ export class ContentService {
         assertVersion(row, input.version, 'Not found');
         const changes = differences(row, defined(rest));
         if (Object.keys(changes).length === 0) throw conflict('content_unchanged', 'This is the same as what is published');
-        if (spec.prepareUpdate) await spec.prepareUpdate(tx, row, changes);
-        spec.publishGuard?.({ ...row, ...changes });
+        await this.assertAcceptable(tx, spec, row, changes);
         const base = Object.fromEntries(Object.keys(changes).map((f) => [f, view(row)[f] ?? null]));
         const data = { changes: changes as Prisma.InputJsonObject, base: base as Prisma.InputJsonObject };
-        if (input.pendingVersion === null) await tx.contentPendingChange.create({ data: { ...data, [owner]: id } });
+        if (input.replaces === null) await tx.contentPendingChange.create({ data: { ...data, [owner]: id } });
         else {
-          const res = await tx.contentPendingChange.updateMany({ where: { [owner]: id, version: input.pendingVersion }, data: { ...data, version: { increment: 1 } } });
+          const p = await this.waiting(tx, spec, id, input.replaces);
+          const res = await tx.contentPendingChange.updateMany({ where: { id: p.id, version: p.version }, data: { ...data, version: { increment: 1 } } });
           if (res.count !== 1) throw versionConflict();
         }
         await this.audit.record(tx, { actor, action: `content.${spec.noun}.change_saved`, entityType: spec.entityType, entityId: id, reason: input.reason, before: base, after: changes });
@@ -214,10 +251,16 @@ export class ContentService {
     return this.get(kind, id);
   }
 
-  private async waiting(tx: Tx, spec: KindSpec, id: string): Promise<Pending> {
-    const p = spec.pendingOwner ? await tx.contentPendingChange.findFirst({ where: { [spec.pendingOwner]: id } }) : null;
-    if (!p) throw notFound('pending_change_not_found', 'There is no change waiting to be published');
-    return p as unknown as Pending;
+  /** The change waiting on a row, if it still is what the person read. Its image stays as it is until the transaction ends. */
+  private async waiting(tx: Tx, spec: KindSpec, id: string, read: PendingChangeRead): Promise<Pending> {
+    const found = spec.pendingOwner ? await tx.contentPendingChange.findFirst({ where: { [spec.pendingOwner]: id } }) : null;
+    if (!found) throw notFound('pending_change_not_found', 'There is no change waiting to be published');
+    const p = found as unknown as Pending;
+    const imageId = p.changes.heroMediaId as string | null | undefined;
+    await mediaExists(tx, imageId);
+    const image = imageId ? await tx.mediaAsset.findUnique({ where: { id: imageId }, select: SHOWN_OF_AN_IMAGE }) : null;
+    if (p.id !== read.id || digestOf(p, image) !== read.digest) throw conflict('pending_change_changed', 'This is not the change you read. Read it again.');
+    return p;
   }
 
   /** Publishes the change exactly as the person read it, over what they saw published. */
@@ -227,10 +270,9 @@ export class ContentService {
       this.prisma.$transaction(async (tx) => {
         const row = await this.rowToChange(tx, spec, id);
         const by = await this.authoriseVisible(tx, actor, auth, [row]);
-        const p = await this.waiting(tx, spec, id);
+        const p = await this.waiting(tx, spec, id, input.change);
         if (row.status !== 'published') throw conflict('content_not_published', 'This is not published any more. Publish it first.');
         assertVersion(row, input.version, 'Not found');
-        assertVersion(p, input.pendingVersion, 'Not found');
         if (isOutdated(row, p)) throw conflict('pending_change_outdated', 'What is published has changed since this was written. Save the change again.');
         // By the rules of today: they may have changed since it was saved.
         const { version: _v, ...changes } = spec.update.parse({ ...p.changes, version: row.version }) as Record<string, unknown>;
@@ -242,11 +284,11 @@ export class ContentService {
     return this.get(kind, id);
   }
 
-  async discardChange(actor: Actor, kind: ContentKind, id: string): Promise<void> {
+  async discardChange(actor: Actor, kind: ContentKind, id: string, read: PendingChangeRead): Promise<void> {
     const spec = KINDS[kind];
     await this.prisma.$transaction(async (tx) => {
       await this.rowToChange(tx, spec, id);
-      const p = await this.waiting(tx, spec, id);
+      const p = await this.waiting(tx, spec, id, read);
       const res = await tx.contentPendingChange.deleteMany({ where: { id: p.id, version: p.version } });
       if (res.count !== 1) throw versionConflict();
       await this.audit.record(tx, { actor, action: `content.${spec.noun}.change_discarded`, entityType: spec.entityType, entityId: id, before: p.changes });

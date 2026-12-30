@@ -86,7 +86,18 @@ async function make(name: string, state: 'draft' | 'published'): Promise<Json> {
   if (state === 'published') must(await staff.owner.post(`${A}/${k.kind}/${draft.id}/status`, { status: 'published', version: draft.version }), `publish ${name}`);
   return row(k.kind, draft.id);
 }
-const propose = (who: Person, kind: string, r: Json, changes: object, pendingVersion: number | null = null) => who.put(`${A}/${kind}/${r.id}/pending`, { changes, version: r.version, pendingVersion });
+interface Read { id: string; digest: string }
+/** The change waiting on a row, named as the panel names it: by its id and a digest of everything it would put up. */
+const reading = async (kind: string, id: string): Promise<Read> => {
+  const { id: change, digest } = (await row(kind, id)).pendingChange;
+  return { id: change, digest };
+};
+const propose = (who: Person, kind: string, r: Json, changes: object, replaces: Read | null = null) => who.put(`${A}/${kind}/${r.id}/pending`, { changes, version: r.version, replaces });
+const publishRead = (who: Person, kind: string, r: { id: string }, version: number, read: Read, reason?: string) => who.post(`${A}/${kind}/${r.id}/pending/publish`, { version, change: read, reason });
+const discardRead = (who: Person, kind: string, r: { id: string }, read: Read) => who.delete(`${A}/${kind}/${r.id}/pending?id=${read.id}&digest=${read.digest}`);
+/** For someone who is refused before the change is looked at. */
+const NOTHING: Read = { id: '00000000-0000-7000-8000-000000000000', digest: '0'.repeat(64) };
+const readOr = async (kind: string, r: Json) => (r.pendingChange ? reading(kind, r.id) : NOTHING);
 
 // ---- Every route that changes something, by the state of the row and who asks ----
 
@@ -96,8 +107,8 @@ const edit: Call = (w, k, r) => w.patch(`${A}/${k.kind}/${r.id}`, { ...k.change,
 const remove: Call = (w, k, r) => w.delete(`${A}/${k.kind}/${r.id}`);
 const status: Call = (w, k, r) => w.post(`${A}/${k.kind}/${r.id}/status`, { status: r.status === 'published' ? 'draft' : 'published', version: r.version });
 const suggest: Call = (w, k, r) => propose(w, k.kind, r, k.change);
-const discard: Call = (w, k, r) => w.delete(`${A}/${k.kind}/${r.id}/pending`);
-const accept: Call = (w, k, r) => w.post(`${A}/${k.kind}/${r.id}/pending/publish`, { version: r.version, pendingVersion: 0 });
+const discard: Call = async (w, k, r) => discardRead(w, k.kind, r, await readOr(k.kind, r));
+const accept: Call = async (w, k, r) => publishRead(w, k.kind, r, r.version, await readOr(k.kind, r));
 
 const MATRIX: Line[] = [
   { route: 'PATCH', state: 'draft', call: edit, writer: 200, publisher: 200, owner: 200 },
@@ -166,10 +177,10 @@ describe('a change waiting to be published', () => {
     const before = await pub(`/content/pages/${r.slug}`);
     const saved = must(await propose(staff.writer, 'pages', r, { title: 'New title', body: r.body }), 'propose').body;
     // Only what differs is kept, next to the published row, which does not move.
-    expect(saved).toMatchObject({ title: r.title, version: r.version, updatedAt: r.updatedAt, pendingChange: { version: 0, changes: { title: 'New title' }, base: { title: r.title }, outdated: false } });
+    expect(saved).toMatchObject({ title: r.title, version: r.version, updatedAt: r.updatedAt, pendingChange: { changes: { title: 'New title' }, base: { title: r.title }, outdated: false } });
     expect(saved.pendingChange.changes).not.toHaveProperty('body');
     expect(await pub(`/content/pages/${r.slug}`)).toEqual(before);
-    const out = must(await staff.publisher.post(`${A}/pages/${r.id}/pending/publish`, { version: r.version, pendingVersion: 0, reason: 'Read and agreed' }), 'publish').body;
+    const out = must(await publishRead(staff.publisher, 'pages', r, r.version, await reading('pages', r.id), 'Read and agreed'), 'publish').body;
     expect(out).toMatchObject({ title: 'New title', version: r.version + 1, pendingChange: null });
     expect((await pub(`/content/pages/${r.slug}`)).title).toBe('New title');
     const log = await t.prisma.auditLog.findMany({ where: { entityType: 'ContentPage', entityId: r.id, action: { in: ['content.page.change_saved', 'content.page.change_published'] } }, orderBy: { occurredAt: 'asc' } });
@@ -177,14 +188,61 @@ describe('a change waiting to be published', () => {
     for (const l of log) expect(l.changes).toMatchObject({ title: { before: r.title, after: 'New title' } });
   });
 
-  it('is published only as it was read: a change saved since, or by someone else, is a conflict', async () => {
+  describe.each(['page', 'legal page'])('on a published %s, is published only as it was read', (name) => {
+    const image = async (over: object = {}) => must(await staff.writer.post(`${A}/media`, { label: 'x', src: `/placeholders/${slug('i')}.svg`, altText: 'The start', ...over }), 'image').body as Json;
+    const later: Array<[string, (r: Json, read: Read, img: Json) => Promise<unknown>]> = [
+      ['discarded and written again by someone else', async (r, read) => {
+        const other = await person({ permissions: [CP.contentRead, CP.contentManage] });
+        must(await discardRead(other, 'pages', r, read), 'discard');
+        must(await propose(other, 'pages', r, { body: 'NO REFUNDS EVER.' }), 'again');
+      }],
+      ['discarded and written again with the same words', async (r, read, img) => {
+        must(await discardRead(staff.writer, 'pages', r, read), 'discard');
+        must(await propose(staff.writer, 'pages', r, { body: 'Harmless words.', heroMediaId: img.id }), 'again');
+      }],
+      ['replaced', async (r, read) => must(await propose(staff.writer, 'pages', r, { body: 'NO REFUNDS EVER.' }, read), 'replace')],
+      ['with its image changed', async (_r, _read, img) => must(await staff.writer.patch(`${A}/media/${img.id}`, { src: '/placeholders/no-refunds.svg', version: img.version }), 'image')],
+      ['with the description of its image changed', async (_r, _read, img) => must(await staff.writer.patch(`${A}/media/${img.id}`, { altText: 'No refunds', version: img.version }), 'image')],
+      ['edited in place in the database', async (r) => t.prisma.contentPendingChange.update({ where: { pageId: r.id }, data: { changes: { body: 'NO REFUNDS EVER.' } } })],
+    ];
+    it.each(later)('%s since: a conflict, and visitors see nothing of it', async (_what, change) => {
+      const r = await make(name, 'published');
+      const img = await image();
+      const before = await pub(`/content/pages/${r.slug}`);
+      must(await propose(staff.writer, 'pages', r, { body: 'Harmless words.', heroMediaId: img.id }), 'propose');
+      const read = await reading('pages', r.id);
+      await change(r, read, img);
+      const res = await publishRead(staff.publisher, 'pages', r, r.version, read);
+      expect([res.status, res.body.code]).toEqual([409, 'pending_change_changed']);
+      expect(await pub(`/content/pages/${r.slug}`)).toEqual(before);
+      // Read again, it can be.
+      must(await publishRead(staff.publisher, 'pages', r, r.version, await reading('pages', r.id)), 'publish');
+    });
+  });
+
+  it('comes with its image as it is now, for whoever has to read it', async () => {
+    const r = await make('page', 'published');
+    const img = must(await staff.writer.post(`${A}/media`, { label: 'Start', src: '/placeholders/start.svg', altText: 'The start' }), 'image').body;
+    const saved = must(await propose(staff.writer, 'pages', r, { heroMediaId: img.id }), 'propose').body;
+    expect(saved.pendingChange.image).toEqual({ src: '/placeholders/start.svg', altText: 'The start', decorative: false, width: null, height: null });
+    const listed = (await staff.publisher.get(`${A}/pages?pageSize=200`)).body.items.find((x: Json) => x.id === r.id);
+    if (listed) expect(listed.pendingChange).toEqual(saved.pendingChange);
+  });
+
+  it('is replaced or discarded only by someone who has seen it, and the audit log keeps what was discarded', async () => {
     const r = await make('page', 'published');
     must(await propose(staff.writer, 'pages', r, { title: 'First' }), 'first');
+    const first = await reading('pages', r.id);
     expect((await propose(staff.writer, 'pages', r, { title: 'Over it' })).body.code).toBe('version_conflict');
-    must(await propose(staff.writer, 'pages', r, { title: 'Second' }, 0), 'second');
-    const stale = await staff.publisher.post(`${A}/pages/${r.id}/pending/publish`, { version: r.version, pendingVersion: 0 });
-    expect([stale.status, stale.body.code]).toEqual([409, 'version_conflict']);
-    expect((await pub(`/content/pages/${r.slug}`)).title).toBe(r.title);
+    must(await propose(staff.writer, 'pages', r, { title: 'Second' }, first), 'second');
+    expect((await propose(staff.writer, 'pages', r, { title: 'Over it' }, first)).body.code).toBe('pending_change_changed');
+    const late = await discardRead(staff.writer, 'pages', r, first);
+    expect([late.status, late.body.code]).toEqual([409, 'pending_change_changed']);
+    expect((await staff.writer.delete(`${A}/pages/${r.id}/pending`)).status).toBe(422);
+    expect((await row('pages', r.id)).pendingChange.changes).toEqual({ title: 'Second' });
+    must(await discardRead(staff.writer, 'pages', r, await reading('pages', r.id)), 'discard');
+    const log = await t.prisma.auditLog.findFirstOrThrow({ where: { entityId: r.id, action: 'content.page.change_discarded' } });
+    expect([log.actorId, log.changes]).toEqual([staff.writer.id, { title: { before: 'Second', after: null } }]);
   });
 
   it('never undoes a correction published after it was written', async () => {
@@ -192,12 +250,12 @@ describe('a change waiting to be published', () => {
     must(await propose(staff.writer, 'pages', r, { body: 'Written over the old words.' }), 'propose');
     const fixed = must(await staff.publisher.patch(`${A}/pages/${r.id}`, { body: 'Corrected words.', version: r.version }), 'correct').body;
     expect(fixed.pendingChange.outdated).toBe(true);
-    const res = await staff.publisher.post(`${A}/pages/${r.id}/pending/publish`, { version: fixed.version, pendingVersion: 0 });
+    const res = await publishRead(staff.publisher, 'pages', r, fixed.version, await reading('pages', r.id));
     expect([res.status, res.body.code]).toEqual([409, 'pending_change_outdated']);
     expect((await pub(`/content/pages/${r.slug}`)).body).toBe('Corrected words.');
     // Saved again over the corrected words, it can be.
-    must(await propose(staff.writer, 'pages', fixed, { body: 'Written over the new words.' }, 0), 'again');
-    must(await staff.publisher.post(`${A}/pages/${r.id}/pending/publish`, { version: fixed.version, pendingVersion: 1 }), 'publish');
+    must(await propose(staff.writer, 'pages', fixed, { body: 'Written over the new words.' }, await reading('pages', r.id)), 'again');
+    must(await publishRead(staff.publisher, 'pages', r, fixed.version, await reading('pages', r.id)), 'publish');
     // A change to something else does not make it out of date.
     const now = await row('pages', r.id);
     must(await propose(staff.writer, 'pages', now, { title: 'Other field' }), 'title');
@@ -217,7 +275,7 @@ describe('a change waiting to be published', () => {
     const banner = await make('banner', 'published');
     expect((await propose(staff.writer, 'banners', banner, { linkHref: '' })).body.code).toBe('banner_link_incomplete');
     must(await propose(staff.writer, 'pages', r, { slug: other.slug }), 'an address in use');
-    expect((await staff.publisher.post(`${A}/pages/${r.id}/pending/publish`, { version: r.version, pendingVersion: 0 })).body.code).toBe('page_slug_taken');
+    expect((await publishRead(staff.publisher, 'pages', r, r.version, await reading('pages', r.id))).body.code).toBe('page_slug_taken');
     expect((await pub(`/content/pages/${r.slug}`)).slug).toBe(r.slug);
   });
 
@@ -225,10 +283,23 @@ describe('a change waiting to be published', () => {
     const r = await make('page', 'published');
     must(await propose(staff.writer, 'pages', r, { title: 'Later' }), 'propose');
     const down = must(await staff.publisher.post(`${A}/pages/${r.id}/status`, { status: 'draft', version: r.version }), 'unpublish').body;
-    expect((await staff.publisher.post(`${A}/pages/${r.id}/pending/publish`, { version: down.version, pendingVersion: 0 })).body.code).toBe('content_not_published');
+    expect((await publishRead(staff.publisher, 'pages', r, down.version, await reading('pages', r.id))).body.code).toBe('content_not_published');
     must(await staff.writer.delete(`${A}/pages/${r.id}`), 'delete the draft');
     expect(await t.prisma.contentPendingChange.count({ where: { pageId: r.id } })).toBe(0);
-    expect((await staff.publisher.post(`${A}/pages/${r.id}/pending/publish`, { version: 0, pendingVersion: 0 })).status).toBe(404);
+    expect((await publishRead(staff.publisher, 'pages', r, 0, NOTHING)).status).toBe(404);
+  });
+});
+
+describe('a published page that was already empty', () => {
+  it('can have another field corrected, but one with words cannot be emptied', async () => {
+    const empty = await make('page', 'published');
+    // From before a page needed words to stay up: the API does not leave one like this any more.
+    await t.prisma.contentPage.update({ where: { id: empty.id }, data: { body: '' } });
+    const titled = must(await staff.publisher.patch(`${A}/pages/${empty.id}`, { title: 'New title', version: empty.version }), 'title').body;
+    must(await propose(staff.writer, 'pages', titled, { title: 'Newer title' }), 'suggest');
+    must(await publishRead(staff.publisher, 'pages', empty, titled.version, await reading('pages', empty.id)), 'publish');
+    const full = await make('page', 'published');
+    expect((await staff.publisher.patch(`${A}/pages/${full.id}`, { body: ' ', version: full.version })).body.code).toBe('page_empty');
   });
 });
 
@@ -288,7 +359,7 @@ describe('images, which have no draft of their own', () => {
     // Nobody sees it yet.
     const edited = must(await staff.writer.patch(`${A}/media/${img.id}`, { altText: 'Runners at the line', version: img.version }), 'edit unused').body;
     expect(edited.allowed).toMatchObject({ edit: true });
-    must(await staff.publisher.post(`${A}/${kind}/${r.id}/status`, { status: 'published', version: r.version }), 'publish');
+    must(await staff.publisher.post(`${A}/${kind}/${r.id}/status`, { status: 'published', version: (await row(kind, r.id)).version }), 'publish');
     const live = await row(kind, r.id);
     const before = await k.seen(live);
     expect(before).toMatchObject({ heroMedia: { altText: 'Runners at the line' } });
@@ -317,12 +388,32 @@ describe('images, which have no draft of their own', () => {
     expect(await reviewTasks(r.id)).toEqual(['done', 'open']);
   });
 
+  it('one on a draft that was read moves the draft on, and a legal one goes back to review, so neither goes up with an image nobody saw', async () => {
+    for (const name of ['page', 'guide', 'legal page']) {
+      const kind = KINDS[name]!.kind;
+      const img = await image();
+      let r: Json = must(await staff.writer.post(`${A}/${kind}`, { ...(await KINDS[name]!.make()), heroMediaId: img.id }), 'draft').body;
+      if (name === 'legal page') r = must(await staff.owner.post(`${A}/pages/${r.id}/legal-review`, { pending: false, version: r.version }), 'review').body;
+      // Its name in the library changes nothing.
+      const named = must(await staff.writer.patch(`${A}/media/${img.id}`, { label: 'New name', version: img.version }), 'name').body;
+      expect((await row(kind, r.id)).version, name).toBe(r.version);
+      must(await staff.writer.patch(`${A}/media/${img.id}`, { ...swap, version: named.version }), 'swap');
+      const stale = await status(staff.publisher, KINDS[name]!, r);
+      expect([stale.status, stale.body.code], name).toEqual([409, 'version_conflict']);
+      const now = await row(kind, r.id);
+      must(await status(staff.publisher, KINDS[name]!, now), 'publish what is there now');
+      if (name !== 'legal page') continue;
+      expect(await pub(`/content/pages/${r.slug}`)).toMatchObject({ legalReviewPending: true, heroMedia: { src: swap.src } });
+      expect(await reviewTasks(r.id)).toEqual(['open']);
+    }
+  });
+
   it('one that a waiting change uses cannot be deleted from under it', async () => {
     const img = await image();
     const r = await make('page', 'published');
     must(await propose(staff.writer, 'pages', r, { heroMediaId: img.id }), 'propose');
     expect((await staff.writer.delete(`${A}/media/${img.id}`)).body.code).toBe('media_in_use');
-    must(await staff.writer.delete(`${A}/pages/${r.id}/pending`), 'discard');
+    must(await discardRead(staff.writer, 'pages', r, await reading('pages', r.id)), 'discard');
     expect((await staff.writer.delete(`${A}/media/${img.id}`)).status).toBe(204);
   });
 
@@ -364,7 +455,7 @@ describe('legal pages', () => {
     ];
     const waiting = await reviewed();
     must(await propose(staff.writer, 'pages', waiting, k.change), 'propose');
-    calls.push(['publish a change', waiting, accept]);
+    calls.push(['publish a change', await row('pages', waiting.id), accept]);
     await staff.publisher.staleCode();
     for (const [what, r, call] of calls) {
       const before = await k.seen(r);
@@ -394,7 +485,7 @@ describe('legal pages', () => {
     must(await propose(staff.writer, 'pages', r, { body: 'No refunds, ever.' }), 'propose');
     expect(await pub(`/content/pages/${r.slug}`)).toEqual(before);
     expect(before.legalReviewPending).toBe(false);
-    must(await staff.publisher.post(`${A}/pages/${r.id}/pending/publish`, { version: r.version, pendingVersion: 0 }), 'publish');
+    must(await publishRead(staff.publisher, 'pages', r, r.version, await reading('pages', r.id)), 'publish');
     expect(await pub(`/content/pages/${r.slug}`)).toMatchObject({ body: 'No refunds, ever.', legalReviewPending: true });
     expect((await lastAudit(r.id)).changes).toMatchObject({ body: { before: r.body, after: 'No refunds, ever.' }, legalReviewPending: { before: false, after: true } });
     expect(await reviewTasks(r.id)).toEqual(['done', 'open']);

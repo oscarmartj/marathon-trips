@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
-import { contentListQuerySchema, contentStatusSchema, createRedirectSchema, legalReviewSchema, pendingChangeSchema, publishPendingChangeSchema, updateRedirectSchema } from '@mt/shared';
+import { contentListQuerySchema, contentStatusSchema, createRedirectSchema, legalReviewSchema, pendingChangeReadSchema, pendingChangeSchema, publishPendingChangeSchema, updateRedirectSchema } from '@mt/shared';
 import type { ContentKind } from '@mt/shared';
 import type { z } from 'zod';
 import { RequirePermission } from '../../platform/access/access.decorators';
@@ -98,7 +98,7 @@ export class ContentAdminController {
   }
 
   @Delete(':kind/:id/pending') @HttpCode(204) @RequirePermission(P.contentManage)
-  async discardChange(@Param('kind') kind: string, @Param('id', uuid()) id: string, @Req() req: ApiRequest) { await this.content.discardChange(actorOf(req), kindOf(kind), id); }
+  async discardChange(@Param('kind') kind: string, @Param('id', uuid()) id: string, @Query(new ZodPipe(pendingChangeReadSchema)) q: In<typeof pendingChangeReadSchema>, @Req() req: ApiRequest) { await this.content.discardChange(actorOf(req), kindOf(kind), id, q); }
 
   @Post(':kind/:id/status') @HttpCode(200) @RequirePermission(P.contentPublish)
   status(@Param('kind') kind: string, @Param('id', uuid()) id: string, @Body(new ZodPipe(contentStatusSchema)) b: In<typeof contentStatusSchema>, @Req() req: ApiRequest) {

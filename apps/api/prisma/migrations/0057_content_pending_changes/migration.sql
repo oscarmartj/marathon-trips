@@ -33,8 +33,23 @@ ALTER TABLE "content_pending_changes" ADD CONSTRAINT "content_pending_changes_ba
 ALTER TABLE "content_pending_changes" ADD CONSTRAINT "content_pending_changes_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "content_menu_items"("id") ON DELETE CASCADE ON UPDATE RESTRICT; -- @fkException pending-change-goes-with-its-content
 
 -- The site and the checkout find these pages by their address, so a page there is a legal one whatever it was saved as.
--- LEGAL_PAGE_SLUGS in packages/shared/src/schemas/content.ts is the same list.
-UPDATE "content_pages" SET "kind" = 'legal', "legalReviewPending" = true, "version" = "version" + 1, "updatedAt" = now()
-  WHERE "kind" <> 'legal' AND "slug" IN ('terms', 'privacy', 'complaints', 'cancellation', 'cancellation-policy');
+-- LEGAL_PAGE_SLUGS in packages/shared/src/schemas/content.ts is the same list. A published one gets the task that
+-- ContentService opens for a published legal page waiting for review (syncReviewTask), and its entry in the panel's search.
+-- BEGIN legal addresses
+WITH "made_legal" AS (
+  UPDATE "content_pages" SET "kind" = 'legal', "legalReviewPending" = true, "version" = "version" + 1, "updatedAt" = now()
+    WHERE "kind" <> 'legal' AND "slug" IN ('terms', 'privacy', 'complaints', 'cancellation', 'cancellation-policy')
+    RETURNING "id", "slug", "locale", "status"
+), "opened" AS (
+  INSERT INTO "tasks" ("id", "title", "description", "entityType", "entityId", "source", "sourceRef", "updatedAt")
+    SELECT gen_random_uuid(), 'Review the legal page ' || "slug" || ' (' || "locale" || ')',
+      'What visitors read on this page has not had a legal review. Once it has, mark the page as reviewed in Content, Pages.',
+      'ContentPage', "id", 'system', 'content:legal_review:' || "id", now()
+    FROM "made_legal" WHERE "status" = 'published'
+    RETURNING "id", "title"
+)
+INSERT INTO "search_documents" ("id", "entityType", "entityId", "title", "subtitle", "permissionKey", "updatedAt")
+  SELECT gen_random_uuid(), 'Task', "id", "title", 'open', 'common.task.read', now() FROM "opened";
+-- END legal addresses
 ALTER TABLE "content_pages" ADD CONSTRAINT "content_pages_legal_slug"
   CHECK ("kind" = 'legal' OR "slug" NOT IN ('terms', 'privacy', 'complaints', 'cancellation', 'cancellation-policy'));
