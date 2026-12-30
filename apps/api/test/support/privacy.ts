@@ -3,7 +3,7 @@ import type { BookingStatus } from '@mt/shared';
 import { STATE_HEADERS, createStaff, signInStaff, uniqueEmail } from './auth';
 import type { StaffFixture, TestApp } from './auth';
 import { walkTo } from './customer-portal';
-import { daysFromToday } from './trip';
+import { addDays, today } from './trip';
 
 export const PRIVACY_ALL = ['privacy.customer.read', 'privacy.customer.export', 'privacy.customer.erase'];
 
@@ -68,4 +68,4 @@ export async function bookingWithDates(
 }
 
 /** A calendar day in Brisbane, `offset` days from today. */
-export const brisbaneDay = daysFromToday;
+export const brisbaneDay = (offset: number): string => addDays(today(), offset);

@@ -11,8 +11,12 @@ export const addDays = (date: string, days: number): string => new Date(Date.par
 /** Today's calendar date in Brisbane. */
 export const today = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Brisbane' }).format(new Date());
 
-/** The Brisbane calendar date a number of days from today (negative for the past). */
-export const daysFromToday = (days: number): string => addDays(today(), days);
+// Read once, when a test file loads: the trip and every date counted from it then agree, even when the run passes midnight.
+// Where a test needs the day it is at that moment, use today().
+const loadedOn = today();
+
+/** The calendar date a number of days from the Brisbane day the test file loaded on (negative for the past). */
+export const daysFromToday = (days: number): string => addDays(loadedOn, days);
 
 const raceDay = daysFromToday(172);
 
