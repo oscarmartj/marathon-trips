@@ -13,5 +13,6 @@ export { CancellationPolicyService, cancellationPolicyDigest, publicPolicyView, 
 export type { FrozenCancellationPolicy } from './cancellation-policy.service';
 export { quoteCancellation, CANCELLABLE_STATES, CONTRACTED_STATES, daysBetween, addDays } from './engine';
 export type { CancellationBasis, CancellationQuote, CancellationTierInput } from './engine';
+export { approvalEndsAt, balanceDueOn, latestDeadlines, withBalanceDue } from './payment-deadlines';
 // Task 19.5: the go-live checklist says when a package has price changes saved but not published.
 export { pricesDraftDiffers, ratesDiffer } from './draft-differs';

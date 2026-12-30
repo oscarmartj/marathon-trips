@@ -25,7 +25,7 @@ export { readBookingLimits } from './settings';
 export type { BookingLimits } from './settings';
 export { mapLoadError } from './request.service';
 export { BookingAmendmentHooks } from './amendment-hooks';
-export type { AmendmentMoneyAfter, AmendmentMoneyFacts, AmendmentMoneyPort, AmendmentPlacesContext, AmendmentPlacesHook, AmendmentPlanContext, MovePlanContext } from './amendment-hooks';
+export type { AmendmentMoneyAfter, AmendmentMoneyFacts, AmendmentMoneyPort, AmendmentPlacesContext, AmendmentPlacesHook, AmendmentPlanContext, DueSooner, MoveDuePort, MovePlanContext } from './amendment-hooks';
 export { BookingAmendmentService, AMENDABLE_STATES } from './amendment.service';
 export type { AmendmentRequest, BookingRef } from './amendment.service';
 export { AMENDMENT_SETTINGS } from './settings';

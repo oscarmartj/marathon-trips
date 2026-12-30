@@ -143,6 +143,12 @@ export const QUEUES = {
     data: z.object({}).strict(),
     options: { policy: 'short', retryLimit: 2, retryDelay: 60, expireInSeconds: 600, deleteAfterSeconds: 604800 },
   },
+  // Task 22.8: hourly, what a flood of staff sign-in attempts left out of the audit.
+  authSignInSummary: {
+    name: 'auth.sign_in_summary',
+    data: z.object({}).strict(),
+    options: { policy: 'short', retryLimit: 2, retryDelay: 60, expireInSeconds: 600, deleteAfterSeconds: 604800 },
+  },
 } as const satisfies Record<string, QueueDef>;
 
 export type QueueKey = keyof typeof QUEUES;

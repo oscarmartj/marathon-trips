@@ -73,6 +73,7 @@ export const NOT_PUBLIC_TEXT: Listed = {
   RecoveryCode: because(SECRET, 'codeHash'),
   StaffSignInSource: because(SECRET, 'accountKey sourceKey'),
   StaffSignInAccount: because(SECRET, 'accountKey'),
+  StaffSignInUnwritten: because(SECRET, 'accountKey sourceKey'),
   Session: { ...because(SECRET, 'tokenHash'), ...because(PLATFORM, 'userAgent ipPrefix revokeReason') },
   LoginToken: { ...because(PEOPLE, 'email'), ...because(SECRET, 'tokenHash') },
   Role: because(STAFF, 'key name description'),

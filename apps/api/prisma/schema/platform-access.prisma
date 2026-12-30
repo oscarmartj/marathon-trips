@@ -205,6 +205,23 @@ model StaffSignInAccount {
   @@map("staff_sign_in_accounts")
 }
 
+/// Task 22.8: staff sign-in attempts the audit did not write one by one, by account, hour and source, until the hourly job
+/// writes their number in one audit row and removes them.
+model StaffSignInUnwritten {
+  /// @secret HMAC of the address typed, with AUTH_HMAC_KEY; the address itself is never kept
+  accountKey String
+  /// @nopii start of the hour the attempts were made in
+  hour       DateTime @db.Timestamptz(3)
+  /// @secret HMAC of the client address (IPv4, or IPv6 /64), with AUTH_HMAC_KEY; the address itself is never kept
+  sourceKey  String
+  /// @nopii
+  attempts   Int
+
+  @@id([accountKey, hour, sourceKey])
+  @@index([hour])
+  @@map("staff_sign_in_unwritten")
+}
+
 model Role {
   id          String           @id @default(uuid(7)) @db.Uuid
   /// @nopii lower-case key validated by a pattern, such as owner or operations

@@ -29,8 +29,8 @@ export function packageMovedTaskText(
     title: n === 0 ? `${trip} moved: correct the times of its extras` : `${trip} moved: tell the customers of ${n} ${n === 1 ? 'booking' : 'bookings'}`,
     description: [
       // Who may lose money, and who may travel on the wrong day, before anything else.
-      ...(first.worseOff.length > 0 ? [`These customers are worse off: contact them before they cancel (${first.worseOff.length}): ${first.worseOff.join(', ')}`] : []),
-      ...(first.paidInFull.length > 0 ? [`Paid in full, send the voucher again: the one already issued shows the old dates (${first.paidInFull.length}): ${first.paidInFull.join(', ')}`] : []),
+      ...(first.worseOff.length > 0 ? [`These customers are worse off (other or fewer nights, a payment due sooner or a dearer cancellation): contact them first (${first.worseOff.length}): ${first.worseOff.join(', ')}`] : []),
+      ...(first.paidInFull.length > 0 ? [`Paid in full, now or before a change: send the voucher again, the one already issued shows the old dates (${first.paidInFull.length}): ${first.paidInFull.join(', ')}`] : []),
       same
         ? `The package was already on ${long(to.checkInDate)} – ${long(to.checkOutDate)}, with the balance due on ${long(to.balanceDueDate)}. These bookings still had other dates.`
         : `The package moved from ${long(from.checkInDate)} – ${long(from.checkOutDate)} to ${long(to.checkInDate)} – ${long(to.checkOutDate)}. The balance is due on ${long(to.balanceDueDate)} (before: ${long(from.balanceDueDate)}).`,

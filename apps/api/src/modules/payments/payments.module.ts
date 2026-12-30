@@ -69,6 +69,8 @@ import { DisputeSyncService } from './core/dispute-sync.service';
 import { RECEIPT_EVENTS, ReceiptsService } from './core/receipts.service';
 import { ReconciliationService } from './core/reconciliation.service';
 import { SettlementsService } from './core/settlements.service';
+import { PackageMoveDue } from './move-due';
+import { PaymentPlanReader } from './plan-reader';
 import { ConsumerRegistry } from '../../platform/events/consumers';
 
 @Module({
@@ -88,10 +90,10 @@ import { ConsumerRegistry } from '../../platform/events/consumers';
     PaymentWebhooksService, PaymentsMaintenanceService, ProviderAccountsService, PaymentAdminService, PaymentAttemptRateLimitGuard, CheckoutRateLimitGuard, PaymentLinkRateLimitGuard, PaymentLinkStartRateLimitGuard, PaymentCoverageService, TermsService, PaymentLinksService, PaymentRemindersService, PaymentPendingService, PaymentAmendmentService, PaymentCancellationService,
     SimulatorCheckoutService, SimulatorEmbeddedService, ManualMethodsService, ManualTransfersService, InboundPaymentHooks, LedgerService, PaymentRefundStateMachine, PaymentRefundSyncService, PaymentLedgerCheckService,
     CollectionCoverageGuard, PayReadinessService, ProviderAccountsAdminService, AccountSetupService, ProviderAccountsBootCheck, ProviderAccountRateLimitGuard, RoutingRulesAdminService,
-    AppRefundsService, PaymentDisputesService,
+    AppRefundsService, PaymentDisputesService, PaymentPlanReader, PackageMoveDue,
     SettlementsService, DisputeSyncService, ReconciliationService, ReceiptsService, ClientMoneyService, CardSessionsService, SupplierLedger, TripResultService, CashForecastService, AccountantExportService, AccountantExportRateLimitGuard,
   ],
-  exports: [SupplierLedger, ReceiptsService, ProviderAccountsService, ProviderAccountsAdminService, InboundPaymentHooks, PaymentAttemptsService, PaymentAttemptSyncService, PaymentPendingService, TermsService, CollectionCoverageGuard, PayReadinessService],
+  exports: [PaymentPlanReader, SupplierLedger, ReceiptsService, ProviderAccountsService, ProviderAccountsAdminService, InboundPaymentHooks, PaymentAttemptsService, PaymentAttemptSyncService, PaymentPendingService, TermsService, CollectionCoverageGuard, PayReadinessService],
 })
 export class PaymentsModule implements OnModuleInit {
   constructor(
@@ -115,6 +117,7 @@ export class PaymentsModule implements OnModuleInit {
     @Inject(ProviderAccountsAdminService) private readonly accountsAdmin: ProviderAccountsAdminService,
     @Inject(ConsumerRegistry) private readonly consumers: ConsumerRegistry,
     @Inject(ReceiptsService) private readonly receipts: ReceiptsService,
+    @Inject(PackageMoveDue) private readonly moveDue: PackageMoveDue,
   ) {}
 
   /** Permissions, settings, entities, the booking hooks (the plan and its coverage follow the booking) and the webhook bytes. */
@@ -125,6 +128,7 @@ export class PaymentsModule implements OnModuleInit {
     this.schedule.register(this.hooks);
     this.coverage.register(this.hooks);
     this.amendments.register(this.amendmentHooks);
+    this.amendmentHooks.registerMoveDue(this.moveDue);
     // Task 6.4: what a cancellation needs to know about the money, and its after phase.
     this.cancellations.register(this.hooks, this.cancellationHooks);
     // Task 3.3: the ledger follows a confirmed bank transfer and its void (task 3.4's hooks), in the same transaction.

@@ -12,7 +12,7 @@ import { OutboxService } from '../../platform/events/outbox.service';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { ApiError, conflict, notFound, unauthorised, unprocessable } from '../../platform/http/api-error';
 import { EDITION_SALE_SELECT, InventoryService, assertEditionTakesSales, editionClosed, editionTakesSales } from '../catalogue';
-import { PromoRedemptionService, QuoteService, priceDifference, publicPromoStatus, withoutTerms } from '../pricing';
+import { PromoRedemptionService, QuoteService, latestDeadlines, priceDifference, publicPromoStatus, withoutTerms } from '../pricing';
 import type { AmendmentBasis, PriceBreakdown } from '../pricing';
 import { BookingAmendmentHooks } from './amendment-hooks';
 import type { AmendmentMoneyAfter } from './amendment-hooks';
@@ -226,7 +226,7 @@ export class BookingAmendmentService {
       actor, bookingId: e.bookingId, customerId: e.customerId, retired: e.places.retired,
       carries: e.places.added.filter((a) => a.replacesSlot !== null).map((a) => ({ from: a.replacesSlot!, to: a.slot, runner: a.participationType !== 'supporter' })),
     });
-    const lastDay = addDays(e.breakdown.departureDate, -1);
+    const lastDay = latestDeadlines(e.breakdown.departureDate).deposit;
     const due = addDays(e.today, settings.paymentDays);
     const money: AmendmentMoneyAfter = await this.hooks.money.restate(tx, locked as LockedBooking, {
       actor, reference: e.reference, previousTotalMinor: e.previousTotalMinor, newTotalMinor: e.breakdown.totalMinor, toVersion: to, adjustmentDue: due < lastDay ? due : lastDay,

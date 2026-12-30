@@ -6,9 +6,10 @@ import { OutboxService } from '../../platform/events/outbox.service';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { conflict, notFound } from '../../platform/http/api-error';
 import { InventoryService, assertEditionNotCancelled, assertEditionTakesSales } from '../catalogue';
-import { PromoRedemptionService } from '../pricing';
+import { PromoRedemptionService, approvalEndsAt } from '../pricing';
 import { AppError } from '../../platform/errors/safe-error';
 import { BookingTransitionHooks } from './hooks';
+import { todayInBrisbane } from './request.service';
 import { WaitlistOffersService } from './waitlist-offers.service';
 import type { HookedEvent } from './hooks';
 import { BOOKING_EVENTS } from './manifest';
@@ -118,6 +119,7 @@ interface LockedBooking {
   packageId: string;
   editionId: string;
   currency: string;
+  departureDate: Date;
   requestExpiresAt: Date;
   approvalExpiresAt: Date | null;
 }
@@ -155,12 +157,14 @@ export class BookingStateMachine {
   async transition(tx: Tx, bookingId: string, event: BookingEvent, input: TransitionInput): Promise<TransitionResult> {
     const approvalHours = APPROVAL_HOURS.has(event) ? (input.approvalHours ?? (await this.settings.get(BOOKING_SETTINGS.approvalExpiryHours.key, BOOKING_SETTINGS.approvalExpiryHours.fallback))) : 0;
     const rows = await tx.$queryRaw<LockedBooking[]>`
-      SELECT id, status::text AS status, version, "customerId", "packageId", "editionId", currency, "requestExpiresAt", "approvalExpiresAt"
+      SELECT id, status::text AS status, version, "customerId", "packageId", "editionId", currency, "departureDate", "requestExpiresAt", "approvalExpiresAt"
       FROM bookings WHERE id = ${bookingId}::uuid FOR UPDATE`;
     const b = rows[0];
     if (!b) throw notFound('booking_not_found', 'Booking not found');
     const at = await dbNow(tx);
     const to = BOOKING_EVENT_TABLE[event][b.status];
+    const departure = b.departureDate.toISOString().slice(0, 10);
+    const departed = departure <= todayInBrisbane(at);
 
     if (SWEEP_EVENTS.has(event)) {
       // The sweeps: anything else, or a request or approval whose time has not come, is no change.
@@ -171,6 +175,8 @@ export class BookingStateMachine {
         throw conflict('transition_not_allowed', 'This booking cannot change that way in its current state');
       }
       if (input.version !== undefined && input.version !== b.version) throw conflict('version_conflict', 'Someone else changed this. Reload and try again.');
+      // Task 22.8: nobody can pay before a trip that leaves today, so it is not sold any more, whoever approves it.
+      if ((event === 'approve' || event === 'instant_approve') && departed) throw conflict('package_departed', 'This trip has already started');
       if ((event === 'approve' || event === 'instant_approve') && b.requestExpiresAt.getTime() <= at.getTime()) throw conflict('request_expired', 'This request has expired');
       // Task 21.4: the edition, shared until this commits (Booking → Edition). Staff may still confirm a booking whose
       // deposit was paid before its edition finished, never one of an edition that was called off.
@@ -178,7 +184,9 @@ export class BookingStateMachine {
       if (event === 'confirm') await assertEditionNotCancelled(tx, b.editionId);
     }
 
-    const approvalExpiresAt = to === 'approved' ? new Date(at.getTime() + approvalHours * 3_600_000) : null;
+    // Task 22.8: never after the trip leaves. The one approval left once it has is a voided transfer (`deposit_uncovered`):
+    // not a sale, so it keeps the usual hours instead of losing the place of someone who may be travelling.
+    const approvalExpiresAt = to !== 'approved' ? null : departed ? new Date(at.getTime() + approvalHours * 3_600_000) : approvalEndsAt(at, approvalHours, departure);
     const hooked = { id: b.id, customerId: b.customerId, packageId: b.packageId, currency: b.currency, from: b.status };
     const hookedEvent = HOOK_OF[event] ?? null;
     const hookCtx = { actor: input.actor, at, approvalExpiresAt, ...(input.cancellation ? { cancellation: input.cancellation } : {}) };

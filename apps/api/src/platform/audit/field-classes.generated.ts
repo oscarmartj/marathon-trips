@@ -1588,6 +1588,12 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     answeredAt: 'nopii',
     lastAttemptAt: 'nopii'
   },
+  StaffSignInUnwritten: {
+    accountKey: 'secret',
+    hour: 'nopii',
+    sourceKey: 'secret',
+    attempts: 'nopii'
+  },
   StoredFile: {
     id: 'nopii',
     storageKey: 'nopii',
