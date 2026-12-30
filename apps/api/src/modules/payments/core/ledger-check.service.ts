@@ -294,7 +294,7 @@ export class PaymentLedgerCheckService implements OnApplicationBootstrap {
           SELECT DISTINCT c.acc::text AS id FROM cur c
           WHERE COALESCE((SELECT SUM(e."amountMinor") FROM ledger_entries e WHERE e."accountCode" = 'provider_clearing:' || c.acc::text AND e.mode = ${mode}::"PaymentMode" AND e.currency = c.currency), 0)
             <> COALESCE((SELECT SUM(p."amountMinor") FROM payments p WHERE p."providerAccountId" = c.acc AND p.currency = c.currency AND p.mode = ${mode}::"PaymentMode" AND p.status = 'succeeded'), 0)
-             + COALESCE((SELECT SUM(m."reportedAmountMinor") FROM payment_mismatches m JOIN payments p ON p.id = m."paymentId"
+             + COALESCE((SELECT SUM(m."reportedMinor") FROM payment_mismatches m JOIN payments p ON p.id = m."paymentId"
                          WHERE p."providerAccountId" = c.acc AND p.mode = ${mode}::"PaymentMode" AND m.state = 'held' AND m."reportedCurrency" = c.currency AND m."reportedCurrency" <> m."expectedCurrency"), 0)
              - COALESCE((SELECT SUM(r."amountMinor") FROM refunds r WHERE r."providerAccountId" = c.acc AND r.currency = c.currency AND r.mode = ${mode}::"PaymentMode" AND r.status = 'succeeded'), 0)
              - COALESCE((SELECT SUM(d."amountMinor") FROM disputes d WHERE d."providerAccountId" = c.acc AND d.currency = c.currency AND d.mode = ${mode}::"PaymentMode" AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL), 0)

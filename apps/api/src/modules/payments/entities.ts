@@ -71,7 +71,7 @@ export const PAYMENT_ENTITIES: EntityDef[] = [
     // Task 22.2: amounts and codes of a payment the gateway held for another amount; nothing personal to erase.
     entityType: 'PaymentMismatch', model: 'PaymentMismatch', customerLink: { kind: 'via', entityType: 'Booking', column: 'bookingId' },
     handlers: {
-      export: (tx: Tx, customerId) => tx.paymentMismatch.findMany({ where: { payment: { booking: { customerId } } }, select: { bookingId: true, expectedAmountMinor: true, expectedCurrency: true, reportedAmountMinor: true, reportedCurrency: true, state: true, createdAt: true } }),
+      export: (tx: Tx, customerId) => tx.paymentMismatch.findMany({ where: { payment: { booking: { customerId } } }, select: { bookingId: true, expectedMinor: true, expectedCurrency: true, reportedMinor: true, reportedCurrency: true, state: true, createdAt: true } }),
       anonymise: async () => undefined,
     },
   },

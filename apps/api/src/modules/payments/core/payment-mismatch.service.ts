@@ -46,9 +46,9 @@ export const MISMATCH_FAILURE = { amount: 'amount_mismatch', currency: 'currency
 interface MismatchRow {
   id: string;
   paymentId: string;
-  expectedAmountMinor: bigint;
+  expectedMinor: bigint;
   expectedCurrency: string;
-  reportedAmountMinor: bigint;
+  reportedMinor: bigint;
   reportedCurrency: string;
   state: 'no_money' | 'held' | 'accepted' | 'returned';
   returnedRef: string | null;
@@ -125,10 +125,10 @@ export class PaymentMismatchService {
     const refundable = await this.prisma.$transaction((tx) => loadRefundable(tx, bookingId, this.gateway.mode));
     return rows.map((r) => {
       const same = r.expectedCurrency === r.reportedCurrency;
-      const left = r.state !== 'held' ? 0n : same ? (refundable.find((x) => x.paymentId === r.paymentId)?.overpaymentMinor ?? 0n) : r.reportedAmountMinor;
+      const left = r.state !== 'held' ? 0n : same ? (refundable.find((x) => x.paymentId === r.paymentId)?.overpaymentMinor ?? 0n) : r.reportedMinor;
       return {
-        paymentId: r.paymentId, state: r.state, version: r.version, expectedAmountMinor: r.expectedAmountMinor.toString(), expectedCurrency: r.expectedCurrency,
-        reportedAmountMinor: r.reportedAmountMinor.toString(), reportedCurrency: r.reportedCurrency, heldMinor: left.toString(), returnedRef: r.returnedRef,
+        paymentId: r.paymentId, state: r.state, version: r.version, expectedMinor: r.expectedMinor.toString(), expectedCurrency: r.expectedCurrency,
+        reportedMinor: r.reportedMinor.toString(), reportedCurrency: r.reportedCurrency, heldMinor: left.toString(), returnedRef: r.returnedRef,
         action: left === 0n ? null : same ? 'accept_or_refund' : 'record_return',
       };
     });
@@ -209,13 +209,13 @@ export class PaymentMismatchService {
   // ---- helpers ----
 
   private isWhole(row: MismatchRow, refund: ProviderRefund): boolean {
-    return refund.amount.currency === row.reportedCurrency && refund.amount.amountMinor === row.reportedAmountMinor;
+    return refund.amount.currency === row.reportedCurrency && refund.amount.amountMinor === row.reportedMinor;
   }
 
   private async returned(tx: Tx, b: LockedBooking, p: LockedPayment, row: MismatchRow, ref: string, actor: AuditActor): Promise<void> {
     await this.resolve(tx, row, { state: 'returned', actorId: actor.type === 'staff' ? (actor.id ?? null) : null, returnedRef: ref });
-    await this.ledger.postReturnedOtherCurrency(tx, b, p, { amountMinor: row.reportedAmountMinor, currency: row.reportedCurrency });
-    await this.audit.record(tx, { actor, action: 'payments.mismatch.returned', entityType: 'Payment', entityId: p.id, context: { bookingId: b.id, amountMinor: row.reportedAmountMinor.toString(), currency: row.reportedCurrency } });
+    await this.ledger.postReturnedOtherCurrency(tx, b, p, { amountMinor: row.reportedMinor, currency: row.reportedCurrency });
+    await this.audit.record(tx, { actor, action: 'payments.mismatch.returned', entityType: 'Payment', entityId: p.id, context: { bookingId: b.id, amountMinor: row.reportedMinor.toString(), currency: row.reportedCurrency } });
     await this.tasks.closeSystemIn(tx, mismatchTaskRef(p.id));
   }
 
@@ -249,14 +249,14 @@ export class PaymentMismatchService {
 
   private async create(tx: Tx, p: LockedPayment, remote: ProviderPayment, state: 'no_money' | 'held', source: string): Promise<void> {
     await tx.paymentMismatch.create({
-      data: { paymentId: p.id, bookingId: p.bookingId, expectedAmountMinor: p.amountMinor, expectedCurrency: p.currency, reportedAmountMinor: remote.amount.amountMinor, reportedCurrency: remote.amount.currency, state },
+      data: { paymentId: p.id, bookingId: p.bookingId, expectedMinor: p.amountMinor, expectedCurrency: p.currency, reportedMinor: remote.amount.amountMinor, reportedCurrency: remote.amount.currency, state },
     });
     await this.recorded(tx, p, remote, state, source);
   }
 
   /** An attempt that had ended without money, collected after all: the row says what was really taken. */
   private async toHeld(tx: Tx, p: LockedPayment, row: MismatchRow, remote: ProviderPayment, source: string): Promise<void> {
-    const n = await tx.paymentMismatch.updateMany({ where: { id: row.id, version: row.version, state: 'no_money' }, data: { state: 'held', reportedAmountMinor: remote.amount.amountMinor, reportedCurrency: remote.amount.currency, version: { increment: 1 } } });
+    const n = await tx.paymentMismatch.updateMany({ where: { id: row.id, version: row.version, state: 'no_money' }, data: { state: 'held', reportedMinor: remote.amount.amountMinor, reportedCurrency: remote.amount.currency, version: { increment: 1 } } });
     if (n.count !== 1) throw conflict('payment_state_changed', 'This payment changed. Try again.');
     await this.recorded(tx, p, remote, 'held', source);
   }

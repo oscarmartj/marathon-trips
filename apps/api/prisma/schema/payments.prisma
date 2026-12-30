@@ -337,11 +337,11 @@ model PaymentMismatch {
   bookingId           String               @db.Uuid
   payment             Payment              @relation(fields: [paymentId, bookingId, expectedCurrency], references: [id, bookingId, currency], onDelete: Restrict, onUpdate: Restrict, map: "payment_mismatches_payment_fkey")
   /// @nopii minor units, what the server asked for
-  expectedAmountMinor BigInt
+  expectedMinor       BigInt
   /// @nopii ISO 4217, the booking's
   expectedCurrency    String               @db.Char(3)
   /// @nopii minor units, what the gateway reports
-  reportedAmountMinor BigInt
+  reportedMinor       BigInt
   /// @nopii ISO 4217, what the gateway reports
   reportedCurrency    String               @db.Char(3)
   /// @nopii

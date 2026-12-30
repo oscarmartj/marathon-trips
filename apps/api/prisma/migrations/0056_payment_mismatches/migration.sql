@@ -9,9 +9,9 @@ CREATE TABLE "payment_mismatches" (
     "id" UUID NOT NULL,
     "paymentId" UUID NOT NULL,
     "bookingId" UUID NOT NULL,
-    "expectedAmountMinor" BIGINT NOT NULL,
+    "expectedMinor" BIGINT NOT NULL,
     "expectedCurrency" CHAR(3) NOT NULL,
-    "reportedAmountMinor" BIGINT NOT NULL,
+    "reportedMinor" BIGINT NOT NULL,
     "reportedCurrency" CHAR(3) NOT NULL,
     "state" "PaymentMismatchState" NOT NULL,
     "returnedRef" TEXT,
@@ -28,9 +28,9 @@ CREATE UNIQUE INDEX "payment_mismatches_paymentId_bookingId_expectedCurrency_key
 CREATE INDEX "payment_mismatches_bookingId_idx" ON "payment_mismatches"("bookingId");
 ALTER TABLE "payment_mismatches" ADD CONSTRAINT "payment_mismatches_payment_fkey" FOREIGN KEY ("paymentId", "bookingId", "expectedCurrency") REFERENCES "payments"("id", "bookingId", "currency") ON DELETE RESTRICT ON UPDATE RESTRICT;
 ALTER TABLE "payment_mismatches"
-  ADD CONSTRAINT "payment_mismatches_amounts_check" CHECK ("expectedAmountMinor" > 0 AND "reportedAmountMinor" >= 0 AND ("state" = 'no_money' OR "reportedAmountMinor" > 0)),
+  ADD CONSTRAINT "payment_mismatches_amounts_check" CHECK ("expectedMinor" > 0 AND "reportedMinor" >= 0 AND ("state" = 'no_money' OR "reportedMinor" > 0)),
   ADD CONSTRAINT "payment_mismatches_currency_check" CHECK ("reportedCurrency" ~ '^[A-Z]{3}$'),
-  ADD CONSTRAINT "payment_mismatches_differs_check" CHECK ("expectedAmountMinor" <> "reportedAmountMinor" OR "expectedCurrency" <> "reportedCurrency"),
+  ADD CONSTRAINT "payment_mismatches_differs_check" CHECK ("expectedMinor" <> "reportedMinor" OR "expectedCurrency" <> "reportedCurrency"),
   -- A booking has one currency: money in another one can only go back, and money in its own goes back as a refund.
   ADD CONSTRAINT "payment_mismatches_outcome_check" CHECK (("state" <> 'accepted' OR ("expectedCurrency" = "reportedCurrency" AND "resolvedById" IS NOT NULL)) AND ("state" <> 'returned' OR "expectedCurrency" <> "reportedCurrency")),
   ADD CONSTRAINT "payment_mismatches_returned_check" CHECK (("state" = 'returned') = ("returnedRef" IS NOT NULL) AND ("returnedRef" IS NULL OR char_length("returnedRef") BETWEEN 1 AND 255)),
@@ -51,9 +51,9 @@ BEGIN
     RETURN NEW;
   END IF;
   IF NEW."id" IS DISTINCT FROM OLD."id" OR NEW."paymentId" IS DISTINCT FROM OLD."paymentId" OR NEW."bookingId" IS DISTINCT FROM OLD."bookingId"
-     OR NEW."expectedAmountMinor" IS DISTINCT FROM OLD."expectedAmountMinor" OR NEW."expectedCurrency" IS DISTINCT FROM OLD."expectedCurrency"
+     OR NEW."expectedMinor" IS DISTINCT FROM OLD."expectedMinor" OR NEW."expectedCurrency" IS DISTINCT FROM OLD."expectedCurrency"
      OR NEW."createdAt" IS DISTINCT FROM OLD."createdAt"
-     OR (OLD."state" <> 'no_money' AND (NEW."reportedAmountMinor" IS DISTINCT FROM OLD."reportedAmountMinor" OR NEW."reportedCurrency" IS DISTINCT FROM OLD."reportedCurrency")) THEN
+     OR (OLD."state" <> 'no_money' AND (NEW."reportedMinor" IS DISTINCT FROM OLD."reportedMinor" OR NEW."reportedCurrency" IS DISTINCT FROM OLD."reportedCurrency")) THEN
     RAISE EXCEPTION 'what a payment mismatch recorded never changes' USING ERRCODE = 'insufficient_privilege';
   END IF;
   IF NEW."state" IS DISTINCT FROM OLD."state" THEN
@@ -108,8 +108,8 @@ BEGIN
   -- if the mismatch recorded for it says exactly that amount in the payment's currency.
   IF NEW."amountMinor" IS DISTINCT FROM OLD."amountMinor" AND NOT (
     OLD."status" NOT IN ('succeeded', 'voided') AND NEW."status" = 'succeeded' AND EXISTS (
-      SELECT 1 FROM public.payment_mismatches m WHERE m."paymentId" = OLD."id" AND m."state" = 'held' AND m."expectedAmountMinor" = OLD."amountMinor"
-        AND m."reportedAmountMinor" = NEW."amountMinor" AND m."reportedCurrency" = OLD."currency")) THEN
+      SELECT 1 FROM public.payment_mismatches m WHERE m."paymentId" = OLD."id" AND m."state" = 'held' AND m."expectedMinor" = OLD."amountMinor"
+        AND m."reportedMinor" = NEW."amountMinor" AND m."reportedCurrency" = OLD."currency")) THEN
     RAISE EXCEPTION 'the identity of a payment never changes' USING ERRCODE = 'insufficient_privilege';
   END IF;
   IF NEW."status" IS DISTINCT FROM OLD."status" THEN

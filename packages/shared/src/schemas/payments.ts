@@ -392,9 +392,9 @@ export interface PaymentMismatchView {
   paymentId: string;
   state: 'no_money' | 'held' | 'accepted' | 'returned';
   version: number;
-  expectedAmountMinor: string;
+  expectedMinor: string;
   expectedCurrency: string;
-  reportedAmountMinor: string;
+  reportedMinor: string;
   reportedCurrency: string;
   heldMinor: string;
   returnedRef: string | null;

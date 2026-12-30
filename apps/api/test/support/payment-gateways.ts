@@ -23,9 +23,11 @@ export interface TestGateway {
   /** Sends what the gateway holds now as a signed webhook through HTTP and runs its job. */
   notify(paymentId: string): Promise<{ status: number; outcome?: string }>;
   /** Refunds our refund's amount as the gateway does when its answer never reaches us: under our key, with our ids. */
-  refundUnheard(refundId: string): Promise<string>;
-  /** A refund made on the gateway's own dashboard, the whole payment; returns its reference. */
-  dashboardRefund(paymentRef: string): string;
+  refundUnheard(refundId: string, status?: 'pending'): Promise<string>;
+  /** A pending refund goes through. */
+  settleRefund(refundRef: string): void;
+  /** A refund made on the gateway's own dashboard, the whole payment by default; returns its reference. */
+  dashboardRefund(paymentRef: string, amountMinor?: bigint): string;
   /** That refund as a signed webhook, processed. */
   notifyRefund(refundRef: string): Promise<string | undefined>;
   close(): void;
@@ -53,14 +55,26 @@ export async function simulatorGateway(t: TestApp): Promise<TestGateway> {
       const held = sim.find(acc.id, { ref: p.providerPaymentRef! })!;
       return deliver(t, acc, await eventFor(t, acc, paymentId, { status: held.status, amountMinor: held.amount.amountMinor, currency: held.amount.currency }));
     },
-    refundUnheard: (refundId) => refundByOurKey(t, refundId, acc.id),
-    dashboardRefund: (ref) => sim.gatewayRefund(acc.id, ref, sim.find(acc.id, { ref })!.amount.amountMinor).ref,
+    refundUnheard: (refundId, status) => {
+      if (status) sim.queueRefund(acc.id, status);
+      return refundByOurKey(t, refundId, acc.id);
+    },
+    settleRefund: (ref) => void sim.settleRefund(acc.id, ref, 'succeeded'),
+    dashboardRefund: (ref, amount) => sim.gatewayRefund(acc.id, ref, amount ?? sim.find(acc.id, { ref })!.amount.amountMinor).ref,
     notifyRefund: async (ref) => (await deliver(t, acc, sim.refundEvent(acc.secret, acc.id, ref))).outcome,
     close: () => undefined,
   };
 }
 
-export async function stripeGateway(t: TestApp): Promise<TestGateway> {
+export interface StripeTestGateway extends TestGateway {
+  secretKey: string;
+  /** Stripe revokes the key: every call with it is a 401 from now on. */
+  revoke(): void;
+  /** A key Stripe accepts. */
+  newKey(): string;
+}
+
+export async function stripeGateway(t: TestApp): Promise<StripeTestGateway> {
   const { PaymentWebhooksService } = await import('../../src/modules/payments/core/webhooks.service');
   const fake = new FakeStripe();
   const adapters = (t.app.get(PaymentAdapterRegistry) as unknown as { byKey: Map<string, PaymentProvider> }).byKey;
@@ -79,7 +93,9 @@ export async function stripeGateway(t: TestApp): Promise<TestGateway> {
     return { status: 200, outcome: await t.app.get(PaymentWebhooksService).process(ev.id) };
   };
   return {
-    name: 'stripe', acc,
+    name: 'stripe', acc, secretKey: key,
+    revoke: () => void (fake as unknown as { accounts: Map<string, unknown> }).accounts.delete(key),
+    newKey: () => fake.newAccount(),
     reprice: (ref, to) => {
       const s = session(ref);
       if (to.amountMinor !== undefined) s.amount_total = Number(to.amountMinor);
@@ -91,8 +107,12 @@ export async function stripeGateway(t: TestApp): Promise<TestGateway> {
       const p = await t.prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
       return send(p.providerPaymentRef!, session(p.providerPaymentRef!).status === 'expired' ? 'checkout.session.expired' : 'checkout.session.completed');
     },
-    refundUnheard: (refundId) => refundByOurKey(t, refundId, id),
-    dashboardRefund: (ref) => fake.dashboardRefund(key, ref, session(ref).amount_total).id,
+    refundUnheard: (refundId, status) => {
+      if (status) fake.account(key).nextRefund.push(status);
+      return refundByOurKey(t, refundId, id);
+    },
+    settleRefund: (ref) => fake.setRefundStatus(key, ref, 'succeeded'),
+    dashboardRefund: (ref, amount) => fake.dashboardRefund(key, ref, Number(amount ?? session(ref).amount_total)).id,
     notifyRefund: async (ref) => (await send(ref, 'refund.updated')).outcome,
     close: () => void adapters.set('stripe', registered),
   };

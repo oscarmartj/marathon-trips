@@ -442,8 +442,8 @@ export class ReconciliationService implements OnApplicationBootstrap {
 
   /** Task 22.2: money the gateway collected in another currency, recorded as that and with its own task: no difference. */
   private async recordedInOtherCurrency(paymentId: string, amount: { amountMinor: bigint; currency: string }): Promise<boolean> {
-    const m = await this.prisma.paymentMismatch.findUnique({ where: { paymentId }, select: { state: true, expectedCurrency: true, reportedAmountMinor: true, reportedCurrency: true } });
-    return !!m && (m.state === 'held' || m.state === 'returned') && m.reportedCurrency !== m.expectedCurrency && m.reportedCurrency === amount.currency && m.reportedAmountMinor === amount.amountMinor;
+    const m = await this.prisma.paymentMismatch.findUnique({ where: { paymentId }, select: { state: true, expectedCurrency: true, reportedMinor: true, reportedCurrency: true } });
+    return !!m && (m.state === 'held' || m.state === 'returned') && m.reportedCurrency !== m.expectedCurrency && m.reportedCurrency === amount.currency && m.reportedMinor === amount.amountMinor;
   }
 
   private async refundDifference(id: string, call: GatewayCaller): Promise<Difference | null> {

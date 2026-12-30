@@ -237,6 +237,12 @@ export class PaymentWebhooksService {
         await this.attempts.mismatchTask(tx, p, b.reference);
         return this.ignoreIn(tx, ev.id, 'reference_mismatch');
       }
+      if (eventDiffers && !amountDiffers(p, remote)) {
+        // The event says one thing and the gateway holds another, the right one: nothing is taken from this event. What
+        // the gateway holds is recorded by its own events, the customer coming back or the sweep.
+        await this.attempts.mismatchTask(tx, p, b.reference);
+        return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
+      }
       await this.machine.setReference(tx, p, remote.ref);
       if (amountDiffers(p, remote)) {
         // The payment changed while the gateway was asked: looked at again from the start.
@@ -245,11 +251,6 @@ export class PaymentWebhooksService {
         if (outcome === 'waiting' || outcome === 'already_recorded') return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
       } else {
         await this.machine.apply(tx, b, p, remote.status, { source: 'webhook', failureCode: remote.failureCode });
-        if (eventDiffers) {
-          // The event said one thing and the gateway holds another: what it holds is what counts, and staff are told.
-          await this.attempts.mismatchTask(tx, p, b.reference);
-          return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
-        }
       }
       return this.doneIn(tx, ev.id);
     }, PAYMENT_TX_OPTIONS);

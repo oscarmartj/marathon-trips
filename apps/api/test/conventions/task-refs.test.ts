@@ -21,7 +21,8 @@ import { disputeReviewRef, disputeTaskRef } from '../../src/modules/payments/cor
 import { LEDGER_CHECK_REF, ledgerCappedRef, ledgerCheckRef, ledgerUnreportedRef } from '../../src/modules/payments/core/ledger-check.service';
 import type { LedgerFindingKind } from '../../src/modules/payments/core/ledger-check.service';
 import { reconciliationTaskRef } from '../../src/modules/payments/core/reconciliation.service';
-import { coverageLostTaskRef, refundFailedTaskRef, refundReviewTaskRef } from '../../src/modules/payments/core/refunds.service';
+import { credentialsTaskRef } from '../../src/modules/payments/core/provider-health.service';
+import { coverageLostTaskRef, mismatchTaskRef, refundFailedTaskRef, refundPendingTaskRef, refundReviewTaskRef } from '../../src/modules/payments/core/refunds.service';
 import { REF } from '../../src/modules/suppliers/payment-schedule.service';
 import { isAuditCode } from '../../src/platform/audit/audit.service';
 
@@ -71,6 +72,13 @@ const CALLS: Record<string, () => string[]> = {
   'modules/payments/core/refunds.service.ts refundFailedTaskRef(r.id)': () => [refundFailedTaskRef(UUID)],
   'modules/payments/core/refunds.service.ts refundReviewTaskRef(r.id)': () => [refundReviewTaskRef(UUID)],
   'modules/payments/core/refunds.service.ts coverageLostTaskRef(booking.id)': () => [coverageLostTaskRef(UUID)],
+  // Task 22.2.
+  'modules/payments/core/refunds.service.ts mismatchTaskRef(r.paymentId)': () => [mismatchTaskRef(UUID)],
+  'modules/payments/core/attempts.service.ts mismatchTaskRef(p.id)': () => [mismatchTaskRef(UUID)],
+  'modules/payments/core/payment-mismatch.service.ts mismatchTaskRef(p.id)': () => [mismatchTaskRef(UUID)],
+  'modules/payments/core/provider-health.service.ts credentialsTaskRef(accountId)': () => [credentialsTaskRef(UUID)],
+  'modules/payments/core/refund-sync.service.ts refundPendingTaskRef(r.id)': () => [refundPendingTaskRef(UUID)],
+  'modules/payments/core/refund-sync.service.ts refundPendingTaskRef(row.id)': () => [refundPendingTaskRef(UUID)],
   // The number counts the voided payments of one cost: it fits up to 9999.
   'modules/suppliers/payment-schedule.service.ts ref': () => [REF.upcoming(UUID, 9999, DATE), REF.overdue(UUID, 9999, DATE), REF.releasePassed(UUID, DATE)],
   'modules/suppliers/payment-schedule.service.ts REF.costReview(booking.packageId)': () => [REF.costReview(UUID)],

@@ -1,7 +1,9 @@
 // Task 22.2, A (plan docs/plans/22.2-stuck-payment-states.md, section 2): a gateway event whose job gave up is retried by
 // the sweep within a bound, processed when the gateway sends it again, and staff can process it again by hand.
+import { randomUUID } from 'node:crypto';
+import type { FailedWebhookEventView } from '@mt/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FAILED_EVENT_MAX_AGE_HOURS, PaymentsMaintenanceService } from '../../../src/modules/payments/core/maintenance.service';
+import { FAILED_EVENT_MAX_AGE_HOURS, PaymentsMaintenanceService, failedEventDue } from '../../../src/modules/payments/core/maintenance.service';
 import { PaymentStateMachine } from '../../../src/modules/payments/core/attempt-state';
 import { PaymentWebhooksService } from '../../../src/modules/payments/core/webhooks.service';
 import { TestApp, makeApp } from '../../support/auth';
@@ -39,6 +41,7 @@ const webhooks = () => t.app.get(PaymentWebhooksService);
 const sweep = (inMs: number) => t.app.get(PaymentsMaintenanceService).run(new Date(Date.now() + inMs));
 const eventRow = (id: string) => t.prisma.webhookEvent.findUniqueOrThrow({ where: { id } });
 const paymentStatus = async (id: string) => (await t.prisma.payment.findUniqueOrThrow({ where: { id } })).status;
+const again = (id: string, who: Client = admin) => who.post(`/admin/payments/webhook-events/${id}/process`, {});
 const tasksOf = (id: string) => t.prisma.task.findMany({ where: { sourceRef: `payments:webhook_failed:${id}` } });
 
 /** A collected payment whose event was received, and whose job then failed as many times as pg-boss tries it. */
@@ -92,5 +95,97 @@ describe('a gateway event whose job gave up (22.2 A)', () => {
     await clearJobs();
     expect((await sendWebhook(t, acc, e.w)).body).toEqual({ received: true, duplicate: true });
     expect(await jobsFor(e.eventId)).toBe(0);
+  });
+
+  it('bounded_backoff_and_age: each round waits longer, and after a day only a person or the gateway starts it', async () => {
+    const at = (attempts: number, failedMin: number, ageH: number) => {
+      const now = new Date();
+      return failedEventDue({ attempts, updatedAt: new Date(now.getTime() - failedMin * MIN), receivedAt: new Date(now.getTime() - ageH * HOUR) }, now);
+    };
+    // Rounds of six attempts: 30 minutes, then 1, 2, 4 and 8 hours.
+    for (const [attempts, wait] of [[1, 30], [6, 30], [12, 60], [18, 120], [24, 240], [30, 480]] as const) {
+      expect([attempts, at(attempts, wait - 1, 10), at(attempts, wait, 10)]).toEqual([attempts, false, true]);
+    }
+    expect([at(6, 60, FAILED_EVENT_MAX_AGE_HOURS - 1), at(6, 60, FAILED_EVENT_MAX_AGE_HOURS)]).toEqual([true, false]);
+
+    const e = await gaveUp();
+    expect((await sweep(29 * MIN)).requeued).not.toContain(e.eventId);
+    expect((await sweep(31 * MIN)).requeued).toContain(e.eventId);
+    await failTimes(e.eventId, 6);
+    expect((await sweep(31 * MIN)).requeued).not.toContain(e.eventId);
+    expect((await sweep(61 * MIN)).requeued).toContain(e.eventId);
+    expect((await sweep(25 * HOUR)).requeued).not.toContain(e.eventId);
+  });
+
+  it('one_task_per_event: open while it fails, never a second one, and closed when it goes through', async () => {
+    const e = await gaveUp();
+    expect((await sweep(31 * MIN)).failedFlagged).toContain(e.eventId);
+    await sweep(41 * MIN);
+    await sweep(25 * HOUR);
+    const [task, ...more] = await tasksOf(e.eventId);
+    expect([task!.status, more]).toEqual(['open', []]);
+    expect(task!.description).toContain('Process again');
+    // Closed by hand without fixing it: not opened again every ten minutes.
+    await t.prisma.task.update({ where: { id: task!.id }, data: { status: 'done' } });
+    await sweep(26 * HOUR);
+    expect(await tasksOf(e.eventId)).toHaveLength(1);
+    // The gateway sends it again two days later: it is processed all the same.
+    await sendWebhook(t, acc, e.w);
+    expect(await jobsFor(e.eventId)).toBe(1);
+    expect(await webhooks().process(e.eventId)).toBe('processed');
+    expect((await tasksOf(e.eventId)).map((x) => x.status)).toEqual(['done']);
+  });
+
+  it('process_again_by_staff: listed without its body, processed once, audited; again it only answers', async () => {
+    const e = await gaveUp();
+    await sweep(31 * MIN);
+    const list = (await admin.get('/admin/payments/webhook-events/failed')).body.events as FailedWebhookEventView[];
+    const row = list.find((x) => x.id === e.eventId)!;
+    expect(row).toMatchObject({ type: 'payment.updated', attempts: 6 });
+    expect(Object.keys(row).sort()).toEqual(['accountName', 'attempts', 'bookingId', 'bookingReference', 'errorCode', 'id', 'lastTriedAt', 'receivedAt', 'type']);
+    // Two people at once, and the job behind them.
+    const both = await Promise.all([again(e.eventId), again(e.eventId), webhooks().process(e.eventId).catch(() => 'lost the race')]);
+    expect(both.slice(0, 2).map((r) => (r as { status: number }).status)).toEqual([200, 200]);
+    expect((await again(e.eventId)).body).toEqual({ status: 'processed', errorCode: null });
+    expect(await paymentStatus(e.paymentId)).toBe('succeeded');
+    expect((await ledgerOf(t, e.bookingId)).map((x) => x.idempotencyKey)).toEqual([`payment:${e.paymentId}:succeeded`]);
+    expect((await tasksOf(e.eventId)).map((x) => x.status)).toEqual(['done']);
+    const audits = await t.prisma.auditLog.count({ where: { entityId: e.eventId, action: 'payments.webhook_event.process_requested' } });
+    expect(audits).toBeGreaterThanOrEqual(1);
+    expect(audits).toBeLessThanOrEqual(2);
+    expect(((await admin.get('/admin/payments/webhook-events/failed')).body.events as FailedWebhookEventView[]).map((x) => x.id)).not.toContain(e.eventId);
+  });
+
+  it('process_again_that_fails: the answer says so with a code, and the event stays to be tried', async () => {
+    const e = await gaveUp();
+    const spy = vi.spyOn(t.app.get(PaymentStateMachine), 'apply').mockRejectedValue(new Error('secret words of a database'));
+    const r = await again(e.eventId);
+    spy.mockRestore();
+    expect([r.status, r.body.status]).toEqual([200, 'failed']);
+    expect(JSON.stringify(r.body)).not.toContain('secret');
+    expect(await eventRow(e.eventId)).toMatchObject({ status: 'failed', attempts: 7 });
+    expect((await again(e.eventId)).body.status).toBe('processed');
+  });
+
+  it('out_of_order_after_a_retry: an older event processed late never takes the payment back', async () => {
+    const e = await gaveUp();
+    const older = await eventFor(t, acc, e.paymentId, { status: 'pending' });
+    expect(await webhooks().process(e.eventId)).toBe('processed');
+    expect((await deliver(t, acc, older)).outcome).toBe('processed');
+    expect(await paymentStatus(e.paymentId)).toBe('succeeded');
+  });
+
+  it('process_again_permission_and_step_up', async () => {
+    const e = await gaveUp();
+    const reader = await staffClient(t, [...CATALOGUE_AND_PRICING, 'payments.reconciliation.read']);
+    expect((await reader.get('/admin/payments/webhook-events/failed')).status).toBe(200);
+    expect((await again(e.eventId, reader)).status).toBe(403);
+    const stale = await staffClient(t, ALL_PAYMENT_PERMISSIONS);
+    await t.prisma.session.updateMany({ where: { userId: stale.staff.id }, data: { mfaVerifiedAt: new Date(Date.now() - 6 * MIN) } });
+    expect((await again(e.eventId, stale)).body.code).toBe('step_up_required');
+    expect((await eventRow(e.eventId)).status).toBe('failed');
+    const none = await staffClient(t, CATALOGUE_AND_PRICING);
+    expect((await none.get('/admin/payments/webhook-events/failed')).status).toBe(403);
+    expect((await again(randomUUID())).status).toBe(404);
   });
 });
