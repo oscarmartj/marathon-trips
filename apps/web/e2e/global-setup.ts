@@ -168,4 +168,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_2151 = create();
   // Moving the dates of a package with a booking (package-move-dates.spec.ts, task 22.1): an owner.
   process.env.E2E_STAFF_2210 = create();
+  // Signing out that the server refuses, then accepts (sign-out-and-unsubscribe.spec.ts, task 22.6): an owner.
+  process.env.E2E_STAFF_2260 = create();
 }

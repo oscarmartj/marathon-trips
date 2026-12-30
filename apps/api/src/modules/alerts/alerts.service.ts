@@ -123,7 +123,7 @@ export class AlertsService {
         'Hi,', '',
         `A travel package for ${raceName} ${pkg.edition.year} is now open: ${this.localised(pkg.name)}.`, '',
         `See it here: ${url}`, '',
-        `You are getting this because you asked for an alert. Unsubscribe in one click: ${this.unsubscribeUrl(id)}`, '',
+        `You are getting this because you asked for an alert. To stop these alerts, open this link and press the button: ${this.unsubscribeUrl(id)}`, '',
         name,
       ].join('\n'),
     };
