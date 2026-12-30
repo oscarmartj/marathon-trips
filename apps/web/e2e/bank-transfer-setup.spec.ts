@@ -49,6 +49,8 @@ async function confirmIfAsked(page: Page, s: Staff, done: ReturnType<Page['getBy
   }
 }
 
+test.use({ actionTimeout: 15_000 });
+
 test('the owner sets up bank transfers from the booking and records a transfer once', async ({ page, browser }) => {
   test.setTimeout(300_000);
   const run = Date.now().toString(36);
