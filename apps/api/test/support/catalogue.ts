@@ -14,7 +14,7 @@ export const slug = (prefix: string): string => `${prefix}-${Date.now().toString
 
 export type Client = ReturnType<typeof clientFor>;
 
-const clientFor = (t: TestApp, cookie: string) => ({
+export const clientFor = (t: TestApp, cookie: string) => ({
   get: (path: string) => t.http().get(path).set('Cookie', cookie),
   post: (path: string, body: object = {}) => t.http().post(path).set(STATE_HEADERS).set('Cookie', cookie).send(body),
   patch: (path: string, body: object) => t.http().patch(path).set(STATE_HEADERS).set('Cookie', cookie).send(body),
