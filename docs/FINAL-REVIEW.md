@@ -2,6 +2,62 @@
 
 Todo lo que en modo autónomo se decidió, se dejó sin verificar o necesita tus ojos. Lo actualiza el hilo de cierre de cada fase. Nada de esta lista detuvo el trabajo, pero **nada se abre al público ni cobra dinero real hasta haberla repasado.**
 
+## Prioridad al cerrar la fase 22 (2026-12-30)
+
+Fase 22 = segunda tanda de arreglos (#195, #196 y #198 a #203). La 22.2 (#197) **no está fusionada**. Detalle en `docs/done/22.*.md` y `docs/reviews/22.*.md`.
+
+### Qué hacer
+
+1. **Actualiza el servidor.** `main` añade las migraciones `0055`, `0057`, `0058`, `0059` y `0060` (la `0056` es de la 22.2 y no está). Si todavía no habías pasado de la `0054`, ejecuta antes la consulta de comprobación de `docs/done/21.4.md`.
+2. **Revisa las páginas legales.** Al aplicar la `0057`, cualquier página normal que estuviera en una dirección legal pasa a ser legal, muestra "pendiente de revisión legal" y abre una tarea por cada una. Si es `terms`, quien tenga el pago abierto tendrá que volver a aceptar las condiciones una vez.
+3. **Corrige los textos con palabras de acreditación.** Lee la tarea que se abre al primer arranque, o ejecuta `pnpm api:cli claims:report` dentro del contenedor de la API, y corrige lo que liste.
+4. **Privacidad:** si ya creaste una página de privacidad a partir del borrador, edita a mano la sección 7.2 en el panel (conserva la frase antigua de baja en un clic). La marca de revisión legal pendiente se mantiene.
+5. **Roles:** quien tenga `content.content.manage` sin `content.content.publish` ahora propone cambios en lugar de editar lo publicado.
+6. **Si alguien del personal no puede entrar** por demasiados intentos, usa `staff:reset` (está en `docs/deploy/guide.md`, "Si alguien del personal no puede entrar").
+7. **Sigue pendiente de la fase 21:** reconstruir las imágenes de staging, contratar un proveedor SMTP y encender el acceso de clientes.
+8. **Sin probar:** nada se ha probado contra Stripe real ni con Docker en marcha.
+
+### La decisión que bloquea la 22.2
+
+**¿Apruebas una cuarta ronda de revisión, limitada a un punto, para la PR #197?** El proyecto permite tres. La tercera encontró un fallo introducido en esa misma ronda (no se puede apuntar un contracargo sobre dinero retenido que ya se devolvió); lo demás se comprobó con ejecuciones reales. Hasta entonces la PR no se fusiona.
+
+### Elecciones que esperan tu confirmación
+
+- Una reserva pagada del todo se mueve con su paquete si el personal lo confirma, y hay que volver a enviarle el bono. El ajuste `paidInFullBlocksPackageMove` recupera el bloqueo.
+- Todo traslado que deja peor a un cliente (más pérdida al cancelar, salida antes, menos noches, otras noches o un pago antes) pide confirmación con la lista. Mover las mismas noches a otros días cuenta.
+- Adelantar la entrada pide confirmación aunque la estancia crezca.
+- El nombre neutro solo se usa en las páginas de venta; una reserva conserva el nombre que se mostró al venderla.
+- Una página general con una palabra rechazada se sirve sin esos párrafos. Los textos legales nunca se rechazan ni se cambian, solo se listan.
+- Una plantilla de documento activa con una palabra rechazada se sustituye por la de fábrica en el PDF; los correos activos se envían tal cual.
+- `/terms`, `/privacy`, `/complaints`, `/cancellation` y `/cancellation-policy` solo pueden ser páginas legales.
+- Límites aceptados en la entrada del personal: alguien con la misma IP pública todavía puede retrasar a una persona del equipo, y una avalancha grande la hace esperar, sin errores.
+
+### Seguimientos anotados, sin hacer
+
+Van con la 22.2:
+
+- "Dismiss" debería volver a preguntar a la pasarela.
+- El Stripe falso rechaza un reembolso tras una disputa perdida en parte y el simulador lo permite.
+- Una clave que puede leer pero no cobrar pierde una venta en cada nueva comprobación automática.
+- El tope de los plazos tiene una copia en `payments/core/` (`movedPlanItems`) que conviene unificar con `pricing/payment-deadlines.ts`.
+- Un cambio de reserva que añade noches antes del viaje no adelanta el saldo ya planificado (`amendedPlanItems`): el plan y el correo pueden decir una fecha posterior a la salida, aunque la página de la reserva diga la correcta.
+
+Del resto:
+
+- El panel muestra a quien publica solo el nombre de la imagen de un borrador, no la imagen ni su texto alternativo.
+- Cada edición de una imagen en una página legal ya pendiente escribe otra entrada de auditoría.
+- Habitaciones, extras y cupos de la exportación de datos llevan la referencia y las etiquetas, pero no qué habitación ni cuántas personas.
+- `amendment.service.ts` lee los viajeros sin un orden fijo.
+- La vista previa de un cambio de reserva todavía devuelve una fecha de saldo sin tope (la web no la muestra).
+
+### Pruebas intermitentes
+
+- `finance-reports.test.ts > forecast_brisbane_dates`, si se reutiliza una base.
+- `paypal.unit.test.ts` (límite de 5 s) y `suppliers.test.ts` (un 500), solo en la batería completa con carga.
+- `global-search.test.tsx` (límite de 5 s con carga; no reproducido).
+- `amendments/flow.test.ts > a_change_of_many_places` (orden de los viajeros).
+- Arregladas en 22.9: `race-form-geo.spec.ts` y la lentitud de `mutations.registry.test.ts`.
+
 ## Prioridad al cerrar la fase 21 (2026-12-30)
 
 Fase 21 = seis arreglos (#188 a #193). Detalle en `docs/done/21.*.md` y `docs/reviews/21.*.md`.
