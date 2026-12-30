@@ -15,7 +15,7 @@ import { cleanBookingEvents, staffCancel } from '../../support/bookings';
 import { CATALOGUE_AND_PRICING, Client, closeCatalogue, staffClient } from '../../support/catalogue';
 import { connect, ledgerOf, txError } from '../../support/ledger';
 import { pricedWorld } from '../../support/pricing';
-import { ALL_PAYMENT_PERMISSIONS, PayingCustomer, approvedBooking, cleanPayments, deliver, expireNow, onlyAccount, payingCustomer, paymentsStaff, sendWebhook, sim, eventFor } from '../../support/payments';
+import { ALL_PAYMENT_PERMISSIONS, PayingCustomer, approvedBooking, cleanPayments, deliver, expireNow, onlyAccount, payingCustomer, paymentsStaff, sendWebhook, sim, eventFor, gatewayEnds } from '../../support/payments';
 import { TestGateway, simulatorGateway, stripeGateway } from '../../support/payment-gateways';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -417,7 +417,8 @@ describe('amount mismatch: failure paths (22.2 B)', () => {
   it('ended_here_but_still_open_at_the_gateway_for_another_amount: cancelled there, and the task says how it ended', async () => {
     const a = await attempt();
     // Our attempt ended (the gateway said failed), and its object is open again, for something else.
-    expect((await deliver(t, g.acc, await eventFor(t, g.acc, a.p.id, { status: 'failed' }))).outcome).toBe('processed');
+    expect((await gatewayEnds(t, g.acc, a.p.id, 'failed')).outcome).toBe('processed');
+    sim.settle(g.acc.id, a.p.providerPaymentRef!, 'requires_action');
     g.reprice(a.p.providerPaymentRef!, { amountMinor: a.p.amountMinor + 1n });
     expect((await g.notify(a.p.id)).outcome).toBe('ignored');
     expect(await jobsOf(a.p.id)).toContain('cancel_orphan');

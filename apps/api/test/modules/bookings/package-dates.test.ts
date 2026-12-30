@@ -18,7 +18,7 @@ import { SalesFlows, ownerClient, salesStaff, setEdition } from '../../support/c
 import {
   LiveState, SOLD, addDays, amend, cancelOwn, daysUntil, editPackage, footprint, moveConfirmed, moveDates, packageOf, planOf, requested, shifted, snapshotOf, soldIn, todayHere, ymd,
 } from '../../support/package-dates';
-import { SimAccount, cleanPayments, deliver, ensureTerms, eventFor, onlyAccount, resetGatewayHealth, sim, simulatorAccount } from '../../support/payments';
+import { SimAccount, cleanPayments, deliver, ensureTerms, eventFor, onlyAccount, resetGatewayHealth, sim, simulatorAccount, gatewayEnds } from '../../support/payments';
 import { must } from '../../support/pricing';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
@@ -514,7 +514,7 @@ describe('what stops a move: nothing changes and every booking in the way is lis
     await deliver(t, acc, await eventFor(t, acc, live.id, { status: 'pending' }));
     expect((await cancelOwn(t, s)).cancelled.body.code).toBe('cancellation_blocked_by_pending_payment');
     sim.settle(acc.id, live.providerPaymentRef!, 'failed');
-    await deliver(t, acc, await eventFor(t, acc, live.id, { status: 'failed' }));
+    await gatewayEnds(t, acc, live.id, 'failed');
     await refusedWith(w, [[s.reference, 'cancellation_requested']]);
   });
 

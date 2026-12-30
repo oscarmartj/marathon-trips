@@ -10,8 +10,7 @@ import { BALANCE_CONCURRENCY, mapBounded } from '../../../src/modules/payments/a
 import { ALL_CUSTOMER_PERMISSIONS } from '../../support/crm';
 import { pricedWorld } from '../../support/pricing';
 import {
-  ALL_PAYMENT_PERMISSIONS, PayingCustomer, SimAccount, approvedBooking, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, sim, simulatorAccount,
-} from '../../support/payments';
+  ALL_PAYMENT_PERMISSIONS, PayingCustomer, SimAccount, approvedBooking, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, sim, simulatorAccount, gatewayEnds } from '../../support/payments';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -125,7 +124,7 @@ describe('customer_balances', () => {
     // A refund: paid twice (the first attempt succeeds late), and the overpayment is asked back.
     const refunded = await approvedBooking(t, admin, await pricedWorld(admin), c2);
     const late = await pay(refunded.reference, refunded.bookingId, 2);
-    await deliver(t, acc, await eventFor(t, acc, late.id, { status: 'failed' }));
+    await gatewayEnds(t, acc, late.id, 'failed');
     await settle(await pay(refunded.reference, refunded.bookingId, 2));
     sim.settle(acc.id, late.providerPaymentRef!, 'succeeded');
     expect((await deliver(t, acc, await eventFor(t, acc, late.id))).outcome).toBe('processed');

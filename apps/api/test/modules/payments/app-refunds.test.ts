@@ -12,8 +12,7 @@ import { CATALOGUE_AND_PRICING, Client, closeCatalogue, staffClient } from '../.
 import { balancesOf, connect, ledgerOf, txError } from '../../support/ledger';
 import { pricedWorld } from '../../support/pricing';
 import {
-  ALL_PAYMENT_PERMISSIONS, PayingCustomer, SimAccount, approvedBooking, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, paymentsStaff, sim, simulatorAccount,
-} from '../../support/payments';
+  ALL_PAYMENT_PERMISSIONS, PayingCustomer, SimAccount, approvedBooking, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, paymentsStaff, sim, simulatorAccount, gatewayEnds } from '../../support/payments';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -60,7 +59,7 @@ async function payNow(reference: string, bookingId: string, upTo?: number) {
 async function overpaid(lateUpTo: number | undefined, paidUpTo: number | undefined) {
   const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
   const late = await payNow(reference, bookingId, lateUpTo);
-  await deliver(t, acc, await eventFor(t, acc, late.id, { status: 'failed' }));
+  await gatewayEnds(t, acc, late.id, 'failed');
   const paid = await payNow(reference, bookingId, paidUpTo);
   sim.settle(acc.id, paid.providerPaymentRef!, 'succeeded');
   expect((await deliver(t, acc, await eventFor(t, acc, paid.id))).outcome).toBe('processed');

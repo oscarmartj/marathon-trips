@@ -19,8 +19,7 @@ import { pricedWorld } from '../../support/pricing';
 import type { PricedWorld } from '../../support/pricing';
 import {
   PayingCustomer, SimAccount, acceptCurrentTerms, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, paymentsStaff, resetGatewayHealth, sendWebhook, sim,
-  simulatorAccount,
-} from '../../support/payments';
+  simulatorAccount, gatewayEnds } from '../../support/payments';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -350,7 +349,7 @@ describe('the money confirms the request (plan 10.4, section 5, step 6)', () => 
     const r = await request(await instantWorld());
     const p = await payDeposit(r);
     await collect(p.id);
-    await deliver(t, acc, await eventFor(t, acc, p.id, { status: 'failed' }));
+    await gatewayEnds(t, acc, p.id, 'failed');
     expect([(await booking(r.bookingId)).status, (await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).status]).toEqual(['confirmed', 'succeeded']);
   });
 

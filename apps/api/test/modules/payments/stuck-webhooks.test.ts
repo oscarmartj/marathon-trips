@@ -305,6 +305,20 @@ describe('a gateway event whose job gave up (22.2 A)', () => {
     expect(await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ status: 'pending', liveBookingId: bookingId });
   });
 
+  it('a_late_first_delivery: an end without money is read at the gateway first, even for an event we have only just received', async () => {
+    for (const status of ['failed', 'cancelled'] as const) {
+      const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
+      expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
+      const p = await t.prisma.payment.findFirstOrThrow({ where: { bookingId } });
+      // The gateway issued it long ago; its object is payable now, so closing ours would leave two that can be charged.
+      expect((await deliver(t, acc, await eventFor(t, acc, p.id, { status }))).outcome).toBe('processed');
+      expect(await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ status: 'requires_action', liveBookingId: bookingId });
+      sim.settle(acc.id, p.providerPaymentRef!, status);
+      expect((await deliver(t, acc, await eventFor(t, acc, p.id, { status }))).outcome).toBe('processed');
+      expect(await paymentStatus(p.id)).toBe(status);
+    }
+  });
+
   it('process_again_permission_and_step_up', async () => {
     const e = await gaveUp();
     const reader = await staffClient(t, [...CATALOGUE_AND_PRICING, 'payments.reconciliation.read']);

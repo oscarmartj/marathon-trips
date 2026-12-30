@@ -228,7 +228,10 @@ export class PaymentWebhooksService {
     // So is any event that is not new: tried before, or left waiting. What it says may no longer be so, and an old failure
     // must not end an attempt the customer is still paying.
     const old = ev.status === 'failed' || ev.attempts > 0 || Date.now() - ev.receivedAt.getTime() >= STALE_EVENT_MINUTES * 60_000;
-    const asked = eventDiffers || old;
+    // An end without money is always read, whatever its age here: we do not know when the gateway issued it, and closing an
+    // attempt that can still be paid would let the customer be charged twice.
+    const ends = remote.status === 'failed' || remote.status === 'cancelled';
+    const asked = eventDiffers || old || ends;
     if (asked) remote = await this.confirmed(ev.providerAccountId, remote);
 
     return runTransaction(this.prisma, async (tx) => {

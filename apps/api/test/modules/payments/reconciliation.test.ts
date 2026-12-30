@@ -20,8 +20,7 @@ import { CATALOGUE_AND_PRICING, Client, closeCatalogue, staffClient } from '../.
 import { connect, txError } from '../../support/ledger';
 import { pricedWorld } from '../../support/pricing';
 import {
-  ALL_PAYMENT_PERMISSIONS, PayingCustomer, SimAccount, approvedBooking, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, paymentsStaff, sim, simulatorAccount,
-} from '../../support/payments';
+  ALL_PAYMENT_PERMISSIONS, PayingCustomer, SimAccount, approvedBooking, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, paymentsStaff, sim, simulatorAccount, gatewayEnds } from '../../support/payments';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -355,7 +354,7 @@ async function overpaid(a: SimAccount) {
     return (await t.prisma.payment.findMany({ where: { bookingId }, orderBy: { attemptNumber: 'desc' } }))[0]!;
   };
   const late = await attempt();
-  await deliver(t, a, await eventFor(t, a, late.id, { status: 'failed' }));
+  await gatewayEnds(t, a, late.id, 'failed');
   const p = await attempt();
   sim.settle(a.id, p.providerPaymentRef!, 'succeeded');
   expect((await deliver(t, a, await eventFor(t, a, p.id))).outcome).toBe('processed');

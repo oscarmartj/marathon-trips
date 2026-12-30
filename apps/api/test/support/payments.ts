@@ -176,5 +176,15 @@ export async function deliver(t: TestApp, a: SimAccount, w: SignedWebhook): Prom
 }
 
 /** The digest the API gives a page's words (the same function the server uses). */
+/**
+ * The gateway ends a payment without money and tells us (task 22.2): it holds it as ended too, because an event that says
+ * so is only believed once the gateway confirms it.
+ */
+export async function gatewayEnds(t: TestApp, a: SimAccount, paymentId: string, status: 'failed' | 'cancelled'): Promise<{ status: number; outcome?: string }> {
+  const p = await t.prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
+  sim.settle(a.id, p.providerPaymentRef!, status);
+  return deliver(t, a, await eventFor(t, a, paymentId, { status }));
+}
+
 export const digestOf = (p: { title: string; intro?: string; body: string }, intro = 'Read these before you pay.'): string =>
   termsDigest({ slug: 'terms', locale: 'en-AU', title: p.title, intro: p.intro ?? intro, body: p.body });
