@@ -241,7 +241,7 @@ describe('where does my payment stand (POST payments/refresh)', () => {
   it('refresh_with_no_attempt_creates_nothing', async () => {
     const { reference, bookingId } = await unaccepted();
     const res = await refresh(reference);
-    expect([res.status, res.body]).toEqual([200, { bookingStatus: 'approved', attempt: null }]);
+    expect([res.status, res.body]).toEqual([200, { bookingStatus: 'approved', attempt: null, moneyOnHold: false }]);
     expect(await paymentsOf(bookingId)).toHaveLength(0);
   });
 
