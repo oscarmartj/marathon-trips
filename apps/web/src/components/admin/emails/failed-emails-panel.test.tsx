@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { FailedEmailsPanel, FailedEmailsTable, type FailedEmail } from './failed-emails-panel';
+import { FailedEmailsControls, FailedEmailsPanel, FailedEmailsTable, confirmBody, listPath, type FailedEmail } from './failed-emails-panel';
 
 // Task 24.2: the failed emails screen. Sending end to end is covered by apps/api/test/platform/mail-retry.test.ts.
 const row = (over: Partial<FailedEmail>): FailedEmail => ({ id: 'e1', templateKey: 'crm.booking_approved', status: 'failed', reason: 'smtp_unreachable', reference: 'BK-ABC123', customerId: 'c1', failedAt: new Date().toISOString(), ...over });
@@ -27,5 +27,22 @@ describe('failed emails', () => {
   it('says so when there is nothing, and starts with a loading status', () => {
     expect(render([])).toContain('Every email has gone out or is still being tried.');
     expect(renderToStaticMarkup(<FailedEmailsPanel />)).toContain('role="status"');
+  });
+
+  it('warns, before sending again, that an unconfirmed one may already have arrived', () => {
+    expect(confirmBody('smtp_unconfirmed')).toContain('may already have it');
+    expect(confirmBody('smtp_unreachable')).not.toContain('may already have it');
+    expect(render([row({ reason: 'smtp_unconfirmed' })])).toContain('It may have arrived');
+  });
+
+  it('can be narrowed to one reason and paged', () => {
+    expect(listPath('', 1)).toBe('/admin/mail/failed?page=1');
+    expect(listPath('smtp_setup', 3)).toBe('/admin/mail/failed?page=3&reason=smtp_setup');
+    const html = renderToStaticMarkup(<FailedEmailsControls reason="smtp_setup" page={2} pageSize={50} total={120} onReason={() => undefined} onPage={() => undefined} />);
+    expect(html).toContain('What happened');
+    expect(html).toContain('The mail server refused our account');
+    expect(html).toContain('Page 2 of 3');
+    expect(html).toContain('Previous');
+    expect(html).toContain('Next');
   });
 });

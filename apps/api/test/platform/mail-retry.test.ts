@@ -615,6 +615,8 @@ describe('each rule of what is too late', () => {
     const due = await queue();
     await t.prisma.user.update({ where: { id: due.userId }, data: { totpSecretCiphertext: 'test', totpKeyVersion: 1, totpEnabledAt: new Date(), totpResetDueAt: new Date(Date.now() + 86_400_000) } });
     expect(await attempt(due.id)).toBe('sent');
+    // Put back: the maintenance run of other tests would otherwise count this scheduled removal.
+    await t.prisma.user.update({ where: { id: due.userId }, data: { totpSecretCiphertext: null, totpKeyVersion: null, totpEnabledAt: null, totpResetDueAt: null } });
   });
 
   describe.each(['an automatic retry', 'send again'] as const)('before %s', (path) => {

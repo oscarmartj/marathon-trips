@@ -19,6 +19,29 @@ export interface FailedEmail {
   failedAt: string;
 }
 
+/** The reasons the API records, in the order the filter offers them. */
+const REASONS = ['smtp_unreachable', 'smtp_temporary', 'smtp_setup', 'smtp_refused', 'smtp_unconfirmed', 'mail_not_sendable', 'send_error', 'stale'];
+
+export const listPath = (reason: string, page: number): string => `/admin/mail/failed?page=${page}${reason ? `&reason=${reason}` : ''}`;
+/** What staff are asked before sending again: for one that may have arrived, that the customer could get it twice. */
+export const confirmBody = (reason: string | null): string => t(reason === 'smtp_unconfirmed' ? 'admin.failedEmails.confirmBodyUnconfirmed' : 'admin.failedEmails.confirmBody');
+
+export function FailedEmailsControls({ reason, page, pageSize, total, onReason, onPage }: { reason: string; page: number; pageSize: number; total: number; onReason: (reason: string) => void; onPage: (page: number) => void }) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  return (
+    <div>
+      <label htmlFor="failed-reason">{t('admin.failedEmails.columns.reason')}</label>{' '}
+      <select id="failed-reason" value={reason} onChange={(e) => onReason(e.target.value)}>
+        <option value="">{t('admin.failedEmails.anyReason')}</option>
+        {REASONS.map((r) => <option key={r} value={r}>{t(`admin.failedEmails.reasons.${r}`)}</option>)}
+      </select>{' '}
+      <button type="button" className="btn btn--secondary" disabled={page <= 1} onClick={() => onPage(page - 1)}>{t('admin.failedEmails.previous')}</button>{' '}
+      <span>{t('admin.failedEmails.pageOf', { page, pages, total })}</span>{' '}
+      <button type="button" className="btn btn--secondary" disabled={page >= pages} onClick={() => onPage(page + 1)}>{t('admin.failedEmails.next')}</button>
+    </div>
+  );
+}
+
 /** Task 24.2: the emails that did not go out, and "send again" for those that still can. */
 export function FailedEmailsTable({ rows, onSend }: { rows: FailedEmail[]; onSend: (id: string) => unknown }) {
   if (rows.length === 0) return <p>{t('admin.failedEmails.empty')}</p>;
@@ -51,7 +74,7 @@ export function FailedEmailsTable({ rows, onSend }: { rows: FailedEmail[]; onSen
                       ariaLabel={t('admin.failedEmails.sendName', { kind, about })}
                       className="btn btn--secondary"
                       title={t('admin.failedEmails.confirmTitle')}
-                      body={t('admin.failedEmails.confirmBody')}
+                      body={confirmBody(m.reason)}
                       onConfirm={async () => void (await onSend(m.id))}
                     />
                   ) : t('admin.failedEmails.tooLate')}
@@ -66,7 +89,8 @@ export function FailedEmailsTable({ rows, onSend }: { rows: FailedEmail[]; onSen
 }
 
 export function FailedEmailsPanel() {
-  const list = useLoad<{ items: FailedEmail[]; total: number }>('/admin/mail/failed');
+  const [filter, setFilter] = useState({ reason: '', page: 1 });
+  const list = useLoad<{ items: FailedEmail[]; total: number; page: number; pageSize: number }>(listPath(filter.reason, filter.page));
   const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
 
   async function send(id: string) {
@@ -78,17 +102,16 @@ export function FailedEmailsPanel() {
     await list.reload();
   }
 
-  const shown = list.data?.items.length ?? 0;
-  const total = list.data?.total ?? 0;
-  const cut = shown < total;
-
   return (
     <SectionCard id="failed-emails" title={t('admin.failedEmails.title')}>
       {message ? <Status message={message.text} tone={message.tone} /> : null}
       {list.error ? <Status message={list.error} tone="error" /> : null}
       {!list.data ? (list.error ? null : <p role="status">{t('admin.failedEmails.loading')}</p>) : (
         <>
-          {cut ? <p>{t('admin.failedEmails.more', { shown, total })}</p> : null}
+          <FailedEmailsControls
+            reason={filter.reason} page={filter.page} pageSize={list.data.pageSize} total={list.data.total}
+            onReason={(reason) => setFilter({ reason, page: 1 })} onPage={(page) => setFilter({ ...filter, page })}
+          />
           <FailedEmailsTable rows={list.data.items} onSend={send} />
         </>
       )}

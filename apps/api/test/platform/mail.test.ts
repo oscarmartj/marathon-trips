@@ -71,6 +71,11 @@ describe('mail service', () => {
         tokenRows.push(hashKey);
         return { subject: 'Welcome', text: `Hello, your link is https://example.test/t/SECRET-PLAINTEXT-${email.id} ${unsubscribeToken}` };
       },
+      // Task 24.2: what render writes is rolled back before the send; the template says what to write once it has gone.
+      delivery: {
+        isStale: async () => false,
+        minted: async ({ email }) => (later) => later.setting.upsert({ where: { key: `test-token-hash-${email.id}` }, create: { key: `test-token-hash-${email.id}`, value: {} }, update: {} }),
+      },
     });
     mail = new MailService(p.prisma, { ...p.config, ...overrides } as typeof p.config, p.jobs, sender, templates);
   };
