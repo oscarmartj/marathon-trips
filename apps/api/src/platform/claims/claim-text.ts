@@ -21,6 +21,14 @@ export interface ClaimOptions { legal?: boolean }
 /** The claim a word needs, and the fixed word an error names (never a value from the request). */
 interface Word { kind: string; word: string; stem?: string; near?: readonly string[] }
 
+/** The expressions are built once, when the module loads. */
+const compile = (words: readonly Word[]) => words.map(({ kind, word, stem, near }) => ({
+  kind, word,
+  near: near?.map((source) => new RegExp(source, 'u')),
+  plain: stem ? new RegExp(stem, 'u') : null,
+  joined: stem ? new RegExp(`(?<!\\p{L})(?:un)?${stem}`, 'u') : null,
+}));
+
 const ENTRY = '(?:entry|entries|place|places|spot|spots|start|bib|bibs|entrada|entradas|dorsal|dorsales|plaza|plazas|inscripcion|inscripciones)';
 const GUARANTEE = '(?:guarant|garant)[a-z]*';
 const BETWEEN = '(?:[^a-z.!?;]+[a-z]+){0,2}[^a-z.!?;]+';
@@ -35,29 +43,46 @@ const LINK = `(?:(?:is|are|has|have|been|was|your|the|a|an|race|marathon|esta|qu
 const besidePlace = (adjective: string): string[] => [`${whole(adjective)}${GAP}${LINK}${PLACE}`, `${PLACE}${GAP}${LINK}${whole(adjective)}`];
 // Words of authority count only beside a seller or partner ("certified course" says nothing about the agency).
 const SELLER = whole('operator|operators|agent|agents|agency|agencies|partner|partners|reseller|seller|operador|operadora|operadores|agente|agentes|agencia|agencias|socio|socios|distribuidor');
+const OPERATOR = whole('operator|operators');
 const FEW = `${GAP}(?:\\p{L}+${GAP}){0,2}`;
-const besideSeller = (adjective: string): string[] => [`${whole(adjective)}${FEW}${SELLER}`, `${SELLER}${FEW}${whole(adjective)}`];
+const besideSeller = (adjective: string, seller = SELLER): string[] => [`${whole(adjective)}${FEW}${seller}`, `${seller}${FEW}${whole(adjective)}`];
 const BY_THE_RACE = `${whole('endorsed')}${GAP}by${GAP}(?:the${GAP})?${whole('race|organiser|organisers|organizer|organizers|event|marathon')}`;
+const POR_LA_CARRERA = `${whole('avalad[oa]s?')}${GAP}por${GAP}(?:(?:la|el|los|las)${GAP})?${whole('carrera|organizacion|organizador|organizadores|evento|maraton')}`;
+// Spaces or hyphens only: the adjective and the noun stand side by side.
+const NEXT = '[\\s\\p{Pd}]+';
+// "confirmed" is normal agency wording ("your place is confirmed once we..."): only the noun phrase is a claim.
+const CONFIRMED_PLACE = `${whole('confirmed')}${NEXT}${PLACE}(?!${NEXT}lists?(?!\\p{L}))`;
+const PLAZA_CONFIRMADA = `${PLACE}${NEXT}${whole('confirmad[oa]s?')}`;
+// A secured place for bags, and a first place secured by a runner, say nothing about an entry.
+const SECURED = [
+  `${whole('secured')}${GAP}${LINK}${PLACE}(?!${NEXT}for${NEXT}(?:your${NEXT})?(?:bags?|luggage)(?!\\p{L}))`,
+  `(?<!first${NEXT})${PLACE}${GAP}${LINK}${whole('secured')}`,
+];
+// "approved partner hotel" is a hotel's standing, not the agency's.
+const NOT_HOTEL = `(?!${NEXT}hotels?(?!\\p{L}))`;
 
-const WORDS: readonly Word[] = [
+const WORDS = compile([
   { kind: 'official_partner', word: 'official', stem: 'official' },
   { kind: 'official_partner', word: 'oficial', stem: 'oficial' },
   { kind: 'official_partner', word: 'endorsed', near: [...besideSeller('endorsed'), BY_THE_RACE] },
+  { kind: 'official_partner', word: 'avalado', near: [POR_LA_CARRERA] },
   { kind: 'accredited_agent', word: 'accredited', stem: 'accredit' },
   { kind: 'accredited_agent', word: 'acreditado', stem: 'acredit' },
   { kind: 'accredited_agent', word: 'authorised', near: besideSeller('authorised|authorized') },
-  { kind: 'accredited_agent', word: 'approved', near: besideSeller('approved') },
-  { kind: 'accredited_agent', word: 'certified', near: besideSeller('certified') },
+  { kind: 'accredited_agent', word: 'approved', near: besideSeller('approved', `${SELLER}${NOT_HOTEL}`) },
+  { kind: 'accredited_agent', word: 'certified', near: besideSeller(`certified(?!${NEXT}organic)`) },
+  { kind: 'accredited_agent', word: 'licensed', near: besideSeller('licensed', OPERATOR) },
+  { kind: 'accredited_agent', word: 'appointed', near: besideSeller('appointed', OPERATOR) },
   { kind: 'accredited_agent', word: 'autorizado', near: besideSeller('autorizad[oa]s?') },
   { kind: 'accredited_agent', word: 'homologado', near: besideSeller('homologad[oa]s?') },
   { kind: 'guaranteed_entry', word: 'guaranteed', stem: 'guarant(?:ee|y|i)' },
   { kind: 'guaranteed_entry', word: 'garantizado', stem: 'garant(?:iz|ic|ia)' },
   { kind: 'guaranteed_entry', word: 'assured', near: besidePlace('assured') },
-  { kind: 'guaranteed_entry', word: 'secured', near: besidePlace('secured') },
-  { kind: 'guaranteed_entry', word: 'confirmed', near: besidePlace('confirmed') },
+  { kind: 'guaranteed_entry', word: 'secured', near: SECURED },
+  { kind: 'guaranteed_entry', word: 'confirmed', near: [CONFIRMED_PLACE] },
   { kind: 'guaranteed_entry', word: 'asegurado', near: besidePlace('asegurad[oa]s?') },
-  { kind: 'guaranteed_entry', word: 'confirmado', near: besidePlace('confirmad[oa]s?') },
-];
+  { kind: 'guaranteed_entry', word: 'confirmado', near: [PLAZA_CONFIRMADA] },
+]);
 
 /** Exact words that say nothing about the agency: "race officials" are people. */
 const PEOPLE = /(?<!\p{L})officials(?!\p{L})/gu;
@@ -110,11 +135,11 @@ export function findClaim(text: string, allowed: AllowedClaims, opts: ClaimOptio
   const plain = forms.plain.map((s) => s.replace(PEOPLE, ' '));
   const joined = forms.joined.map((s) => s.replace(PEOPLE, ' '));
   const all = [...plain, ...joined];
-  for (const { kind, word, stem, near } of WORDS) {
+  for (const { kind, word, near, plain: inPlain, joined: inJoined } of WORDS) {
     if (allowed.has(kind)) continue;
     const found = near
-      ? near.some((source) => all.some((s) => new RegExp(source, 'u').test(s)))
-      : plain.some((s) => new RegExp(stem!, 'u').test(s)) || joined.some((s) => new RegExp(`(?<!\\p{L})(?:un)?${stem}`, 'u').test(s));
+      ? near.some((re) => all.some((s) => re.test(s)))
+      : plain.some((s) => inPlain!.test(s)) || joined.some((s) => inJoined!.test(s));
     if (!found) continue;
     if (opts.legal && kind === 'guaranteed_entry' && !near && !all.some((s) => ENTRY_GUARANTEE.test(s))) continue;
     return { word, kind };

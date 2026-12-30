@@ -22,7 +22,7 @@ describe('claim words', () => {
 
   // Review round 1: words staff would really type.
   it.each([
-    ['assured entry', 'assured'], ['Your place is secured', 'secured'], ['confirmed entry', 'confirmed'], ['Entry confirmed', 'confirmed'], ['Entrada asegurada', 'asegurado'], ['dorsal confirmado', 'confirmado'],
+    ['assured entry', 'assured'], ['Your place is secured', 'secured'], ['confirmed entry', 'confirmed'], ['Entrada asegurada', 'asegurado'], ['dorsal confirmado', 'confirmado'],
     ['Authorised tour operator', 'authorised'], ['authorized agent', 'authorised'], ['Approved travel partner', 'approved'], ['certified race agency', 'certified'], ['Operador autorizado', 'autorizado'], ['agencia homologada', 'homologado'],
     ['Endorsed by the race', 'endorsed'], ['an endorsed partner', 'endorsed'], ['We cannot guarantee entry', 'guaranteed'], ['Official results', 'official'], ['Resultados oficiales', 'oficial'],
   ])('also finds the claim in %j', (text, word) => expect(findClaimWord(text, NO_CLAIMS)).toBe(word));
@@ -45,6 +45,30 @@ describe('claim words', () => {
     expect(findClaimWord('We offer guaranteed race entries.', NO_CLAIMS, legal)).toBe('guaranteed');
     expect(findClaimWord('We are an official operator.', NO_CLAIMS, legal)).toBe('official');
   });
+});
+
+// Review round 2.
+describe('"confirmed" is a claim only as a noun phrase', () => {
+  it.each([
+    ['confirmed entry', 'confirmed'], ['Confirmed place', 'confirmed'], ['We sell confirmed-entry packages', 'confirmed'], ['confirmed bibs', 'confirmed'],
+    ['entrada confirmada', 'confirmado'], ['plaza confirmada', 'confirmado'], ['Paquete con dorsal confirmado', 'confirmado'],
+  ])('finds it in %j', (text, word) => expect(findClaimWord(text, NO_CLAIMS)).toBe(word));
+
+  it.each([
+    'Your place is confirmed once we receive the deposit', 'When is my entry confirmed?', 'Your places are confirmed', 'See the confirmed entry list', 'Meeting place confirmed by email',
+    'Entry confirmed', 'Once confirmed, places cannot be moved', 'Tu dorsal queda confirmado al pagar', 'Tus plazas quedan confirmadas', 'Tu entrada está confirmada',
+  ])('leaves %j alone', (text) => expect(findClaimWord(text, NO_CLAIMS)).toBeNull());
+});
+
+describe('words around other things', () => {
+  it.each([
+    'Stay at an approved partner hotel', 'Our cafe is certified organic', 'Certified organic food from our partner', 'A secured place for bags', 'There is a secured place for your bags', 'First place secured by Ana Lee',
+  ])('leaves %j alone', (text) => expect(findClaimWord(text, NO_CLAIMS)).toBeNull());
+
+  it.each([
+    ['Licensed operator', 'licensed'], ['A licensed tour operator', 'licensed'], ['Appointed travel operator', 'appointed'], ['the operator appointed for the race', 'appointed'],
+    ['Avalado por la carrera', 'avalado'], ['Viaje avalado por la organización', 'avalado'], ['approved partner', 'approved'], ['Your secured place in the race', 'secured'],
+  ])('finds the claim in %j', (text, word) => expect(findClaimWord(text, NO_CLAIMS)).toBe(word));
 });
 
 describe('the names a booking was bought under', () => {
