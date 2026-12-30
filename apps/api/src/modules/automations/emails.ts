@@ -75,7 +75,7 @@ export class AutomationEmails {
     if (!out) throw new AppError(MAIL_NOT_SENDABLE, 'The template for this email is not in use');
     // A notice queued as marketing carries the unsubscribe link in its body too, not only the List-Unsubscribe header.
     const footer = ctx.email.category === 'marketing'
-      ? `\n\n--\nTo stop these emails, unsubscribe in one click: ${this.url(`/unsubscribe#ref=${ctx.email.id}.${ctx.unsubscribeToken}`)}\n`
+      ? `\n\n--\nTo stop these emails, use this unsubscribe link: ${this.url(`/unsubscribe#ref=${ctx.email.id}.${ctx.unsubscribeToken}`)}\n`
       : '';
     return { subject: out.subject, text: `${out.text}${footer}`, revision: out.revision };
   }

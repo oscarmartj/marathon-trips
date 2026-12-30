@@ -20,15 +20,32 @@ export const PAYMENT_ENTITIES: EntityDef[] = [
       anonymise: async () => undefined,
     },
   },
-  ...(['PaymentSchedule', 'PaymentScheduleItem'] as const).map((model): EntityDef => ({
-    entityType: model, model, customerLink: { kind: 'via', entityType: 'Booking', column: 'bookingId' },
+  {
+    entityType: 'PaymentSchedule', model: 'PaymentSchedule', customerLink: { kind: 'via', entityType: 'Booking', column: 'bookingId' },
     handlers: {
-      export: (tx: Tx, customerId) => (model === 'PaymentSchedule'
-        ? tx.paymentSchedule.findMany({ where: { booking: { customerId } }, select: { id: true, bookingId: true, version: true } })
-        : tx.paymentScheduleItem.findMany({ where: { schedule: { booking: { customerId } } }, select: { bookingId: true, kind: true, sequence: true, amountMinor: true, currency: true, dueDate: true, state: true } })),
+      export: (tx: Tx, customerId) => tx.paymentSchedule.findMany({ where: { booking: { customerId } }, select: { id: true, bookingId: true, version: true } }),
       anonymise: async () => undefined,
     },
-  })),
+  },
+  {
+    entityType: 'PaymentScheduleItem', model: 'PaymentScheduleItem', customerLink: { kind: 'via', entityType: 'Booking', column: 'bookingId' },
+    handlers: {
+      // Task 22.7: replaced lines are kept and labelled, current ones first. The version is the payment plan's, not the
+      // booking's (a cancellation or an expired approval replaces lines too), and a replaced line is never written again,
+      // so its `updatedAt` is when it was replaced.
+      export: async (tx: Tx, customerId) => {
+        const rows = await tx.paymentScheduleItem.findMany({
+          where: { schedule: { booking: { customerId } } },
+          select: { bookingId: true, kind: true, sequence: true, amountMinor: true, currency: true, dueDate: true, state: true, supersededInVersion: true, updatedAt: true },
+          orderBy: [{ bookingId: 'asc' }, { planVersion: 'asc' }, { sequence: 'asc' }],
+        });
+        return rows
+          .map(({ supersededInVersion, updatedAt, ...r }) => ({ ...r, current: r.state === 'active', replacedInPaymentPlanVersion: supersededInVersion, replacedAt: r.state === 'active' ? null : updatedAt }))
+          .sort((a, b) => (a.replacedInPaymentPlanVersion ?? 0) - (b.replacedInPaymentPlanVersion ?? 0));
+      },
+      anonymise: async () => undefined,
+    },
+  },
   {
     entityType: 'TermsAcceptance', model: 'TermsAcceptance', customerLink: { kind: 'column', column: 'customerId' },
     handlers: {

@@ -77,10 +77,12 @@ export function unfilteredReads(source: string, v: Versioned): Unfiltered[] {
   };
 
   const visit = (n: ts.Node): void => {
-    // tx.bookingRoom.findMany({ where })
+    // tx.bookingRoom.findMany({ where }) and tx['bookingRoom'].findMany({ where })
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && READS.has(n.expression.name.text)) {
       const target = n.expression.expression;
-      const model = ts.isPropertyAccessExpression(target) ? v.delegates.get(target.name.text) : undefined;
+      const delegate = ts.isPropertyAccessExpression(target) ? target.name.text
+        : ts.isElementAccessExpression(target) && ts.isStringLiteralLike(target.argumentExpression) ? target.argumentExpression.text : undefined;
+      const model = delegate ? v.delegates.get(delegate) : undefined;
       if (model && !filters(property(n.arguments[0], 'where', constants), model)) report(n, `${model}.${n.expression.name.text}`);
     }
     // { select: { rooms: … } }, { include: { rooms: true } }, { where: { rooms: { some: … } } }
@@ -109,4 +111,50 @@ export function unfilteredReads(source: string, v: Versioned): Unfiltered[] {
   };
   visit(file);
   return out;
+}
+
+const CLIENT = /^(tx|db|prisma|client|trx|transaction)$/i;
+
+const unwrap = (e: ts.Expression): ts.Expression =>
+  ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e) ? unwrap(e.expression) : e;
+/** `tx`, `ctx.tx`, `this.prisma` or a variable declared as one of them, however they are cast. */
+const isClient = (e: ts.Expression, aliases: ReadonlySet<string>): boolean => {
+  const x = unwrap(e);
+  if (ts.isIdentifier(x)) return CLIENT.test(x.text) || aliases.has(x.text);
+  return ts.isPropertyAccessExpression(x) && CLIENT.test(x.name.text);
+};
+const castToRecord = (e: ts.Expression): boolean =>
+  ts.isAsExpression(e) ? /^Record</.test(e.type.getText()) || castToRecord(e.expression)
+    : (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e)) && castToRecord(e.expression);
+
+/**
+ * The lines where a Prisma delegate is chosen at run time: the reads above cannot tell which table such code reads.
+ *
+ * Seen: an index or a computed destructuring of a client (named tx, db, prisma, client, trx or transaction, or a variable
+ * declared from one in the same file), a cast of a client to a Record, Reflect.get, and every call to `delegateOf`.
+ * NOT seen: a client under any other name (a parameter or a field), one passed to a function or returned by one, an
+ * alias made by a later assignment, and calls to another helper that chooses the delegate itself (its own index is seen
+ * once, where it is defined). This is a guard against adding such a reader by habit, not against hiding one.
+ */
+export function computedDelegates(source: string): number[] {
+  const file = ts.createSourceFile('x.ts', source, ts.ScriptTarget.Latest, true);
+  const aliases = new Set<string>();
+  const lines: number[] = [];
+  const visit = (n: ts.Node): void => {
+    let found = false;
+    if (ts.isVariableDeclaration(n) && n.initializer && isClient(n.initializer, aliases)) {
+      if (ts.isIdentifier(n.name)) aliases.add(n.name.text);
+      else found = ts.isObjectBindingPattern(n.name) && n.name.elements.some((e) => !!e.propertyName && ts.isComputedPropertyName(e.propertyName) && !ts.isStringLiteralLike(e.propertyName.expression));
+    }
+    if (ts.isElementAccessExpression(n)) found = !ts.isStringLiteralLike(n.argumentExpression) && isClient(n.expression, aliases) && !castToRecord(n.expression);
+    if (ts.isAsExpression(n)) found = /^Record</.test(n.type.getText()) && isClient(n.expression, aliases);
+    if (ts.isCallExpression(n)) {
+      const callee = n.expression.getText();
+      found = /(^|\.)delegateOf$/.test(callee) || (callee === 'Reflect.get' && !!n.arguments[0] && isClient(n.arguments[0], aliases));
+    }
+    if (found) lines.push(file.getLineAndCharacterOfPosition(n.getStart()).line + 1);
+    ts.forEachChild(n, visit);
+  };
+  visit(file);
+  return lines;
 }

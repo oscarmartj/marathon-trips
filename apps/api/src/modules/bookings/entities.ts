@@ -15,8 +15,29 @@ async function redactNotes(tx: Tx, entityType: 'Customer' | 'Booking', ids: stri
 }
 
 /**
+ * A change of a booking keeps the rows it replaced (task 6.3). They are personal data the customer may have, so the export
+ * lists every one and says which are still current, and otherwise which booking version removed it and when (task 22.7).
+ * Every version has a snapshot, so the snapshot's time is when the version was made.
+ */
+async function versionTimes(tx: Tx, customerId: string) {
+  const rows = await tx.bookingSnapshot.findMany({ where: { booking: { customerId } }, select: { bookingId: true, version: true, createdAt: true } });
+  return new Map(rows.map((r) => [`${r.bookingId}:${r.version}`, r.createdAt]));
+}
+
+/** Current rows first, then by the version that removed them; otherwise in the order given. */
+function labelled<T extends { bookingId: string }>(rows: T[], removedBy: (row: T) => number | null, madeAt: ReadonlyMap<string, Date>) {
+  return rows
+    .map((row) => {
+      const version = removedBy(row);
+      return { ...row, current: version === null, removedInBookingVersion: version, removedAt: version === null ? null : madeAt.get(`${row.bookingId}:${version}`) ?? null };
+    })
+    .sort((a, b) => (a.removedInBookingVersion ?? 0) - (b.removedInBookingVersion ?? 0));
+}
+
+/**
  * How each bookings table reaches its customer, and what export and erasure do (plan 0.1, 4.9; task 5.5 runs them).
- * Snapshots, places, rooms, extras and claims hold no personal data: they export ids and erasure leaves them alone.
+ * Snapshots, places, rooms, extras and claims hold no personal data: they export which booking they belong to and whether
+ * they are current, and erasure leaves them alone.
  */
 export const BOOKING_ENTITIES: EntityDef[] = [
   {
@@ -47,7 +68,13 @@ export const BOOKING_ENTITIES: EntityDef[] = [
   },
   {
     entityType: 'BookingTraveller', model: 'BookingTraveller', customerLink: { kind: 'column', column: 'customerId' },
-    handlers: { export: (tx: Tx, customerId) => tx.bookingTraveller.findMany({ where: { customerId }, select: { bookingId: true, slot: true, participationType: true } }), anonymise: async () => undefined },
+    handlers: {
+      export: async (tx: Tx, customerId) => {
+        const rows = await tx.bookingTraveller.findMany({ where: { customerId }, select: { bookingId: true, slot: true, participationType: true, removedInVersion: true }, orderBy: [{ bookingId: 'asc' }, { slot: 'asc' }] });
+        return labelled(rows, (r) => r.removedInVersion, await versionTimes(tx, customerId)).map(({ removedInVersion: _, ...r }) => r);
+      },
+      anonymise: async () => undefined,
+    },
   },
   {
     // Task 6.3: a change holds no personal data (codes, versions and amounts); export lists it, erasure leaves it.
@@ -78,11 +105,49 @@ export const BOOKING_ENTITIES: EntityDef[] = [
       anonymise: async () => undefined,
     },
   },
-  ...(['BookingSnapshot', 'BookingRoom', 'BookingExtra', 'InventoryClaim'] as const).map((model): EntityDef => ({
-    entityType: model, model, customerLink: { kind: 'via', entityType: 'Booking', column: 'bookingId' },
+  {
+    entityType: 'BookingSnapshot', model: 'BookingSnapshot', customerLink: { kind: 'via', entityType: 'Booking', column: 'bookingId' },
     handlers: {
-      export: (tx: Tx, customerId) => (tx as unknown as Record<string, { findMany: (a: unknown) => Promise<unknown[]> }>)[model.charAt(0).toLowerCase() + model.slice(1)]!.findMany({ where: { booking: { customerId } }, select: { id: true, bookingId: true } }),
+      // A snapshot is one version of the booking: the next version replaces it.
+      export: async (tx: Tx, customerId) => {
+        const rows = await tx.bookingSnapshot.findMany({ where: { booking: { customerId } }, select: { id: true, bookingId: true, version: true, booking: { select: { currentSnapshotVersion: true } } }, orderBy: { id: 'asc' } });
+        return labelled(rows, (r) => (r.version === r.booking.currentSnapshotVersion ? null : r.version + 1), await versionTimes(tx, customerId))
+          .map(({ version: _, booking: __, ...r }) => r);
+      },
       anonymise: async () => undefined,
     },
-  })),
+  },
+  {
+    entityType: 'BookingRoom', model: 'BookingRoom', customerLink: { kind: 'via', entityType: 'Booking', column: 'bookingId' },
+    handlers: {
+      export: async (tx: Tx, customerId) => {
+        const rows = await tx.bookingRoom.findMany({ where: { booking: { customerId } }, select: { id: true, bookingId: true, removedInVersion: true }, orderBy: { id: 'asc' } });
+        return labelled(rows, (r) => r.removedInVersion, await versionTimes(tx, customerId)).map(({ removedInVersion: _, ...r }) => r);
+      },
+      anonymise: async () => undefined,
+    },
+  },
+  {
+    entityType: 'BookingExtra', model: 'BookingExtra', customerLink: { kind: 'via', entityType: 'Booking', column: 'bookingId' },
+    handlers: {
+      export: async (tx: Tx, customerId) => {
+        const rows = await tx.bookingExtra.findMany({ where: { booking: { customerId } }, select: { id: true, bookingId: true, removedInVersion: true }, orderBy: { id: 'asc' } });
+        return labelled(rows, (r) => r.removedInVersion, await versionTimes(tx, customerId)).map(({ removedInVersion: _, ...r }) => r);
+      },
+      anonymise: async () => undefined,
+    },
+  },
+  {
+    entityType: 'InventoryClaim', model: 'InventoryClaim', customerLink: { kind: 'via', entityType: 'Booking', column: 'bookingId' },
+    handlers: {
+      // A stock hold is also released by a cancellation or an expiry, so it has a release time and no removing version.
+      export: async (tx: Tx, customerId) => {
+        const rows = await tx.inventoryClaim.findMany({ where: { booking: { customerId } }, select: { id: true, bookingId: true, status: true, releasedAt: true }, orderBy: { id: 'asc' } });
+        return rows
+          .map(({ status, releasedAt, ...r }) => ({ ...r, current: status === 'held', removedAt: releasedAt }))
+          .sort((a, b) => Number(b.current) - Number(a.current));
+      },
+      anonymise: async () => undefined,
+    },
+  },
 ];

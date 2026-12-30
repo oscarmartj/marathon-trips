@@ -891,6 +891,10 @@ describe('7.fix-2: customer notices honour unsubscribes unless acknowledged as s
     expect(out.headers?.['List-Unsubscribe']).toMatch(/\/unsubscribe\//);
     // The body carries the link too (review round 1), to the web page with the same one-click reference.
     expect(out.text).toContain(`/unsubscribe#ref=${sent.id}.`);
+    // Task 22.7: that page has a button, so the footer does not promise one click; the mail client's own header stays.
+    expect(out.text).toContain('use this unsubscribe link:');
+    expect(out.text).not.toMatch(/one[- ]click/i);
+    expect(out.headers?.['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
   });
 
   it('without the acknowledgement and without marketing consent: skipped with marketing_consent_missing', async () => {
