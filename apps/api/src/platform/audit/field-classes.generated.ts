@@ -201,6 +201,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     priceVersionId: 'nopii',
     engineVersion: 'nopii',
     cancellationPolicyId: 'nopii',
+    shownNames: 'nopii',
     createdAt: 'nopii'
   },
   BookingTraveller: {

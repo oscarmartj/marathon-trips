@@ -61,7 +61,7 @@ test('owner_creates_a_collection_adds_a_race_publishes_it_and_sees_it_in_the_pub
   await section.locator('#collection-new-name').fill('Official partner races');
   await section.locator('#collection-new-slug').fill(collectionSlug);
   await section.getByRole('button', { name: 'Add collection' }).click();
-  await expect(section.getByText(/cannot claim a partnership, accreditation or guaranteed entry/)).toBeVisible();
+  await expect(section.getByText(/uses the word “official”, which can never be used in this field/)).toBeVisible();
   expect((await call(page, 'get', '/admin/catalogue/collections')).items.some((c: { slug: string }) => c.slug === collectionSlug)).toBe(false);
 
   await section.locator('#collection-new-name').fill(`Most extreme ${race.run}`);

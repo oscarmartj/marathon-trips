@@ -11,6 +11,7 @@ export const PAGE_KINDS = ['general', 'legal'] as const;
 /**
  * Addresses whose page is always a legal one (task 22.3): the site and the checkout find them by address, so an ordinary
  * page there would be read as the terms without the care a legal page gets. The CHECK content_pages_legal_slug has the same list.
+ * The claim-word rules (task 22.5) also tell a legal page by this list: what is there is never refused or cut.
  */
 export const LEGAL_PAGE_SLUGS = ['terms', 'privacy', 'complaints', 'cancellation', 'cancellation-policy'] as const;
 export const BANNER_TONES = ['info', 'notice', 'warning'] as const;

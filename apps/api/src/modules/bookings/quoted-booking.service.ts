@@ -5,7 +5,7 @@ import type { AuditActor } from '../../platform/audit/audit.service';
 import { canonicalJson, sha256Hex } from '../../platform/crypto/hmac';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict } from '../../platform/http/api-error';
-import { InventoryService } from '../catalogue';
+import { InventoryService, publicTripNames } from '../catalogue';
 import { BOOKING_EVENTS } from './manifest';
 import { BookingRequestService, startOfDayInBrisbane } from './request.service';
 import type { BookingLimits } from './settings';
@@ -75,8 +75,10 @@ export class QuotedBookingService {
       residenceCountry: customer.residenceCountry, requestedAt: at, requestExpiresAt, sourceChannel: 'web',
       requestKeyHash: sha256Hex(`quote-acceptance:${q.quoteId}`), requestConfigHash: sha256Hex(canonicalJson(configuration)), requestContactHmac: null,
     });
+    const shownNames = { ...(await publicTripNames(tx, q.packageId)) };
     await tx.bookingSnapshot.create({
       data: {
+        shownNames,
         bookingId, version: 1, kind: 'original', configuration, priceBreakdown: priceBreakdown as unknown as Prisma.InputJsonObject,
         totalMinor: q.totalMinor, depositMinor: q.depositMinor, currency: q.currency, priceVersionId: q.priceVersionId, engineVersion: q.engineVersion,
         cancellationPolicyId: q.cancellationPolicyId,

@@ -7,7 +7,7 @@ import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor } from '../../platform/audit/audit.service';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { notFound, unprocessable } from '../../platform/http/api-error';
-import { assertNoCollectionClaimText } from './media-claims';
+import { NO_CLAIMS, assertClaimFree } from '../../platform/claims';
 import { LEAVING_SOON, hasName, leavingSoonWhere, publicText, type PublicCollection } from './race-collections';
 import { Tx, assertVersion, orConflict, versionConflict, view } from './support';
 
@@ -59,7 +59,7 @@ export class RaceCollectionsService {
 
   async create(actor: Actor, input: z.infer<typeof createCollectionSchema>) {
     const { reason, ...data } = input;
-    assertNoCollectionClaimText(data.name, data.description);
+    assertClaimFree('RaceCollection', data, NO_CLAIMS, { code: 'collection_claim_text' });
     const id = await this.prisma.$transaction(async (tx) => {
       const row = await orConflict(...SLUG_TAKEN, () => tx.raceCollection.create({ data }));
       await this.audit.record(tx, { actor, action: 'catalogue.collection.created', entityType: 'RaceCollection', entityId: row.id, reason, before: null, after: view(this.snapshot(row)) });
@@ -70,11 +70,13 @@ export class RaceCollectionsService {
 
   async update(actor: Actor, id: string, input: z.infer<typeof updateCollectionSchema>) {
     const { version, reason, ...fields } = input;
-    assertNoCollectionClaimText(fields.name, fields.description);
     await this.prisma.$transaction(async (tx) => {
       const before = await tx.raceCollection.findUnique({ where: { id } });
       assertVersion(before, version, 'Collection not found');
       const data = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+      // Task 22.5: what changes is checked; publishing checks everything the collection says.
+      const publishing = data.published === true && !before.published;
+      assertClaimFree('RaceCollection', publishing ? { ...before, ...data } : data, NO_CLAIMS, { code: 'collection_claim_text', previous: publishing ? null : before });
       const res = await orConflict(...SLUG_TAKEN, () => tx.raceCollection.updateMany({ where: { id, version }, data: { ...data, version: { increment: 1 } } }));
       if (res.count !== 1) throw versionConflict();
       const after = await tx.raceCollection.findUniqueOrThrow({ where: { id } });

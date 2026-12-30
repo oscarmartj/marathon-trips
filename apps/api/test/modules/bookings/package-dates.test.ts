@@ -593,7 +593,7 @@ describe('who may do it, and how often', () => {
     await expect(t.prisma.packageDateMove.delete({ where: { id: moveId } })).rejects.toThrow();
     const v1 = await snapshotOf(t, s.bookingId, 1);
     const write = t.prisma.$transaction(async (tx) => {
-      const { id: _id, createdAt: _at, ...rest } = v1;
+      const { id: _id, createdAt: _at, shownNames: _shown, ...rest } = v1;
       await tx.bookingSnapshot.create({ data: { ...rest, version: 2, kind: 'amendment', configuration: v1.configuration as object, priceBreakdown: v1.priceBreakdown as object } });
       await tx.$executeRawUnsafe(`UPDATE bookings SET "currentSnapshotVersion" = 2, version = version + 1 WHERE id = $1::uuid`, s.bookingId);
       await tx.bookingAmendment.create({

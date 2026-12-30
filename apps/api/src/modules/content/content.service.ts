@@ -11,6 +11,7 @@ import { canonicalJson, sha256Hex } from '../../platform/crypto/hmac';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { conflict, notFound } from '../../platform/http/api-error';
 import { type Delegate, KINDS, type KindSpec, mediaExists } from './kinds';
+import { assertContentClaims } from './claims';
 import { CONTENT_PERMISSIONS as P } from './manifest';
 import { type Tx, assertVersion, defined, differences, orConflict, versionConflict, view } from './support';
 
@@ -90,16 +91,21 @@ export class ContentService {
     return row;
   }
 
-  /** Whether a row may have these changes, just before they are written or kept to be published. */
-  private async assertAcceptable(tx: Tx, spec: KindSpec, before: Row, changes: Record<string, unknown>): Promise<void> {
+  /**
+   * Whether a row may have these changes, just before they are written or kept to be published. Claim words (task 22.5):
+   * only what changes is checked, but the whole row as it will read with `whole`, when a waiting change is published.
+   */
+  private async assertAcceptable(tx: Tx, spec: KindSpec, before: Row, changes: Record<string, unknown>, whole = false): Promise<void> {
     if (spec.prepareUpdate) await spec.prepareUpdate(tx, before, changes);
     const merged = { ...before, ...changes };
     if (before.status === 'published' && !isEmpty(spec, before)) spec.publishGuard?.(merged);
+    if (whole) await assertContentClaims(tx, spec, merged);
+    else await assertContentClaims(tx, spec, changes, before);
   }
 
   /** Writes changes to a row once they are checked. A legal page whose words change goes back to pending review in the same write. */
-  private async write(tx: Tx, actor: Actor, spec: KindSpec, before: Row, changes: Record<string, unknown>, action: string, reason?: string): Promise<Row> {
-    await this.assertAcceptable(tx, spec, before, changes);
+  private async write(tx: Tx, actor: Actor, spec: KindSpec, before: Row, changes: Record<string, unknown>, action: string, reason?: string, whole = false): Promise<Row> {
+    await this.assertAcceptable(tx, spec, before, changes, whole);
     const review = before.kind === 'legal' && Object.keys(differences(before, changes)).length > 0 ? { legalReviewPending: true } : {};
     const d = this.delegate(tx, spec);
     const res = await d.updateMany({ where: { id: before.id, version: before.version }, data: { ...changes, ...review, version: { increment: 1 } } });
@@ -177,6 +183,7 @@ export class ContentService {
     const row = await orConflict(spec.uniqueConflict?.code ?? 'content_conflict', spec.uniqueConflict?.message ?? 'This already exists', () =>
       this.prisma.$transaction(async (tx) => {
         const data = spec.prepareCreate ? await spec.prepareCreate(tx, rest) : rest;
+        await assertContentClaims(tx, spec, data);
         const created = (await this.delegate(tx, spec).create({ data })) as Row;
         await this.audit.record(tx, { actor, action: `content.${spec.noun}.created`, entityType: spec.entityType, entityId: created.id, reason: reason as string | undefined, after: view(created) });
         return created;
@@ -276,7 +283,7 @@ export class ContentService {
         if (isOutdated(row, p)) throw conflict('pending_change_outdated', 'What is published has changed since this was written. Save the change again.');
         // By the rules of today: they may have changed since it was saved.
         const { version: _v, ...changes } = spec.update.parse({ ...p.changes, version: row.version }) as Record<string, unknown>;
-        await this.write(tx, by, spec, row, defined(changes), 'change_published', input.reason);
+        await this.write(tx, by, spec, row, defined(changes), 'change_published', input.reason, true);
         const res = await tx.contentPendingChange.deleteMany({ where: { id: p.id, version: p.version } });
         if (res.count !== 1) throw versionConflict();
       }),
@@ -308,6 +315,7 @@ export class ContentService {
       if (input.status === 'published') {
         spec.publishGuard?.(before);
         await mediaExists(tx, before.heroMediaId);
+        await assertContentClaims(tx, spec, before);
       }
       const publishedAt = spec.hasPublishedAt ? { publishedAt: input.status === 'published' ? new Date() : null } : {};
       const res = await d.updateMany({ where: { id, version: input.version }, data: { status: input.status, ...publishedAt, version: { increment: 1 } } });

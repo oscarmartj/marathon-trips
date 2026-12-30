@@ -1,9 +1,10 @@
 import type { ZodType } from 'zod';
 import {
-  LEGAL_PAGE_SLUGS, createBannerSchema, createFaqSchema, createGuideSchema, createMediaSchema, createMenuItemSchema, createPageSchema,
+  createBannerSchema, createFaqSchema, createGuideSchema, createMediaSchema, createMenuItemSchema, createPageSchema,
   updateBannerSchema, updateFaqSchema, updateGuideSchema, updateMediaSchema, updateMenuItemSchema, updatePageSchema,
 } from '@mt/shared';
 import type { ContentKind } from '@mt/shared';
+import { isLegalAddress } from '../../platform/claims';
 import { conflict, notFound, unprocessable } from '../../platform/http/api-error';
 import { type Tx, paragraphs } from './support';
 
@@ -57,9 +58,8 @@ export async function mediaExists(tx: Tx, id: unknown): Promise<void> {
   if (found.length === 0) throw notFound('media_not_found', 'Image not found');
 }
 
-const legalAddress = (slug: unknown): boolean => (LEGAL_PAGE_SLUGS as readonly unknown[]).includes(slug);
 const assertPageAddress = (kind: unknown, slug: unknown): void => {
-  if (kind !== 'legal' && legalAddress(slug)) throw unprocessable('page_slug_legal', 'This address is for a legal page. Create it with the type Legal.');
+  if (kind !== 'legal' && isLegalAddress(slug)) throw unprocessable('page_slug_legal', 'This address is for a legal page. Create it with the type Legal.');
 };
 
 const filled = (row: Record<string, unknown>, keys: string[]): boolean => keys.some((k) => typeof row[k] === 'string' && paragraphs(row[k] as string).length > 0);

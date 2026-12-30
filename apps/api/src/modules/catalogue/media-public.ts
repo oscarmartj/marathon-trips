@@ -2,7 +2,7 @@ import type { PublicGalleryItem, PublicImage, PublicImageSource } from '@mt/shar
 import type { ImageAsset, RaceMediaItem } from '../../generated/prisma/client';
 import { derivativesOf } from '../../platform/media/image-asset.service';
 import { publicMediaUrl } from '../../platform/media/media-storage';
-import { makesUnapprovedClaim, withoutClaims } from './media-claims';
+import { makesUnapprovedClaim, withoutClaims } from '../../platform/claims';
 
 /** An asset may be shown publicly: ready, rights confirmed, alt text or decorative, and its files in the public area. */
 export function isApprovedForPublic(a: ImageAsset | null | undefined): a is ImageAsset {

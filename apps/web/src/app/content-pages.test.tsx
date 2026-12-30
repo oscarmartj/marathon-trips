@@ -65,6 +65,13 @@ describe('pages written in the content manager', () => {
   });
 });
 
+describe('a page with nothing left to show', () => {
+  it('says it is being updated, in the language of the page', async () => {
+    stubCatalogue({ content: { pages: { [SLUG]: contentPage({ body: '', beingUpdated: true }) } } });
+    expect(html(await ContentPage({ params: Promise.resolve({ slug: SLUG }) }))).toContain('This page is being updated.');
+  });
+});
+
 describe('legal pages stay marked as pending until reviewed', () => {
   it('shows the notice for a published legal page that is pending, and not once it has been reviewed', async () => {
     stubCatalogue({ content: { pages: { terms: contentPage({ slug: 'terms', kind: 'legal', legalReviewPending: true }) } } });

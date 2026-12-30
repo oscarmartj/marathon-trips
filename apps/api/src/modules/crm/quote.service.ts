@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { BOUGHT_NAMES, boughtNames } from '../../platform/claims';
 import type { z } from 'zod';
 import type { CreateQuote, listQuotesQuerySchema } from '@mt/shared';
 import { Prisma } from '../../generated/prisma/client';
@@ -11,7 +12,7 @@ import { SettingsService } from '../../platform/flags/flags.service';
 import { conflict, notFound } from '../../platform/http/api-error';
 import { MailService } from '../../platform/mail/mail.service';
 import { ReferenceGenerator, dbNow, jsonOf, snapshotBreakdownSchema, snapshotConfigurationSchema, type SnapshotConfiguration, startOfDayInBrisbane, todayInBrisbane } from '../bookings';
-import { EDITION_SALE_SELECT, editionTakesSales, lockForSale } from '../catalogue';
+import { EDITION_SALE_SELECT, editionTakesSales, lockForSale, publicTripNames } from '../catalogue';
 import { CancellationPolicyService, QuoteService as PricingQuoteService, REDEEM_TX_OPTIONS, publicPromoStatus } from '../pricing';
 import { safeError } from '../../platform/errors/safe-error';
 import { QUOTE_SENT_TEMPLATE } from './emails';
@@ -197,7 +198,7 @@ export class QuoteService {
       select: {
         reference: true, status: true, currency: true, totalMinor: true, depositMinor: true, departureDate: true, returnDate: true, balanceDueDate: true, expiresAt: true,
         priceBreakdown: true, packageId: true, package: { select: { slug: true, name: true, edition: { select: { year: true, ...EDITION_SALE_SELECT, race: { select: { slug: true, name: true } } } } } },
-        booking: { select: { reference: true } },
+        booking: { select: { reference: true, snapshots: BOUGHT_NAMES } },
       },
     });
     if (!q || q.status === 'draft') throw notFound('not_found', 'Not found');
@@ -208,11 +209,13 @@ export class QuoteService {
     const acceptable = !closed && q.status === 'sent' && q.expiresAt !== null && q.expiresAt.getTime() > at[0]!.at.getTime();
     // Task 6.4 (plan section 13, M2): the cancellation policy accepting would bind the customer to; sent back on accept.
     const { policy } = await this.policies.publicForPackage(q.packageId);
+    // Task 22.5: once accepted it is the record of a sale and keeps its names; until then it is an offer.
+    const names = q.booking ? boughtNames(q.booking.snapshots, q.package.edition.race.name, q.package.name) : await publicTripNames(this.prisma, q.packageId);
     return jsonOf({
       cancellationPolicy: policy,
       reference: q.reference, status: q.status, acceptable, ...(closed ? { editionClosed: true } : {}), expiresAt: q.expiresAt, departureDate: q.departureDate, returnDate: q.returnDate, balanceDueDate: q.balanceDueDate,
       currency: q.currency, totalMinor: q.totalMinor, depositMinor: q.depositMinor, bookingReference: q.booking?.reference ?? null,
-      package: { slug: q.package.slug, name: q.package.name, editionYear: q.package.edition.year, race: q.package.edition.race },
+      package: { slug: q.package.slug, name: names.packageName, editionYear: q.package.edition.year, race: { ...q.package.edition.race, name: names.raceName } },
       // A list of what the customer may see: no ids, no rule trace, no configuration.
       price: {
         subtotals: held.subtotals, surchargesMinor: held.surchargesMinor, discountsMinor: held.discountsMinor, totalMinor: held.totalMinor,
