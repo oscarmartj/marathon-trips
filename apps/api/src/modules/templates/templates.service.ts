@@ -211,8 +211,9 @@ export class TemplatesService {
   async activeWording(db: Tx | PrismaService, channel: TemplateChannelValue, key: string, locale: string): Promise<(RenderedWording & { revision: number }) | null> {
     for (const l of locale === DEFAULT_LOCALE ? [DEFAULT_LOCALE] : [locale, DEFAULT_LOCALE]) {
       const row = await db.messageTemplate.findFirst({ where: { channel, key, locale: l, status: 'active' }, select: { subject: true, body: true, revision: true } });
-      // Task 22.5: wording that uses a claim word counts as not in use, so the built-in wording goes out instead.
-      if (row && claimsIn('MessageTemplate', row, NO_CLAIMS).length === 0) return row;
+      // Task 22.5: an email about the customer's own booking goes out as staff wrote it (the report lists it), never swapped.
+      // A document template that uses a claim word counts as not in use.
+      if (row && (channel === 'email' || claimsIn('MessageTemplate', row, NO_CLAIMS).length === 0)) return row;
     }
     return null;
   }

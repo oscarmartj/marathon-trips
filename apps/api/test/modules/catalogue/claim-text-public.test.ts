@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { runCli } from '../../../src/cli';
 import { TemplatesService } from '../../../src/modules/templates';
+import { claimsReport } from '../../../src/modules/catalogue/claims-report';
 import { bookingStaff, cleanBookingEvents, customerClient, requestBody } from '../../support/bookings';
 import { closeCatalogue, slug } from '../../support/catalogue';
 import { STATE_HEADERS, makeApp, type TestApp } from '../../support/auth';
@@ -136,15 +137,16 @@ describe('texts that no flag can allow', () => {
     await t.prisma.contentFaq.delete({ where: { id: faq.id } });
   });
 
-  it('sends the built-in wording instead of an older template that claims', async () => {
+  it('sends an active email template as written, and lists it in the report (review round 2)', async () => {
     const templates = t.app.get(TemplatesService);
     const row = await t.prisma.messageTemplate.create({ data: { channel: 'email', key: 'crm.booking_declined', locale: 'fr-FR', subject: 'About your request', body: 'Hello.', status: 'active', revision: 9000 } });
     const values = { givenName: 'Ada', reference: 'MT-1', trip: 'Trip', total: 'A$1', link: 'http://localhost/x' };
     try {
-      expect(await templates.renderEmail(t.prisma, 'crm.booking_declined', 'fr-FR', values)).toMatchObject({ subject: 'About your request' });
       await t.prisma.messageTemplate.update({ where: { id: row.id }, data: { body: 'Your official travel partner.' } });
       const out = await templates.renderEmail(t.prisma, 'crm.booking_declined', 'fr-FR', values);
-      expect(out?.text ?? '').not.toMatch(CLAIM_WORDS);
+      expect(out).toMatchObject({ subject: 'About your request', text: 'Your official travel partner.', revision: 9000 });
+      const listed = (await claimsReport(t.prisma)).filter((r) => r.id === row.id);
+      expect(listed.map((r) => r.field)).toEqual(['MessageTemplate.body']);
     } finally {
       await t.prisma.messageTemplate.delete({ where: { id: row.id } });
     }
