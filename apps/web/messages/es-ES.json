@@ -33,15 +33,15 @@
     "step1Body": "Cada paquete indica la inscripción, el hotel y las noches que incluye, con el precio total antes de que pidas nada.",
     "step2Title": "Crea tu viaje",
     "step2Body": "Elige habitación, añade noches, trae acompañantes y suma las excursiones que ofrece cada carrera.",
-    "step3Title": "Lo confirmamos contigo",
-    "step3Body": "Pagas el depósito cuando confirmamos tus plazas. El resto se paga más cerca de la carrera.",
+    "step3Title": "Confirma tus plazas",
+    "step3Body": "Pagas el depósito cuando confirmamos tus plazas. En los paquetes con reserva inmediata, al pagarlo con tarjeta quedan confirmadas en el acto. El resto se paga más cerca de la carrera.",
     "step4Title": "Llega a la línea de salida",
     "step4Body": "Tus documentos, las fechas clave y el plan de la semana de carrera están en tu cuenta. Tú solo llevas tu equipación.",
     "whyEyebrow": "Por qué {brand}",
     "whyHeading": "Una agencia de viajes que piensa como un corredor",
     "whyIntro": "Cada viaje se planifica en torno al día de la carrera: dónde duermes, cómo llegas a la salida y qué hacen tus acompañantes mientras corres.",
     "whyPoint1": "Un precio claro, con todas las partes obligatorias incluidas.",
-    "whyPoint2": "No se reserva nada hasta que lo confirmamos contigo.",
+    "whyPoint2": "No se reserva nada hasta que tu viaje aparezca como confirmado.",
     "whyPoint3": "Los acompañantes viajan contigo, con su propio precio.",
     "whyPoint4": "Tus documentos y fechas clave en una sola cuenta.",
     "alertsHeading": "¿Tu carrera aún no ha abierto?",
@@ -322,7 +322,7 @@
       "reference": "Referencia del pago",
       "referenceNote": "Escribe esta referencia tal como aparece en el concepto de la transferencia. Sin ella no podemos asociar tu pago a tu reserva.",
       "expires": "Estos datos se mantienen para ti hasta el {when} (hora de Brisbane).",
-      "afterwards": "Confirmamos las transferencias a mano, normalmente en un día laborable. Te escribiremos por correo cuando esté confirmada."
+      "afterwards": "Confirmamos las transferencias a mano, normalmente en un día laborable. Verás el pago en tu cuenta cuando lo confirmemos."
     },
     "termsHeading": "Condiciones de reserva",
     "termsVersion": "Versión {version} de las condiciones",
@@ -435,6 +435,8 @@
       "notSignedIn": "No has iniciado sesión.",
       "signInLink": "Iniciar sesión",
       "signOut": "Cerrar sesión",
+      "signOutFailed": "No hemos podido cerrar tu sesión. Inténtalo de nuevo.",
+      "sessionUnknown": "No hemos podido comprobar si has iniciado sesión. Recarga la página para intentarlo de nuevo.",
       "error": "Algo ha ido mal. Inténtalo de nuevo.",
       "secondFactor": {
         "heading": "Verificación en dos pasos",
@@ -452,7 +454,7 @@
   },
   "alerts": {
     "heading": "Sé el primero en saber cuándo se abren los paquetes",
-    "intro": "Dinos tu correo electrónico y te escribiremos una sola vez cuando se abra un paquete para esta carrera. Antes te pediremos que confirmes tu dirección, y podrás darte de baja con un clic desde cualquier correo.",
+    "intro": "Dinos tu correo electrónico y te escribiremos una sola vez cuando se abra un paquete para esta carrera. Antes te pediremos que confirmes tu dirección, y cada correo de aviso incluye un enlace para darte de baja.",
     "email": "Correo electrónico",
     "submit": "Avisadme",
     "sending": "Enviando",
@@ -471,7 +473,11 @@
     },
     "unsubscribe": {
       "title": "Cancelar la suscripción a los avisos",
+      "body": "Pulsa el botón para dejar de recibir avisos sobre esta carrera. Nada cambia hasta que lo hagas.",
+      "button": "Darme de baja",
       "working": "Cancelando la suscripción",
+      "failed": "No hemos podido darte de baja en este momento. Inténtalo de nuevo.",
+      "noScript": "Activa JavaScript para darte de baja con este enlace.",
       "done": "Te has dado de baja. No te enviaremos más avisos sobre esta carrera. Puedes volver a suscribirte desde la página de la carrera cuando quieras.",
       "invalid": "Este enlace de baja no es válido. Usa el enlace del último correo que te enviamos.",
       "browse": "Ver carreras"
@@ -561,7 +567,7 @@
       "conditions_not_met": "Esa promoción no se aplica a esta reserva.",
       "invalid": "Ese código no se puede aplicar a esta reserva."
     },
-    "requestNote": "Mostrar un precio no reserva tus plazas. No se reserva nada hasta que lo confirmemos contigo.",
+    "requestNote": "Mostrar un precio no reserva tus plazas. No se reserva nada hasta que tu viaje aparezca como confirmado.",
     "errors": {
       "network": "No hemos podido conectar con el servicio de precios. Comprueba tu conexión; lo intentaremos de nuevo cuando cambies una opción.",
       "notOpen": "Este paquete ya no está abierto a reservas.",
