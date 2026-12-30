@@ -206,8 +206,12 @@ const OWNER_CREDENTIALS = /MIGRATION_DATABASE_URL|\bmt_owner\b|MT_OWNER_PASSWORD
 const OWNER_ONLY = /MIGRATION_DATABASE_URL|\bmt_owner\b|MT_OWNER_PASSWORD/;
 /** The one-shot migration step and the opt-in backup are the only services that act as the owner. */
 const OWNER_SERVICES = ['migrate', 'backup'];
-/** A YAML anchor, alias or merge key: it would bring into a service what its own block does not show. */
-const YAML_REFERENCE = /<<\s*:|(?:^\s*-|:|[[{,])\s+[&*][\w-]|[[{,][&*][\w-]/m;
+/** Quoted scalars and comments, matched from left to right so that neither is read inside the other. */
+const QUOTED_OR_COMMENT = /(?<=^|[\s:[{,-])(?:"(?:\\.|[^"\\\n])*"|'[^'\n]*')|(?<=^|\s)#.*/gm;
+/** An anchor or alias where a YAML value can start (its own line, after "-", ":", "[", "{", "," or a tag), or a merge key. */
+const YAML_REFERENCE = /<<\s*:|(?:^|(?:^|\s)[-?]\s|:\s|""\s*:|[[{,])\s*(?:!\S*\s+)?[&*][^\s,[\]{}]/m;
+/** Whether the file uses a YAML anchor, alias or merge key: each brings into a service what its own block does not show. */
+const hasYamlReference = (compose) => YAML_REFERENCE.test(compose.replace(QUOTED_OR_COMMENT, (m) => (m.startsWith('#') ? '' : '""')));
 /** An env file, or a directory that holds them (the repository root, deploy/), as the source of a mount. */
 const ENV_SOURCE = /\.env(?![\w(])|(?:^\s*-\s+|source:\s*|[[{,]\s*)["']?(?:\.|\.\.|\.\.?\/deploy)\/?["']?(?::|\s*$)/m;
 const volumesOf = (block) => /^ {4}volumes:.*\n?(?:(?: {5,}.*|[ \t]*)\n?)*/m.exec(uncommented(block))?.[0] ?? '';
@@ -218,8 +222,12 @@ const volumesOf = (block) => /^ {4}volumes:.*\n?(?:(?: {5,}.*|[ \t]*)\n?)*/m.exe
  */
 function checkOwnerReach(compose, services, label) {
   const errors = [];
-  if (YAML_REFERENCE.test(uncommented(compose))) errors.push(`${label}: no YAML anchors, aliases or merge keys (they hide what a service receives)`);
+  for (const key of ['secrets', 'configs', 'include']) {
+    if (new RegExp(`^["']?${key}["']?\\s*:`, 'm').test(compose)) errors.push(`${label}: no top-level ${key} (they bring files into the stack from outside it)`);
+  }
+  if (hasYamlReference(compose)) errors.push(`${label}: no YAML anchors, aliases or merge keys (they hide what a service receives)`);
   for (const [name, block] of Object.entries(services)) {
+    if (outsideKey(block, 'extends')) errors.push(`${label}${name} must not use extends`);
     if (OWNER_SERVICES.includes(name)) continue;
     if ((name === 'db' ? OWNER_ONLY : OWNER_CREDENTIALS).test(uncommented(block))) errors.push(`${label}${name} must not have owner or administrator database credentials`);
     if (ENV_SOURCE.test(volumesOf(block))) errors.push(`${label}${name} must not mount an env file or the directory that holds it`);
@@ -262,12 +270,12 @@ export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
       errors.push('migrate environment must be MIGRATION_DATABASE_URL only, for mt_owner with ${MT_OWNER_PASSWORD:?}');
     }
     if (!/^ {6}db: \{ condition: service_healthy \}\s*$/m.test(s.migrate)) errors.push('migrate must wait for a healthy db');
-    const key = outsideKey(s.migrate, 'env_file|extends|entrypoint|profiles|volumes');
+    const key = outsideKey(s.migrate, 'env_file|entrypoint|profiles|volumes');
     if (key) errors.push(`migrate must not use ${key}`);
   }
   errors.push(...checkOwnerReach(compose, s, ''));
   for (const name of ['api', 'web']) {
-    const key = outsideKey(s[name], 'env_file|extends|entrypoint|command');
+    const key = outsideKey(s[name], 'env_file|entrypoint|command');
     if (key) errors.push(`${name} must not use ${key}`);
   }
   if (!/^ {6}migrate: \{ condition: service_completed_successfully \}\s*$/m.test(s.api)) errors.push('api must depend on migrate with condition service_completed_successfully');
@@ -364,7 +372,7 @@ export function checkStagingConfig(stagingCompose, stagingCaddyfile) {
   if (PORTS_KEY.test(live)) errors.push('staging override must not publish ports (only the production compose publishes 80 and 443, through caddy)');
   // Task 24.3: the override cannot give the API back the owner's address, or take away its wait for the migrate step.
   errors.push(...checkOwnerReach(stagingCompose, s, 'staging '));
-  const replaced = outsideKey(s.api, 'env_file|extends|entrypoint|command|depends_on');
+  const replaced = outsideKey(s.api, 'env_file|entrypoint|command|depends_on');
   if (replaced) errors.push(`staging api must not use ${replaced}`);
   const appEnv = value(s.api, 'APP_ENV');
   if (appEnv !== 'staging') errors.push('staging api APP_ENV must be exactly "staging" (never development, test, ci or production)');

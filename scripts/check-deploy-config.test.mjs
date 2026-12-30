@@ -461,3 +461,29 @@ test('task 24.3: no service but migrate and backup has owner credentials or an e
   assert.match(stagingProblems(changed(stagingFile, `${stagingFile}      - ../deploy/staging.env:/run/x:ro\n`, stagingCompose)), /caddy must not mount an env file/);
   assert.match(stagingProblems(changed(stagingFile, `${stagingFile}    environment:\n      X: \${MT_OWNER_PASSWORD:?}\n`, stagingCompose)), /caddy must not have owner/);
 });
+
+test('task 24.3: no service extends another, and no file declares secrets, configs or includes', () => {
+  for (const service of ['db', 'migrate', 'api', 'web', 'caddy', 'backup']) {
+    assert.match(problems(changed(`\n  ${service}:\n`, `\n  ${service}:\n    extends: { service: migrate }\n`, compose)), new RegExp(`${service} must not use extends`), service);
+  }
+  for (const service of ['api', 'caddy', 'mail']) {
+    assert.match(stagingProblems(changed(`\n  ${service}:\n`, `\n  ${service}:\n    extends: { service: migrate }\n`, stagingCompose)), new RegExp(`${service} must not use extends`), service);
+  }
+  for (const key of ['secrets', 'configs', 'include']) {
+    for (const top of [`${key}:\n  x:\n    file: x\n`, `"${key}":\n  - x\n`]) {
+      assert.match(problems(`${compose}${top}`), new RegExp(`no top-level ${key}`), top);
+      assert.match(stagingProblems(`${stagingCompose}${top}`), new RegExp(`no top-level ${key}`), top);
+    }
+  }
+});
+
+test('task 24.3: an anchor or alias is refused wherever a value can be written', () => {
+  const api = '      API_PORT: "4000"\n';
+  for (const lines of ['      X: # a note\n        *owner\n', '      X: # a note\n        &owner y\n', '      X: !!str &owner y\n', '      X: [a, *owner]\n', '      - *owner\n', '      "X": *owner\n']) {
+    assert.match(problems(changed(api, `${api}${lines}`, compose)), /anchors, aliases or merge keys/, lines);
+  }
+  // Text that only looks like one stays accepted: comments, quoted strings and an ampersand or asterisk inside a value.
+  for (const line of ['      # see *owner and &owner\n', '      X: "a: *owner && b"\n', "      X: 'a &b' # *c\n", '      X: fish & chips * 2\n']) {
+    assert.deepEqual(checkDeployConfig(changed(api, `${api}${line}`, compose), caddy, dockerfile), [], line);
+  }
+});
