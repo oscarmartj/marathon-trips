@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CustomerTwoFactorService, RESET_WAIT_MS } from '../../src/platform/auth/customer-two-factor.service';
 import { AuthMaintenanceService } from '../../src/platform/auth/auth-maintenance.service';
 import { totpAad } from '../../src/platform/auth/second-factor';
@@ -297,6 +297,27 @@ describe('signing in with two-step verification', () => {
       await signInWithSecondFactor(t, c.email, { code: '000000' });
     }
     expect(await t.prisma.outboundEmail.count({ where: { to: c.email, templateKey: 'auth.customer_second_factor_failures' } })).toBe(1);
+  });
+
+  // Task 23.6: the five wrong codes above share one hour, where the deduplication key alone already keeps it to one email.
+  it('F32: a wrong code later the same day sends no second notice', async () => {
+    const c = await customerWithTwoFactor();
+    const fail = async () => {
+      await t.prisma.user.update({ where: { id: c.userId }, data: { nextLoginAllowedAt: null } });
+      await resetMagicCap(c.email);
+      await signInWithSecondFactor(t, c.email, { code: '000000' });
+    };
+    const notices = () => t.prisma.outboundEmail.count({ where: { to: c.email, templateKey: 'auth.customer_second_factor_failures' } });
+    for (let i = 0; i < 3; i++) await fail();
+    expect(await notices()).toBe(1);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(Date.now() + 2 * 3_600_000));
+      await fail();
+      expect(await notices()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

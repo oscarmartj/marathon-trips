@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { CanActivate, ExecutionContext } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RacePageRateLimitGuard } from '../../src/modules/catalogue/race-page-rate-limit.guard';
@@ -14,6 +15,10 @@ import { ReportRunRateLimitGuard, VisitRateLimitGuard } from '../../src/modules/
 import { UnknownAccountDelay } from '../../src/platform/auth/attempt-limiter';
 import type { CustomerStepUpPolicy } from '../../src/platform/auth/customer-step-up.policy';
 import { type AppConfig, loadConfig } from '../../src/platform/config/config';
+import { ownsBookingReference, setOwnershipDb } from '../../src/modules/bookings/ownership';
+import { ownsQuoteReference, setQuoteOwnershipDb } from '../../src/modules/crm/ownership';
+import { ownsWaitlistEntry, setWaitlistOwnershipDb } from '../../src/modules/waitlist/ownership';
+import type { PrismaService } from '../../src/platform/database/prisma.service';
 
 /**
  * Task 23.6 (B): how many requests each limit lets through, and for how long it then refuses. The numbers are literals:
@@ -148,5 +153,29 @@ describe('the limits a deployment gets when it sets none', () => {
       CARD_DECLINES_PER_HOUR_PER_ACCOUNT: 20,
       MEDIA_UPLOADS_PER_10_MIN: 30,
     });
+  });
+});
+
+// The caps on guessing someone else's record: after 30 misses in an hour, even the user's own record reads as not found.
+const OWN = { booking: 'MT-000000', quote: 'QT-000000', waitlist: '00000000-0000-4000-8000-000000000001' };
+/** Stands for the database: the only rows that exist are the three above. */
+const db = { $queryRaw: async (_sql: unknown, ...values: unknown[]) => (Object.values(OWN).some((own) => values.includes(own)) ? [{ ok: 1 }] : []) } as unknown as PrismaService;
+
+describe.each([
+  ['booking references', setOwnershipDb, ownsBookingReference, 'reference', OWN.booking, 'MT-ZZZZZZ'],
+  ['quote references', setQuoteOwnershipDb, ownsQuoteReference, 'reference', OWN.quote, 'QT-ZZZZZZ'],
+  ['waiting list entries', setWaitlistOwnershipDb, ownsWaitlistEntry, 'id', OWN.waitlist, '00000000-0000-4000-8000-000000000002'],
+] as const)('guessing %s', (_name, setDb, owns, param, own, other) => {
+  it('stops at 30 misses in an hour, and starts again after the hour', async () => {
+    setDb(db);
+    const userId = randomUUID();
+    const t0 = Date.now();
+    const ask = (value: string, now = t0) => owns({ userId, params: { [param]: value } }, now);
+    for (let i = 0; i < 29; i += 1) expect(await ask(other)).toBe(false);
+    expect(await ask(own)).toBe(true);
+    expect(await ask(other)).toBe(false);
+    expect(await ask(own)).toBe(false);
+    expect(await ask(own, t0 + 3_599_000)).toBe(false);
+    expect(await ask(own, t0 + 3_601_000)).toBe(true);
   });
 });
