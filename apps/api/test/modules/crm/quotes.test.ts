@@ -13,7 +13,7 @@ import { cleanBookingEvents, customerClient } from '../../support/bookings';
 import { acceptQuote, crmStaff, linkedCustomer, makeQuote, quoteConfiguration, sendQuote } from '../../support/crm';
 import { cardFor, pricedWorld, publishWith } from '../../support/pricing';
 import type { PricedWorld } from '../../support/pricing';
-import { addDays, daysFromToday, trip } from '../../support/trip';
+import { daysFromToday, trip } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
