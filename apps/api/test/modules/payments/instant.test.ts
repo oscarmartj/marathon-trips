@@ -891,7 +891,7 @@ describe('a deposit the gateway collected for another amount (task 22.2)', () =>
     expect((await deliver(t, acc, await eventFor(t, acc, p.id, { currency: 'NZD' }))).outcome).toBe('processed');
     expect((await r.c.plan(r.reference)).body).toMatchObject({ payable: false, notPayableReason: 'payment_being_checked' });
     expect((await r.c.pay(r.reference, { method: 'card' })).body.code).toBe('payment_being_checked');
-    await expireNowSql(r.bookingId);
+    await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = "requestedAt" + interval '1 millisecond' WHERE id = $1::uuid`, r.bookingId);
     expect((await t.app.get(BookingExpiryService).run()).failed).toBe(0);
     expect((await booking(r.bookingId)).status).toBe('requested');
     await expect(t.prisma.$transaction((tx) => t.app.get(BookingStateMachine).transition(tx, r.bookingId, 'expire_request', { actor: { type: 'system', id: null } as never }))).rejects.toMatchObject({ code: 'request_holds_payment' });
