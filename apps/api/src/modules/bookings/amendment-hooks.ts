@@ -23,6 +23,15 @@ export interface AmendmentPlanContext {
   adjustmentDue: string;
 }
 
+/** The dates a move of the package gives a booking (task 22.1), as YYYY-MM-DD. */
+export interface MovePlanContext {
+  actor: AuditActor;
+  toVersion: number;
+  balanceDueDate: string;
+  /** The new departure: the balance is never due after it, and nothing else after the day before. */
+  departureDate: string;
+}
+
 /** What the change left the booking owing or owed, derived by payments right after it restated the plan. */
 export interface AmendmentMoneyAfter {
   collectedMinor: bigint;
@@ -35,6 +44,8 @@ export interface AmendmentMoneyPort {
   facts(tx: Tx, bookingId: string): Promise<AmendmentMoneyFacts>;
   /** Restates the plan for the new total, revokes links, applies coverage C and keeps the credit task in step. */
   restate(tx: Tx, booking: LockedBooking, ctx: AmendmentPlanContext): Promise<AmendmentMoneyAfter>;
+  /** Task 22.1: gives the plan the dates of a moved package. No amount changes; a request has no plan yet. */
+  moveDates(tx: Tx, booking: LockedBooking, ctx: MovePlanContext): Promise<AmendmentMoneyAfter>;
 }
 
 export interface AmendmentPlacesContext {
