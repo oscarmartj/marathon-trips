@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '../../src/generated/prisma/client';
 import { COMPLAINTS_PERMISSIONS, ComplaintService } from '../../src/modules/complaints';
 import { isTransactionTimeout } from '../../src/platform/database/transaction';
-import { errorTrace } from '../../src/platform/errors/error-trace';
+import { TRACES_PER_FAILURE, TRACES_PER_MINUTE, TraceLog, errorTrace, traces } from '../../src/platform/errors/error-trace';
 import { AppError } from '../../src/platform/errors/safe-error';
 import { ConsumerRegistry } from '../../src/platform/events/consumers';
 import { EventsService } from '../../src/platform/events/events.service';
@@ -27,7 +30,7 @@ const PLANTED = {
 } as const;
 const ALL = Object.values(PLANTED).join(' | ');
 
-class PlantedFault extends Error {}
+class PlantedError extends Error {}
 
 let t: TestApp;
 let pool: Pool;
@@ -57,6 +60,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   written = [];
+  traces.reset();
   const capture = ((chunk: unknown) => (written.push(String(chunk)), true)) as typeof process.stdout.write;
   vi.spyOn(process.stdout, 'write').mockImplementation(capture);
   vi.spyOn(process.stderr, 'write').mockImplementation(capture);
@@ -64,29 +68,31 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
 /** The faults: each one carries every planted value in every place an error can carry one. */
 const faults: Array<{ name: string; error: string; code: string; make: () => Promise<unknown> }> = [
   {
-    name: 'a plain error with values in the message, name, cause and properties', error: 'PlantedFault', code: 'unexpected_error',
-    make: async () => Object.assign(new PlantedFault(`cannot use ${ALL}`, { cause: new Error(ALL, { cause: ALL }) }), { name: PLANTED.name, email: PLANTED.email, detail: ALL, meta: { card: PLANTED.card }, response: { headers: { authorization: PLANTED.token } } }),
+    name: 'a plain error with values in the message, name, cause and properties', error: 'PlantedError', code: 'unexpected_error',
+    make: async () => Object.assign(new PlantedError(`cannot use ${ALL}`, { cause: new Error(ALL, { cause: ALL }) }), { name: PLANTED.name, email: PLANTED.email, detail: ALL, meta: { card: PLANTED.card }, response: { headers: { authorization: PLANTED.token } } }),
   },
   {
-    name: 'a message that imitates stack frames', error: 'PlantedFault', code: 'unexpected_error',
-    make: async () => new PlantedFault(`x\n    at Jane.Citizen (${process.cwd()}/${PLANTED.email}.ts:1:1)\n    at ${PLANTED.name} (${__filename}:4111111:1)\n    at ${PLANTED.token} (/tmp/${PLANTED.card}.js:1:1)`),
+    name: 'a message that imitates stack frames', error: 'PlantedError', code: 'unexpected_error',
+    make: async () => new PlantedError(`x\n    at Jane.Citizen (${process.cwd()}/${PLANTED.email}.ts:1:1)\n    at ${PLANTED.name} (${__filename}:4111111:1)\n    at ${PLANTED.token} (/tmp/${PLANTED.card}.js:1:1)`),
   },
   {
-    name: 'a message replaced after the error was made', error: 'PlantedFault', code: 'unexpected_error',
+    name: 'a message replaced after the error was made', error: 'PlantedError', code: 'unexpected_error',
     make: async () => {
-      const e = new PlantedFault(`${ALL}\n    at Jane (/srv/${PLANTED.email}/a.js:1:1)\n    at Jane (${process.cwd()}/${PLANTED.email}.ts:1:1)\n    at node:${PLANTED.name}:1:1`);
+      const e = new PlantedError(`${ALL}\n    at Jane (/srv/${PLANTED.email}/a.js:1:1)\n    at Jane (${process.cwd()}/${PLANTED.email}.ts:1:1)\n    at node:${PLANTED.name}:1:1`);
       expect(e.stack).toContain(PLANTED.email); // the stack is written when first read, and keeps the first message
       e.message = 'other';
       return e;
     },
   },
   {
-    name: 'a computed method name that holds a value', error: 'PlantedFault', code: 'unexpected_error',
+    name: 'a computed method name that holds a value', error: 'PlantedError', code: 'unexpected_error',
     make: async () => {
-      const o = { [PLANTED.email]() { return new PlantedFault('x'); } };
+      const o = { [PLANTED.email]() { return new PlantedError('x'); } };
       return o[PLANTED.email]!();
     },
   },
@@ -123,9 +129,16 @@ const faults: Array<{ name: string; error: string; code: string; make: () => Pro
 
 describe('an unhandled error in a request', () => {
   const ID = '0c0d3f4e-6a51-4c4b-9d0f-24f1a2b3c4d5';
-  const REQUEST_ID = '7d9b1c52-1111-4222-8333-0123456789ab';
+  /** Sent by the client on every call: the API must never use it. */
+  const SENT_ID = '7d9b1c52-1111-4222-8333-0123456789ab';
   const failWith = (err: unknown) => vi.spyOn(t.app.get(ComplaintService), 'get').mockImplementation(async () => { throw err; });
-  const call = () => t.http().get(`/admin/complaints/${ID}?email=${encodeURIComponent(PLANTED.email)}`).set('Cookie', cookie).set('X-Request-Id', REQUEST_ID);
+  const call = () => t.http().get(`/admin/complaints/${ID}?email=${encodeURIComponent(PLANTED.email)}`).set('Cookie', cookie).set('X-Request-Id', SENT_ID);
+  const idOf = (res: { headers: Record<string, string> }): string => {
+    const id = res.headers['x-request-id']!;
+    expect(id).toMatch(UUID);
+    expect(id).not.toBe(SENT_ID);
+    return id;
+  };
 
   it.each(faults)('$name: route, request id, class and frames, and no value', async ({ make, error, code }) => {
     const err = await make();
@@ -133,9 +146,9 @@ describe('an unhandled error in a request', () => {
     failWith(err);
     const res = await call();
     expect(res.status).toBe(500);
-    expect(res.body).toEqual({ code: 'unexpected_error', message: 'An unexpected error occurred', requestId: REQUEST_ID });
+    expect(res.body).toEqual({ code: 'unexpected_error', message: 'An unexpected error occurred', requestId: idOf(res) });
     expect(entries('unhandled error')).toEqual([{
-      status: 500, requestId: REQUEST_ID, method: 'GET', route: '/admin/complaints/:id', actor: 'staff', error, code, stack: expect.any(Array),
+      status: 500, requestId: idOf(res), method: 'GET', route: '/admin/complaints/:id', actor: 'staff', error, code, stack: expect.any(Array),
     }]);
     const [entry] = entries('unhandled error');
     const stack = entry!.stack as string[];
@@ -172,7 +185,7 @@ describe('an unhandled error in a request', () => {
     failWith(new Proxy(new Error('x'), { get: () => { throw new Error(ALL); } }));
     const res = await call();
     expect(res.status).toBe(500);
-    expect(entries('unhandled error')[0]).toMatchObject({ route: '/admin/complaints/:id', requestId: REQUEST_ID });
+    expect(entries('unhandled error')[0]).toMatchObject({ route: '/admin/complaints/:id', requestId: idOf(res) });
     expectNoValue(output());
   });
 
@@ -193,14 +206,48 @@ describe('an unhandled error in a request', () => {
     expect(output()).toBe('');
   });
 
+  describe('a body the parser refuses is the caller’s mistake: its own 4xx, no line, no reference', () => {
+    const post = (type: string) => t.http().post('/auth/staff/sign-in').set('Content-Type', type);
+    const cases: Array<[string, () => Promise<{ status: number; body: unknown }>, number, string]> = [
+      ['an unknown charset', async () => post('application/json; charset=x').send('{}'), 415, 'unsupported_media_type'],
+      ['an unknown Content-Encoding', async () => post('application/json').set('Content-Encoding', 'snappy').send('{}'), 415, 'unsupported_media_type'],
+      ['a broken gzip', async () => post('application/json').set('Content-Encoding', 'gzip').serialize((b) => b as string).send(Buffer.concat([gzipSync('{}').subarray(0, 12), Buffer.from('jane.citizen')]) as never), 400, 'bad_request'],
+      ['a body over the limit', async () => post('application/json').send(JSON.stringify({ email: PLANTED.email.repeat(8000) })), 413, 'payload_too_large'],
+      ['more than a thousand fields', async () => post('application/x-www-form-urlencoded').send(Array.from({ length: 1001 }, (_, i) => `a${i}=1`).join('&')), 413, 'payload_too_large'],
+    ];
+    it.each(cases)('%s', async (_name, send, status, code) => {
+      const res = await send();
+      expect([res.status, res.body]).toEqual([status, { code, message: expect.any(String) }]);
+      expect(output()).toBe('');
+    });
+
+    it('a status an error carries inside a route does not make it the caller’s mistake', async () => {
+      failWith(Object.assign(new PlantedError(ALL), { status: 404, expose: true, type: 'entity.too.large' }));
+      expect((await call()).status).toBe(500);
+      expect(entries('unhandled error')).toHaveLength(1);
+      expectNoValue(output());
+    });
+  });
+
+  it('a storm of one failure writes a few traces and leaves room for another failure', async () => {
+    failWith(new PlantedError('storm'));
+    for (let i = 0; i < TRACES_PER_FAILURE + 7; i++) expect((await call()).status).toBe(500);
+    expect(entries('unhandled error')).toHaveLength(TRACES_PER_FAILURE);
+    failWith(new TypeError('another'));
+    await call();
+    expect(entries('unhandled error').at(-1)).toMatchObject({ error: 'TypeError' });
+    traces.flush();
+    expect(entries('traces withheld')).toEqual([{ count: 7, groups: [{ where: '/admin/complaints/:id', error: 'PlantedError', code: 'unexpected_error', count: 7 }] }]);
+  });
+
   describe('a transaction that ran out of time', () => {
-    const CONFIRM = { code: 'outcome_unconfirmed', message: 'We could not confirm this. Check before trying again.', requestId: REQUEST_ID };
+    const CONFIRM = { code: 'outcome_unconfirmed', message: 'We could not confirm this. Check before trying again.' };
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const failing = (fn: () => Promise<unknown>) => vi.spyOn(t.app.get(ComplaintService), 'get').mockImplementation(fn as never);
 
     const expectUnconfirmed = async () => {
       const res = await call();
-      expect([res.status, res.body]).toEqual([503, CONFIRM]);
+      expect([res.status, res.body]).toEqual([503, { ...CONFIRM, requestId: idOf(res) }]);
       expect(res.headers['retry-after']).toBe('5');
       expect(entries('unhandled error')).toEqual([expect.objectContaining({ status: 503, route: '/admin/complaints/:id', error: 'PrismaClientKnownRequestError', code: 'prisma_P2028' })]);
       expect(output()).toContain('ERROR');
@@ -258,6 +305,28 @@ describe('an unhandled error in a request', () => {
       // The text quoted inside another failure (a query argument, a line of source) does not count.
       expect(isTransactionTimeout(p(`Invalid call "${start}"\n${start}\nTransaction API error: Transaction already closed: A query cannot be executed on a committed transaction.`))).toBe(false);
       expect(isTransactionTimeout(null)).toBe(false);
+    });
+
+    it('each sentence of the installed Prisma: every operation on an expired transaction, and no other', () => {
+      const map = JSON.parse(readFileSync(join(dirname(require.resolve('@prisma/client/package.json')), 'runtime/client.js.map'), 'utf8')) as { sources: string[]; sourcesContent: string[] };
+      const source = (name: string): string => map.sourcesContent[map.sources.findIndex((n) => n.endsWith(name))]!;
+      const errors = source('transaction-manager-error.ts');
+      expect(errors).toContain('A ${operation} cannot be executed on an expired transaction. ');
+      expect(errors).toContain('Unable to start a transaction in the given time.');
+      // The operations the runtime names: the literals given to the lock and to getTransaction.
+      const manager = source('transaction-manager.ts');
+      const named = [
+        ...[...manager.matchAll(/#withActiveTransactionLock\([^,]+, '([a-z ]+)'/g)].map((m) => m[1]!),
+        ...[...`${source('LocalExecutor.ts')}${source('query-interpreter.ts')}`.matchAll(/getTransaction\(([^\n]+)/g)].flatMap((m) => [...m[1]!.matchAll(/'([a-z ]+)'/g)].map((x) => x[1]!)),
+      ];
+      expect([...new Set(named)].sort()).toEqual(['batch query', 'commit', 'query', 'rollback', 'start']);
+      const p = (text: string) => new Prisma.PrismaClientKnownRequestError(`Transaction API error: ${text}`, { code: 'P2028', clientVersion: 'x' });
+      for (const operation of named) {
+        expect(isTransactionTimeout(p(`A ${operation} cannot be executed on an expired transaction. The timeout for this transaction was 5 ms`)), operation).toBe(true);
+        expect(isTransactionTimeout(p(`Transaction already closed: A ${operation} cannot be executed on a committed transaction.`)), operation).toBe(false);
+        expect(isTransactionTimeout(p(`Transaction already closed: A ${operation} cannot be executed on a transaction that was rolled back.`)), operation).toBe(false);
+      }
+      expect(isTransactionTimeout(p('A teapot cannot be executed on an expired transaction. '))).toBe(false);
     });
   });
 });
@@ -318,7 +387,7 @@ describe('a failed background job', () => {
     const delivery = await t.prisma.eventDelivery.create({ data: { eventId: event.id, consumer: 'test-traces' } });
     try {
       expect(await events.processDelivery(delivery.id)).toBe('failed');
-      expect(entries('delivery failed')).toEqual([{ deliveryId: delivery.id, consumer: 'test-traces', attempt: 1, error: 'PlantedFault', code: 'unexpected_error', stack: expect.any(Array) }]);
+      expect(entries('delivery failed')).toEqual([{ deliveryId: delivery.id, consumer: 'test-traces', attempt: 1, error: 'PlantedError', code: 'unexpected_error', stack: expect.any(Array) }]);
       expectNoValue(output());
     } finally {
       await t.prisma.eventDelivery.deleteMany({ where: { id: delivery.id } });
@@ -347,5 +416,44 @@ describe('errorTrace', () => {
     const trace = errorTrace(deep(80));
     Error.stackTraceLimit = limit;
     expect(trace.stack).toHaveLength(30);
+  });
+
+  it('a class name or a code that is not of ours is replaced by a fixed word', () => {
+    const named = (name: string) => Object.defineProperty(class extends Error {}, 'name', { value: name });
+    for (const name of ['JaneCitizen', 'Jane Citizen', PLANTED.email, PLANTED.token, `${'x'.repeat(80)}Error`, '']) expect(errorTrace(new (named(name))('x')).error, name).toBe('other');
+    for (const name of ['TypeError', 'DatabaseError', 'PrismaClientKnownRequestError', 'BadRequestException']) expect(errorTrace(new (named(name))('x')).error).toBe(name);
+    for (const code of ['MARIA', 'SMITH', PLANTED.card, ALL, 'EPIPE']) expect(errorTrace(Object.assign(new Error('x'), { code })).code, code).toBe('unexpected_error');
+    for (const code of [ALL, PLANTED.name, 'Jane']) {
+      expect(errorTrace(new AppError(code, 'x')).code, code).toBe('unexpected_error');
+      expect(errorTrace(new Prisma.PrismaClientKnownRequestError('x', { code, clientVersion: 'x' })).code, code).toBe('unexpected_error');
+    }
+    expect(errorTrace(Object.assign(new Error('x'), { code: '40P01' })).code).toBe('pg_40P01');
+    expect(errorTrace(new AppError('mail_down', 'x')).code).toBe('mail_down');
+  });
+});
+
+describe('the bound on traces', () => {
+  const lines: string[] = [];
+  const log = (l: string) => void lines.push(l);
+  beforeEach(() => {
+    lines.length = 0;
+    vi.useFakeTimers();
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  it('writes at most so many a minute whatever the failures are, then one counted line, and starts again', () => {
+    const t = new TraceLog();
+    for (let i = 0; i < TRACES_PER_MINUTE + 40; i++) t.write(log, 'job failed', { queue: `q${i}` }, new Error(ALL));
+    expect(lines).toHaveLength(TRACES_PER_MINUTE);
+    vi.advanceTimersByTime(60_000); // by itself: no later failure is needed
+    expect(lines).toHaveLength(TRACES_PER_MINUTE + 1);
+    const summary = JSON.parse(lines.at(-1)!.replace('traces withheld ', '')) as { count: number; groups: unknown[] };
+    expect(summary.count).toBe(40);
+    expect(summary.groups).toHaveLength(10);
+    expectNoValue(lines.join(''));
+    t.write(log, 'job failed', { queue: 'q0' }, new Error('x'));
+    expect(lines).toHaveLength(TRACES_PER_MINUTE + 2);
+    vi.advanceTimersByTime(60_000);
+    expect(lines).toHaveLength(TRACES_PER_MINUTE + 2); // nothing withheld, nothing said
   });
 });

@@ -3,7 +3,7 @@ import { PgBoss } from 'pg-boss';
 import type { Db, Job } from 'pg-boss';
 import { AppConfig } from '../config/config';
 import { APP_CONFIG } from '../database/prisma.service';
-import { traceLine } from '../errors/error-trace';
+import { traces } from '../errors/error-trace';
 import { AppError, SafeJobError, safeError } from '../errors/safe-error';
 import { assertIdentifiersOnly } from '../guards/no-personal-data';
 import { QUEUE_LIST, QueueDef } from './queues';
@@ -53,7 +53,7 @@ export class JobsService implements OnModuleDestroy {
       application_name: 'marathon-trips-api',
     });
     // Errors from pg-boss can quote values; log only the safe form and where they come from (task 24.1).
-    boss.on('error', (err: unknown) => this.logger.error(traceLine('pg-boss error', {}, err)));
+    boss.on('error', (err: unknown) => traces.write((line) => this.logger.error(line), 'pg-boss error', {}, err));
     try {
       await boss.start();
       await this.assertQueues(boss);
@@ -95,7 +95,7 @@ export class JobsService implements OnModuleDestroy {
         try {
           await handler(job.data, job);
         } catch (err) {
-          this.logger.error(traceLine('job failed', { queue: queue.name, jobId: job.id, attempt: job.retryCount + 1 }, err));
+          traces.write((line) => this.logger.error(line), 'job failed', { queue: queue.name, jobId: job.id, attempt: job.retryCount + 1 }, err);
           throw new SafeJobError(safeError(err));
         }
       }

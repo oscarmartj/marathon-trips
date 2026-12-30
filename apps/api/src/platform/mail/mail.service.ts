@@ -4,7 +4,7 @@ import type { AppConfig } from '../config/config';
 import { emailHash, sha256Hex, unsubscribeToken } from '../crypto/hmac';
 import { bossDb } from '../database/boss-db';
 import { APP_CONFIG, PrismaService } from '../database/prisma.service';
-import { traceLine } from '../errors/error-trace';
+import { traces } from '../errors/error-trace';
 import { AppError, formatSafeError, safeError } from '../errors/safe-error';
 import { JobsService } from '../jobs/jobs.service';
 import { QUEUES } from '../jobs/queues';
@@ -155,7 +155,7 @@ export class MailService {
       this.logger.warn(`email ${outboundEmailId} failed: ${info.code}`);
       if (failed) {
         // The job ends well, so JobsService writes nothing about this last failure (task 24.1).
-        this.logger.error(traceLine('email failed', { emailId: outboundEmailId, attempt: attempts }, err));
+        traces.write((line) => this.logger.error(line), 'email failed', { emailId: outboundEmailId, attempt: attempts }, err);
         return 'failed';
       }
       throw err;

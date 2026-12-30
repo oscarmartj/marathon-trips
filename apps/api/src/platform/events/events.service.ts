@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { bossDb } from '../database/boss-db';
 import { PrismaService } from '../database/prisma.service';
-import { traceLine } from '../errors/error-trace';
+import { traces } from '../errors/error-trace';
 import { AppError, formatSafeError, safeError } from '../errors/safe-error';
 import { FeatureFlagService } from '../flags/flags.service';
 import { JobsService } from '../jobs/jobs.service';
@@ -111,7 +111,7 @@ export class EventsService {
     this.logger.warn(`delivery ${deliveryId} (${consumerName}) failed: ${info.code}`);
     if (failed) {
       // The job ends well, so JobsService writes nothing about this last failure (task 24.1).
-      this.logger.error(traceLine('delivery failed', { deliveryId, consumer: consumerName, attempt: attempts }, err));
+      traces.write((line) => this.logger.error(line), 'delivery failed', { deliveryId, consumer: consumerName, attempt: attempts }, err);
       return 'failed';
     }
     throw err; // pg-boss retries with backoff; the worker wrapper stores only the safe form
