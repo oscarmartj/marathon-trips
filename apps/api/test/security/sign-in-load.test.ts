@@ -54,14 +54,17 @@ async function burst(s: StaffFixture): Promise<void> {
     }
   })();
   // And the person, from an address never seen before, in the middle of it.
+  const t0 = performance.now();
   const one = await passwordStep('203.0.113.7', s.email, s.password);
   expect(one.status).toBe(200);
   const two = await codeStep('203.0.113.7', mfaOf(one), { code: await freshCode(t, s) });
   expect(two.status).toBe(200);
+  const waited = performance.now() - t0; // the hashes in front of theirs, two at a time
   await flood;
   await bystander;
   others.sort((a, b) => a - b);
-  console.log(`bystander: n=${others.length} p50=${others[others.length >> 1]!.toFixed(0)} ms, worst ${others.at(-1)!.toFixed(0)} ms`);
+  console.log(`bystander: n=${others.length} p50=${others[others.length >> 1]!.toFixed(0)} ms, worst ${others.at(-1)!.toFixed(0)} ms; the person signed in after ${waited.toFixed(0)} ms`);
+  expect(waited).toBeLessThan(30_000);
   expect(statuses.filter((c) => c >= 500)).toHaveLength(0);
   expect(others[others.length >> 1]!).toBeLessThan(250);
   expect(others.at(-1)!).toBeLessThan(1500);
@@ -149,6 +152,13 @@ describe('real and decoy are one path with different data', () => {
     }
     return seen;
   }
+
+  it('a source over its hourly limit is refused without touching the database', async () => {
+    const ip = '203.0.113.77';
+    for (let i = 0; i < 30; i++) await (await passwordStep(ip, uniqueEmail('spray'), WRONG)).text();
+    const sent = await statements(async () => expect((await passwordStep(ip, uniqueEmail('spray'), WRONG)).status).toBe(429));
+    expect(sent.filter((q) => /staff_sign_in|"?users"?|audit|login_tokens|BEGIN/i.test(q))).toEqual([]);
+  });
 
   it('both steps send the same statements in the same order for a right password, a wrong one and no account', async () => {
     const s = await createStaff(t);
