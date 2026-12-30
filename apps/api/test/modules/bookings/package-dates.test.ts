@@ -169,10 +169,8 @@ describe('moving the package and its bookings', () => {
     const s = await soldIn(f, w, 'confirmed');
     expect((await admin.get(`/admin/bookings/${s.bookingId}/cancellation-quote`)).body.penaltyMinor).toBe(before);
 
-    if (days < 0) {
-      const { asked } = await moveConfirmed(admin, w.pkgId, shifted(days));
-      expect(asked.body.worseOff.map((x: Record<string, unknown>) => [x.reference, x.penaltyBeforeMinor, x.penaltyAfterMinor])).toEqual([[s.reference, before, after]]);
-    } else await must(moveDates(admin, w.pkgId, shifted(days)), 'move', 201);
+    const { asked } = await moveConfirmed(admin, w.pkgId, shifted(days));
+    expect(asked.body.worseOff.map((x: Record<string, unknown>) => [x.reference, x.penaltyBeforeMinor, x.penaltyAfterMinor])).toEqual([[s.reference, before, after]]);
     await setCustomerCancellations(t, true);
     const { quote, cancelled } = await cancelOwn(t, s);
     expect([quote.body.daysBeforeDeparture, quote.body.penaltyMinor, quote.body.refundableMinor]).toEqual([sold + days, after, refundable]);
@@ -192,7 +190,7 @@ describe('moving the package and its bookings', () => {
     const before = await Promise.all(sold.map(async (s) => ({ b: await f.booking(s.bookingId), v1: await snapshotOf(t, s.bookingId, 1) })));
     const mails = await t.prisma.outboundEmail.count();
 
-    const res = await moveDates(admin, w.pkgId, shifted(21));
+    const res = (await moveConfirmed(admin, w.pkgId, shifted(21))).moved;
     expect([res.status, res.body.created, res.body.movedBookings]).toEqual([201, true, 4]);
     expect(await packageOf(admin, w.pkgId)).toMatchObject({ checkInDate: '2027-07-09', checkOutDate: '2027-07-12', balanceDueDate: '2027-05-09' });
 
@@ -236,7 +234,7 @@ describe('moving the package and its bookings', () => {
     // A link sent for the old plan stops working, as with any other change.
     const link = (await must(f.sendLink(s.bookingId), 'link', 201)).body.id as string;
     const deposit = (await planOf(t, s.bookingId))[0]!;
-    await must(moveDates(admin, w.pkgId, shifted(21)), 'move', 201);
+    await moveConfirmed(admin, w.pkgId, shifted(21));
     expect(await planOf(t, s.bookingId)).toEqual([deposit, ['balance', 40_500n, '2027-05-09']]);
     expect((await t.prisma.paymentLink.findUniqueOrThrow({ where: { id: link } })).status).toBe('revoked');
 
@@ -287,7 +285,7 @@ describe('moving the package and its bookings', () => {
     const p = await amend(t, admin, s.bookingId, { extraNightsAfter: 1 });
     expect([p.basisDriftMinor, p.newTotalMinor, p.departureDate, p.returnDate, p.price.balanceDueDate]).toEqual(['0', '146250', '2027-05-28', '2027-06-01', '2027-03-28']);
     // And a second move of a booking already changed: only the dates again.
-    await must(moveDates(admin, w.pkgId, SOLD), 'back', 201);
+    await moveConfirmed(admin, w.pkgId, SOLD);
     expect(await datesOf(s.bookingId)).toEqual({ departure: '2027-06-18', return: '2027-06-22', balance: '2027-04-18' });
     expect([(await f.booking(s.bookingId)).totalMinor, (await f.booking(s.bookingId)).currentSnapshotVersion]).toEqual([146_250n, 4]);
   });
@@ -322,9 +320,11 @@ describe('what a person has to confirm by name', () => {
     const asked = await moveDates(admin, w.pkgId, shifted(-21));
     expect([asked.status, asked.body.code, asked.body.bookings, asked.body.stale, asked.body.paidInFull]).toEqual([409, 'package_move_needs_confirmation', 2, false, []]);
     expect(asked.body.worseOff).toEqual([
-      { bookingId: paid.bookingId, reference: paid.reference, why: 'penalty_higher_today', currency: 'AUD', penaltyBeforeMinor: '13250', penaltyAfterMinor: '100000', departureBefore: '2027-06-18', departureAfter: '2027-05-28' },
+      { bookingId: paid.bookingId, reference: paid.reference, why: ['penalty_higher_today', 'penalty_rises_sooner', 'other_nights', 'payment_due_sooner'], currency: 'AUD', penaltyBeforeMinor: '13250', penaltyAfterMinor: '100000', departureBefore: '2027-06-18', departureAfter: '2027-05-28',
+        returnBefore: '2027-06-21', returnAfter: '2027-05-31', nightsBefore: 3, nightsAfter: 3, dueSooner: [{ amountMinor: '32500', before: '2027-04-18', after: '2027-03-28' }] },
       // Nothing paid yet, but every step of the penalty will come sooner for them too.
-      { bookingId: waiting.bookingId, reference: waiting.reference, why: 'penalty_rises_sooner', currency: 'AUD', penaltyBeforeMinor: '0', penaltyAfterMinor: '0', departureBefore: '2027-06-17', departureAfter: '2027-05-27' },
+      { bookingId: waiting.bookingId, reference: waiting.reference, why: ['penalty_rises_sooner', 'other_nights', 'payment_due_sooner'], currency: 'AUD', penaltyBeforeMinor: '0', penaltyAfterMinor: '0', departureBefore: '2027-06-17', departureAfter: '2027-05-27',
+        returnBefore: '2027-06-21', returnAfter: '2027-05-31', nightsBefore: 4, nightsAfter: 4, dueSooner: [{ amountMinor: '62500', before: '2027-04-18', after: '2027-03-28' }] },
     ]);
     const digest = asked.body.confirmationDigest as string;
 
@@ -339,20 +339,24 @@ describe('what a person has to confirm by name', () => {
 
     const fresh = stale.body.confirmationDigest as string;
     await must(moveDates(admin, w.pkgId, shifted(-21), { confirm: fresh }), 'move', 201);
-    const contextOf = async (id: string) => ((await t.prisma.auditLog.findFirstOrThrow({ where: { entityId: id, action: 'bookings.booking.dates_moved' } })).changes as { _context: Record<string, unknown> })._context;
-    expect(await contextOf(paid.bookingId)).toMatchObject({ confirmedWorseOff: 'penalty_higher_today', penaltyBeforeMinor: '13250', penaltyAfterMinor: '100000', confirmationDigest: fresh });
-    expect(await contextOf(late.bookingId)).toMatchObject({ confirmedWorseOff: 'penalty_rises_sooner', confirmationDigest: fresh });
+    const confirmedOf = async (id: string) => {
+      const changes = (await t.prisma.auditLog.findFirstOrThrow({ where: { entityId: id, action: 'bookings.booking.dates_moved' } })).changes as { _context: Record<string, unknown>; confirmedWorseOff: { after: string[] } };
+      return { ...changes._context, confirmedWorseOff: changes.confirmedWorseOff.after };
+    };
+    expect(await confirmedOf(paid.bookingId)).toMatchObject({ confirmedWorseOff: ['penalty_higher_today', 'penalty_rises_sooner', 'other_nights', 'payment_due_sooner'], penaltyBeforeMinor: '13250', penaltyAfterMinor: '100000', confirmationDigest: fresh });
+    expect(await confirmedOf(late.bookingId)).toMatchObject({ confirmedWorseOff: ['penalty_rises_sooner', 'other_nights', 'payment_due_sooner'], confirmationDigest: fresh });
     const [task] = await tasksOf(w.pkgId);
-    expect(task!.description!.split('\n')[0]).toBe(`These customers are worse off: contact them before they cancel (3): ${[paid, waiting, late].map((s) => s.reference).join(', ')}`);
+    expect(task!.description!.split('\n')[0]).toBe(`These customers are worse off (other or fewer nights, a payment due sooner or a dearer cancellation): contact them first (3): ${[paid, waiting, late].map((s) => s.reference).join(', ')}`);
   });
 
-  it('a trip moved later asks nothing, and a yes nobody asked for is refused', async () => {
+  it('a trip that only grows at its end asks nothing, and a yes nobody asked for is refused', async () => {
     const w = await amendWorld(admin);
     await steep(w);
     await soldIn(f, w, 'confirmed');
-    const res = await moveDates(admin, w.pkgId, shifted(21), { confirm: 'a'.repeat(64) });
+    const longer = { ...SOLD, checkOutDate: '2027-06-24', balanceDueDate: '2027-05-09' };
+    const res = await moveDates(admin, w.pkgId, longer, { confirm: 'a'.repeat(64) });
     expect([res.status, res.body.stale, res.body.worseOff, res.body.paidInFull]).toEqual([409, true, [], []]);
-    expect((await moveDates(admin, w.pkgId, shifted(21))).status).toBe(201);
+    expect((await moveDates(admin, w.pkgId, longer)).status).toBe(201);
   });
 
   it('a booking paid in full moves once confirmed: still paid, no ledger entry, a voucher to send again; and the next customer cancels on the new date', async () => {
@@ -363,12 +367,13 @@ describe('what a person has to confirm by name', () => {
     const ledger = () => t.prisma.ledgerTransaction.count({ where: { bookingId: { in: [full.bookingId, other.bookingId] } } });
     const entries = await ledger();
     const { asked } = await moveConfirmed(admin, w.pkgId, shifted(21));
-    expect([asked.body.worseOff, asked.body.paidInFull]).toEqual([[], [{ bookingId: full.bookingId, reference: full.reference }]]);
+    expect(asked.body.worseOff.map((x: { reference: string; why: string[] }) => [x.reference, x.why]).sort()).toEqual([[full.reference, ['other_nights']], [other.reference, ['other_nights']]].sort());
+    expect(asked.body.paidInFull).toEqual([{ bookingId: full.bookingId, reference: full.reference }]);
     const now = await f.booking(full.bookingId);
     expect([now.status, now.currentSnapshotVersion, ymd(now.departureDate)]).toEqual(['balance_paid', 2, '2027-07-09']);
     expect(await ledger()).toBe(entries);
     const [task] = await tasksOf(w.pkgId);
-    expect(task!.description!.split('\n')[0]).toBe(`Paid in full, send the voucher again: the one already issued shows the old dates (1): ${full.reference}`);
+    expect(task!.description!.split('\n')[1]).toBe(`Paid in full, now or before a change: send the voucher again, the one already issued shows the old dates (1): ${full.reference}`);
     const audit = await t.prisma.auditLog.findFirstOrThrow({ where: { entityId: full.bookingId, action: 'bookings.booking.dates_moved' } });
     expect((audit.changes as { _context: unknown })._context).toMatchObject({ confirmedPaidInFull: true, confirmationDigest: asked.body.confirmationDigest });
     await setCustomerCancellations(t, true);
@@ -401,7 +406,7 @@ describe('what does not move on its own', () => {
     await must(admin.patch(`/admin/catalogue/packages/${w.pkgId}/extras/${w.transferId}`, { version: extra.version, schedule: { departure: '2027-06-18 14:00', origin: 'Airport' } }), 'schedule');
     await must(moveDates(admin, w.pkgId, shifted(7)), 'move', 201);
     await soldIn(f, w, 'confirmed', { extras: [{ extraId: w.transferId, quantity: 1 }] });
-    await must(moveDates(admin, w.pkgId, shifted(21)), 'move', 201);
+    await moveConfirmed(admin, w.pkgId, shifted(21));
     const tasks = await tasksOf(w.pkgId);
     expect(tasks).toHaveLength(2);
     expect(tasks.some((x) => x.title.endsWith('correct the times of its extras'))).toBe(true);
@@ -436,7 +441,7 @@ describe('a package that moved before its bookings could', () => {
     const { version } = await packageOf(admin, w.pkgId);
     const dates = async () => (await must(admin.get(`/admin/bookings/packages/${w.pkgId}/dates`), 'dates')).body;
     expect(await dates()).toEqual({ liveBookings: 2, outOfStep: 1 });
-    const res = await must(moveDates(admin, w.pkgId, shifted(21)), 'align', 201);
+    const res = (await moveConfirmed(admin, w.pkgId, shifted(21))).moved;
     expect(res.body.movedBookings).toBe(1);
     expect(await datesOf(behind.bookingId)).toEqual({ departure: '2027-07-09', return: '2027-07-12', balance: '2027-05-09' });
     expect((await planOf(t, behind.bookingId)).at(-1)).toEqual(['balance', 32_500n, '2027-05-09']);
@@ -574,9 +579,10 @@ describe('who may do it, and how often', () => {
     const s = await soldIn(f, w, 'confirmed');
     const key = randomUUID();
     const { version } = await packageOf(admin, w.pkgId);
-    const first = await must(moveDates(admin, w.pkgId, shifted(21), { key, version }), 'move', 201);
+    const confirm = (await moveDates(admin, w.pkgId, shifted(21))).body.confirmationDigest as string;
+    const first = await must(moveDates(admin, w.pkgId, shifted(21), { key, version, confirm }), 'move', 201);
     const after = await footprint(t, w.pkgId);
-    const again = await moveDates(admin, w.pkgId, shifted(21), { key, version });
+    const again = await moveDates(admin, w.pkgId, shifted(21), { key, version, confirm });
     expect([again.status, again.body.created, again.body.moveId, again.body.movedBookings]).toEqual([200, false, first.body.moveId, 1]);
     const other = await moveDates(admin, w.pkgId, shifted(28), { key, version });
     expect([other.status, other.body.code]).toEqual([422, 'idempotency_key_reused']);

@@ -95,19 +95,27 @@ test('dates_of_a_booked_package_are_refused_with_the_count_and_moved_together', 
   expect((await auditPage(page)).filter((f) => !frame(f))).toEqual([]);
   await panel.getByLabel('Why the dates change').fill('The organiser moved the race');
   await panel.getByRole('button', { name: 'Move the package and 1 booking' }).click();
+  // ---- The customer booked those days: nothing moves until staff tick that booking (task 22.8) ----
+  await expect(panel.getByRole('alert')).toContainText('Nothing was moved yet.');
+  const worse = panel.getByRole('group', { name: 'These customers will be worse off' });
+  await expect(worse).toContainText('The stay is not on all the nights they booked: 9 July 2027 to 12 July 2027, not 18 June 2027 to 21 June 2027.');
+  expect((await call('get', `/admin/catalogue/packages/${pkg.id}`)).checkInDate).toBe('2027-06-18');
+  await worse.getByRole('checkbox').check();
+  await panel.getByRole('button', { name: 'Move the package and 1 booking' }).click();
   await expect(page.getByText('Dates moved for the package and 1 booking. Tell the customers: there is a task with the list.')).toBeVisible();
   await expect(panel).toBeHidden();
   await expect(checkIn).toHaveValue('2027-07-09');
 
-  // ---- Bringing it forward makes the customer worse off: nothing moves until staff tick that booking ----
+  // ---- Bringing it forward: every reason is listed, with a box that starts empty ----
   await checkIn.fill('2027-07-02');
   await page.locator('#package-checkOutDate').fill('2027-07-05');
   await form.getByRole('button', { name: 'Save' }).click();
   await panel.getByLabel('Why the dates change').fill('The organiser moved it again');
   await panel.getByRole('button', { name: 'Move the package and 1 booking' }).click();
   await expect(panel.getByRole('alert')).toContainText('Nothing was moved yet.');
-  const worse = panel.getByRole('group', { name: 'These customers will be worse off if they cancel' });
-  await expect(worse).toContainText(`${reference}: the cancellation penalty goes up sooner. The trip leaves on 2 July 2027, not 9 July 2027.`);
+  await expect(worse).toContainText(reference);
+  await expect(worse).toContainText('The cancellation penalty goes up sooner. The trip leaves on 2 July 2027, not 9 July 2027.');
+  await expect(worse.getByRole('checkbox')).not.toBeChecked();
   expect((await call('get', `/admin/catalogue/packages/${pkg.id}`)).checkInDate).toBe('2027-07-09');
   expect((await auditPage(page)).filter((f) => !frame(f))).toEqual([]);
   await worse.getByRole('checkbox').check();

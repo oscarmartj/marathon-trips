@@ -6,7 +6,7 @@ import { cleanBookingEvents } from '../../support/bookings';
 import { closeCatalogue } from '../../support/catalogue';
 import type { Client } from '../../support/catalogue';
 import { SalesFlows, ownerClient, salesStaff } from '../../support/closed-edition';
-import { amend, moveDates, shifted, snapshotOf, soldIn } from '../../support/package-dates';
+import { amend, moveConfirmed, shifted, snapshotOf, soldIn } from '../../support/package-dates';
 import { cleanPayments, ensureTerms, onlyAccount, resetGatewayHealth, simulatorAccount } from '../../support/payments';
 import { must } from '../../support/pricing';
 
@@ -71,7 +71,7 @@ describe('a later version of a booking', () => {
     expect(await namesOf(2)).toBeNull();
     expect(await read()).toEqual(bought);
 
-    await must(moveDates(admin, w.pkgId, shifted(21)), 'move', 201);
+    await moveConfirmed(admin, w.pkgId, shifted(21));
     expect((await f.booking(s.bookingId)).currentSnapshotVersion).toBe(3);
     expect(await namesOf(3)).toBeNull();
     expect(await read()).toEqual(bought);

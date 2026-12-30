@@ -12,7 +12,7 @@ import { SettingsService } from '../../platform/flags/flags.service';
 import { conflict, notFound, unauthorised, unprocessable } from '../../platform/http/api-error';
 import { PackageService, assertEditionTakesSales, lockPackage } from '../catalogue';
 import type { ChangeGuard } from '../catalogue';
-import { CancellationPolicyService, PricingError, balanceDueOn, latestDeadlines, quoteCancellation } from '../pricing';
+import { CancellationPolicyService, PricingError, balanceDueOn, daysBetween, latestDeadlines, quoteCancellation } from '../pricing';
 import { BookingAmendmentHooks } from './amendment-hooks';
 import { amendmentBasisOf } from './amendment.service';
 import { BookingCancellationHooks } from './cancellation-hooks';
@@ -45,17 +45,26 @@ export interface MoveBlockerView {
   reason: PackageMoveBlocker;
 }
 
-/** A customer who would be worse off, with what cancelling today keeps before and after the move (minor units). */
+/**
+ * A customer who would be worse off, why, and everything the reasons speak of before and after the move: what cancelling
+ * today keeps (minor units), the first and last day, the nights, and what falls due sooner.
+ */
 export interface WorseOffView {
   bookingId: string;
   reference: string;
-  why: PackageMoveWorse;
+  why: PackageMoveWorse[];
   currency: string;
   penaltyBeforeMinor: string;
   penaltyAfterMinor: string;
   departureBefore: string;
   departureAfter: string;
+  returnBefore: string;
+  returnAfter: string;
+  nightsBefore: number;
+  nightsAfter: number;
+  dueSooner: Array<{ amountMinor: string; before: string; after: string }>;
 }
+/** A booking that is or once was paid in full: its customer may hold a travel voucher with the old dates. */
 export interface PaidInFullView {
   bookingId: string;
   reference: string;
@@ -103,7 +112,7 @@ export const liveBookingsGuard: ChangeGuard = async (tx, target) => {
  * Moves the dates of a package together with every live booking of it (task 22.1; plan
  * docs/plans/22.1-move-package-dates.md, section 4), all or nothing. Each booking gets a new snapshot, equal to the one
  * before but for its three dates, through the versioning of its amendments (6.3): no price is worked out here. Customers
- * who end up worse off, and bookings paid in full, move only when a person confirms them by name. Locks
+ * who end up worse off, and bookings that may have a voucher, move only when a person confirms them by name. Locks
  * Booking (by id) → Package → Edition, as every other step of a sale.
  */
 @Injectable()
@@ -245,10 +254,14 @@ export class PackageMoveService {
   }
 
   /**
-   * Who has to be named and confirmed. Worse off: cancelling today would keep more of the customer's money after the move
-   * (the same engine as a cancellation), or the trip leaves earlier, so every later step of the penalty comes sooner. Paid
-   * in full: the travel voucher can be downloaded from then on, and nothing records whether it was. The digest covers the
-   * dates, the references and every amount, so a yes given for another list, or on another day's tier, is refused.
+   * Who has to be named and confirmed. Worse off, for any of these reasons:
+   * - cancelling today would keep more of the customer's money after the move (the same engine as a cancellation);
+   * - the trip leaves earlier, so every later step of the penalty comes sooner, even if the stay only grows;
+   * - the stay loses a night it had. The same number of nights on other days counts: the customer booked those days;
+   * - something they still owe falls due earlier, in the plan the move would write.
+   * A move that only adds nights at the end, or only delays what is owed, asks nothing.
+   * Paid in full, now or once: see `mayHoldVoucher`. The digest covers the dates, the references and every amount, so a yes
+   * given for another list, or on another day's tier, is refused.
    */
   private async confirmationOf(tx: Tx, packageId: string, dates: PackageDates, moving: readonly (Moving & { row: { currentSnapshotVersion: number; snapshots: Prisma.BookingSnapshotGetPayload<object>[] } })[], today: string): Promise<Confirmation> {
     const worseOff: WorseOffView[] = [];
@@ -269,11 +282,39 @@ export class PackageMoveService {
         }
       };
       const [before, after] = [penaltyOn(m.departure), penaltyOn(m.after.departureDate)];
-      const why: PackageMoveWorse | null = after > before ? 'penalty_higher_today' : m.after.departureDate < m.departure ? 'penalty_rises_sooner' : null;
-      if (why) worseOff.push({ bookingId: m.id, reference: m.reference, why, currency: m.currency, penaltyBeforeMinor: before.toString(), penaltyAfterMinor: after.toString(), departureBefore: m.departure, departureAfter: m.after.departureDate });
+      const [nightsBefore, nightsAfter] = [daysBetween(m.departure, m.before.returnDate), daysBetween(m.after.departureDate, m.after.returnDate)];
+      const losesNight = m.after.departureDate > m.departure || m.after.returnDate < m.before.returnDate;
+      const dueSooner = await this.hooks.moveDue.dueSooner(tx, m.id, { balanceDueDate: balanceDueOn(m.after.balanceDueDate, m.after.departureDate), departureDate: m.after.departureDate });
+      const why: PackageMoveWorse[] = [];
+      if (after > before) why.push('penalty_higher_today');
+      if (m.after.departureDate < m.departure) why.push('penalty_rises_sooner');
+      if (nightsAfter < nightsBefore) why.push('fewer_nights');
+      else if (losesNight) why.push('other_nights');
+      if (dueSooner.length > 0) why.push('payment_due_sooner');
+      if (why.length > 0) {
+        worseOff.push({
+          bookingId: m.id, reference: m.reference, why, currency: m.currency, penaltyBeforeMinor: before.toString(), penaltyAfterMinor: after.toString(), departureBefore: m.departure, departureAfter: m.after.departureDate,
+          returnBefore: m.before.returnDate, returnAfter: m.after.returnDate, nightsBefore, nightsAfter, dueSooner: dueSooner.map((d) => ({ ...d, amountMinor: d.amountMinor.toString() })),
+        });
+      }
     }
-    const paidInFull = moving.filter((m) => m.status === 'balance_paid').map((m) => ({ bookingId: m.id, reference: m.reference }));
+    const vouchers = await this.mayHoldVoucher(tx, moving);
+    const paidInFull = moving.filter((m) => vouchers.has(m.id)).map((m) => ({ bookingId: m.id, reference: m.reference }));
     return { worseOff, paidInFull, digest: sha256Hex(canonicalJson({ packageId, dates, worseOff, paidInFull })) };
+  }
+
+  /**
+   * The bookings whose customer may hold a travel voucher. It can be downloaded from the moment a booking is paid in full,
+   * and stays with the customer if a later change makes the booking owe money again. Travel documents are made when they are
+   * downloaded and nothing records it, so what tells is the audit of the state machine: was it ever `balance_paid`? The
+   * documents that are stored, receipts and notes, say nothing about the days of the trip.
+   */
+  private async mayHoldVoucher(tx: Tx, moving: readonly Moving[]): Promise<Set<string>> {
+    const once = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT DISTINCT "entityId"::text AS id FROM audit_logs
+      WHERE "entityType" = 'Booking' AND "entityId" = ANY(${moving.map((m) => m.id)}::uuid[]) AND action = 'bookings.booking.status_changed'
+        AND changes -> '_context' ->> 'to' = 'balance_paid'`;
+    return new Set([...moving.filter((m) => m.status === 'balance_paid').map((m) => m.id), ...once.map((r) => r.id)]);
   }
 
   /** A new snapshot with the new dates, the booking's move to it, its plan and the record of the change. */
@@ -315,10 +356,10 @@ export class PackageMoveService {
     const view = (d: SnapshotBreakdown, version: number) => ({ currentSnapshotVersion: version, departureDate: d.departureDate, returnDate: d.returnDate, balanceDueDate: d.balanceDueDate, customerId: booking.customerId });
     await this.audit.record(tx, {
       actor, action: BOOKING_EVENTS.datesMoved, entityType: 'Booking', entityId: m.id, model: 'Booking', reason,
-      before: view(m.before, from), after: view(m.after, to), context: {
+      before: view(m.before, from), after: { ...view(m.after, to), ...(worse ? { confirmedWorseOff: worse.why } : {}) }, fieldClasses: { confirmedWorseOff: 'nopii' }, context: {
         packageDateMoveId: moveId, amendmentId: row.id,
-        // What a person said yes to for this booking: its amounts, and the list it was part of.
-        ...(worse ? { confirmedWorseOff: worse.why, penaltyBeforeMinor: worse.penaltyBeforeMinor, penaltyAfterMinor: worse.penaltyAfterMinor } : {}),
+        // What a person said yes to for this booking: its reasons (above), its amounts, and the list it was part of.
+        ...(worse ? { penaltyBeforeMinor: worse.penaltyBeforeMinor, penaltyAfterMinor: worse.penaltyAfterMinor } : {}),
         ...(paidInFull ? { confirmedPaidInFull: true } : {}),
         ...(worse || paidInFull ? { confirmationDigest: ask.digest } : {}),
       },
