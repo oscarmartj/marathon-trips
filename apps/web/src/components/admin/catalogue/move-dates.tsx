@@ -118,7 +118,7 @@ export function MoveDatesPanel({ packageId, version, from, refused, onMoved, onC
       <ul>
         {(['price', 'cancellation', 'customers', 'race'] as const).map((k) => <li key={k}>{t(`${M}.what.${k}`)}</li>)}
       </ul>
-      <form className="form stack" onSubmit={(e) => void move(e)}>
+      <form data-mutation="package-move-dates" className="form stack" onSubmit={(e) => void move(e)}>
         <div className="field">
           <label htmlFor="move-dates-reason">{t(`${M}.reason`)}<span aria-hidden="true"> *</span></label>
           <textarea id="move-dates-reason" name="reason" rows={2} maxLength={500} required aria-describedby="move-dates-reason-hint" />
