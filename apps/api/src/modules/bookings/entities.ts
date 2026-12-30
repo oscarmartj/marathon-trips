@@ -83,6 +83,7 @@ export const BOOKING_ENTITIES: EntityDef[] = [
       export: (tx: Tx, customerId) => tx.bookingAmendment.findMany({
         where: { booking: { customerId } },
         select: { bookingId: true, fromVersion: true, toVersion: true, initiatedBy: true, changes: true, previousTotalMinor: true, newTotalMinor: true, priceDifferenceMinor: true, currency: true, createdAt: true },
+        orderBy: [{ bookingId: 'asc' }, { toVersion: 'asc' }],
       }),
       anonymise: async () => undefined,
     },
@@ -94,6 +95,7 @@ export const BOOKING_ENTITIES: EntityDef[] = [
       export: (tx: Tx, customerId) => tx.cancellation.findMany({
         where: { booking: { customerId } },
         select: { bookingId: true, requestedBy: true, basis: true, businessDate: true, daysBeforeDeparture: true, policyPenaltyMinor: true, penaltyMinor: true, waivedMinor: true, refundableMinor: true, currency: true, createdAt: true },
+        orderBy: { bookingId: 'asc' },
       }),
       anonymise: async () => undefined,
     },
@@ -101,7 +103,7 @@ export const BOOKING_ENTITIES: EntityDef[] = [
   {
     entityType: 'CancellationRequest', model: 'CancellationRequest', customerLink: { kind: 'via', entityType: 'Booking', column: 'bookingId' },
     handlers: {
-      export: (tx: Tx, customerId) => tx.cancellationRequest.findMany({ where: { booking: { customerId } }, select: { bookingId: true, requestedBy: true, businessDate: true, blockedReason: true, createdAt: true } }),
+      export: (tx: Tx, customerId) => tx.cancellationRequest.findMany({ where: { booking: { customerId } }, select: { bookingId: true, requestedBy: true, businessDate: true, blockedReason: true, createdAt: true }, orderBy: [{ bookingId: 'asc' }, { businessDate: 'asc' }] }),
       anonymise: async () => undefined,
     },
   },
