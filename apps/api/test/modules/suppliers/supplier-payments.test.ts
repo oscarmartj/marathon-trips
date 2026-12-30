@@ -16,6 +16,7 @@ import { TestApp, makeApp } from '../../support/auth';
 import { Client, closeCatalogue } from '../../support/catalogue';
 import { connect, txError } from '../../support/ledger';
 import { ALL, SP, adminWith, buildWorld, must, setSuppliersFlag, supplierBody } from '../../support/suppliers';
+import { daysFromToday } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 90_000 });
 
@@ -160,7 +161,7 @@ describe('failure paths of recording (section 10)', () => {
     // and the step-up are measured against the same clock as the request, whatever the real time of day. Three days
     // far apart (one is today) show the result does not depend on how far the fake clock is from the real one.
     const realDay = new Date().toISOString().slice(0, 10);
-    for (const day of [realDay, '2030-07-01', '2031-03-10']) {
+    for (const day of [realDay, daysFromToday(1279), daysFromToday(1531)]) {
       const s = await newSupplier();
       const c = await newCost(s.id);
       vi.useFakeTimers({ toFake: ['Date'] });

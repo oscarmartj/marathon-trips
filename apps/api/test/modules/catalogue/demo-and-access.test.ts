@@ -3,6 +3,7 @@ import { allRoutes } from '../../support/routes';
 import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
 import { Client, anonymous, buildWorld, packageBody, setSale, slug, staffClient, closeCatalogue } from '../../support/catalogue';
 import { CATALOGUE_PERMISSIONS as P } from '../../../src/modules/catalogue';
+import { trip } from '../../support/trip';
 
 // These tests make many HTTP and database calls; a loaded machine must not fail them on the 5 s default.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -20,7 +21,7 @@ afterAll(async () => {
 /** Demo rows can only be made behind the API's back (the seed, task 1.5): here with the Prisma client directly. */
 async function demoWorld() {
   const race = await t.prisma.race.create({ data: { slug: slug('race-demo'), name: { 'en-AU': 'Demo Marathon' }, countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: { 'en-AU': 'Demo' }, isDemo: true } });
-  const edition = await t.prisma.raceEdition.create({ data: { raceId: race.id, year: 2030, status: 'announced' } });
+  const edition = await t.prisma.raceEdition.create({ data: { raceId: race.id, year: trip.year + 3, status: 'announced' } });
   const pkg = (await admin.post(`/admin/catalogue/editions/${edition.id}/packages`, packageBody())).body;
   const hotel = await t.prisma.hotel.create({ data: { name: 'Demo Hotel', address: '1 Demo St', city: 'Brisbane', countryCode: 'AU', description: {}, isDemo: true } });
   return { race, edition, pkg, hotel };

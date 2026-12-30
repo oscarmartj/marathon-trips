@@ -63,7 +63,7 @@ describe('quote_has_no_amount_input: the engine prices, the request carries a co
     ['priceMinor', { priceMinor: '100' }],
     ['currency', { currency: 'AUD' }],
     ['status', { status: 'sent' }],
-    ['expiresAt', { expiresAt: '2030-01-01T00:00:00Z' }],
+    ['expiresAt', { expiresAt: `${daysFromToday(1098)}T00:00:00Z` }],
     ['a field nobody defined', { colour: 'red' }],
   ])('a top-level %s is a 422', async (_n, extra) => {
     const w = await pricedWorld(admin);
