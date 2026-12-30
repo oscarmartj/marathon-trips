@@ -7,6 +7,7 @@ import type { AuditActor } from '../../../platform/audit/audit.service';
 import { PrismaService } from '../../../platform/database/prisma.service';
 import { runTransaction } from '../../../platform/database/transaction';
 import { conflict, notFound, unprocessable } from '../../../platform/http/api-error';
+import { NO_CLAIMS, assertClaimFree, makesUnapprovedClaim } from '../../../platform/claims';
 import { bsbDigits, configProblems, maskPayee, payeeProblems } from '../adapters/manual/instructions';
 import type { PayeeDetails } from '../adapters/manual/instructions';
 
@@ -41,7 +42,8 @@ const payeeOf = (r: ConfigRow): PayeeDetails => ({
 const noteOf = (instructions: unknown): string | null => {
   if (!instructions || typeof instructions !== 'object') return null;
   const v = (instructions as Record<string, unknown>)['en-AU'];
-  return typeof v === 'string' && v.length > 0 ? v : null;
+  // Task 22.5: a note that uses a claim word is not shown; the payee details still are.
+  return typeof v === 'string' && v.length > 0 && !makesUnapprovedClaim(v, NO_CLAIMS) ? v : null;
 };
 
 /**
@@ -78,6 +80,8 @@ export class ManualMethodsService {
     if (input.instructions && !input.instructions['en-AU']) throw unprocessable('instructions_need_en_au', 'The instructions need an en-AU text');
     const data = methodData(input);
     return runTransaction(this.prisma, async (tx) => {
+      const stored = await tx.paymentMethodConfig.findUnique({ where: { method }, select: { instructions: true } });
+      assertClaimFree('PaymentMethodConfig', { instructions: input.instructions }, NO_CLAIMS, { previous: stored });
       if (!guard) return this.change(tx, method, input, data, actor);
       let out: ReturnType<typeof view> | undefined;
       await guard(tx, async () => {

@@ -1,10 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { PAYMENTS_PERMISSIONS } from '../../../src/modules/payments';
-import { TEMPLATES_PERMISSIONS } from '../../../src/modules/templates';
 import { CLAIM_TEXT_FIELDS } from '../../../src/platform/claims';
-import { createStaff, signInStaff, type TestApp } from '../../support/auth';
+import { type TestApp } from '../../support/auth';
 import { closeCatalogue, packageBody, raceBody, slug } from '../../support/catalogue';
-import { ALL_CONTENT_PERMISSIONS } from '../../support/content';
 import { pricedWorld, type PricedWorld } from '../../support/pricing';
 import { approvedImage, mediaApp, mediaClient, type MediaClient } from '../../support/race-media';
 
@@ -14,7 +11,6 @@ vi.setConfig({ testTimeout: 120_000, hookTimeout: 180_000 });
 let t: TestApp;
 let admin: MediaClient;
 let w: PricedWorld;
-const made: { fields: string[] } = { fields: [] };
 
 const cat = '/admin/catalogue';
 const en = (s: string) => ({ 'en-AU': s });
@@ -124,7 +120,9 @@ Object.assign(sent, {
   'PaymentMethodConfig.instructions': async (s) => {
     const list = await ok(admin.get('/admin/payments/methods'), 'methods');
     const now = (Array.isArray(list) ? list : list.items).find((m: { method: string }) => m.method === 'manual_other');
-    return admin.put('/admin/payments/methods/manual_other', { version: now?.version ?? 0, enabled: false, countries: [], instructions: en(s) });
+    // One row for the whole database: start from plain words, because only a text that changes is checked.
+    const plain = await ok(admin.put('/admin/payments/methods/manual_other', { version: now?.version ?? 0, enabled: false, countries: [], instructions: en('Pay at the desk.') }), 'method');
+    return admin.put('/admin/payments/methods/manual_other', { version: plain.version, enabled: false, countries: [], instructions: en(s) });
   },
   'CustomFieldDefinition.label': (s) => admin.post('/admin/custom-fields', { entityType: 'Race', key: slug('f').replace(/-/g, '_').slice(0, 40), label: en(s.slice(0, 80)), type: 'text' }),
   'CustomFieldDefinition.options': (s) => admin.post('/admin/custom-fields', { entityType: 'Race', key: slug('o').replace(/-/g, '_').slice(0, 40), label: en('Choice'), type: 'select', options: [{ value: 'a', label: en(s.slice(0, 80)) }] }),
@@ -144,6 +142,9 @@ const codeOf = (field: string): string =>
     : /^(RaceMediaItem|ImageAsset)\./.test(field) ? 'media_claim_text'
       : /^RaceCollection\./.test(field) ? 'collection_claim_text' : 'claim_text';
 
+/** A package's copy of an extra's name and description is written through the race's catalogue entry. */
+const namedIn = (field: string): string => field.replace(/^Extra\.(name|description)$/, 'RaceExtra.$1');
+
 const WORDS = [
   { word: 'official', claim: 'official_partner', text: 'Official picks' },
   { word: 'accredited', claim: 'accredited_agent', text: 'Accredited picks' },
@@ -153,22 +154,17 @@ const CLAIMS = WORDS.map((x) => x.claim);
 
 beforeAll(async () => {
   ({ t } = await mediaApp());
-  const staff = await createStaff(t, { owner: true });
-  const cookie = await signInStaff(t, staff);
-  const owner = await mediaClient(t, { owner: true });
-  admin = owner;
-  void cookie;
-  void ALL_CONTENT_PERMISSIONS;
-  void PAYMENTS_PERMISSIONS;
-  void TEMPLATES_PERMISSIONS;
+  admin = await mediaClient(t, { owner: true });
   w = await pricedWorld(admin as never);
   customKey = slug('note').replace(/-/g, '_').slice(0, 40);
   for (const entityType of ['Race', 'Package']) await ok(admin.post('/admin/custom-fields', { entityType, key: customKey, label: en('Note'), type: 'text', visibleToCustomer: true }), 'field');
   hotelBody = { name: 'Riverside Stay', address: '1 River Road', city: 'Brisbane', countryCode: 'AU' };
   imageId = (await approvedImage(admin, w.race.id)).id;
-  made.fields = FIELDS;
 });
 afterAll(async () => closeCatalogue(t));
+
+/** The filter spreads an error's details into the body. */
+const told = (res: { body: { field?: string; word?: string } }) => ({ field: res.body.field, word: res.body.word });
 
 describe('claim words are refused on write', () => {
   it('has a writer for every registered public text field', () => {
@@ -178,7 +174,7 @@ describe('claim words are refused on write', () => {
   it.each(FIELDS.flatMap((field) => WORDS.map((x) => [field, x.word, x.text] as const)))('claims off: %s refuses "%s"', async (field, word, text) => {
     guideClaims = [];
     const res = await sent[field]!(text);
-    expect({ status: res.status, code: res.body.code, details: res.body.details }).toEqual({ status: 422, code: codeOf(field), details: { field, word } });
+    expect({ status: res.status, code: res.body.code, details: told(res) }).toEqual({ status: 422, code: codeOf(field), details: { field: namedIn(field), word } });
   });
 
   it.each(FIELDS)('every claim on and entries confirmed: %s accepts what its scope allows', async (field) => {
@@ -190,7 +186,7 @@ describe('claim words are refused on write', () => {
       const allowed = scope === 'package' || (scope === 'race' && x.claim !== 'guaranteed_entry');
       const res = await sent[field]!(x.text);
       if (allowed) expect({ field, word: x.word, status: res.status, code: res.body.code }).toMatchObject({ status: expect.toSatisfy((s: number) => s < 300) });
-      else expect({ status: res.status, details: res.body.details }).toEqual({ status: 422, details: { field, word: x.word } });
+      else expect({ status: res.status, details: told(res) }).toEqual({ status: 422, details: { field: namedIn(field), word: x.word } });
     }
     // Back to plain words, so that the flags can go off again without leaving texts that rely on them.
     expect((await sent[field]!('Riverside picks')).status).toBeLessThan(300);
@@ -200,7 +196,7 @@ describe('claim words are refused on write', () => {
   it('a package says "guaranteed" only while its entries are confirmed', async () => {
     await claim('guaranteed_entry', true);
     await confirmEntries(false);
-    expect((await patchPkg({ name: en('Guaranteed entry weekend') })).body.details).toEqual({ field: 'Package.name', word: 'guaranteed' });
+    expect(told(await patchPkg({ name: en('Guaranteed entry weekend') }))).toEqual({ field: 'Package.name', word: 'guaranteed' });
     await confirmEntries(true);
     expect((await patchPkg({ name: en('Guaranteed entry weekend') })).status).toBe(200);
     await patchPkg({ name: en('Race weekend') });
@@ -211,7 +207,7 @@ describe('claim words are refused on write', () => {
   it('a new package cannot claim guaranteed entry: it has no confirmed entries yet', async () => {
     await claim('guaranteed_entry', true);
     const res = await admin.post(`${cat}/editions/${w.edition.id}/packages`, packageBody({ name: en('Entrada garantizada') }));
-    expect(res.body).toMatchObject({ code: 'claim_text', details: { field: 'Package.name', word: 'garantizado' } });
+    expect(res.body).toMatchObject({ code: 'claim_text', field: 'Package.name', word: 'garantizado' });
     await claim('guaranteed_entry', false);
   });
 });

@@ -11,7 +11,8 @@ import { APP_CONFIG, PrismaService } from '../../platform/database/prisma.servic
 import { ApiError, conflict, notFound, unprocessable } from '../../platform/http/api-error';
 import { MAIN_MIN } from '../../platform/media/derivatives';
 import { ImageAssetService, type RetireReason, derivativesOf } from '../../platform/media/image-asset.service';
-import { assertNoClaimText, enabledMediaClaims } from './media-claims';
+import { assertClaimFree } from '../../platform/claims';
+import { raceClaimsAllowed } from './claims';
 import { Tx, versionConflict, view } from './support';
 import { parseVideoUrl } from './video-url';
 
@@ -42,6 +43,13 @@ function assetView(a: ImageAsset, uses: string[] = []) {
     approved: a.status === 'ready' && a.rightsConfirmedAt !== null && (a.altText.trim().length > 0 || a.decorative),
     uses,
   });
+}
+
+/** Task 22.5: the words of an image (alt text, credit) and of its gallery entry (video title, caption). */
+function assertMediaClaims(allowed: ReadonlySet<string>, image: { altText?: string; credit?: string }, item: { videoTitle?: unknown; caption?: unknown } = {}, previous?: ImageAsset): void {
+  const { altText, credit } = image;
+  assertClaimFree('ImageAsset', { altText, credit }, allowed, { code: 'media_claim_text', previous });
+  assertClaimFree('RaceMediaItem', item, allowed, { code: 'media_claim_text' });
 }
 
 /**
@@ -77,7 +85,7 @@ export class RaceMediaService {
     await tx.$queryRaw`SELECT 1 FROM races WHERE id = ${raceId}::uuid FOR UPDATE`;
     const race = await tx.race.findUnique({ where: { id: raceId }, include: { claims: { where: { enabled: true } } } });
     if (!race || (!opts.includeDeleted && race.deletedAt)) throw notFound('race_not_found', 'Race not found');
-    return { ...race, enabledClaims: enabledMediaClaims(race.claims) };
+    return { ...race, enabledClaims: raceClaimsAllowed(race.claims) };
   }
 
   private async lockOwnedAsset(tx: Tx, raceId: string, id: string): Promise<ImageAsset> {
@@ -155,7 +163,7 @@ export class RaceMediaService {
     return this.run(async (tx) => {
       const race = await this.lockRace(tx, raceId);
       const before = await this.lockOwnedAsset(tx, raceId, id);
-      assertNoClaimText(race.enabledClaims, input.altText, input.credit);
+      assertMediaClaims(race.enabledClaims, { altText: input.altText, credit: input.credit }, {}, before);
       const uses = await this.usesOf(tx, id);
       const alt = input.altText ?? before.altText;
       const decorative = input.decorative ?? before.decorative;
@@ -203,7 +211,7 @@ export class RaceMediaService {
       if (input.imageId !== null) {
         const a = await this.lockOwnedAsset(tx, raceId, input.imageId);
         this.assertUsable(a, input.imageVersion, 'main');
-        assertNoClaimText(race.enabledClaims, a.altText, a.credit);
+        assertMediaClaims(race.enabledClaims, a);
         imageVersion = (await this.assets.publish(tx, a)).version;
         imageId = a.id;
       }
@@ -228,7 +236,7 @@ export class RaceMediaService {
     if (!posterId) return null;
     const p = await this.lockOwnedAsset(tx, raceId, posterId);
     this.assertUsable(p, null, 'poster');
-    assertNoClaimText(enabled, p.altText, p.credit);
+    assertMediaClaims(enabled, p);
     return { id: p.id, version: (await this.assets.publish(tx, p)).version };
   }
 
@@ -238,7 +246,7 @@ export class RaceMediaService {
       const position = await this.nextPosition(tx, raceId);
       const a = await this.lockOwnedAsset(tx, raceId, input.imageId);
       this.assertUsable(a, input.imageVersion, 'gallery');
-      assertNoClaimText(race.enabledClaims, a.altText, a.credit, input.caption);
+      assertMediaClaims(race.enabledClaims, a, { caption: input.caption });
       const imageVersion = (await this.assets.publish(tx, a)).version;
       const item = await tx.raceMediaItem.create({ data: { raceId, position, kind: 'image', imageId: a.id, caption: input.caption ?? {} } });
       await this.audit.record(tx, { actor, action: 'catalogue.media.attached', entityType: 'ImageAsset', entityId: a.id, after: { raceId, use: 'gallery_image', itemId: item.id, position } });
@@ -254,7 +262,7 @@ export class RaceMediaService {
     const video = parseVideoUrl(input.url);
     return this.run(async (tx) => {
       const race = await this.lockRace(tx, raceId);
-      assertNoClaimText(race.enabledClaims, input.title, input.caption);
+      assertMediaClaims(race.enabledClaims, {}, { videoTitle: input.title, caption: input.caption });
       const position = await this.nextPosition(tx, raceId);
       const poster = await this.approvedPoster(tx, raceId, input.posterImageId, race.enabledClaims);
       const posterImageId = poster?.id ?? null;
@@ -279,7 +287,7 @@ export class RaceMediaService {
       if (!isVideo && (input.title !== undefined || input.hasCaptions !== undefined || input.transcriptUrl !== undefined || input.posterImageId !== undefined)) {
         throw unprocessable('gallery_item_not_video', 'Only a video has a title, captions, a transcript or a poster');
       }
-      assertNoClaimText(race.enabledClaims, input.caption, input.title);
+      assertMediaClaims(race.enabledClaims, {}, { videoTitle: input.title, caption: input.caption });
       const poster = input.posterImageId === undefined ? undefined : await this.approvedPoster(tx, raceId, input.posterImageId, race.enabledClaims);
       const posterImageId = poster === undefined ? undefined : (poster?.id ?? null);
       const res = await tx.raceMediaItem.updateMany({

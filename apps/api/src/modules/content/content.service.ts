@@ -6,6 +6,7 @@ import type { AuditActor } from '../../platform/audit/audit.service';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { conflict, notFound } from '../../platform/http/api-error';
 import { type Delegate, KINDS, type KindSpec } from './kinds';
+import { assertContentClaims } from './claims';
 import { type Tx, assertVersion, defined, orConflict, versionConflict, view } from './support';
 
 type Actor = AuditActor & { id: string };
@@ -52,6 +53,7 @@ export class ContentService {
     const row = await orConflict(spec.uniqueConflict?.code ?? 'content_conflict', spec.uniqueConflict?.message ?? 'This already exists', () =>
       this.prisma.$transaction(async (tx) => {
         const data = spec.prepareCreate ? await spec.prepareCreate(tx, rest) : rest;
+        await assertContentClaims(tx, spec, data);
         const created = (await this.delegate(tx, spec).create({ data })) as Row;
         await this.audit.record(tx, { actor, action: `content.${spec.noun}.created`, entityType: spec.entityType, entityId: created.id, reason: reason as string | undefined, after: view(created) });
         return created;
@@ -70,6 +72,7 @@ export class ContentService {
         const before = (await d.findFirst({ where: { id } })) as Row | null;
         assertVersion(before, version, 'Not found');
         if (spec.prepareUpdate) await spec.prepareUpdate(tx, before, changes);
+        await assertContentClaims(tx, spec, changes, before);
         const res = await d.updateMany({ where: { id, version }, data: { ...changes, version: { increment: 1 } } });
         if (res.count !== 1) throw versionConflict();
         const after = (await d.findFirst({ where: { id } })) as Row;
@@ -88,7 +91,10 @@ export class ContentService {
       const before = (await d.findFirst({ where: { id } })) as Row | null;
       assertVersion(before, input.version, 'Not found');
       if (before.status === input.status) throw conflict('content_status_unchanged', `This is already ${input.status}`);
-      if (input.status === 'published') spec.publishGuard?.(before);
+      if (input.status === 'published') {
+        spec.publishGuard?.(before);
+        await assertContentClaims(tx, spec, before);
+      }
       const publishedAt = spec.hasPublishedAt ? { publishedAt: input.status === 'published' ? new Date() : null } : {};
       const res = await d.updateMany({ where: { id, version: input.version }, data: { status: input.status, ...publishedAt, version: { increment: 1 } } });
       if (res.count !== 1) throw versionConflict();

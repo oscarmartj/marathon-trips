@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type {
@@ -9,17 +10,22 @@ import type { Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor, AuditContext } from '../../platform/audit/audit.service';
 import { CustomFieldsService } from '../../platform/common/custom-fields/custom-fields.service';
+import { TasksService } from '../../platform/common/tasks/tasks.service';
+import { claimsReport } from './claims-report';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { runTransaction } from '../../platform/database/transaction';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict, notFound, unprocessable } from '../../platform/http/api-error';
 import { CatalogueChangeGuards, EditionStatusHooks } from './open-gates';
 import { RaceMediaService } from './race-media.service';
+import { NO_CLAIMS, assertClaimFree, claimTextRefused, claimsIn, type ClaimModel } from '../../platform/claims';
+import { raceAllowed } from './claims';
 import { compactFeatured, lockFeatured } from './featured.service';
 import { EDITION_TRANSITIONS, RACE_TRANSITIONS, canMove } from './transitions';
 import { Tx, assertVersion, defined, fromDate, orConflict, orInUse, toDate, versionConflict, view } from './support';
 
 type Actor = AuditActor & { id: string };
+const MAX_LISTED_TEXTS = 40;
 
 /** A change of an edition's status may wait for the sales in progress (each at most 15 s, REQUEST_TX_OPTIONS in bookings). */
 const EDITION_STATUS_TX = { isolationLevel: 'ReadCommitted' as const, timeout: 20_000, maxWait: 5_000 };
@@ -30,6 +36,12 @@ export function assertRaceGeo(countryCode: string, timeZone: string): void {
   if (problem === 'country_code_unknown') throw unprocessable(problem, 'This country code is not one we can use');
   if (problem === 'time_zone_unknown') throw unprocessable(problem, 'This is not a known IANA time zone');
   if (problem === 'time_zone_country_mismatch') throw unprocessable(problem, 'This time zone does not belong to the chosen country');
+}
+
+/** The custom values of a patch that differ from the stored ones: only those are checked for claim words. */
+export function changedValues(patch: Record<string, unknown> | undefined, stored: unknown): Record<string, unknown> | undefined {
+  const before = (stored ?? {}) as Record<string, unknown>;
+  return patch && Object.fromEntries(Object.entries(patch).filter(([k, v]) => !isDeepStrictEqual(before[k], v)));
 }
 
 /** Races, their distances and claims, and their editions (plan 5.2). */
@@ -43,6 +55,7 @@ export class RaceService {
     @Inject(CustomFieldsService) private readonly customFields: CustomFieldsService,
     @Inject(RaceMediaService) private readonly media: RaceMediaService,
     @Inject(EditionStatusHooks) private readonly editionHooks: EditionStatusHooks,
+    @Inject(TasksService) private readonly tasks: TasksService,
   ) {}
 
   // ---- Races ----
@@ -79,6 +92,8 @@ export class RaceService {
   /** Creates a draft race in the caller's transaction (also used by the CSV import). `isDemo` is never taken from input. */
   async createIn(tx: Tx, actor: Actor, input: z.infer<typeof createRaceSchema>, context?: AuditContext) {
     const { reason, customFields, firstEdition, ...data } = input;
+    // Task 22.5: a new race has no claim switched on yet.
+    assertClaimFree('Race', { ...data, customFields }, NO_CLAIMS);
     assertRaceGeo(data.countryCode, data.timeZone);
     const edition = firstEdition ? this.firstEditionInput(firstEdition) : null;
     const customValues = await this.customFields.forWrite(tx, 'Race', customFields, null, true);
@@ -102,6 +117,7 @@ export class RaceService {
         const zone = rest.timeZone ?? before.timeZone;
         if (country !== before.countryCode || zone !== before.timeZone) assertRaceGeo(country, zone);
         const customValues = await this.customFields.forWrite(tx, 'Race', customFields, before.customFields, false);
+        assertClaimFree('Race', { ...patch, customFields: changedValues(customFields, before.customFields) }, await raceAllowed(tx, id), { previous: before });
         const res = await tx.race.updateMany({ where: { id, version }, data: { ...patch, ...(customValues ? { customFields: customValues } : {}), version: { increment: 1 } } });
         if (res.count !== 1) throw versionConflict();
         const after = await tx.race.findUniqueOrThrow({ where: { id } });
@@ -125,6 +141,10 @@ export class RaceService {
       const wasFeatured = (before as { featuredRank?: number | null }).featuredRank != null;
       const leaving = wasFeatured && input.status !== 'published';
       if (leaving) await lockFeatured(tx);
+      if (input.status === 'published') {
+        const distances = await tx.raceDistance.findMany({ where: { raceId: id } });
+        await this.assertPublishable(tx, id, [['Race', before], ...distances.map((d) => ['RaceDistance', d] as const)]);
+      }
       const res = await tx.race.updateMany({
         where: { id, version: input.version, status: before.status },
         data: { status: input.status, version: { increment: 1 }, ...(leaving ? { featuredRank: null } : {}), ...(input.status === 'published' ? { publishedAt: new Date() } : {}) },
@@ -159,6 +179,15 @@ export class RaceService {
     await this.media.purgeNow();
   }
 
+  /** Task 22.5: every text of what is about to be published, against the race's claims as they are now. */
+  private async assertPublishable(tx: Tx, raceId: string, rows: ReadonlyArray<readonly [ClaimModel, object]>): Promise<void> {
+    const allowed = await raceAllowed(tx, raceId);
+    for (const [model, row] of rows) {
+      const [hit] = claimsIn(model, row as Record<string, unknown>, allowed);
+      if (hit) throw claimTextRefused(hit.field, hit.word);
+    }
+  }
+
   private async liveRace(tx: Tx, id: string) {
     const race = await tx.race.findFirst({ where: { id, deletedAt: null }, select: { id: true } });
     if (!race) throw notFound('race_not_found', 'Race not found');
@@ -171,6 +200,7 @@ export class RaceService {
     return view(
       await this.prisma.$transaction(async (tx) => {
         await this.liveRace(tx, raceId);
+        assertClaimFree('RaceDistance', input, await raceAllowed(tx, raceId));
         const row = await tx.raceDistance.create({ data: { ...input, raceId } });
         await this.audit.record(tx, { actor, action: 'catalogue.distance.created', entityType: 'RaceDistance', entityId: row.id, after: view(row) });
         return row;
@@ -183,6 +213,7 @@ export class RaceService {
       await this.prisma.$transaction(async (tx) => {
         const before = await tx.raceDistance.findFirst({ where: { id, race: { deletedAt: null } } });
         if (!before) throw notFound('distance_not_found', 'Distance not found');
+        assertClaimFree('RaceDistance', defined(input), await raceAllowed(tx, before.raceId), { previous: before });
         const after = await tx.raceDistance.update({ where: { id }, data: defined(input) });
         await this.audit.record(tx, { actor, action: 'catalogue.distance.updated', entityType: 'RaceDistance', entityId: id, before: view(before), after: view(after) });
         return after;
@@ -224,6 +255,7 @@ export class RaceService {
         const after = before
           ? await tx.raceClaim.update({ where: { id: before.id }, data })
           : await tx.raceClaim.create({ data: { raceId, kind, ...data } });
+        if (before?.enabled && !input.enabled) await this.openClaimTextsTask(tx, raceId, kind);
         await this.audit.record(tx, {
           actor, action: 'catalogue.claim.changed', entityType: 'RaceClaim', entityId: after.id, reason: input.reason,
           before: before ? view({ kind, enabled: before.enabled, evidenceNote: before.evidenceNote }) : null,
@@ -232,6 +264,23 @@ export class RaceService {
         return after;
       }),
     );
+  }
+
+  /**
+   * Task 22.5: a claim switched off can leave texts that relied on it. The public answers leave them out at once; this task
+   * tells staff which to correct. Nothing is unpublished or changed.
+   */
+  private async openClaimTextsTask(tx: Tx, raceId: string, kind: ClaimKind): Promise<void> {
+    const rows = await claimsReport(tx, { raceId });
+    if (rows.length === 0) return;
+    const race = await tx.race.findUniqueOrThrow({ where: { id: raceId }, select: { slug: true } });
+    const listed = rows.slice(0, MAX_LISTED_TEXTS).map((r) => `${r.field} (${r.id}): "${r.word}"`);
+    if (rows.length > MAX_LISTED_TEXTS) listed.push(`and ${rows.length - MAX_LISTED_TEXTS} more: run claims:report`);
+    await this.tasks.createSystemIn(tx, {
+      title: `Claim switched off: correct the texts of race ${race.slug}`,
+      description: `These texts use a claim word that is no longer switched on. The website leaves them out until they are corrected.\n${listed.join('\n')}`,
+      entityType: 'Race', entityId: raceId, sourceRef: `catalogue:claim_off:${raceId}:${kind}`,
+    });
   }
 
   // ---- Editions ----
@@ -255,6 +304,7 @@ export class RaceService {
   private async createEditionIn(tx: Tx, actor: Actor, raceId: string, input: z.infer<typeof createEditionSchema>, context?: AuditContext) {
     const { reason, startDate, endDate, ...rest } = input;
     this.checkEditionDates(startDate, endDate, rest.dateStatus);
+    assertClaimFree('RaceEdition', rest, await raceAllowed(tx, raceId));
     const created = await tx.raceEdition.create({ data: { ...rest, raceId, startDate: startDate ? toDate(startDate) : null, endDate: endDate ? toDate(endDate) : null } });
     await this.audit.record(tx, { actor, action: 'catalogue.edition.created', entityType: 'RaceEdition', entityId: created.id, reason, after: view(created), context });
     return created;
@@ -284,6 +334,7 @@ export class RaceService {
       const nextStart = startDate === undefined ? fromDate(before.startDate) : startDate;
       const nextEnd = endDate === undefined ? fromDate(before.endDate) : endDate;
       this.checkEditionDates(nextStart, nextEnd, rest.dateStatus ?? before.dateStatus);
+      assertClaimFree('RaceEdition', defined(rest), await raceAllowed(tx, before.raceId), { previous: before });
       const res = await tx.raceEdition.updateMany({
         where: { id, version },
         data: {
@@ -310,6 +361,7 @@ export class RaceService {
       const before = await tx.raceEdition.findFirst({ where: { id, race: { deletedAt: null } } });
       assertVersion(before, input.version, 'Edition not found');
       if (!canMove(EDITION_TRANSITIONS, before.status as EditionStatus, input.status)) throw conflict('transition_not_allowed', 'This status change is not allowed');
+      if (input.status === 'announced' || input.status === 'active') await this.assertPublishable(tx, before.raceId, [['RaceEdition', before]]);
       // It stays called off while it is a draft again: only announcing it brings its sales and payments back (sellability.ts).
       const calledOff = input.status === 'cancelled' ? { cancelledAt: new Date() } : input.status === 'draft' ? {} : { cancelledAt: null };
       const res = await tx.raceEdition.updateMany({ where: { id, version: input.version, status: before.status }, data: { status: input.status, ...calledOff, version: { increment: 1 } } });

@@ -1,4 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { assertClaimFree } from '../../platform/claims';
+import { raceAllowed } from './claims';
 import type { z } from 'zod';
 import type { SaleStatus, createRaceExtraSchema, updateRaceExtraSchema } from '@mt/shared';
 import type { Prisma } from '../../generated/prisma/client';
@@ -82,6 +84,7 @@ export class RaceExtrasService {
   async createIn(tx: Tx, actor: Actor, raceId: string, input: z.infer<typeof createRaceExtraSchema>, context?: Record<string, string>) {
     const race = await tx.race.findFirst({ where: { id: raceId, deletedAt: null }, select: { id: true } });
     if (!race) throw notFound('race_not_found', 'Race not found');
+    assertClaimFree('RaceExtra', input, await raceAllowed(tx, raceId));
     const row = await tx.raceExtra.create({
       data: { raceId, kind: input.kind, name: input.name as Prisma.InputJsonValue, description: input.description as Prisma.InputJsonValue, pricingUnit: input.pricingUnit, availableTo: input.availableTo },
     });
@@ -127,6 +130,7 @@ export class RaceExtrasService {
    */
   async changeIn(tx: Tx, actor: Actor, before: RaceExtraRow, changes: EntryChanges): Promise<RaceExtraRow> {
     if (Object.keys(changes).length === 0) return before;
+    assertClaimFree('RaceExtra', changes, await raceAllowed(tx, before.raceId));
     const pricingUnitChanged = changes.pricingUnit !== undefined && changes.pricingUnit !== before.pricingUnit;
     const audienceChanged = changes.availableTo !== undefined && changes.availableTo !== before.availableTo;
     const offers = await tx.extra.findMany({

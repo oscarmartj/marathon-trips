@@ -10,6 +10,7 @@ import { type Tx, assertVersion, defined, orConflict, versionConflict, view } fr
 import { TEMPLATE_DEFINITIONS, type TemplateDefinition, customDefinition, definitionOf, rulesOf, sampleValues } from './definitions';
 import { CustomTemplatesService } from './custom-templates.service';
 import { buildPdf } from './pdf';
+import { NO_CLAIMS, assertClaimFree, claimsIn } from '../../platform/claims';
 import { type TemplateProblem, checkWording, fill } from './render';
 
 type Actor = AuditActor & { id: string };
@@ -104,6 +105,7 @@ export class TemplatesService {
     const id = await orConflict('template_revision_conflict', 'Someone else just added a revision. Reload and try again.', () =>
       this.prisma.$transaction(async (tx) => {
         this.assertWording(await this.def(tx, channel, input.key, { forWriting: true, locale: input.locale }), { subject: input.subject, body: input.body });
+        assertClaimFree('MessageTemplate', input, NO_CLAIMS);
         const last = await tx.messageTemplate.aggregate({ where: { channel, key: input.key, locale: input.locale }, _max: { revision: true } });
         const created = await tx.messageTemplate.create({ data: { channel, key: input.key, locale: input.locale, revision: (last._max.revision ?? 0) + 1, subject: input.subject, body: input.body } });
         await this.audit.record(tx, { actor, action: 'templates.template.created', entityType: ENTITY, entityId: created.id, reason: input.reason, after: view(created) });
@@ -124,6 +126,7 @@ export class TemplatesService {
       const next = { subject: changes.subject ?? before.subject, body: changes.body ?? before.body };
       if (channel === 'email' && next.subject.trim() === '') throw unprocessable('template_subject_required', 'An email needs a subject');
       this.assertWording(await this.def(tx, channel, before.key, { forWriting: true, locale: before.locale }), next);
+      assertClaimFree('MessageTemplate', changes, NO_CLAIMS, { previous: before });
       const res = await tx.messageTemplate.updateMany({ where: { id, version, status: 'draft' }, data: { ...changes, version: { increment: 1 } } });
       if (res.count !== 1) throw versionConflict();
       const after = await tx.messageTemplate.findUniqueOrThrow({ where: { id } });
@@ -141,6 +144,7 @@ export class TemplatesService {
         if (before.status !== 'draft') throw conflict('template_not_draft', 'Only a draft can be put into use');
         // Wording is checked again: the list of variables may have changed since the draft was saved.
         this.assertWording(await this.def(tx, channel, before.key, { forWriting: true, locale: before.locale }), before);
+        assertClaimFree('MessageTemplate', before, NO_CLAIMS);
         const retired = await tx.messageTemplate.findFirst({ where: { channel, key: before.key, locale: before.locale, status: 'active' } });
         if (retired) {
           await tx.messageTemplate.update({ where: { id: retired.id }, data: { status: 'archived', version: { increment: 1 } } });
@@ -207,7 +211,8 @@ export class TemplatesService {
   async activeWording(db: Tx | PrismaService, channel: TemplateChannelValue, key: string, locale: string): Promise<(RenderedWording & { revision: number }) | null> {
     for (const l of locale === DEFAULT_LOCALE ? [DEFAULT_LOCALE] : [locale, DEFAULT_LOCALE]) {
       const row = await db.messageTemplate.findFirst({ where: { channel, key, locale: l, status: 'active' }, select: { subject: true, body: true, revision: true } });
-      if (row) return row;
+      // Task 22.5: wording that uses a claim word counts as not in use, so the built-in wording goes out instead.
+      if (row && claimsIn('MessageTemplate', row, NO_CLAIMS).length === 0) return row;
     }
     return null;
   }

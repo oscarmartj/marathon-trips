@@ -19,6 +19,11 @@ export { EditionStatusHooks } from './open-gates';
 export type { EditionStatusHook, EditionStatusChange } from './open-gates';
 export { PublicCatalogueService, guaranteedEntryOf } from './public.service';
 export { SALE_TRANSITIONS } from './transitions';
+// Task 22.5: claim words in text follow the same flags as the badges.
+export { packageAllowed, publicRaceName, publicTripNames, raceAllowed, raceClaimsAllowed } from './claims';
+export type { PublicTripNames } from './claims';
+export { claimsReport } from './claims-report';
+export type { ClaimRow } from './claims-report';
 export { readPackageForAutomations, existingCatalogueIds, readEditionLabels, listEditionLabels } from './automation-read';
 export type { PackageForAutomations, EditionLabel } from './automation-read';
 export { readStockForDashboard } from './dashboard-read';
