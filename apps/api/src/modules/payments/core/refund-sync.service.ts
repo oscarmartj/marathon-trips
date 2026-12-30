@@ -17,7 +17,7 @@ export const REFUND_REQUERY_AFTER_MS = 24 * 3_600_000;
 export type RefundRequery = 'applied' | 'still_pending' | 'unknown_at_gateway' | 'mismatch';
 
 /** What staff can do about a refund the gateway never named (task 22.2). */
-const NO_REFERENCE_ADVICE = 'We never received the gateway\'s reference for this refund. Look for it at the gateway: if it was made, open the booking\'s payments and choose "Mark as refunded" with its reference; if it was not, choose "Settle" there and ask for the refund again.';
+const NO_REFERENCE_ADVICE = 'We never received the gateway\'s reference for this refund. Look for it at the gateway: if it was made, open the booking\'s payments and choose "Mark as refunded" with its reference; if it was not, choose "Check with the gateway" there and ask for the refund again.';
 
 interface RequeryRow {
   id: string;

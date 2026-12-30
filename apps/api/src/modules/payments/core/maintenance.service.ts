@@ -100,7 +100,7 @@ export class PaymentsMaintenanceService implements OnApplicationBootstrap {
         if (row?.status !== 'failed') return false;
         await this.tasks.createSystemIn(tx, {
           title: 'Payment webhook could not be processed',
-          description: `A payment gateway event kept failing (${ev.errorCode ?? 'unknown'}), so a payment, refund or dispute may not be recorded yet. It is tried again automatically for a day from when it arrived, and this task closes by itself if that works. After that, or once you have fixed the cause, open Payments > Reconciliation, find it under "Gateway events not processed" and choose "Process again".`,
+          description: `A payment gateway event kept failing (${ev.errorCode ?? 'unknown'}), so a payment, refund or dispute may not be recorded yet. It is tried again automatically for a day from when it arrived, and this task closes by itself if that works. After that, or once you have fixed the cause, open Payment checks, find it under "Gateway events not processed" and choose "Process again".`,
           entityType: 'WebhookEvent', entityId: ev.id, sourceRef: `payments:webhook_failed:${ev.id}`,
         });
         return true;

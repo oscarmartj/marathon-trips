@@ -400,13 +400,13 @@ export class AppRefundsService {
     }
     try {
       if (!found || !refunded || refunded.ref !== row.payment.providerPaymentRef || (found.ourRefundId && found.ourRefundId !== refundId)) throw conflict('refund_not_at_gateway', 'The payment gateway has no such refund of this payment. Check the reference and try again.');
-      if (found.status === 'failed' || found.status === 'cancelled') throw conflict('refund_not_made_at_gateway', 'The payment gateway says that refund was not made. Settle this refund instead.');
+      if (found.status === 'failed' || found.status === 'cancelled') throw conflict('refund_not_made_at_gateway', 'The payment gateway says that refund was not made. Check this refund with the gateway instead.');
       const made = found;
       await runTransaction(this.prisma, async (tx) => {
         const { b, p, r } = await this.lockRefundChain(tx, row.bookingId, row.paymentId, refundId);
         if (r.version !== input.version || r.status !== 'requested' || r.providerRefundRef !== null) throw conflict('version_conflict', 'Someone else changed this. Reload and try again.');
         if (made.amount.amountMinor !== r.amountMinor || made.amount.currency !== r.currency) throw conflict('refund_amount_mismatch', 'The gateway holds this refund with another amount. Check it at the gateway.');
-        if ((await tx.refund.count({ where: { providerAccountId: row.providerAccountId, providerRefundRef: made.ref } })) > 0) throw conflict('refund_reference_already_recorded', 'That gateway refund is already recorded on this app. Settle this one instead.');
+        if ((await tx.refund.count({ where: { providerAccountId: row.providerAccountId, providerRefundRef: made.ref } })) > 0) throw conflict('refund_reference_already_recorded', 'That gateway refund is already recorded in this app. Check this one with the gateway instead.');
         await this.machine.apply(tx, b, p, r, refundEventOf(made.status), { source: 'staff', actor, providerRefundRef: made.ref });
         await this.audit.record(tx, { actor, action: 'payments.refund.marked_refunded', entityType: 'Refund', entityId: r.id, model: 'Refund', after: { providerRefundRef: made.ref, status: r.status }, context: { bookingId: b.id } });
         await this.tasks.closeSystemIn(tx, refundReviewTaskRef(r.id));
@@ -569,7 +569,7 @@ export class AppRefundsService {
   private async reviewTask(tx: Tx, reference: string, refundId: string, code: string): Promise<void> {
     await this.tasks.createSystemIn(tx, {
       title: `Refund on booking ${reference} needs checking at the payment gateway`,
-      description: `A refund asked for in the app has not been sent or has no answer (${code.slice(0, 64)}). Nothing more is sent automatically. Look for it at the gateway, then open the booking's payments: "Mark as refunded" with its reference if it was made, or "Settle" to have the app ask the gateway again.`,
+      description: `A refund asked for in the app has not been sent or has no answer (${code.slice(0, 64)}). Nothing more is sent automatically. Look for it at the gateway, then open the booking's payments: "Mark as refunded" with its reference if it was made, or "Check with the gateway" to have the app ask it again.`,
       entityType: 'Refund', entityId: refundId, sourceRef: refundReviewTaskRef(refundId),
     });
     await this.audit.record(tx, { actor: { type: 'system', id: null }, action: 'payments.refund.review', entityType: 'Refund', entityId: refundId, context: { code: code.slice(0, 64) } });

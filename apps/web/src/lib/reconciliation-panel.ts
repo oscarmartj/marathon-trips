@@ -14,7 +14,12 @@ export interface RunRow {
   errorCode: string | null;
   checkedObjects: number;
   differenceCount: number;
+  /** Task 22.2: gateway items the run could not read. */
+  unreadCount?: number;
 }
+
+/** Task 22.2: a gateway item a run could not read: what it is, its reference at the gateway and a code. */
+export interface UnreadRow { kind: string; ref: string; code: string }
 
 export interface DifferenceSide { status?: string; amountMinor?: string; currency?: string }
 export interface DifferenceRow { code: string; entityType: string; entityId: string; ours?: DifferenceSide; gateway?: DifferenceSide }
@@ -54,6 +59,19 @@ export function sideText(s: DifferenceSide | undefined): string | null {
   if (!s) return null;
   const parts = [s.status ?? null, s.amountMinor !== undefined && s.currency ? formatMoney(s.amountMinor.replace(/^-/, ''), s.currency, s.amountMinor.startsWith('-') ? '-' : '') : (s.amountMinor ?? null)].filter((x): x is string => !!x);
   return parts.length ? parts.join(', ') : null;
+}
+
+const UNREAD_KINDS = ['payment', 'refund', 'dispute'] as const;
+export const unreadText = (u: UnreadRow): string =>
+  t('admin.reconciliation.unreadItem', { kind: (UNREAD_KINDS as readonly string[]).includes(u.kind) ? t(`admin.reconciliation.unreadKinds.${u.kind}`) : u.kind, reference: u.ref, code: u.code });
+
+/** Task 22.2: what to tell staff after an event was processed again, from the API's answer. */
+export function processedMessage(status: number, body: { status?: string; errorCode?: string | null; code?: string } | null): { text: string; tone: 'info' | 'error' } {
+  const K = 'admin.reconciliation.events';
+  if (status === 200 && body?.status === 'processed') return { text: t(`${K}.processed`), tone: 'info' };
+  if (status === 200 && body?.status === 'ignored') return { text: t(`${K}.ignored`, { code: body.errorCode ?? '-' }), tone: 'info' };
+  if (status === 403) return { text: t(body?.code === 'step_up_required' ? `${K}.stepUpCancelled` : `${K}.forbidden`), tone: 'error' };
+  return { text: t(`${K}.failed`, { code: body?.errorCode ?? body?.code ?? String(status) }), tone: 'error' };
 }
 
 /** One account per run list entry, newest first, for the "run now" buttons. */

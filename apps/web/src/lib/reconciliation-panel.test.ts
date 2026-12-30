@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { accountsOf, adminReceiptHref, canOpenBookings, differenceLabel, differenceRecord, entityLabel, moneyOrDash, receiptKindLabel, runStatusLabel, sideText } from './reconciliation-panel';
+import { accountsOf, adminReceiptHref, canOpenBookings, differenceLabel, differenceRecord, entityLabel, moneyOrDash, processedMessage, receiptKindLabel, runStatusLabel, sideText, unreadText } from './reconciliation-panel';
 import { receiptHref } from './account';
 
 describe('reconciliation, customer money and receipts panels (task 4.6)', () => {
@@ -54,5 +54,15 @@ describe('reconciliation, customer money and receipts panels (task 4.6)', () => 
     expect(canOpenBookings({ isOwner: false, permissions: ['bookings.booking.read'] })).toBe(true);
     expect(canOpenBookings({ isOwner: true, permissions: [] })).toBe(true);
     expect(canOpenBookings(null)).toBe(false);
+  });
+
+  it('says how an event processed again ended, and names an item that could not be read (task 22.2)', () => {
+    expect(processedMessage(200, { status: 'processed', errorCode: null })).toMatchObject({ tone: 'info', text: 'The event was processed.' });
+    expect(processedMessage(200, { status: 'ignored', errorCode: 'unknown_payment' })).toMatchObject({ tone: 'info', text: expect.stringContaining('unknown_payment') });
+    expect(processedMessage(200, { status: 'failed', errorCode: 'provider_unavailable' })).toMatchObject({ tone: 'error', text: expect.stringContaining('provider_unavailable') });
+    expect(processedMessage(403, { code: 'step_up_required' }).text).toContain('authenticator code');
+    expect(processedMessage(403, { code: 'forbidden' }).text).toContain('permission');
+    expect(processedMessage(404, null)).toMatchObject({ tone: 'error', text: expect.stringContaining('404') });
+    expect(unreadText({ kind: 'dispute', ref: 'dp_1', code: 'provider_busy' })).toBe('Dispute, gateway reference dp_1 (provider_busy)');
   });
 });
