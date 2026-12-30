@@ -13,7 +13,8 @@ const digestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
 export const AMENDMENT_REASONS = ['customer_request', 'correction', 'supplier_change', 'other'] as const;
 export type AmendmentReason = (typeof AMENDMENT_REASONS)[number];
-export const AMENDMENT_CHANGES = ['room', 'nights', 'travellers_added', 'travellers_removed', 'participation', 'extras'] as const;
+/** `dates` (task 22.1) is only written by a move of the whole package (movePackageDatesSchema), never by these routes. */
+export const AMENDMENT_CHANGES = ['room', 'nights', 'travellers_added', 'travellers_removed', 'participation', 'extras', 'dates'] as const;
 
 /** A traveller of the new configuration: an existing place kept as it is, or a new place (replacing one, or not). */
 const keptTraveller = z.strictObject({ keepSlot: placeSchema });

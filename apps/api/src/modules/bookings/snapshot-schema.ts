@@ -63,6 +63,8 @@ export const snapshotBreakdownSchema = z.strictObject({
   perTraveller: z.array(z.strictObject({ slot, amountMinor: signedDigits })).max(80),
   unattributedMinor: signedDigits,
   depositMinor: digits,
+  // Task 22.1: the terms the deposit was worked out with. Snapshots written before it do not have them.
+  depositTerms: z.union([z.strictObject({ mode: z.enum(['per_person', 'per_booking']), amountMinor: digits }), z.strictObject({ mode: z.literal('percent'), bps: z.number().int().min(1).max(10_000) })]).optional(),
   balanceMinor: digits,
   balanceDueDate: isoDate,
   fullPaymentDue: z.boolean(),

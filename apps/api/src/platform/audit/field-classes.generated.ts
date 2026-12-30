@@ -167,7 +167,8 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     basisAt: 'nopii',
     requestKeyHash: 'secret',
     requestBodyHash: 'secret',
-    createdAt: 'nopii'
+    createdAt: 'nopii',
+    packageDateMoveId: 'nopii'
   },
   BookingExtra: {
     id: 'nopii',
@@ -891,6 +892,21 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     updatedById: 'nopii',
     createdAt: 'nopii',
     updatedAt: 'nopii'
+  },
+  PackageDateMove: {
+    id: 'nopii',
+    packageId: 'nopii',
+    fromCheckInDate: 'nopii',
+    fromCheckOutDate: 'nopii',
+    fromBalanceDueDate: 'nopii',
+    toCheckInDate: 'nopii',
+    toCheckOutDate: 'nopii',
+    toBalanceDueDate: 'nopii',
+    bookings: 'nopii',
+    actorUserId: 'nopii',
+    requestKeyHash: 'secret',
+    requestBodyHash: 'secret',
+    createdAt: 'nopii'
   },
   PackageEntryOption: {
     id: 'nopii',

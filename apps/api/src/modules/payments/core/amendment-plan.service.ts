@@ -1,17 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client';
 import { AuditService } from '../../../platform/audit/audit.service';
+import type { AuditActor } from '../../../platform/audit/audit.service';
 import { TasksService } from '../../../platform/common/tasks/tasks.service';
 import { AppError } from '../../../platform/errors/safe-error';
 import { OutboxService } from '../../../platform/events/outbox.service';
 import { conflict } from '../../../platform/http/api-error';
 import { BookingAmendmentHooks } from '../../bookings';
-import type { AmendmentMoneyAfter, AmendmentMoneyFacts, AmendmentMoneyPort, AmendmentPlanContext, LockedBooking } from '../../bookings';
+import type { AmendmentMoneyAfter, AmendmentMoneyFacts, AmendmentMoneyPort, AmendmentPlanContext, LockedBooking, MovePlanContext } from '../../bookings';
 import { PAYMENT_EVENTS } from './attempt-state';
 import { PaymentCoverageService } from './coverage.service';
 import { ProviderGateway } from './gateway';
 import { payable, netCollectedSource } from './payable';
-import { amendedPlanItems, dateIn } from './schedule';
+import { amendedPlanItems, dateIn, movedPlanItems } from './schedule';
+import type { PlannedItem } from './schedule';
 import { LedgerService } from './ledger.service';
 import { scheduleReallocationKey } from './ledger';
 
@@ -55,29 +57,7 @@ export class PaymentAmendmentService implements AmendmentMoneyPort {
     if (!schedule) throw new AppError('plan_missing', 'A booking after its deposit has no payment plan');
     const active = await tx.paymentScheduleItem.findMany({ where: { bookingId: booking.id, state: 'active' }, select: { kind: true, sequence: true, amountMinor: true, dueDate: true } });
     const items = amendedPlanItems(active.map((i) => ({ kind: i.kind, sequence: i.sequence, amountMinor: i.amountMinor, dueDate: ymd(i.dueDate) })), ctx.newTotalMinor, ctx.adjustmentDue);
-    if (items) {
-      const version = schedule.version + 1;
-      const bumped = await tx.paymentSchedule.updateMany({ where: { id: schedule.id, version: schedule.version }, data: { version } });
-      if (bumped.count !== 1) throw conflict('payment_plan_changed', 'The payment plan changed. Try again.');
-      const superseded = await tx.paymentScheduleItem.updateMany({ where: { scheduleId: schedule.id, state: 'active' }, data: { state: 'superseded', supersededInVersion: version } });
-      for (const i of items) {
-        await tx.paymentScheduleItem.create({
-          data: { scheduleId: schedule.id, bookingId: booking.id, currency: schedule.currency, kind: i.kind, sequence: i.sequence, planVersion: version, amountMinor: i.amountMinor, dueDate: new Date(`${i.dueDate}T00:00:00.000Z`) },
-        });
-      }
-      await this.audit.record(tx, {
-        actor: ctx.actor, action: 'payments.schedule.amended', entityType: 'PaymentSchedule', entityId: schedule.id,
-        before: { version: schedule.version }, after: { version, items: items.map((i) => ({ kind: i.kind, sequence: i.sequence, amountMinor: i.amountMinor.toString(), dueDate: i.dueDate })) },
-        fieldClasses: { items: 'nopii' }, context: { bookingId: booking.id, supersededItems: superseded.count, cause: 'amendment', toSnapshotVersion: ctx.toVersion },
-      });
-      await this.outbox.publish(tx, { type: PAYMENT_EVENTS.scheduleSuperseded, aggregateType: 'PaymentSchedule', aggregateId: schedule.id, aggregateVersion: version, payload: { scheduleId: schedule.id, bookingId: booking.id }, actorType: ctx.actor.type, actorId: ctx.actor.id ?? undefined });
-      // A link pays one item of the old plan: it is revoked (it would stop working anyway; 5.1). No Payment is locked.
-      const revoked = await tx.$queryRaw<Array<{ id: string }>>`
-        UPDATE payment_links SET status = 'revoked', "revokedAt" = clock_timestamp() WHERE "bookingId" = ${booking.id}::uuid AND status = 'active' RETURNING id::text AS id`;
-      for (const r of revoked) await this.audit.record(tx, { actor: ctx.actor, action: 'payments.paymentLink.revoked', entityType: 'PaymentLink', entityId: r.id, before: { status: 'active' }, after: { status: 'revoked' }, context: { bookingId: booking.id, reason: 'plan_changed' } });
-      // Funds and overpayments follow the new plan (plan 3.3, 1.5).
-      await this.ledger.reallocate(tx, { id: booking.id, currency: schedule.currency }, this.gateway.mode, scheduleReallocationKey(booking.id, version));
-    }
+    if (items) await this.writePlan(tx, booking.id, schedule, items, ctx, 'amendment');
 
     // Coverage C with the booking locked by the change (Booking → Payment is never reversed: nothing here locks a payment).
     await this.coverage.apply(tx, booking, ctx.actor);
@@ -103,6 +83,48 @@ export class PaymentAmendmentService implements AmendmentMoneyPort {
       await this.tasks.closeSystemIn(tx, ref);
     }
     return { collectedMinor: money.collectedMinor, outstandingMinor, creditPendingMinor };
+  }
+
+  /**
+   * Task 22.1: the plan of a booking whose package moved. Only dates change, so the money it owes, what is covered and the
+   * ledger stay as they are; links for the old plan are revoked, as with any other plan.
+   */
+  async moveDates(tx: Tx, booking: LockedBooking, ctx: MovePlanContext): Promise<AmendmentMoneyAfter> {
+    const schedule = await tx.paymentSchedule.findUnique({ where: { bookingId: booking.id }, select: { id: true, version: true, currency: true } });
+    if (schedule) {
+      const active = await tx.paymentScheduleItem.findMany({ where: { bookingId: booking.id, state: 'active' }, select: { kind: true, sequence: true, amountMinor: true, dueDate: true } });
+      const items = movedPlanItems(active.map((i) => ({ kind: i.kind, sequence: i.sequence, amountMinor: i.amountMinor, dueDate: ymd(i.dueDate) })), ctx.balanceDueDate, ctx.departureDate);
+      if (items) await this.writePlan(tx, booking.id, schedule, items, ctx, 'package_moved');
+    } else if (booking.status !== 'requested') throw new AppError('plan_missing', 'An approved booking has no payment plan');
+    const { collectedMinor } = await this.coverage.money(tx, booking.id);
+    const paid = collectedMinor > 0n ? collectedMinor : 0n;
+    const left = booking.totalMinor - paid;
+    return { collectedMinor: paid, outstandingMinor: left > 0n ? left : 0n, creditPendingMinor: left < 0n ? -left : 0n };
+  }
+
+  /** A new version of the plan with these items: the old ones superseded, its links revoked and the money reallocated. */
+  private async writePlan(tx: Tx, bookingId: string, schedule: { id: string; version: number; currency: string }, items: PlannedItem[], ctx: { actor: AuditActor; toVersion: number }, cause: 'amendment' | 'package_moved'): Promise<void> {
+    const version = schedule.version + 1;
+    const bumped = await tx.paymentSchedule.updateMany({ where: { id: schedule.id, version: schedule.version }, data: { version } });
+    if (bumped.count !== 1) throw conflict('payment_plan_changed', 'The payment plan changed. Try again.');
+    const superseded = await tx.paymentScheduleItem.updateMany({ where: { scheduleId: schedule.id, state: 'active' }, data: { state: 'superseded', supersededInVersion: version } });
+    for (const i of items) {
+      await tx.paymentScheduleItem.create({
+        data: { scheduleId: schedule.id, bookingId, currency: schedule.currency, kind: i.kind, sequence: i.sequence, planVersion: version, amountMinor: i.amountMinor, dueDate: new Date(`${i.dueDate}T00:00:00.000Z`) },
+      });
+    }
+    await this.audit.record(tx, {
+      actor: ctx.actor, action: 'payments.schedule.amended', entityType: 'PaymentSchedule', entityId: schedule.id,
+      before: { version: schedule.version }, after: { version, items: items.map((i) => ({ kind: i.kind, sequence: i.sequence, amountMinor: i.amountMinor.toString(), dueDate: i.dueDate })) },
+      fieldClasses: { items: 'nopii' }, context: { bookingId, supersededItems: superseded.count, cause, toSnapshotVersion: ctx.toVersion },
+    });
+    await this.outbox.publish(tx, { type: PAYMENT_EVENTS.scheduleSuperseded, aggregateType: 'PaymentSchedule', aggregateId: schedule.id, aggregateVersion: version, payload: { scheduleId: schedule.id, bookingId }, actorType: ctx.actor.type, actorId: ctx.actor.id ?? undefined });
+    // A link pays one item of the old plan: it is revoked (it would stop working anyway; 5.1). No Payment is locked.
+    const revoked = await tx.$queryRaw<Array<{ id: string }>>`
+      UPDATE payment_links SET status = 'revoked', "revokedAt" = clock_timestamp() WHERE "bookingId" = ${bookingId}::uuid AND status = 'active' RETURNING id::text AS id`;
+    for (const r of revoked) await this.audit.record(tx, { actor: ctx.actor, action: 'payments.paymentLink.revoked', entityType: 'PaymentLink', entityId: r.id, before: { status: 'active' }, after: { status: 'revoked' }, context: { bookingId, reason: 'plan_changed' } });
+    // Funds and overpayments follow the new plan (plan 3.3, 1.5).
+    await this.ledger.reallocate(tx, { id: bookingId, currency: schedule.currency }, this.gateway.mode, scheduleReallocationKey(bookingId, version));
   }
 
   /**

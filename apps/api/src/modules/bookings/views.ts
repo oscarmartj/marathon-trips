@@ -7,7 +7,7 @@ type Db = Pick<Tx, 'booking'>;
 
 /**
  * What the customer sees of a request (plan 2.4, section 4): its reference, status and dates, and the price from its
- * snapshot, never recomputed; no rule trace, one promo status as on the public quote, no internal id.
+ * snapshot, never recomputed; no rule trace or deposit terms, one promo status as on the public quote, no internal id.
  */
 export async function customerView(db: Db, where: { id: string } | { reference: string }) {
   const b = await db.booking.findUnique({
@@ -22,7 +22,7 @@ export async function customerView(db: Db, where: { id: string } | { reference: 
   if (!b) return null;
   const snapshot = b.snapshots.find((s) => s.version === b.currentSnapshotVersion)!;
   const names = boughtNames(b.snapshots, b.package.edition.race.name, b.package.name);
-  const { trace: _trace, ...price } = snapshot.priceBreakdown as unknown as SnapshotBreakdown;
+  const { trace: _trace, depositTerms: _terms, ...price } = snapshot.priceBreakdown as unknown as SnapshotBreakdown;
   return jsonOf({
     reference: b.reference, status: b.status, isRequest: b.status === 'requested',
     requestedAt: b.requestedAt, requestExpiresAt: b.requestExpiresAt, departureDate: b.departureDate, returnDate: b.returnDate, balanceDueDate: b.balanceDueDate,

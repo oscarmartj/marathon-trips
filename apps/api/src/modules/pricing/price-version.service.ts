@@ -369,6 +369,8 @@ export class PriceVersionService {
   }
 
   async changeGate(tx: Tx, target: ChangeTarget): Promise<{ code: string; message: string } | null> {
+    // Task 22.1: a price version does not depend on the dates; bookings has its own guard for them.
+    if (target.kind === 'package_dates') return null;
     if (target.kind === 'room') {
       return (await tx.roomRate.count({ where: { roomOptionId: target.roomOptionId } })) > 0 ? { code: 'room_has_rates', message: 'This room has prices and cannot be removed' } : null;
     }

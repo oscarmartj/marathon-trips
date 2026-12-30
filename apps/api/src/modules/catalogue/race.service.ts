@@ -16,7 +16,7 @@ import { PrismaService } from '../../platform/database/prisma.service';
 import { runTransaction } from '../../platform/database/transaction';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict, notFound, unprocessable } from '../../platform/http/api-error';
-import { CatalogueChangeGuards, EditionStatusHooks } from './open-gates';
+import { CatalogueChangeGuards, EditionDatesHooks, EditionStatusHooks } from './open-gates';
 import { RaceMediaService } from './race-media.service';
 import { NO_CLAIMS, assertClaimFree, claimTextRefused, claimsIn, type ClaimModel } from '../../platform/claims';
 import { raceAllowed } from './claims';
@@ -55,6 +55,7 @@ export class RaceService {
     @Inject(RaceMediaService) private readonly media: RaceMediaService,
     @Inject(EditionStatusHooks) private readonly editionHooks: EditionStatusHooks,
     @Inject(TasksService) private readonly tasks: TasksService,
+    @Inject(EditionDatesHooks) private readonly datesHooks: EditionDatesHooks,
   ) {}
 
   // ---- Races ----
@@ -310,7 +311,7 @@ export class RaceService {
 
   async updateEdition(actor: Actor, id: string, input: z.infer<typeof updateEditionSchema>) {
     const { version, reason, startDate, endDate, ...rest } = input;
-    await this.prisma.$transaction(async (tx) => {
+    const left = await this.prisma.$transaction(async (tx) => {
       const before = await tx.raceEdition.findFirst({ where: { id, race: { deletedAt: null } } });
       assertVersion(before, version, 'Edition not found');
       const nextStart = startDate === undefined ? fromDate(before.startDate) : startDate;
@@ -329,8 +330,13 @@ export class RaceService {
       if (res.count !== 1) throw versionConflict();
       const after = await tx.raceEdition.findUniqueOrThrow({ where: { id } });
       await this.audit.record(tx, { actor, action: 'catalogue.edition.updated', entityType: 'RaceEdition', entityId: id, reason, before: view(before), after: view(after) });
+      // Task 22.1: the race day moves on its own; packages and their bookings do not. Said, never refused.
+      const from = { startDate: fromDate(before.startDate), endDate: fromDate(before.endDate) };
+      if (from.startDate === nextStart && from.endDate === nextEnd) return null;
+      return this.datesHooks.run(tx, { editionId: id, from, to: { startDate: nextStart, endDate: nextEnd } });
     });
-    return this.getEdition(id);
+    const edition = await this.getEdition(id);
+    return left && left.bookings > 0 ? { ...edition, dateWarning: { code: 'edition_has_live_bookings', ...left } } : edition;
   }
 
   /**
