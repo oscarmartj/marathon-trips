@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../auth/field';
+import { LiveSiteNotice } from './live-site-notice';
 import { errorMessage, useStepUp } from './step-up';
 
 interface Flag {
@@ -37,6 +38,7 @@ export function FlagsPanel() {
     <div className="stack">
       <Status message={error} />
       {prompt}
+      <LiveSiteNotice refresh={flags} />
       <table className="table">
         <thead>
           <tr>

@@ -105,6 +105,13 @@ export class AdminController {
     return this.flags.listFlags();
   }
 
+  /** Task 23.7: which switches a live site needs are still off. */
+  @Get('flags/needed-for-live')
+  @RequirePermission(PERMISSIONS.flagRead)
+  flagsNeededForLive() {
+    return this.flags.neededForLiveSiteOff();
+  }
+
   @Put('flags/:key')
   @RequirePermission(PERMISSIONS.flagManage)
   setFlag(@Param('key') key: string, @Body(new ZodPipe(setFlagSchema)) body: { enabled: boolean } & Reason, @Req() req: ApiRequest) {
