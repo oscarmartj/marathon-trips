@@ -55,7 +55,7 @@ export async function proxy(request: NextRequest) {
   // answer explains it, reads nothing of the form and runs no script, so it has the policy without any.
   if (isFormPost(request)) {
     const url = new URL(request.nextUrl.href);
-    url.pathname = formNotSentPath(prefixed ?? DEFAULT_LOCALE);
+    url.pathname = formNotSentPath(prefixed ?? DEFAULT_LOCALE, rest);
     url.search = '';
     return withCsp(NextResponse.rewrite(url), NOT_FOUND_POLICY);
   }

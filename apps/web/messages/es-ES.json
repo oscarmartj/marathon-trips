@@ -596,7 +596,12 @@
     "next": "Vuelve a abrir la página, espera un momento a que termine de cargar, rellena el formulario y envíalo.",
     "fromEmail": "Si has llegado desde un enlace de un correo electrónico, abre de nuevo ese enlace.",
     "stillHappening": "Si sigue ocurriendo, comprueba que JavaScript está activado en tu navegador o prueba con otro navegador.",
-    "link": "Volver a abrir la página"
+    "link": "Volver a abrir la página",
+    "payment": {
+      "what": "Desde aquí no podemos saber si tu pago se ha completado.",
+      "next": "Antes de intentar pagar otra vez, vuelve a abrir la página o consulta tu reserva en tu cuenta. Si sigues sin saberlo, contacta con nosotros antes de pagar.",
+      "account": "Ir a tu cuenta"
+    }
   },
   "waitlist": {
     "heading": "Estás en la lista de espera: esto no es una solicitud de reserva",

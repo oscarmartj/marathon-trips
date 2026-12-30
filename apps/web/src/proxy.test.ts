@@ -61,6 +61,10 @@ describe('proxy and a form sent before the scripts loaded', () => {
   it.each([
     ['/admin/sign-in', '/form-not-sent/en-AU'], ['/account/sign-in', '/form-not-sent/en-AU'], ['/', '/form-not-sent/en-AU'],
     ['/admin/bookings/abc.js', '/form-not-sent/en-AU'], ['/no-such-page', '/form-not-sent/en-AU'], ['/es-ES/account/sign-in', '/form-not-sent/es-ES'],
+    // Where a payment gateway sends the customer back: another text, because they may have paid. The other payment pages are ours.
+    ['/pay/return', '/form-not-sent/en-AU/payment'], ['/payments/return', '/form-not-sent/en-AU/payment'], ['/payments/return/', '/form-not-sent/en-AU/payment'],
+    ['/es-ES/pay/return', '/form-not-sent/es-ES/payment'], ['/es-ES/payments/return', '/form-not-sent/es-ES/payment'],
+    ['/pay', '/form-not-sent/en-AU'], ['/pay/card/cs_1', '/form-not-sent/en-AU'], ['/pay/returned', '/form-not-sent/en-AU'],
   ])('%s is answered by %s', async (path, to) => {
     served(['en-AU', 'es-ES']);
     const res = await post(`${path}?ref=marker`);

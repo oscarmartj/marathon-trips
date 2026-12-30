@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { POST as PAYMENT_POST } from '@/app/form-not-sent/[locale]/payment/route';
 import { POST } from '@/app/form-not-sent/[locale]/route';
 import { formNotSentResponse } from './form-not-sent';
 import { isFormPost } from './form-not-sent-path';
@@ -30,10 +31,21 @@ describe('the answer to a form sent before the scripts loaded', () => {
 
   it('never reads the form nor repeats any of the request', async () => {
     const req = new Request('http://localhost:3000/form-not-sent/en-AU?typed=marker-one', { method: 'POST', body: new URLSearchParams({ typed: 'marker-two' }) });
-    const res = await POST(req, { params: Promise.resolve({ locale: 'en-AU' }) });
-    expect(req.bodyUsed).toBe(false);
-    expect(await res.text()).not.toContain('marker');
-    expect([...res.headers].join()).not.toContain('marker');
+    for (const handler of [POST, PAYMENT_POST]) {
+      const res = await handler(req, { params: Promise.resolve({ locale: 'en-AU' }) });
+      expect(req.bodyUsed).toBe(false);
+      expect(await res.text()).not.toContain('marker');
+      expect([...res.headers].join()).not.toContain('marker');
+    }
+  });
+
+  it.each([['en-AU', '/account'], ['es-ES', '/es-ES/account']] as const)('where a gateway sends the customer back (%s), it never says nothing was paid', async (lang, account) => {
+    const res = await PAYMENT_POST(new Request('http://localhost:3000/', { method: 'POST' }), { params: Promise.resolve({ locale: lang }) });
+    expect(res.status).toBe(405);
+    const text = (await res.text()).replace(/&#39;/g, "'");
+    for (const key of ['title', 'payment.what', 'payment.next', 'link']) expect(text).toContain(t(`formNotSent.${key}`, {}, lang));
+    expect(text).toContain(`<a href="${account}">${t('formNotSent.payment.account', {}, lang)}</a>`);
+    for (const key of ['what', 'next']) expect(text).not.toContain(t(`formNotSent.${key}`, {}, lang));
   });
 });
 

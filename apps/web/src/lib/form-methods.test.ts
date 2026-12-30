@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 // Task 23.10: every form says how the browser submits it, so what happens before (or without) the page's scripts is a
 // decision and not a default. `post` is the rule: the proxy answers it with a page that explains what happened (proxy.ts).
+// Not seen: an element under another name (`const F = 'form'; <F />`) and forms a library draws. Write `<form>` itself.
 const SRC = join(__dirname, '..');
 
 /** The forms whose fields belong in the address, each with its reason. Anything else is `method="post"`. */
@@ -20,6 +21,8 @@ interface Found {
 }
 
 function scan(file: string, source: string): Found {
+  // MDX is not JavaScript, so it is read as text: a form belongs in a component, where its attributes can be checked.
+  if (file.endsWith('.mdx')) return { forms: [], problems: /<form\b/i.test(source) ? [`${file} a form in MDX: put it in a component`] : [] };
   const root = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const found: Found = { forms: [], problems: [] };
   const at = (node: ts.Node) => `${file}:${root.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
@@ -59,7 +62,7 @@ function scan(file: string, source: string): Found {
 // The register of panel mutations names forms as text (`file <form onSubmit>`); it draws nothing.
 const NAMES_FORMS = new Set(['components/admin/kit/mutations.registry.ts']);
 const files = readdirSync(SRC, { recursive: true, withFileTypes: true })
-  .filter((e) => e.isFile() && /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name))
+  .filter((e) => e.isFile() && /\.(tsx?|jsx|mdx)$/.test(e.name) && !/\.test\.[a-z]+$/.test(e.name))
   .map((e) => relative(SRC, join(e.parentPath, e.name)).split('\\').join('/'))
   .filter((f) => !NAMES_FORMS.has(f))
   .sort();
@@ -109,6 +112,13 @@ describe('the check itself', () => {
     ['<div dangerouslySetInnerHTML={{ __html: "<form>" }} />', 'written as text'],
     ['`${p}<form class="${p}">`', 'written as text'],
   ])('refuses %s', (jsx, why) => expect(problems(jsx).join('\n')).toContain(why));
+
+  it('reads .jsx and .mdx too', () => {
+    expect(problems('<form onSubmit={go} />', 'components/x.jsx').join()).toContain('without a written method');
+    expect(problems('<form method="post" />', 'components/x.jsx')).toEqual([]);
+    expect(scan('app/x.mdx', '# Title\n\n<form method="post"></form>\n').problems.join()).toContain('in MDX');
+    expect(scan('app/x.mdx', '# A form\n').problems).toEqual([]);
+  });
 
   it('refuses next/form', () => {
     expect(scan('components/x.tsx', "import Form from 'next/form';").problems.join()).toContain('next/form');

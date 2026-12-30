@@ -25,6 +25,7 @@ Todo eso lo hace el núcleo: guardas de modo y entorno, descifrado de credencial
    - Solo se lanza `ProviderError`, con un código de la lista.
    - Un error no reintentable de `createPayment` significa que con esa clave no hay ni habrá objeto.
    - `failed` es terminal en la pasarela.
+   - La vuelta del cliente a `returnUrl` es un GET. Las páginas de la web no aceptan un formulario por POST (responden 405 con un aviso, 23.10): una pasarela que devuelva al cliente así necesita su propia ruta, que reciba el POST y redirija con 303 a `returnUrl`.
    - `verifyWebhook` no usa la red y compara en tiempo constante.
    - `verifyWebhook` rechaza (`stale_timestamp`) una firma a más de 300 s del momento actual, hacia atrás o hacia delante. La batería prueba 299 s (aceptada), 301 s y una hora (rechazadas).
    - Opcionales (4.3): `prepareWebhook` trae de la pasarela lo que `verifyWebhook` necesita para verificar sin red (el certificado de PayPal); la pasarela de pagos y la batería lo llaman antes de cada verificación. `completePayment` termina un pago que el cliente aprobó en la pasarela (la captura de PayPal); el núcleo lo llama solo en `sync`, `drive` y `expire`, con el intento vivo, la reserva pagable y la cuenta activa. `retrievePayment` nunca mueve dinero.
