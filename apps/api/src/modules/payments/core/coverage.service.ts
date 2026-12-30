@@ -10,7 +10,7 @@ import { allocate, coverageFacts } from './allocation';
 import type { Allocation, CoverageFacts } from './allocation';
 import { TasksService } from '../../../platform/common/tasks/tasks.service';
 import { ProviderGateway } from './gateway';
-import { bookingCash } from './payable';
+import { bookingCash, moneyOnHold } from './payable';
 import type { BookingCash } from './payable';
 
 type Tx = Prisma.TransactionClient;
@@ -85,7 +85,7 @@ export class PaymentCoverageService {
     if (live) throw conflict('payment_attempt_in_progress', 'A payment for this booking is in progress. Try again once it has finished.');
     // A request that holds money (an instant payment that could not confirm it) waits for Oscar's decision: the sweep
     // never expires it and releases its stock on its own.
-    if (event === 'expire_request' && (await bookingCash(tx, b.id, this.gateway.mode)).collectedMinor > 0n) throw conflict('request_holds_payment', 'A payment was received for this request: it waits for review.');
+    if (event === 'expire_request' && ((await bookingCash(tx, b.id, this.gateway.mode)).collectedMinor > 0n || (await moneyOnHold(tx, b.id)))) throw conflict('request_holds_payment', 'A payment was received for this request: it waits for review.');
   }
 
   /** Active items, what was collected in this environment's mode, its split and the coverage facts. */
@@ -103,6 +103,14 @@ export class PaymentCoverageService {
       depositCovered: m.depositCovered, totalCovered: m.totalCovered, cash: { collectedMinor: m.cash.collectedMinor, everCollected: m.cash.everCollected },
       ...(opts.reopenDeposit ? { reopenDeposit: true } : {}),
     }, actor);
+  }
+
+  /**
+   * Task 22.2: staff decided on money that was on hold, or it went back. While it was, the customer could not pay and the
+   * approval did not expire; if its time ran out meanwhile it starts again, or the sweep would expire the booking at once.
+   */
+  async holdEnded(tx: Tx, bookingId: string, actor: AuditActor): Promise<void> {
+    if (!(await moneyOnHold(tx, bookingId))) await this.coverage.restartLapsedApproval(tx, bookingId, actor);
   }
 
   async applyById(tx: Tx, bookingId: string, actor: AuditActor): Promise<void> {

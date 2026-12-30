@@ -1,7 +1,8 @@
 // A payment the gateway holds for another amount or currency than ours (task 22.2, plan
 // docs/plans/22.2-stuck-payment-states.md, section 3). One place decides, whoever saw it: a webhook, the customer coming
-// back, the sweep. The attempt always ends once the gateway's object can take no more money, so the booking can be
-// charged again; money really collected is in the ledger and waits for staff, outside the payment plan.
+// back, the sweep. The attempt always ends once the gateway's object can take no more money. If it ended without any, the
+// booking can be charged again; money really collected is in the ledger and waits for staff outside the payment plan, and
+// until they decide the customer is not asked to pay again and the booking does not expire (moneyOnHold).
 import { Inject, Injectable } from '@nestjs/common';
 import type { PaymentMismatchView } from '@mt/shared';
 import type { Prisma } from '../../../generated/prisma/client';
@@ -24,11 +25,15 @@ import { formatMinor } from './format';
 import { ProviderGateway } from './gateway';
 import { LedgerService } from './ledger.service';
 import { PAYABLE_STATES, PAYMENT_TX_OPTIONS } from './payable-states';
-import type { ProviderPayment, ProviderRefund } from './provider';
+import type { ProviderDispute, ProviderPayment, ProviderRefund } from './provider';
 import { loadRefundable } from './refundable';
-import { mismatchTaskRef } from './refunds.service';
+import { PaymentRefundStateMachine, mismatchTaskRef } from './refunds.service';
 
 type Tx = Prisma.TransactionClient;
+
+/** What is left on hold of money in another currency, from its parts (mt_mismatch_left in the database). */
+const leftOf = (reportedMinor: bigint, parts: ReadonlyArray<{ kind: MovementKind; amountMinor: bigint }>): bigint =>
+  parts.reduce((s, v) => (v.kind === 'refund' || v.kind === 'chargeback' ? s - v.amountMinor : s + v.amountMinor), reportedMinor);
 
 /** Whether the gateway holds this payment for something else than what we asked for. */
 export const amountDiffers = (p: { amountMinor: bigint; currency: string }, remote: Pick<ProviderPayment, 'amount'>): boolean =>
@@ -41,6 +46,8 @@ export const amountDiffers = (p: { amountMinor: bigint; currency: string }, remo
  */
 export type MismatchOutcome = 'waiting' | 'ended' | 'held' | 'other_currency' | 'already_recorded';
 
+const OTHER_CURRENCY_HOLD = 'it cannot count towards this booking. Until all of it has gone back, the customer is told that we are checking a payment and is not asked to pay again, and the booking does not expire. Refund it at the payment gateway, in one refund or several; each is recorded here when the gateway tells us, or in the booking\'s payments with the refund\'s reference.';
+
 export const MISMATCH_FAILURE = { amount: 'amount_mismatch', currency: 'currency_mismatch' } as const;
 
 interface MismatchRow {
@@ -50,10 +57,12 @@ interface MismatchRow {
   expectedCurrency: string;
   reportedMinor: bigint;
   reportedCurrency: string;
-  state: 'no_money' | 'held' | 'accepted' | 'returned';
+  state: PaymentMismatchView['state'];
   returnedRef: string | null;
   version: number;
 }
+
+type MovementKind = PaymentMismatchView['movements'][number]['kind'];
 
 @Injectable()
 export class PaymentMismatchService {
@@ -66,6 +75,7 @@ export class PaymentMismatchService {
     @Inject(TasksService) private readonly tasks: TasksService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(JobsService) private readonly jobs: JobsService,
+    @Inject(PaymentRefundStateMachine) private readonly refunds: PaymentRefundStateMachine,
   ) {}
 
   /**
@@ -107,12 +117,12 @@ export class PaymentMismatchService {
     await (row ? this.toHeld(tx, p, row, remote, source) : this.create(tx, p, remote, 'held', source));
     if (sameCurrency) {
       await this.machine.apply(tx, b, p, 'succeeded', { source, held: { amountMinor: remote.amount.amountMinor } });
-      await this.tell(tx, b, p, `We asked for ${asked} and the payment gateway collected ${said}. The money is recorded and on hold: it does not count towards the booking, and the customer can pay again. In the booking's payments, refund it or accept it as part of what the booking owes.`, true);
+      await this.tell(tx, b, p, `We asked for ${asked} and the payment gateway collected ${said}. The money is recorded and on hold: it does not count towards the booking. Until you decide, the customer is told that we are checking a payment and is not asked to pay again, and the booking does not expire. In the booking's payments, refund it or accept it as part of what the booking owes.`, true);
       return 'held';
     }
     if (live) await this.machine.apply(tx, b, p, 'failed', { source, failureCode: MISMATCH_FAILURE.currency });
     await this.ledger.postReceivedOtherCurrency(tx, b, p, remote.amount);
-    await this.tell(tx, b, p, `We asked for ${asked} and the payment gateway collected ${said}. The money is recorded in that currency and on hold: it cannot count towards this booking. Refund all of it at the payment gateway, in one refund; it is recorded here when the gateway tells us, or in the booking's payments with the refund's reference.`, true);
+    await this.tell(tx, b, p, `We asked for ${asked} and the payment gateway collected ${said}. The money is recorded in that currency and on hold: ${OTHER_CURRENCY_HOLD}`, true);
     return 'other_currency';
   }
 
@@ -120,16 +130,20 @@ export class PaymentMismatchService {
 
   /** The mismatches of a booking, for the panel: amounts, codes and what can be done now. */
   async forBooking(bookingId: string): Promise<PaymentMismatchView[]> {
-    const rows = await this.prisma.paymentMismatch.findMany({ where: { bookingId, payment: { mode: this.gateway.mode } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    const rows = await this.prisma.paymentMismatch.findMany({ where: { bookingId, payment: { mode: this.gateway.mode } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], include: { movements: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } });
     if (rows.length === 0) return [];
     const refundable = await this.prisma.$transaction((tx) => loadRefundable(tx, bookingId, this.gateway.mode));
+    // A booking that ended, or whose race was called off, takes no money: what is on hold can only be refunded.
+    const b = await readBookingForPayments(this.prisma, { id: bookingId });
+    const canAccept = !!b && !b.paymentsClosed && (PAYABLE_STATES.includes(b.status) || b.status === 'requested');
     return rows.map((r) => {
       const same = r.expectedCurrency === r.reportedCurrency;
-      const left = r.state !== 'held' ? 0n : same ? (refundable.find((x) => x.paymentId === r.paymentId)?.overpaymentMinor ?? 0n) : r.reportedMinor;
+      const left = r.state !== 'held' ? 0n : same ? (refundable.find((x) => x.paymentId === r.paymentId)?.overpaymentMinor ?? 0n) : leftOf(r.reportedMinor, r.movements);
       return {
         paymentId: r.paymentId, state: r.state, version: r.version, expectedMinor: r.expectedMinor.toString(), expectedCurrency: r.expectedCurrency,
         reportedMinor: r.reportedMinor.toString(), reportedCurrency: r.reportedCurrency, heldMinor: left.toString(), returnedRef: r.returnedRef,
-        action: left === 0n ? null : same ? 'accept_or_refund' : 'record_return',
+        movements: r.movements.map((v) => ({ kind: v.kind, providerRef: v.providerRef, amountMinor: v.amountMinor.toString(), at: v.createdAt.toISOString() })),
+        action: left === 0n ? null : !same ? 'record_return' : canAccept ? 'accept_or_refund' : 'refund',
       };
     });
   }
@@ -155,6 +169,7 @@ export class PaymentMismatchService {
       await this.ledger.reallocate(tx, b, p.mode, `payment:${p.id}:mismatch_accepted`);
       await this.coverage.apply(tx, b, actor);
       await this.machine.checkOverpayment(tx, p, b.reference);
+      await this.coverage.holdEnded(tx, b.id, actor);
       await this.audit.record(tx, { actor, action: 'payments.mismatch.accepted', entityType: 'Payment', entityId: p.id, context: { bookingId: b.id, amountMinor: entry.netMinor.toString(), currency: p.currency } });
       await this.tasks.closeSystemIn(tx, mismatchTaskRef(p.id));
     }, PAYMENT_TX_OPTIONS);
@@ -162,14 +177,15 @@ export class PaymentMismatchService {
   }
 
   /**
-   * Staff record that money in another currency went back, with the gateway's reference of the refund. The gateway must
-   * confirm it: that reference, of this payment, for all of it, settled. Anything else changes nothing.
+   * Staff record that money in another currency went back, with the gateway's reference of the refund: all of it, or one
+   * part of several, until none is left. The gateway must confirm it: that reference, of this payment, settled, and for no
+   * more than what is on hold. Anything else changes nothing.
    */
   async recordReturn(paymentId: string, input: { version: number; providerRefundRef: string }, actor: AuditActor): Promise<PaymentMismatchView[]> {
     const { bookingId, providerAccountId, providerPaymentRef } = await this.find(paymentId);
     const row = await this.rowOf(this.prisma, paymentId);
     if (!row) throw notFound('payment_mismatch_not_found', 'This payment has no amount to resolve');
-    if (row.state === 'returned' && row.returnedRef === input.providerRefundRef) return this.forBooking(bookingId);
+    if (await this.moved(this.prisma, row.id, 'refund', input.providerRefundRef)) return this.forBooking(bookingId);
     this.assertHeld(row, input.version);
     if (row.reportedCurrency === row.expectedCurrency) throw conflict('mismatch_same_currency', 'This money is in the booking\'s currency. Refund it in the booking\'s payments.');
     let refund: ProviderRefund | null;
@@ -182,41 +198,104 @@ export class PaymentMismatchService {
     }
     if (!refund || !refunded || refunded.ref !== providerPaymentRef) throw conflict('refund_not_at_gateway', 'The payment gateway has no refund of this payment with that reference. Check it and try again.');
     if (refund.status !== 'succeeded') throw conflict('refund_not_settled', 'The payment gateway has not finished this refund yet. Try again when it has.');
-    if (!this.isWhole(row, refund)) throw conflict('refund_amount_mismatch', 'The refund at the gateway is not for all of this money.');
     await runTransaction(this.prisma, async (tx) => {
       const locked = await this.lock(tx, bookingId, paymentId);
-      if (locked.row.state === 'returned' && locked.row.returnedRef === refund.ref) return;
+      if (await this.moved(tx, locked.row.id, 'refund', refund.ref)) return;
       this.assertHeld(locked.row, input.version);
-      await this.returned(tx, locked.b, locked.p, locked.row, refund.ref, actor);
+      if (refund.amount.currency !== locked.row.reportedCurrency || refund.amount.amountMinor > (await this.left(tx, locked.row.id))) throw conflict('refund_amount_mismatch', 'The refund at the gateway is for more than this money, or in another currency.');
+      await this.move(tx, locked.b, locked.p, locked.row, 'refund', refund.ref, refund.amount.amountMinor, actor);
     }, PAYMENT_TX_OPTIONS);
     return this.forBooking(bookingId);
   }
 
+  /** Whether this payment's money came in another currency than the booking's: its refunds and disputes are recorded here. */
+  async inOtherCurrency(db: Pick<Tx, 'paymentMismatch'>, paymentId: string): Promise<boolean> {
+    const row = await db.paymentMismatch.findUnique({ where: { paymentId }, select: { state: true, expectedCurrency: true, reportedCurrency: true } });
+    return !!row && row.state !== 'no_money' && row.expectedCurrency !== row.reportedCurrency;
+  }
+
   /**
-   * The gateway's own word that a refund gave back money in another currency (a refund event). Null when it was recorded
-   * or already was; otherwise the code of why it was not, for the event and its task.
+   * A refund at the gateway of money in another currency, as the gateway says it is now (an event, the reconciliation):
+   * each part is posted once, and one that comes back is on hold again. Null when what it says is recorded; otherwise the
+   * code of why it is not, for the event and its task.
    */
   async returnedByGateway(tx: Tx, b: LockedBooking, p: LockedPayment, refund: ProviderRefund): Promise<string | null> {
     const row = await this.rowOf(tx, p.id, true);
-    if (!row) return 'refund_of_uncollected_payment';
-    if (row.state === 'returned' && row.returnedRef === refund.ref) return refund.status === 'failed' || refund.status === 'cancelled' ? 'other_currency_refund_reversed' : null;
-    if (row.state !== 'held' || !this.isWhole(row, refund)) return 'other_currency_refund_amount';
-    if (refund.status !== 'succeeded') return refund.status === 'pending' ? 'other_currency_refund_pending' : 'other_currency_refund_failed';
-    await this.returned(tx, b, p, row, refund.ref, SYSTEM_ACTOR);
+    if (!row || row.state === 'no_money') return 'refund_of_uncollected_payment';
+    const went = await this.moved(tx, row.id, 'refund', refund.ref);
+    if (refund.status === 'failed' || refund.status === 'cancelled') {
+      if (!went) return 'other_currency_refund_failed';
+      if (!(await this.moved(tx, row.id, 'refund_reversed', refund.ref))) await this.move(tx, b, p, row, 'refund_reversed', refund.ref, went.amountMinor, SYSTEM_ACTOR);
+      return null;
+    }
+    if (went) return null;
+    if (refund.status === 'pending') return 'other_currency_refund_pending';
+    if (refund.amount.currency !== row.reportedCurrency || refund.amount.amountMinor <= 0n || refund.amount.amountMinor > (await this.left(tx, row.id))) return 'other_currency_refund_amount';
+    await this.move(tx, b, p, row, 'refund', refund.ref, refund.amount.amountMinor, SYSTEM_ACTOR);
+    return null;
+  }
+
+  /**
+   * A dispute of money in another currency, as the gateway says it is now. Its funds facts are cumulative: what the bank
+   * took and gave back is posted once each, whatever order the events come in. Null when they are recorded; otherwise the
+   * code of why not, for the event and its task (one that has moved no money yet is only told to staff).
+   */
+  async disputedByGateway(tx: Tx, b: LockedBooking, p: LockedPayment, dispute: ProviderDispute): Promise<string | null> {
+    const row = await this.rowOf(tx, p.id, true);
+    if (!row || row.state === 'no_money') return 'dispute_of_uncollected_payment';
+    if (!dispute.fundsWithdrawn && !dispute.fundsReinstated) return 'dispute_in_other_currency';
+    let taken = await this.moved(tx, row.id, 'chargeback', dispute.ref);
+    if (!taken) {
+      const { amountMinor, currency } = dispute.amount;
+      if (currency !== row.reportedCurrency || amountMinor <= 0n || amountMinor > (await this.left(tx, row.id))) return 'dispute_amount_over_payment';
+      taken = await this.move(tx, b, p, row, 'chargeback', dispute.ref, amountMinor, SYSTEM_ACTOR);
+      // As after any chargeback: reminders and new payments wait until staff have looked at the booking.
+      await this.refunds.afterMoneyOut(tx, b, {}, SYSTEM_ACTOR, { forceReview: true });
+    }
+    if (dispute.fundsReinstated && !(await this.moved(tx, row.id, 'chargeback_reversed', dispute.ref))) await this.move(tx, b, p, row, 'chargeback_reversed', dispute.ref, taken.amountMinor, SYSTEM_ACTOR);
     return null;
   }
 
   // ---- helpers ----
 
-  private isWhole(row: MismatchRow, refund: ProviderRefund): boolean {
-    return refund.amount.currency === row.reportedCurrency && refund.amount.amountMinor === row.reportedMinor;
+  private moved(db: Pick<Tx, 'paymentMismatchMovement'>, mismatchId: string, kind: MovementKind, providerRef: string): Promise<{ id: string; amountMinor: bigint } | null> {
+    return db.paymentMismatchMovement.findUnique({ where: { mismatchId_kind_providerRef: { mismatchId, kind, providerRef } }, select: { id: true, amountMinor: true } });
   }
 
-  private async returned(tx: Tx, b: LockedBooking, p: LockedPayment, row: MismatchRow, ref: string, actor: AuditActor): Promise<void> {
-    await this.resolve(tx, row, { state: 'returned', actorId: actor.type === 'staff' ? (actor.id ?? null) : null, returnedRef: ref });
-    await this.ledger.postReturnedOtherCurrency(tx, b, p, { amountMinor: row.reportedMinor, currency: row.reportedCurrency });
-    await this.audit.record(tx, { actor, action: 'payments.mismatch.returned', entityType: 'Payment', entityId: p.id, context: { bookingId: b.id, amountMinor: row.reportedMinor.toString(), currency: row.reportedCurrency } });
-    await this.tasks.closeSystemIn(tx, mismatchTaskRef(p.id));
+  private async left(tx: Tx, mismatchId: string): Promise<bigint> {
+    const [x] = await tx.$queryRaw<Array<{ left: bigint }>>`SELECT public.mt_mismatch_left(${mismatchId}::uuid) AS left`;
+    return x!.left;
+  }
+
+  /**
+   * One part of money in another currency that left or came back, with everything locked: its row, its posting, and the
+   * state that follows from what is left. The database refuses a part beyond what is left and a state the parts deny.
+   */
+  private async move(tx: Tx, b: LockedBooking, p: LockedPayment, row: MismatchRow, kind: MovementKind, ref: string, amountMinor: bigint, actor: AuditActor): Promise<{ id: string; amountMinor: bigint }> {
+    const by = actor.type === 'staff' ? (actor.id ?? null) : null;
+    const undoes = kind === 'refund_reversed' ? await this.moved(tx, row.id, 'refund', ref) : kind === 'chargeback_reversed' ? await this.moved(tx, row.id, 'chargeback', ref) : null;
+    const made = await tx.paymentMismatchMovement.create({ data: { mismatchId: row.id, kind, providerRef: ref, amountMinor, currency: row.reportedCurrency, recordedById: by }, select: { id: true, amountMinor: true } });
+    await this.ledger.postOtherCurrencyMovement(tx, b, p, { id: made.id, kind, amountMinor, currency: row.reportedCurrency, undoes: undoes?.id });
+    const left = await this.left(tx, row.id);
+    const parts = await tx.paymentMismatchMovement.findMany({ where: { mismatchId: row.id }, select: { kind: true, amountMinor: true } });
+    const byBank = parts.reduce((s, v) => s + (v.kind === 'chargeback' ? v.amountMinor : v.kind === 'chargeback_reversed' ? -v.amountMinor : 0n), 0n);
+    const state = left > 0n ? 'held' : byBank > 0n ? 'charged_back' : 'returned';
+    const n = await tx.paymentMismatch.updateMany({
+      where: { id: row.id, version: row.version, state: row.state },
+      data: { state, version: { increment: 1 }, ...(state === 'held' ? { resolvedById: null, resolvedAt: null, returnedRef: null } : { resolvedById: by, resolvedAt: new Date(), returnedRef: state === 'returned' ? ref : null }) },
+    });
+    if (n.count !== 1) throw conflict('version_conflict', 'Someone else changed this. Reload and try again.');
+    row.version += 1;
+    row.state = state;
+    await this.audit.record(tx, { actor, action: `payments.mismatch.${kind}`, entityType: 'Payment', entityId: p.id, context: { bookingId: b.id, amountMinor: amountMinor.toString(), currency: row.reportedCurrency, leftMinor: left.toString(), state } });
+    if (left > 0n) {
+      const what = { refund: 'was given back', refund_reversed: 'came back to us: its refund did not go through', chargeback: 'was taken by the customer\'s bank', chargeback_reversed: 'was given back to us by the bank' }[kind];
+      await this.tell(tx, b, p, `Of the ${formatMinor(row.reportedMinor, row.reportedCurrency)} the payment gateway collected instead of ${formatMinor(row.expectedMinor, row.expectedCurrency)}, ${formatMinor(amountMinor, row.reportedCurrency)} ${what}. ${formatMinor(left, row.reportedCurrency)} is on hold: ${OTHER_CURRENCY_HOLD}`, true);
+    } else {
+      await this.tasks.closeSystemIn(tx, mismatchTaskRef(p.id));
+      if (state === 'returned') await this.coverage.holdEnded(tx, b.id, actor);
+    }
+    return made;
   }
 
   private assertHeld(row: MismatchRow, version: number): void {
@@ -271,10 +350,10 @@ export class PaymentMismatchService {
     });
   }
 
-  private async resolve(tx: Tx, row: MismatchRow, to: { state: 'accepted' | 'returned'; actorId: string | null; returnedRef?: string }): Promise<void> {
+  private async resolve(tx: Tx, row: MismatchRow, to: { state: 'accepted'; actorId: string | null }): Promise<void> {
     const n = await tx.paymentMismatch.updateMany({
       where: { id: row.id, version: row.version, state: 'held' },
-      data: { state: to.state, resolvedById: to.actorId, resolvedAt: new Date(), returnedRef: to.returnedRef ?? null, version: { increment: 1 } },
+      data: { state: to.state, resolvedById: to.actorId, resolvedAt: new Date(), version: { increment: 1 } },
     });
     if (n.count !== 1) throw conflict('version_conflict', 'Someone else changed this. Reload and try again.');
   }

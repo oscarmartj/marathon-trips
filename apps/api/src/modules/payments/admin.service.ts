@@ -38,7 +38,8 @@ export class PaymentAdminService {
       select: { id: true, occurredAt: true, kind: true, mode: true, paymentId: true, refundId: true, reversesTransactionId: true, idempotencyKey: true, description: true, entries: { orderBy: { accountCode: 'asc' }, select: { accountCode: true, currency: true, amountMinor: true } } },
     });
     const money = await this.coverage.money(this.prisma, bookingId);
-    const succeeded = await this.prisma.payment.findMany({ where: { bookingId, mode: this.gateway.mode, status: 'succeeded' }, select: { id: true, amountMinor: true, succeededAt: true } });
+    // Task 22.2: money on hold fills nothing, here as in the figures above.
+    const succeeded = await this.prisma.payment.findMany({ where: { bookingId, mode: this.gateway.mode, status: 'succeeded', NOT: { mismatch: { is: { state: 'held' } } } }, select: { id: true, amountMinor: true, succeededAt: true } });
     const { approvalExpiresAt, ...rest } = booking;
     // Task 19.7: paid, still owed and what is due next, worked out here so the panel only formats them.
     const active = (schedule?.items ?? []).filter((i) => i.state === 'active');

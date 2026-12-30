@@ -21,10 +21,11 @@ export type TestPaymentState = 'done' | 'none' | 'before_change';
 /**
  * Task 20.2 (plan 20.2, section 3): whether a test payment really succeeded on this account with its current credentials:
  * created and succeeded at or after `credentialsChangedAt` (all three are database clocks). A signed event alone never
- * counts. `before_change`: one succeeded before the last change only (the account took payments, then its details changed).
+ * counts, nor one the gateway collected for another amount or currency than we asked (task 22.2): that is a failure of the
+ * account, not proof that it works. `before_change`: one succeeded before the last change only (the account took payments, then its details changed).
  */
 export async function testPaymentState(db: Db, accountId: string, since: Date): Promise<TestPaymentState> {
-  const base = { providerAccountId: accountId, mode: 'test' as const, status: 'succeeded' as const };
+  const base = { providerAccountId: accountId, mode: 'test' as const, status: 'succeeded' as const, mismatch: { is: null } };
   const now = await db.payment.findFirst({ where: { ...base, createdAt: { gte: since }, succeededAt: { gte: since } }, select: { id: true } });
   if (now) return 'done';
   const before = await db.payment.findFirst({ where: base, select: { id: true } });

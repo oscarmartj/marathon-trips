@@ -13,7 +13,7 @@ import { TasksService } from '../../../platform/common/tasks/tasks.service';
 import { PAYMENT_EVENTS } from './attempt-state';
 import { PaymentCoverageService } from './coverage.service';
 import { ProviderGateway } from './gateway';
-import { bookingCash } from './payable';
+import { bookingCash, moneyOnHold } from './payable';
 import { LedgerService } from './ledger.service';
 import { scheduleReallocationKey } from './ledger';
 import { planItems } from './schedule';
@@ -99,13 +99,15 @@ export class PaymentScheduleService {
 
   /**
    * The deposit time of an approval ran out (plan 0.1, 6.2; plan 3.2, section 3). Refused (409, the sweep counts it as
-   * blocked) while an attempt is live, since money may be on its way, or when the deposit is covered. Otherwise the plan
+   * blocked) while an attempt is live, since money may be on its way, while money is on hold, or when the deposit is covered. Otherwise the plan
    * owes 0: every active item is superseded, and money already in becomes an overpayment with a task for Oscar. Reads
    * payments without locking them: every change of an attempt locks this booking first, and it is locked here.
    */
   async onExpireApproval(tx: Tx, hooked: HookedBooking, ctx: BookingHookContext): Promise<void> {
     const live = await tx.payment.findUnique({ where: { liveBookingId: hooked.id }, select: { id: true } });
     if (live) throw conflict('approval_expiry_blocked_by_payment', 'A payment for this booking is still in progress');
+    // Task 22.2: money of theirs waits for staff to accept it or give it back; either has to be possible whatever the time.
+    if (await moneyOnHold(tx, hooked.id)) throw conflict('approval_expiry_blocked_by_payment', 'A payment for this booking is being checked');
     const money = await this.coverage.money(tx, hooked.id);
     if (money.depositCovered) throw conflict('approval_expiry_blocked_by_payment', 'The deposit for this booking is paid');
     const schedule = await tx.paymentSchedule.findUnique({ where: { bookingId: hooked.id }, select: { id: true, version: true, currency: true } });

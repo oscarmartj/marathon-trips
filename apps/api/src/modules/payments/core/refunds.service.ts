@@ -12,7 +12,7 @@ import { PAYMENT_EVENTS } from './attempt-state';
 import type { LockedPayment } from './attempt-state';
 import { PaymentCoverageService } from './coverage.service';
 import { LedgerService } from './ledger.service';
-import { heldSql } from './payable';
+import { allocatableSql, moneyOnHold } from './payable';
 import type { ProviderRefund, ProviderRefundStatus } from './provider';
 
 type Tx = Prisma.TransactionClient;
@@ -107,15 +107,24 @@ export async function bookingUnderPaymentReview(db: Pick<Tx, '$queryRaw'>, booki
          -- Review of the code, M1: while the customer owes money beyond the plan (a receivable), checkout, links and
          -- reminders stay off even after the task is closed: what came in would pay the debt, not the plan. Oscar
          -- settles it (a transfer, a change of the booking) first.
-         OR (SELECT COALESCE(sum("amountMinor"), 0) FROM payments WHERE "bookingId" = ${bookingId}::uuid AND mode = ${mode}::"PaymentMode" AND status = 'succeeded')
-            - (SELECT COALESCE(sum("amountMinor"), 0) FROM refunds WHERE "bookingId" = ${bookingId}::uuid AND mode = ${mode}::"PaymentMode" AND (status = 'succeeded' OR (origin = 'app' AND status IN ('requested', 'pending'))
-                OR (origin = 'app' AND status = 'failed' AND "failureCode" = 'late_pending_at_gateway')))
-            - (SELECT COALESCE(sum("amountMinor"), 0) FROM disputes WHERE "bookingId" = ${bookingId}::uuid AND mode = ${mode}::"PaymentMode" AND "fundsWithdrawnAt" IS NOT NULL AND "fundsReinstatedAt" IS NULL)
-            - ${heldSql(Prisma.sql`${bookingId}::uuid`, mode)} < 0) AS open`;
+         OR ${allocatableSql(Prisma.sql`${bookingId}::uuid`, mode)} < 0) AS open`;
   return rows[0]?.open === true;
 }
 
-export const underReview = () => conflict('booking_payment_under_review', 'This booking is being reviewed after a refund. Contact us before paying.');
+/**
+ * Why the customer is not asked to pay now although the plan owes money (task 22.2), or null. `payment_being_checked`: we
+ * have money of theirs that is not in the plan yet, so asking again could charge them twice. It goes first: it is what the
+ * customer has to know. One answer for checkout, the account, links, cards and reminders.
+ */
+export type PaymentBlock = 'payment_being_checked' | 'booking_payment_under_review';
+export async function paymentBlock(db: Pick<Tx, '$queryRaw'>, bookingId: string, mode: 'test' | 'live'): Promise<PaymentBlock | null> {
+  if (await moneyOnHold(db, bookingId)) return 'payment_being_checked';
+  return (await bookingUnderPaymentReview(db, bookingId, mode)) ? 'booking_payment_under_review' : null;
+}
+
+export const paymentBlocked = (why: PaymentBlock) => (why === 'payment_being_checked'
+  ? conflict(why, 'We have received a payment for this booking and are checking it. Do not pay again: we will be in touch.')
+  : conflict(why, 'This booking is being reviewed after a refund. Contact us before paying.'));
 
 /**
  * The only code that writes refunds.status (checked by a test). One change, in the caller's transaction, with booking,
@@ -196,7 +205,10 @@ export class PaymentRefundStateMachine {
       await this.ledger.postRefundSucceeded(tx, booking, r);
       await this.afterMoneyOut(tx, booking, { refundId: r.id }, actor);
       // Task 22.2: money of another amount that has gone back whole needs no decision any more.
-      if ((await this.heldLeft(tx, r.paymentId)) === 0n) await this.tasks.closeSystemIn(tx, mismatchTaskRef(r.paymentId));
+      if ((await this.heldLeft(tx, r.paymentId)) === 0n) {
+        await this.tasks.closeSystemIn(tx, mismatchTaskRef(r.paymentId));
+        await this.coverage.holdEnded(tx, booking.id, actor);
+      }
     }
     if (to === 'failed' && r.origin === 'app' && !r.manualRefund && (ctx.source === 'webhook' || ctx.source === 'sweep')) {
       // Task 9.3 (plan docs/plans/9.3-stripe-pay-later.md, 19 point 2b): the gateway reported the failure after our

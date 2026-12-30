@@ -995,6 +995,16 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     createdAt: 'nopii',
     updatedAt: 'nopii'
   },
+  PaymentMismatchMovement: {
+    id: 'nopii',
+    mismatchId: 'nopii',
+    kind: 'nopii',
+    providerRef: 'nopii',
+    amountMinor: 'nopii',
+    currency: 'nopii',
+    recordedById: 'nopii',
+    createdAt: 'nopii'
+  },
   PaymentSchedule: {
     id: 'nopii',
     bookingId: 'nopii',

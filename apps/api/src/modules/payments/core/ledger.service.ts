@@ -16,6 +16,9 @@ export class LedgerKeyConflictError extends AppError {
   }
 }
 
+/** Task 22.2: the posting of one movement of money collected in another currency. */
+export const mismatchMovementKey = (movementId: string): string => `mismatch_movement:${movementId}`;
+
 /** Task 6.2: what the ledger needs of a supplier payment. */
 export interface SupplierPaymentRef {
   id: string;
@@ -117,14 +120,23 @@ export class LedgerService {
     ], null);
   }
 
-  /** Task 22.2: that money went back to the customer: `payment:<id>:returned_other_currency`, a reversal of the above. */
-  async postReturnedOtherCurrency(tx: Tx, booking: BookingRef, p: { id: string; providerAccountId: string; mode: Mode }, money: { amountMinor: bigint; currency: string }): Promise<string | null> {
-    const [original] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id::text AS id FROM ledger_transactions WHERE "idempotencyKey" = ${`payment:${p.id}:received_other_currency`}`;
-    if (!original) throw new AppError('ledger_reversal_without_original', 'There is no posting to reverse');
-    return this.insert(tx, { id: booking.id, currency: money.currency }, { key: `payment:${p.id}:returned_other_currency`, kind: 'reversal', mode: p.mode, description: 'payment_returned_other_currency', paymentId: p.id }, [
-      { accountCode: LEDGER_ACCOUNTS.clearing(p.providerAccountId), amountMinor: -money.amountMinor },
-      { accountCode: LEDGER_ACCOUNTS.overpayments, amountMinor: money.amountMinor },
-    ], original.id);
+  /**
+   * Task 22.2: part of that money left (a refund at the gateway, a chargeback) or came back, `mismatch_movement:<id>`: one
+   * posting per movement, in its own currency. What comes back is a reversal of the posting it undoes.
+   */
+  async postOtherCurrencyMovement(tx: Tx, booking: BookingRef, p: { id: string; providerAccountId: string; mode: Mode }, m: { id: string; kind: 'refund' | 'refund_reversed' | 'chargeback' | 'chargeback_reversed'; amountMinor: bigint; currency: string; undoes?: string }): Promise<string | null> {
+    const back = m.kind === 'refund_reversed' || m.kind === 'chargeback_reversed';
+    let reversesId: string | null = null;
+    if (back) {
+      const [original] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id::text AS id FROM ledger_transactions WHERE "idempotencyKey" = ${mismatchMovementKey(m.undoes ?? '')}`;
+      if (!original) throw new AppError('ledger_reversal_without_original', 'There is no posting to reverse');
+      reversesId = original.id;
+    }
+    const amount = back ? m.amountMinor : -m.amountMinor;
+    return this.insert(tx, { id: booking.id, currency: m.currency }, { key: mismatchMovementKey(m.id), kind: back ? 'reversal' : 'adjustment', mode: p.mode, description: `other_currency_${m.kind}`, paymentId: p.id }, [
+      { accountCode: LEDGER_ACCOUNTS.clearing(p.providerAccountId), amountMinor: amount },
+      { accountCode: LEDGER_ACCOUNTS.overpayments, amountMinor: -amount },
+    ], reversesId);
   }
 
   /** The plan changed (approval, expiry, cancellation, amendment): funds and overpayments follow it. Nothing if no change. */

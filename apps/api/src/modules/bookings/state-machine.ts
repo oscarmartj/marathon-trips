@@ -146,6 +146,21 @@ export class BookingStateMachine {
     @Inject(WaitlistOffersService) private readonly offers: WaitlistOffersService,
   ) {}
 
+  /**
+   * Task 22.2: an approval whose time to pay ran out while the customer could not pay (money of theirs was on hold) starts
+   * its time again, as when a voided transfer reopens it. Not a new approval: its date and status stay. Nothing for a
+   * booking in another state or still in time.
+   */
+  async restartLapsedApproval(tx: Tx, bookingId: string, actor: AuditActor): Promise<boolean> {
+    const hours = await this.settings.get(BOOKING_SETTINGS.approvalExpiryHours.key, BOOKING_SETTINGS.approvalExpiryHours.fallback);
+    const rows = await tx.$queryRaw<Array<{ until: Date }>>`
+      UPDATE bookings SET "approvalExpiresAt" = clock_timestamp() + make_interval(hours => ${hours}::int), version = version + 1, "updatedAt" = clock_timestamp()
+      WHERE id = ${bookingId}::uuid AND status = 'approved' AND "approvalExpiresAt" <= clock_timestamp() RETURNING "approvalExpiresAt" AS until`;
+    if (!rows[0]) return false;
+    await this.audit.record(tx, { actor, action: 'bookings.booking.approval_restarted', entityType: 'Booking', entityId: bookingId, context: { approvalExpiresAt: rows[0].until.toISOString() } });
+    return true;
+  }
+
   async transition(tx: Tx, bookingId: string, event: BookingEvent, input: TransitionInput): Promise<TransitionResult> {
     const approvalHours = APPROVAL_HOURS.has(event) ? (input.approvalHours ?? (await this.settings.get(BOOKING_SETTINGS.approvalExpiryHours.key, BOOKING_SETTINGS.approvalExpiryHours.fallback))) : 0;
     const rows = await tx.$queryRaw<LockedBooking[]>`

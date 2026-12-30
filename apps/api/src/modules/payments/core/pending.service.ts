@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../platform/database/prisma.service';
 import { ProviderGateway } from './gateway';
-import { payable } from './payable';
+import { allocatableByBooking, allocatableSql, payable } from './payable';
 import { PAYABLE_STATES } from './payable-states';
 
 /** How far ahead "falls due soon" looks, in days. */
@@ -36,8 +36,8 @@ const addDays = (date: string, days: number): string => new Date(Date.parse(`${d
 
 /**
  * What customers still owe soon, for the staff start page (task 5.6). Money is parked, so this only reads the payment plan
- * and the payments that succeeded; the amount per booking is `payable()`, the same function the payment page and the
- * payment links use, and nothing is added up in the browser.
+ * and what was paid towards it (allocatableSql: refunds, chargebacks and money on hold taken off); the amount per booking is
+ * `payable()`, the same function the payment page and the payment links use, and nothing is added up in the browser.
  */
 @Injectable()
 export class PaymentPendingService {
@@ -55,26 +55,25 @@ export class PaymentPendingService {
     // Only lines the money collected does not cover yet count (a paid deposit must not crowd out the balance), so the
     // limit applies to work that is still owed.
     const candidates = await this.prisma.$queryRaw<Array<{ id: string }>>`
-      WITH collected AS (
-        SELECT "bookingId", sum("amountMinor") AS paid FROM payments WHERE status = 'succeeded' AND mode = ${this.gateway.mode}::"PaymentMode" GROUP BY "bookingId"
-      ), lines AS (
+      WITH lines AS (
         SELECT i."bookingId", i."dueDate", sum(i."amountMinor") OVER (PARTITION BY i."bookingId" ORDER BY i.sequence) AS cumulative
         FROM payment_schedule_items i WHERE i.state = 'active'
+      ), open AS MATERIALIZED (
+        SELECT b.id, ${allocatableSql(Prisma.sql`b.id`, this.gateway.mode)} AS paid FROM bookings b
+        WHERE b.status::text = ANY(${[...PAYABLE_STATES]}::text[])
+          ${opts.bookingIds ? Prisma.sql`AND b.id = ANY(${opts.bookingIds}::uuid[])` : Prisma.empty}
       )
-      SELECT b.id::text AS id FROM bookings b
-      JOIN lines l ON l."bookingId" = b.id LEFT JOIN collected c ON c."bookingId" = b.id
-      WHERE b.status::text = ANY(${[...PAYABLE_STATES]}::text[]) AND l."dueDate" <= ${horizon}::date AND l.cumulative > COALESCE(c.paid, 0)
-        ${opts.bookingIds ? Prisma.sql`AND b.id = ANY(${opts.bookingIds}::uuid[])` : Prisma.empty}
+      SELECT b.id::text AS id FROM open b JOIN lines l ON l."bookingId" = b.id
+      WHERE l."dueDate" <= ${horizon}::date AND l.cumulative > GREATEST(b.paid, 0)
       GROUP BY b.id ORDER BY min(l."dueDate"), b.id LIMIT ${CANDIDATES + 1}`;
     const truncated = candidates.length > CANDIDATES;
     const ids = candidates.slice(0, CANDIDATES).map((c) => c.id);
     if (ids.length === 0) return { overdue: 0, dueSoon: 0, items: [], truncated: false };
-    const [bookings, items, paid] = await Promise.all([
+    const [bookings, items, collected] = await Promise.all([
       this.prisma.booking.findMany({ where: { id: { in: ids } }, select: { id: true, reference: true, currency: true } }),
       this.prisma.paymentScheduleItem.findMany({ where: { bookingId: { in: ids }, state: 'active' }, select: { bookingId: true, kind: true, sequence: true, amountMinor: true, dueDate: true } }),
-      this.prisma.payment.groupBy({ by: ['bookingId'], where: { bookingId: { in: ids }, mode: this.gateway.mode, status: 'succeeded' }, _sum: { amountMinor: true } }),
+      allocatableByBooking(this.prisma, ids, this.gateway.mode),
     ]);
-    const collected = new Map(paid.map((p) => [p.bookingId, p._sum.amountMinor ?? 0n]));
     const out: PendingCollection[] = [];
     for (const b of bookings) {
       const own = items.filter((i) => i.bookingId === b.id);

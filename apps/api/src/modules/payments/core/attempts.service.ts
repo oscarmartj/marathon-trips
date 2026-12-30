@@ -21,7 +21,7 @@ import type { BookingForPayments, LockedBooking } from '../../bookings';
 import { LIVE_STATUSES, LockedPayment, PAYMENT_EVENTS, PaymentStateMachine, lockPayment } from './attempt-state';
 import { ACCOUNT_PUBLIC_SELECT, ProviderGateway, embeddedKeyReady } from './gateway';
 import { allocate } from './allocation';
-import { payable, netCollectedSource } from './payable';
+import { moneyOnHold, payable, netCollectedSource } from './payable';
 import type { ProviderPayment } from './provider';
 import { BROWSER_CLIENT_SECRET, ProviderError } from './provider';
 import { CoverageFailedError } from './coverage.service';
@@ -32,7 +32,7 @@ import { MANUAL_KEY } from '../adapters/manual/manual';
 import { ManualMethodsService, isManualMethod } from './manual-methods.service';
 import { PAYABLE_STATES, PAYMENT_TX_OPTIONS } from './payable-states';
 import { PAYMENT_SETTINGS } from './settings';
-import { bookingUnderPaymentReview, mismatchTaskRef, underReview } from './refunds.service';
+import { mismatchTaskRef, paymentBlock, paymentBlocked } from './refunds.service';
 import { PaymentMismatchService, amountDiffers } from './payment-mismatch.service';
 import { planItems } from './schedule';
 
@@ -154,16 +154,18 @@ export class PaymentAttemptsService {
     const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: LIVE_VIEW_SELECT });
     const intent = await this.prisma.payment.findFirst({ where: { bookingId: b.id, origin: 'manual_intent', status: 'created' }, select: { method: true, amountMinor: true, currency: true, pendingExpiresAt: true } });
     // Task 21.4: no bank details to pay into for an edition that closed.
-    const manualIntent = intent && !b.paymentsClosed ? await this.manual.instructionsFor(this.prisma, { method: intent.method, amountMinor: intent.amountMinor, currency: intent.currency, reference: b.reference, expiresAt: intent.pendingExpiresAt }) : null;
+    // Task 22.2: nor while a payment of theirs is being checked: nothing asks them to pay again.
+    const blocked = await paymentBlock(this.prisma, b.id, this.gateway.mode);
+    const manualIntent = intent && !b.paymentsClosed && blocked !== 'payment_being_checked' ? await this.manual.instructionsFor(this.prisma, { method: intent.method, amountMinor: intent.amountMinor, currency: intent.currency, reference: b.reference, expiresAt: intent.pendingExpiresAt }) : null;
     // Task 20.fix-2: a booking under review takes no payment (transaction A refuses it), so the plan does not offer one.
-    const reviewed = await bookingUnderPaymentReview(this.prisma, b.id, this.gateway.mode);
-    const resumable = !reviewed && !b.paymentsClosed && live !== null && p.next !== null && (await this.resumable(live, p.next.amountMinor));
-    const reason = b.status === 'balance_paid' ? 'nothing_to_pay' : !PAYABLE_STATES.includes(b.status) ? 'booking_not_payable'
+    const resumable = !blocked && !b.paymentsClosed && live !== null && p.next !== null && (await this.resumable(live, p.next.amountMinor));
+    // Money of theirs we are checking is what they have to know first, whatever else keeps the booking from being paid.
+    const reason = blocked === 'payment_being_checked' ? blocked : b.status === 'balance_paid' ? 'nothing_to_pay' : !PAYABLE_STATES.includes(b.status) ? 'booking_not_payable'
       // Task 21.4: its race was called off, or it finished before the deposit was paid.
       : b.paymentsClosed ? EDITION_CLOSED
       : b.status === 'approved' && b.approvalExpiresAt && b.approvalExpiresAt.getTime() <= Date.now() ? 'approval_expired'
         : !p.next ? 'nothing_to_pay'
-          : reviewed ? 'booking_payment_under_review'
+          : blocked ? blocked
           // Task 20.4 (plan 20.4, section 2.5): a payment already waiting can be finished whatever the rules or the
           // gateway's health say now, so the customer is never shut out of it.
           // Task 20.fix-2: one on its way is waited for; "no method" would hide that there is a payment at all.
@@ -198,15 +200,15 @@ export class PaymentAttemptsService {
     const p = payable(items, collected);
     const methods = await this.routing.methods(this.prisma, { currency: b.currency, country: b.residenceCountry, amountMinor: p.next?.amountMinor ?? null, instantOnly: true });
     if (!p.next || (methods.length === 0 && !live)) return null;
-    const reviewed = await bookingUnderPaymentReview(this.prisma, b.id, this.gateway.mode);
+    const blocked = await paymentBlock(this.prisma, b.id, this.gateway.mode);
     const split = allocate(items, collected);
     const paid = new Map(split.items.map((i) => [i.sequence, i.paidMinor]));
     return {
-      reference: b.reference, currency: b.currency, payable: !reviewed, ...(reviewed ? { notPayableReason: 'booking_payment_under_review' } : {}), instant: true,
+      reference: b.reference, currency: b.currency, payable: !blocked, ...(blocked ? { notPayableReason: blocked } : {}), instant: true,
       items: items.map((i) => ({ kind: i.kind, sequence: i.sequence, amountMinor: i.amountMinor.toString(), dueDate: i.dueDate, paidMinor: (paid.get(i.sequence) ?? 0n).toString() })),
       collectedMinor: p.collectedMinor.toString(), outstandingMinor: p.outstandingMinor.toString(), overpaidMinor: split.overpaidMinor.toString(),
       depositDueBy: null, nextPayable: { sequence: p.next.sequence, amountMinor: p.next.amountMinor.toString() }, methods,
-      liveAttempt: live ? this.liveView(live, !reviewed && (await this.resumable(live, p.next.amountMinor))) : null,
+      liveAttempt: live ? this.liveView(live, !blocked && (await this.resumable(live, p.next.amountMinor))) : null,
       manualIntent: null,
     };
   }
@@ -420,8 +422,10 @@ export class PaymentAttemptsService {
         const resumable = b.status === 'requested' && (await tx.payment.count({ where: { liveBookingId: b.id } })) > 0;
         const instant = b.status === 'requested' && b.instantBooking && !viaLink ? await this.instantItems(tx, b, true, resumable ? 0 : expiryMinutes) : null;
         if (!instant) this.assertPayable(b, at);
-        // A booking under review after money went out takes no new payment until Oscar closes the task (plan 3.3, 12.3).
-        if (await bookingUnderPaymentReview(tx, b.id, this.gateway.mode)) throw underReview();
+        // A booking under review after money went out takes no new payment until Oscar closes the task (plan 3.3, 12.3),
+        // nor does one whose money is on hold until staff decide (task 22.2).
+        const blocked = await paymentBlock(tx, b.id, this.gateway.mode);
+        if (blocked) throw paymentBlocked(blocked);
         // Through a link: the link must still be active and in date, checked with the booking locked (Booking → PaymentLink).
         // Its target must still be an active item of the plan, at the sequence the caller pays up to: a regenerated plan
         // (superseded items) makes the link not found (review round 1, point 2).
@@ -688,7 +692,8 @@ export class PaymentAttemptsService {
     }
     // Before any gateway call: an unpayable booking never gets a gateway object from a read.
     this.assertPayable(b, now, live.instantRequest);
-    if (await bookingUnderPaymentReview(this.prisma as unknown as Tx, b.id, this.gateway.mode)) throw underReview();
+    const blocked = await paymentBlock(this.prisma, b.id, this.gateway.mode);
+    if (blocked) throw paymentBlocked(blocked);
     const action = await this.drive(live.id);
     // The object is on the gateway's own page (the switch was off when it was made): nothing to mount here.
     if (action?.type === 'redirect') throw conflict('payment_not_embedded', 'This payment continues on the payment provider\'s page. Go back to checkout.');
@@ -741,6 +746,8 @@ export class PaymentAttemptsService {
     } catch {
       return remote;
     }
+    // Task 22.2: nor while other money of this booking is on hold: finishing it would charge the customer twice.
+    if (await moneyOnHold(this.prisma, b.id)) return remote;
     try {
       return (await this.gateway.complete(p.providerAccountId, remote.ref, p.idempotencyKey)) ?? remote;
     } catch (err) {

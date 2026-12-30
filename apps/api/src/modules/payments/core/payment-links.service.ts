@@ -27,7 +27,7 @@ import { PaymentRouting } from './routing';
 import { isManualMethod } from './manual-methods.service';
 import { PAYMENT_SETTINGS } from './settings';
 import { TermsService } from './terms.service';
-import { bookingUnderPaymentReview, underReview } from './refunds.service';
+import { paymentBlock, paymentBlocked } from './refunds.service';
 
 type Tx = Prisma.TransactionClient;
 type Mode = 'test' | 'live';
@@ -93,6 +93,8 @@ export async function mintPaymentLinkToken(tx: Tx, linkId: string, mode: Mode): 
   const link = rows[0];
   const [{ at }] = (await tx.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at`) as [{ at: Date }];
   if (!b || !link || link.tokenHash !== null || !(await usable(tx, link, b, at, mode))) throw new AppError(MAIL_NOT_SENDABLE, 'The payment link can no longer pay');
+  // Task 22.2: queued before the booking was blocked, sent after: nobody is asked to pay again.
+  if (await paymentBlock(tx, b.id, mode)) throw new AppError(MAIL_NOT_SENDABLE, 'The booking is being checked and takes no payment');
   const customer = await tx.customer.findUnique({ where: { id: b.customerId }, select: { anonymisedAt: true, deletedAt: true } });
   if (!customer || customer.anonymisedAt || customer.deletedAt) throw new AppError(MAIL_NOT_SENDABLE, 'The customer account is closed');
   const token = newToken();
@@ -137,7 +139,8 @@ export class PaymentLinksService {
       if (refusal === 'approval_expired') throw conflict('approval_expired', 'The time to pay the deposit for this booking has run out');
       if (refusal) throw conflict('booking_not_payable', 'This booking cannot take a payment in its current state');
       // Task 4.5 (plan review, 6): no link while the booking is under payment review (money out, or an open dispute).
-      if (await bookingUnderPaymentReview(tx, b.id, this.gateway.mode)) throw underReview();
+      const blocked = await paymentBlock(tx, b.id, this.gateway.mode);
+      if (blocked) throw paymentBlocked(blocked);
       const items = await tx.paymentScheduleItem.findMany({ where: { bookingId: b.id, state: 'active' }, select: { id: true, sequence: true, amountMinor: true } });
       const collected = await netCollectedSource.collected(tx, b.id, this.gateway.mode);
       const due = payable(items, collected).next;
@@ -288,7 +291,7 @@ export class PaymentLinksService {
     const live = await this.prisma.payment.findUnique({ where: { liveBookingId: b.id }, select: { status: true, method: true } });
     // Task 20.fix-2: the reasons a start would be refused for, as in the booking's own plan. A payment on its way is waited
     // for: "no method" would say that nothing was charged beside it.
-    const reason = (await bookingUnderPaymentReview(this.prisma, b.id, this.gateway.mode)) ? 'booking_payment_under_review' : methods.length === 0 && live?.status !== 'pending' ? 'no_payment_method_available' : undefined;
+    const reason = (await paymentBlock(this.prisma, b.id, this.gateway.mode)) ?? (methods.length === 0 && live?.status !== 'pending' ? 'no_payment_method_available' : undefined);
     return {
       reference: b.reference,
       package: { name: pkg.package.name as Record<string, string> },

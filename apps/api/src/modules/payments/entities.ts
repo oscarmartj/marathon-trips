@@ -76,6 +76,13 @@ export const PAYMENT_ENTITIES: EntityDef[] = [
     },
   },
   {
+    entityType: 'PaymentMismatchMovement', model: 'PaymentMismatchMovement', customerLink: { kind: 'via', entityType: 'PaymentMismatch', column: 'mismatchId' },
+    handlers: {
+      export: (tx: Tx, customerId) => tx.paymentMismatchMovement.findMany({ where: { mismatch: { payment: { booking: { customerId } } } }, select: { kind: true, amountMinor: true, currency: true, createdAt: true } }),
+      anonymise: async () => undefined,
+    },
+  },
+  {
     // Task 3.3: the ledger holds no personal data (codes, amounts, ids) and is kept when a customer is erased.
     entityType: 'LedgerTransaction', model: 'LedgerTransaction', customerLink: { kind: 'via', entityType: 'Booking', column: 'bookingId' },
     handlers: { export: async () => [], anonymise: async () => undefined },

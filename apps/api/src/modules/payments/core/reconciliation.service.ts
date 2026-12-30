@@ -16,13 +16,14 @@ import { ApiError, conflict, notFound, tooManyRequests } from '../../../platform
 import { JobsService } from '../../../platform/jobs/jobs.service';
 import { QUEUES } from '../../../platform/jobs/queues';
 import { todayInBrisbane } from '../../bookings';
-import { PAYMENT_EVENTS } from './attempt-state';
+import { PAYMENT_EVENTS, lockPayment } from './attempt-state';
 import { PaymentAttemptsService } from './attempts.service';
 import { DisputeSyncService } from './dispute-sync.service';
 import { ProviderGateway, failureCodeOf } from './gateway';
 import type { PaymentProvider, ProviderActivity, ProviderContext } from './provider';
 import { ProviderError } from './provider';
 import { CUT_OFF_AFTER, CUT_OFF_CODES, Difference, MAX_UNREAD_ITEMS, UnreadItem, dedupe, differencesSchema, moneySide, unreadItemsSchema } from './reconciliation-types';
+import { PaymentMismatchService } from './payment-mismatch.service';
 import { LATE_PENDING_CODE, PaymentRefundStateMachine } from './refunds.service';
 import { readBookingForPayments } from '../../bookings';
 import { runTransaction } from '../../../platform/database/transaction';
@@ -106,6 +107,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(PaymentRefundStateMachine) private readonly refunds: PaymentRefundStateMachine,
     @Inject(PaymentAttemptsService) private readonly attempts: PaymentAttemptsService,
+    @Inject(PaymentMismatchService) private readonly mismatch: PaymentMismatchService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -443,7 +445,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
   /** Task 22.2: money the gateway collected in another currency, recorded as that and with its own task: no difference. */
   private async recordedInOtherCurrency(paymentId: string, amount: { amountMinor: bigint; currency: string }): Promise<boolean> {
     const m = await this.prisma.paymentMismatch.findUnique({ where: { paymentId }, select: { state: true, expectedCurrency: true, reportedMinor: true, reportedCurrency: true } });
-    return !!m && (m.state === 'held' || m.state === 'returned') && m.reportedCurrency !== m.expectedCurrency && m.reportedCurrency === amount.currency && m.reportedMinor === amount.amountMinor;
+    return !!m && m.state !== 'no_money' && m.reportedCurrency !== m.expectedCurrency && m.reportedCurrency === amount.currency && m.reportedMinor === amount.amountMinor;
   }
 
   private async refundDifference(id: string, call: GatewayCaller): Promise<Difference | null> {
@@ -503,6 +505,9 @@ export class ReconciliationService implements OnApplicationBootstrap {
       return null;
     }
     if (item.kind === 'refund') {
+      const other = item.paymentRef ? await this.otherCurrencyRefund(accountId, mode, item.paymentRef, item.ref, call) : 'none';
+      if (other === 'recorded') return null;
+      if (other === 'refused') return { code: 'unknown_gateway_refund', entityType: 'GatewayObject', entityId: item.ref, gateway };
       if (item.status !== 'succeeded' && item.status !== 'pending') return null;
       const ours = await this.prisma.refund.findFirst({
         where: { providerAccountId: accountId, mode, OR: [...(ourId ? [{ id: ourId }] : []), { providerRefundRef: item.ref }] },
@@ -542,6 +547,24 @@ export class ReconciliationService implements OnApplicationBootstrap {
       if (out === 'applied' || out === 'skipped') return null;
     }
     return { code: 'unknown_gateway_dispute', entityType: 'GatewayObject', entityId: item.ref, gateway };
+  }
+
+  /**
+   * Task 22.2: a refund of money that came in another currency than the booking's, whose event was lost: recorded as its
+   * event would have been, or a difference if it cannot be. `none`: the payment is an ordinary one.
+   */
+  private async otherCurrencyRefund(accountId: string, mode: Mode, paymentRef: string, ref: string, call: GatewayCaller): Promise<'none' | 'recorded' | 'refused'> {
+    const payment = await this.prisma.payment.findFirst({ where: { providerAccountId: accountId, mode, providerPaymentRef: paymentRef }, select: { id: true, bookingId: true } });
+    if (!payment || !(await this.mismatch.inOtherCurrency(this.prisma, payment.id))) return 'none';
+    const refund = await call((p, ctx) => p.retrieveRefund(ctx, { ref }));
+    if (!refund) return 'refused';
+    const code = await runTransaction(this.prisma, async (tx) => {
+      const b = await readBookingForPayments(tx, { id: payment.bookingId }, true);
+      const p = b ? await lockPayment(tx, b, payment.id) : null;
+      return b && p ? this.mismatch.returnedByGateway(tx, b, p, refund) : 'refund_of_uncollected_payment';
+    }, PAYMENT_TX_OPTIONS);
+    // One on its way, or that never gave anything back, moved no money: nothing to compare.
+    return code === null || code === 'other_currency_refund_pending' || code === 'other_currency_refund_failed' ? 'recorded' : 'refused';
   }
 
   private async internal(accountId: string, mode: Mode, w: { settled: Date; since: Date; graceDays: number | null; now: Date }): Promise<Difference[]> {

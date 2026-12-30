@@ -1,5 +1,6 @@
 // Task 22.2, B (plan docs/plans/22.2-stuck-payment-states.md, section 3): the gateway holds another amount or currency
-// than ours. The attempt ends, the booking can be charged again, and money really taken is recorded and held for staff.
+// than ours. The attempt ends; if it ended without money the booking can be charged again, and money really taken is
+// recorded and held: the customer is told and not asked to pay again until staff decide.
 // Against the simulator and the Stripe adapter with the contract's fake.
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -48,6 +49,9 @@ const refundOf = async (bookingId: string, paymentId: string) => {
   const row = (await moneyView(bookingId)).refundable.find((r) => r.paymentId === paymentId)!;
   return admin.post(`/admin/payments/payments/${paymentId}/refunds`, { paymentVersion: row.paymentVersion, purpose: 'overpayment_return', reason: 'Charged another amount' }).set('Idempotency-Key', randomUUID());
 };
+const movementsIn = (paymentId: string) => t.prisma.paymentMismatchMovement.findMany({ where: { mismatch: { paymentId } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+const movementsOf = async (paymentId: string) => (await movementsIn(paymentId)).map((v) => [v.kind, v.amountMinor]);
+const movementKeys = async (paymentId: string) => (await movementsIn(paymentId)).map((v) => `mismatch_movement:${v.id}`);
 const accept = (paymentId: string, version: number, who: Client = admin) => who.post(`/admin/payments/payments/${paymentId}/mismatch/accept`, { version });
 const returned = (paymentId: string, version: number, ref: string, who: Client = admin) => who.post(`/admin/payments/payments/${paymentId}/mismatch/returned`, { version, providerRefundRef: ref });
 
@@ -90,7 +94,7 @@ for (const [name, make] of [['simulator', simulatorGateway], ['stripe', stripeGa
     const inNzd = () => ({ currency: 'NZD' });
 
     for (const [source, run] of Object.entries(sources)) {
-      it(`${source}_paid_with_another_amount: recorded for what it is, held outside the plan, one task, and the booking can be charged again`, async () => {
+      it(`${source}_paid_with_another_amount: recorded for what it is, held outside the plan, one task, and the customer is not asked to pay again until staff decide`, async () => {
         const a = await attempt();
         const due = (await c.plan(a.reference)).body.nextPayable;
         g.reprice(a.p.providerPaymentRef!, oneMore(a.p.amountMinor));
@@ -101,16 +105,20 @@ for (const [name, make] of [['simulator', simulatorGateway], ['stripe', stripeGa
         expect(await rowOf(a.p.id)).toMatchObject({ state: 'held', expectedMinor: a.p.amountMinor, expectedCurrency: 'AUD', reportedMinor: taken, reportedCurrency: 'AUD' });
         expect(await ledgerOf(t, a.bookingId)).toEqual([{ idempotencyKey: `payment:${a.p.id}:succeeded`, kind: 'payment', entries: { clearing: taken, customer_overpayments: -taken } }]);
         expect(await openTasks(a)).toEqual([`payments:mismatch:${a.p.id}`]);
-        // The plan is as it was, so nothing was applied without anyone knowing.
+        // The plan is as it was, so nothing was applied without anyone knowing, and it is not offered again meanwhile.
         const plan = (await c.plan(a.reference)).body;
-        expect([plan.payable, plan.collectedMinor, plan.nextPayable]).toEqual([true, '0', due]);
+        expect([plan.payable, plan.notPayableReason, plan.collectedMinor, plan.nextPayable]).toEqual([false, 'payment_being_checked', '0', due]);
+        expect((await refresh(a.reference)).body.moneyOnHold).toBe(true);
         expect(await bookingStatus(a.bookingId)).toBe('approved');
         expect(await checkLedger(a.bookingId)).toEqual([]);
         // Told again by everyone, in any order: nothing is posted twice.
         await g.notify(a.p.id);
         await syncOf(a.p.id, 'expire');
         expect(await keysOf(a.bookingId)).toHaveLength(1);
-        // Charged again, for what the plan says.
+        expect((await c.pay(a.reference, { method: 'card' })).body.code).toBe('payment_being_checked');
+        // Given back: charged again, for what the plan says.
+        expect((await refundOf(a.bookingId, a.p.id)).status).toBe(201);
+        expect((await refresh(a.reference)).body.moneyOnHold).toBe(false);
         expect((await c.pay(a.reference, { method: 'card' })).status).toBe(201);
         const again = await t.prisma.payment.findFirstOrThrow({ where: { liveBookingId: a.bookingId } });
         expect(again.amountMinor).toBe(a.p.amountMinor);
@@ -131,11 +139,13 @@ for (const [name, make] of [['simulator', simulatorGateway], ['stripe', stripeGa
         expect(await ledgerOf(t, a.bookingId)).toEqual([{ idempotencyKey: key, kind: 'payment', entries: { clearing: a.p.amountMinor, customer_overpayments: -a.p.amountMinor } }]);
         expect(new Set((await t.prisma.ledgerEntry.findMany({ where: { bookingId: a.bookingId } })).map((e) => e.currency))).toEqual(new Set(['NZD']));
         expect(await openTasks(a)).toEqual([`payments:mismatch:${a.p.id}`]);
-        expect((await c.plan(a.reference)).body.collectedMinor).toBe('0');
+        expect((await c.plan(a.reference)).body).toMatchObject({ collectedMinor: '0', payable: false, notPayableReason: 'payment_being_checked' });
         await g.notify(a.p.id);
-        await refresh(a.reference);
+        expect((await refresh(a.reference)).body.moneyOnHold).toBe(true);
         expect(await keysOf(a.bookingId)).toEqual([key]);
         expect(await checkLedger(a.bookingId)).toEqual([]);
+        expect((await c.pay(a.reference, { method: 'card' })).body.code).toBe('payment_being_checked');
+        expect(await g.notifyRefund(g.dashboardRefund(a.p.providerPaymentRef!))).toBe('processed');
         expect((await c.pay(a.reference, { method: 'card' })).status).toBe(201);
       });
 
@@ -148,6 +158,7 @@ for (const [name, make] of [['simulator', simulatorGateway], ['stripe', stripeGa
         expect(await rowOf(a.p.id)).toMatchObject({ state: 'no_money', expectedMinor: a.p.amountMinor, reportedMinor: a.p.amountMinor + 1n });
         expect(await keysOf(a.bookingId)).toEqual([]);
         expect(await openTasks(a)).toEqual([`payments:mismatch:${a.p.id}`]);
+        expect((await refresh(a.reference)).body.moneyOnHold).toBe(false);
         expect((await c.pay(a.reference, { method: 'card' })).status).toBe(201);
       });
     }
@@ -222,11 +233,36 @@ for (const [name, make] of [['simulator', simulatorGateway], ['stripe', stripeGa
       const ref = g.dashboardRefund(a.p.providerPaymentRef!);
       expect(await g.notifyRefund(ref)).toBe('processed');
       expect(await rowOf(a.p.id)).toMatchObject({ state: 'returned', returnedRef: ref, resolvedById: null });
-      expect(await keysOf(a.bookingId)).toEqual([`payment:${a.p.id}:received_other_currency`, `payment:${a.p.id}:returned_other_currency`]);
+      expect(await keysOf(a.bookingId)).toEqual([`payment:${a.p.id}:received_other_currency`, ...(await movementKeys(a.p.id))]);
+      expect(await movementsOf(a.p.id)).toEqual([['refund', a.p.amountMinor]]);
       expect(await openTasks(a)).toEqual([]);
       expect(await checkLedger(a.bookingId)).toEqual([]);
       expect(await g.notifyRefund(ref)).toBe('processed');
       expect(await keysOf(a.bookingId)).toHaveLength(2);
+    });
+
+    it('other_currency_returned_in_parts: each is posted once, the rest stays on hold, and the last one ends it', async () => {
+      const a = await collectedFor(inNzd);
+      const first = g.dashboardRefund(a.p.providerPaymentRef!, 500n);
+      expect(await g.notifyRefund(first)).toBe('processed');
+      expect(await g.notifyRefund(first)).toBe('processed');
+      const rest = a.p.amountMinor - 500n;
+      expect((await moneyView(a.bookingId)).mismatches[0]).toMatchObject({ state: 'held', action: 'record_return', heldMinor: rest.toString() });
+      expect(await openTasks(a)).toEqual([`payments:mismatch:${a.p.id}`]);
+      expect(await checkLedger(a.bookingId)).toEqual([]);
+      expect((await c.pay(a.reference, { method: 'card' })).body.code).toBe('payment_being_checked');
+      // The second one by hand, before its event.
+      const second = g.dashboardRefund(a.p.providerPaymentRef!, rest);
+      const { version } = (await moneyView(a.bookingId)).mismatches[0]!;
+      const ok = await returned(a.p.id, version, second);
+      expect([ok.status, ok.body.mismatches[0]]).toEqual([200, expect.objectContaining({ state: 'returned', heldMinor: '0', action: null, returnedRef: second })]);
+      expect(await g.notifyRefund(second)).toBe('processed');
+      expect(await movementsOf(a.p.id)).toEqual([['refund', 500n], ['refund', rest]]);
+      expect(await keysOf(a.bookingId)).toEqual([`payment:${a.p.id}:received_other_currency`, ...(await movementKeys(a.p.id))]);
+      expect(await openTasks(a)).toEqual([]);
+      expect(await checkLedger(a.bookingId)).toEqual([]);
+      expect((await t.app.get(TripResultService).report()).reconciliation.filter((x) => x.name === 'customer_money').every((x) => x.matches)).toBe(true);
+      expect((await c.pay(a.reference, { method: 'card' })).status).toBe(201);
     });
 
     it('other_currency_return_recorded_by_staff: only with a reference the gateway confirms; it can never be accepted', async () => {
@@ -244,7 +280,8 @@ for (const [name, make] of [['simulator', simulatorGateway], ['stripe', stripeGa
       expect((await rowOf(a.p.id))!.resolvedById).toBe(admin.staff.id);
       expect((await returned(a.p.id, version, ref)).status).toBe(200);
       expect(await g.notifyRefund(ref)).toBe('processed');
-      expect(await keysOf(a.bookingId)).toEqual([`payment:${a.p.id}:received_other_currency`, `payment:${a.p.id}:returned_other_currency`]);
+      expect(await keysOf(a.bookingId)).toEqual([`payment:${a.p.id}:received_other_currency`, ...(await movementKeys(a.p.id))]);
+      expect(await movementsOf(a.p.id)).toEqual([['refund', a.p.amountMinor]]);
       expect(await checkLedger(a.bookingId)).toEqual([]);
     });
   });

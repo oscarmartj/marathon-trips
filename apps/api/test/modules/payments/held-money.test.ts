@@ -1,0 +1,389 @@
+// Task 22.2 (plan docs/plans/22.2-stuck-payment-states.md, section 3): while money a gateway collected for another amount or
+// currency waits for staff, everyone who works out what a booking owes, or asks a customer to pay, knows it; the booking
+// does not expire; and whatever the gateway does with that money afterwards has a place and a way out.
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PaymentMismatchView } from '@mt/shared';
+import { BookingExpiryService } from '../../../src/modules/bookings/expiry.service';
+import { PaymentPendingService } from '../../../src/modules/payments';
+import { DisputeSyncService } from '../../../src/modules/payments/core/dispute-sync.service';
+import { PaymentLedgerCheckService } from '../../../src/modules/payments/core/ledger-check.service';
+import { testPaymentState } from '../../../src/modules/payments/core/pay-readiness.service';
+import { ReconciliationService } from '../../../src/modules/payments/core/reconciliation.service';
+import { PaymentRemindersService } from '../../../src/modules/payments/core/reminders.service';
+import { TripResultService } from '../../../src/modules/payments/core/trip-result.service';
+import { MailService } from '../../../src/platform/mail/mail.service';
+import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
+import { cleanBookingEvents, staffCancel } from '../../support/bookings';
+import { Client, closeCatalogue } from '../../support/catalogue';
+import { connect, ledgerOf, txError } from '../../support/ledger';
+import { pricedWorld } from '../../support/pricing';
+import { TestGateway, simulatorGateway } from '../../support/payment-gateways';
+import { PayingCustomer, approvedBooking, cleanPayments, deliver, ensureTerms, onlyAccount, payingCustomer, paymentsStaff, sim } from '../../support/payments';
+
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
+
+let t: TestApp;
+let admin: Client;
+let c: PayingCustomer;
+let g: TestGateway;
+beforeAll(async () => {
+  t = await makeApp();
+  admin = await paymentsStaff(t);
+  c = await payingCustomer(t);
+  await ensureTerms(t);
+});
+beforeEach(async () => {
+  g = await simulatorGateway(t);
+  await onlyAccount(t, g.acc.id);
+});
+afterAll(async () => {
+  await cleanPayments(t);
+  await cleanBookingEvents(t);
+  await t.prisma.$executeRawUnsafe(`DELETE FROM pgboss.job WHERE name = 'mail.send'`);
+  await closeCatalogue(t);
+});
+
+const today = () => new Date().toISOString().slice(0, 10);
+const bookingRow = (id: string) => t.prisma.booking.findUniqueOrThrow({ where: { id } });
+const rowOf = (paymentId: string) => t.prisma.paymentMismatch.findUniqueOrThrow({ where: { paymentId } });
+const checkLedger = (bookingId: string) => t.app.get(PaymentLedgerCheckService).check({ bookingIds: [bookingId] });
+const sumsUp = async () => (await t.app.get(TripResultService).report()).reconciliation.filter((r) => r.name === 'customer_money').every((r) => r.matches);
+const moneyView = async (bookingId: string) => (await admin.get(`/admin/payments/bookings/${bookingId}/refunds`)).body as { mismatches: PaymentMismatchView[]; refundable: Array<{ paymentId: string; paymentVersion: number }> };
+const mismatch = async (a: Attempt) => (await moneyView(a.bookingId)).mismatches[0]!;
+const accept = async (a: Attempt) => admin.post(`/admin/payments/payments/${a.p.id}/mismatch/accept`, { version: (await mismatch(a)).version });
+const refund = async (a: Attempt) => admin.post(`/admin/payments/payments/${a.p.id}/refunds`, { paymentVersion: (await moneyView(a.bookingId)).refundable.find((r) => r.paymentId === a.p.id)!.paymentVersion, purpose: 'overpayment_return', reason: 'Charged another amount' }).set('Idempotency-Key', randomUUID());
+const taskOf = (a: Attempt) => t.prisma.task.findFirst({ where: { sourceRef: `payments:mismatch:${a.p.id}`, status: 'open' } });
+const movementsOf = async (a: Attempt) => (await t.prisma.paymentMismatchMovement.findMany({ where: { mismatch: { paymentId: a.p.id } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })).map((v) => [v.kind, v.amountMinor]);
+const clearing = async (bookingId: string) => (await ledgerOf(t, bookingId)).reduce((s, x) => s + ((x.entries as Record<string, bigint>).clearing ?? 0n), 0n);
+const timeRunsOut = (bookingId: string) => t.prisma.$executeRawUnsafe(`UPDATE bookings SET "approvalExpiresAt" = clock_timestamp() - interval '1 minute' WHERE id = $1::uuid`, bookingId);
+const pending = async (bookingId: string) => (await t.app.get(PaymentPendingService).collections(today(), 10, { bookingIds: [bookingId] })).items.map((i) => i.amountDueMinor);
+
+async function attempt() {
+  const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
+  expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
+  return { reference, bookingId, p: await t.prisma.payment.findFirstOrThrow({ where: { bookingId } }) };
+}
+type Attempt = Awaited<ReturnType<typeof attempt>>;
+async function collectedFor(to: (x: bigint) => { amountMinor?: bigint; currency?: string }) {
+  const a = await attempt();
+  g.reprice(a.p.providerPaymentRef!, to(a.p.amountMinor));
+  g.collect(a.p.providerPaymentRef!);
+  expect((await g.notify(a.p.id)).outcome).toBe('processed');
+  return a;
+}
+const more = (x: bigint) => ({ amountMinor: x + 1n });
+const less = (x: bigint) => ({ amountMinor: x - 100n });
+const inNzd = () => ({ currency: 'NZD' });
+
+describe('nobody asks the customer to pay again (22.2 B)', () => {
+  for (const [name, to] of [['another amount', more], ['another currency', inNzd]] as const) {
+    it(`${name}: no new link, the page of an old one says why, no email with one leaves, and no reminder`, async () => {
+      const a = await attempt();
+      const links = `/admin/payments/bookings/${a.bookingId}/payment-links`;
+      const linkMail = async () => {
+        const sent = await admin.post(links, {});
+        expect(sent.status).toBe(201);
+        return (await t.prisma.outboundEmail.findUniqueOrThrow({ where: { dedupeKey: `payment-link:${sent.body.id as string}` } })).id;
+      };
+      await t.app.get(MailService).processSend(await linkMail());
+      const token = t.mail.sent.map((m) => /\/pay#token=([A-Za-z0-9_-]{43})/.exec(m.text)?.[1]).filter(Boolean).pop()!;
+      const view = async () => (await t.http().post('/payment-links/view').set(STATE_HEADERS).send({ token })).body;
+      expect(await view()).toMatchObject({ payable: true });
+
+      g.reprice(a.p.providerPaymentRef!, to(a.p.amountMinor));
+      g.collect(a.p.providerPaymentRef!);
+      expect((await g.notify(a.p.id)).outcome).toBe('processed');
+      expect(await view()).toMatchObject({ payable: false, notPayableReason: 'payment_being_checked' });
+      expect((await t.http().post('/payment-links/payments').set(STATE_HEADERS).set('Idempotency-Key', randomUUID()).send({ token, method: 'card' })).body.code).toBe('payment_being_checked');
+      expect((await admin.post(links, {})).body.code).toBe('payment_being_checked');
+      // The other methods, and paying by transfer, are not offered either.
+      expect((await c.pay(a.reference, { method: 'apple_pay' })).body.code).toBe('payment_being_checked');
+    });
+  }
+
+  it('a_link_email_queued_before_the_money_came: it never leaves', async () => {
+    const a = await attempt();
+    const sent = await admin.post(`/admin/payments/bookings/${a.bookingId}/payment-links`, {});
+    const mail = await t.prisma.outboundEmail.findUniqueOrThrow({ where: { dedupeKey: `payment-link:${sent.body.id as string}` } });
+    g.reprice(a.p.providerPaymentRef!, inNzd());
+    g.collect(a.p.providerPaymentRef!);
+    await g.notify(a.p.id);
+    const before = t.mail.sent.length;
+    await t.app.get(MailService).processSend(mail.id).catch(() => undefined);
+    expect(t.mail.sent.slice(before)).toEqual([]);
+    expect((await t.prisma.paymentLink.findUniqueOrThrow({ where: { id: sent.body.id as string } })).tokenHash).toBeNull();
+  });
+
+  it('no_reminder: the balance is not asked for while an earlier payment of it is being checked', async () => {
+    // The deposit is paid as asked; the balance is collected for another amount.
+    const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
+    const pay = async (to?: { amountMinor?: bigint; currency?: string }) => {
+      expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
+      const p = await t.prisma.payment.findFirstOrThrow({ where: { liveBookingId: bookingId } });
+      if (to) g.reprice(p.providerPaymentRef!, to);
+      g.collect(p.providerPaymentRef!);
+      expect((await g.notify(p.id)).outcome).toBe('processed');
+      return p;
+    };
+    await pay();
+    const item = await t.prisma.paymentScheduleItem.findFirstOrThrow({ where: { bookingId, state: 'active', kind: 'balance' } });
+    const due = item.dueDate.toISOString().slice(0, 10);
+    const remind = () => t.app.get(PaymentRemindersService).remind(item.id, bookingId, [0], due);
+    await pay({ currency: 'NZD' });
+    expect(await remind()).toBe('payment_under_review');
+  });
+});
+
+describe('what is owed, in the lists staff see (22.2 B)', () => {
+  it('money_on_hold_is_not_paid: the pending collections say the whole amount, as the plan does', async () => {
+    for (const to of [more, less]) {
+      const a = await collectedFor(to);
+      const due = (await c.plan(a.reference)).body.nextPayable.amountMinor as string;
+      expect(due).toBe(a.p.amountMinor.toString());
+      expect(await pending(a.bookingId)).toEqual([due]);
+      const money = async () => (await admin.get(`/admin/payments/bookings/${a.bookingId}`)).body as { coverage: { collectedMinor: string }; allocation: { byPayment: unknown[] } };
+      expect([(await money()).coverage.collectedMinor, (await money()).allocation.byPayment]).toEqual(['0', []]);
+      expect((await accept(a)).status).toBe(200);
+      expect((await money()).allocation.byPayment).not.toEqual([]);
+      // Accepted, it counts: what is left of a short one, and nothing of the deposit when it was covered.
+      expect(await pending(a.bookingId)).toEqual(to === less ? ['100'] : []);
+    }
+  });
+
+  it('a_refunded_payment_is_owed_again in the list, as in the plan', async () => {
+    const a = await attempt();
+    g.collect(a.p.providerPaymentRef!);
+    await g.notify(a.p.id);
+    expect(await pending(a.bookingId)).toEqual([]);
+    expect(await g.notifyRefund(g.dashboardRefund(a.p.providerPaymentRef!, 300n))).toBe('processed');
+    expect(await pending(a.bookingId)).toEqual(['300']);
+  });
+});
+
+describe('the approval does not run out with money on hold (22.2 B)', () => {
+  const expire = () => t.app.get(BookingExpiryService).run(1000);
+
+  it('skipped_by_the_sweep: whatever the currency, and the task names the booking', async () => {
+    for (const to of [more, inNzd]) {
+      const a = await collectedFor(to);
+      await timeRunsOut(a.bookingId);
+      await expire();
+      expect(await t.app.get(BookingExpiryService).expireApproval(a.bookingId)).toBe('blocked');
+      expect((await bookingRow(a.bookingId)).status).toBe('approved');
+      expect((await taskOf(a))!.title).toContain(a.reference);
+      expect((await c.plan(a.reference)).body.notPayableReason).toBe('payment_being_checked');
+    }
+  });
+
+  it('accepted_after_the_time_ran_out: the deposit is covered and the booking goes on', async () => {
+    const a = await collectedFor(more);
+    await timeRunsOut(a.bookingId);
+    await expire();
+    expect((await accept(a)).status).toBe(200);
+    await expire();
+    expect(['deposit_paid', 'confirmed']).toContain((await bookingRow(a.bookingId)).status);
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+  });
+
+  it('a_short_amount_accepted, or the money given back, after the time ran out: the time to pay starts again, so the rest can be paid', async () => {
+    const short = await collectedFor(less);
+    const back = await collectedFor(more);
+    const other = await collectedFor(inNzd);
+    for (const a of [short, back, other]) await timeRunsOut(a.bookingId);
+    expect((await accept(short)).status).toBe(200);
+    expect((await refund(back)).status).toBe(201);
+    expect(await g.notifyRefund(g.dashboardRefund(other.p.providerPaymentRef!))).toBe('processed');
+    await expire();
+    for (const [a, due] of [[short, '100'], [back, back.p.amountMinor.toString()], [other, other.p.amountMinor.toString()]] as const) {
+      const b = await bookingRow(a.bookingId);
+      expect([b.status, b.approvalExpiresAt!.getTime() > Date.now()]).toEqual(['approved', true]);
+      expect((await c.plan(a.reference)).body).toMatchObject({ payable: true, nextPayable: { amountMinor: due } });
+    }
+    // Only the time of a booking that was stopped by it: one still in time keeps its own.
+    const inTime = await collectedFor(more);
+    const { approvalExpiresAt } = await bookingRow(inTime.bookingId);
+    expect((await refund(inTime)).status).toBe(201);
+    expect((await bookingRow(inTime.bookingId)).approvalExpiresAt).toEqual(approvalExpiresAt);
+  });
+
+  it('cancelled_meanwhile: only a refund is offered, accepting is refused, and the refund goes through', async () => {
+    const a = await collectedFor(more);
+    expect((await mismatch(a)).action).toBe('accept_or_refund');
+    expect((await staffCancel(admin, a.bookingId, { version: (await bookingRow(a.bookingId)).version, reason: 'Changed their mind' })).status).toBe(200);
+    expect(await mismatch(a)).toMatchObject({ state: 'held', action: 'refund' });
+    expect((await accept(a)).body.code).toBe('booking_not_payable');
+    expect((await refund(a)).status).toBe(201);
+    expect(await mismatch(a)).toMatchObject({ heldMinor: '0', action: null });
+    expect(await taskOf(a)).toBeNull();
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+  });
+});
+
+describe('money in another currency after it was recorded (22.2 B)', () => {
+  const dispute = async (a: Attempt, opts: Parameters<typeof sim.openDispute>[2] = { withdrawn: true }) => sim.openDispute(g.acc.id, a.p.providerPaymentRef!, opts);
+  const tellDispute = async (ref: string) => (await deliver(t, g.acc, sim.disputeEvent(g.acc.secret, g.acc.id, ref))).outcome;
+
+  it('taken_by_a_chargeback: posted once, nothing is left on hold, and the booking waits for staff', async () => {
+    const a = await collectedFor(inNzd);
+    const d = await dispute(a);
+    expect(await tellDispute(d.ref)).toBe('processed');
+    expect(await tellDispute(d.ref)).toBe('processed');
+    expect(await rowOf(a.p.id)).toMatchObject({ state: 'charged_back', returnedRef: null });
+    expect(await mismatch(a)).toMatchObject({ heldMinor: '0', action: null, movements: [expect.objectContaining({ kind: 'chargeback', providerRef: d.ref })] });
+    expect(await movementsOf(a)).toEqual([['chargeback', a.p.amountMinor]]);
+    expect(await clearing(a.bookingId)).toBe(0n);
+    expect(await taskOf(a)).toBeNull();
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+    expect(await sumsUp()).toBe(true);
+    expect((await c.plan(a.reference)).body).toMatchObject({ payable: false, notPayableReason: 'booking_payment_under_review' });
+  });
+
+  it('a_chargeback_we_win: the money is on hold again, with its task, and it can go back', async () => {
+    const a = await collectedFor(inNzd);
+    const d = await dispute(a);
+    await tellDispute(d.ref);
+    sim.moveDispute(g.acc.id, d.ref, { status: 'won', fundsReinstated: true });
+    expect(await tellDispute(d.ref)).toBe('processed');
+    expect(await rowOf(a.p.id)).toMatchObject({ state: 'held', resolvedAt: null });
+    expect(await mismatch(a)).toMatchObject({ heldMinor: a.p.amountMinor.toString(), action: 'record_return' });
+    expect(await taskOf(a)).not.toBeNull();
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+    expect(await g.notifyRefund(g.dashboardRefund(a.p.providerPaymentRef!))).toBe('processed');
+    expect((await rowOf(a.p.id)).state).toBe('returned');
+    expect(await clearing(a.bookingId)).toBe(0n);
+  });
+
+  it('part_refunded_and_the_rest_charged_back: both posted, and nothing is left', async () => {
+    const a = await collectedFor(inNzd);
+    await g.notifyRefund(g.dashboardRefund(a.p.providerPaymentRef!, 400n));
+    const d = await dispute(a, { withdrawn: true, amountMinor: a.p.amountMinor - 400n });
+    expect(await tellDispute(d.ref)).toBe('processed');
+    expect((await rowOf(a.p.id)).state).toBe('charged_back');
+    expect(await movementsOf(a)).toEqual([['refund', 400n], ['chargeback', a.p.amountMinor - 400n]]);
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+  });
+
+  it('more_than_is_left: refused with a task, and nothing is posted', async () => {
+    const a = await collectedFor(inNzd);
+    await g.notifyRefund(g.dashboardRefund(a.p.providerPaymentRef!, 400n));
+    const d = await dispute(a);
+    expect(await tellDispute(d.ref)).toBe('ignored');
+    expect(await movementsOf(a)).toEqual([['refund', 400n]]);
+    expect(await t.prisma.task.count({ where: { entityId: a.p.id, sourceRef: { startsWith: 'payments:dispute_refused:' }, status: 'open' } })).toBe(1);
+    expect((await rowOf(a.p.id)).state).toBe('held');
+  });
+
+  it('a_dispute_that_took_nothing_yet: staff are told, and the money stays on hold', async () => {
+    const a = await collectedFor(inNzd);
+    const d = await dispute(a, { withdrawn: false });
+    expect(await tellDispute(d.ref)).toBe('ignored');
+    expect(await movementsOf(a)).toEqual([]);
+    expect(await t.prisma.task.count({ where: { entityId: a.p.id, sourceRef: { startsWith: 'payments:dispute_refused:' }, status: 'open' } })).toBe(1);
+  });
+
+  it('a_return_that_comes_back: reversed in the ledger, on hold again with its task, and it can be returned once more', async () => {
+    const a = await collectedFor(inNzd);
+    const ref = g.dashboardRefund(a.p.providerPaymentRef!);
+    expect(await g.notifyRefund(ref)).toBe('processed');
+    expect(await taskOf(a)).toBeNull();
+    sim.settleRefund(g.acc.id, ref, 'failed');
+    expect(await g.notifyRefund(ref)).toBe('processed');
+    expect(await g.notifyRefund(ref)).toBe('processed');
+    expect(await rowOf(a.p.id)).toMatchObject({ state: 'held', returnedRef: null, resolvedAt: null });
+    expect(await movementsOf(a)).toEqual([['refund', a.p.amountMinor], ['refund_reversed', a.p.amountMinor]]);
+    expect((await taskOf(a))!.description).toContain('came back to us');
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+    expect(await sumsUp()).toBe(true);
+    expect((await c.pay(a.reference, { method: 'card' })).body.code).toBe('payment_being_checked');
+    const again = g.dashboardRefund(a.p.providerPaymentRef!);
+    const done = await admin.post(`/admin/payments/payments/${a.p.id}/mismatch/returned`, { version: (await mismatch(a)).version, providerRefundRef: again });
+    expect([done.status, done.body.mismatches[0].state]).toEqual([200, 'returned']);
+    expect(await clearing(a.bookingId)).toBe(0n);
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+  });
+
+  it('two_parts_at_once: each posted once', async () => {
+    const a = await collectedFor(inNzd);
+    const refs = [g.dashboardRefund(a.p.providerPaymentRef!, 700n), g.dashboardRefund(a.p.providerPaymentRef!, a.p.amountMinor - 700n)];
+    await Promise.all([...refs, ...refs].map((r) => g.notifyRefund(r)));
+    expect((await rowOf(a.p.id)).state).toBe('returned');
+    expect((await movementsOf(a)).map((m) => m[1]).sort()).toEqual([700n, a.p.amountMinor - 700n].sort());
+    expect(await clearing(a.bookingId)).toBe(0n);
+  });
+
+  it('events_that_never_came: the daily reconciliation records the refund, the chargeback and what came back', async () => {
+    const reconcile = async () => (await t.app.get(ReconciliationService).runAccount(g.acc.id, { now: new Date(Date.now() + 2 * 3_600_000) }))!;
+    const a = await collectedFor(inNzd);
+    const ref = g.dashboardRefund(a.p.providerPaymentRef!, 600n);
+    const d = await dispute(a, { withdrawn: true, amountMinor: a.p.amountMinor - 600n });
+    expect((await reconcile()).differences.filter((x) => x.entityId === ref || x.entityId === d.ref || x.entityId === a.p.id)).toEqual([]);
+    expect(await movementsOf(a)).toEqual(expect.arrayContaining([['refund', 600n], ['chargeback', a.p.amountMinor - 600n]]));
+    expect((await rowOf(a.p.id)).state).toBe('charged_back');
+    sim.settleRefund(g.acc.id, ref, 'failed');
+    await reconcile();
+    expect(await rowOf(a.p.id)).toMatchObject({ state: 'held' });
+    expect((await mismatch(a)).heldMinor).toBe('600');
+    expect(await t.app.get(DisputeSyncService).apply(g.acc.id, d, 'sweep:test')).toBe('applied');
+    expect(await movementsOf(a)).toHaveLength(3);
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+  });
+});
+
+describe('proof that an account works (22.2 B)', () => {
+  it('a_charge_for_another_amount_is_not_a_test_payment: not even once staff accept it; a right one is', async () => {
+    const state = async () => testPaymentState(t.prisma, g.acc.id, (await t.prisma.providerAccount.findUniqueOrThrow({ where: { id: g.acc.id } })).credentialsChangedAt);
+    const missing = async () => ((await admin.get('/admin/payments/pay-readiness')).body.missing as Array<{ code: string; accountId?: string }>).filter((m) => m.accountId === g.acc.id).map((m) => m.code);
+    const a = await collectedFor(more);
+    expect(await state()).toBe('none');
+    expect(await missing()).toContain('no_test_payment');
+    expect((await accept(a)).status).toBe(200);
+    expect(await state()).toBe('none');
+    const ok = await attempt();
+    g.collect(ok.p.providerPaymentRef!);
+    await g.notify(ok.p.id);
+    expect(await state()).toBe('done');
+    expect(await missing()).not.toContain('no_test_payment');
+  });
+});
+
+describe('the database keeps it so (22.2 B)', () => {
+  it('resolved_rows_and_movements: nothing about who, when or how is rewritten, whoever asks', async () => {
+    const accepted = await collectedFor(more);
+    await accept(accepted);
+    const returned = await collectedFor(inNzd);
+    await g.notifyRefund(g.dashboardRefund(returned.p.providerPaymentRef!));
+    const open = await collectedFor(inNzd);
+    const plain = await attempt();
+    const NOBODY = randomUUID();
+    const insert = (paymentId: string, kind: string, amount: bigint, currency = 'NZD', ref = 'x'): [string, unknown[]] => [`
+      INSERT INTO payment_mismatch_movements (id, "mismatchId", kind, "providerRef", "amountMinor", currency) SELECT gen_random_uuid(), id, $2::"PaymentMismatchMovementKind", $5, $3, $4 FROM payment_mismatches WHERE "paymentId" = $1::uuid`, [paymentId, kind, amount.toString(), currency, ref]];
+    for (const role of ['app', 'owner'] as const) {
+      const db = await connect(role);
+      try {
+        for (const a of [accepted, returned]) {
+          for (const set of [`"resolvedById" = '${NOBODY}'`, `"resolvedAt" = now() + interval '1 day'`, 'version = version + 1']) {
+            expect([role, set, await txError(db, [[`UPDATE payment_mismatches SET ${set} WHERE "paymentId" = $1::uuid`, [a.p.id]]])]).toEqual([role, set, '42501']);
+          }
+        }
+        expect(await txError(db, [[`UPDATE payment_mismatches SET "returnedRef" = 'other' WHERE "paymentId" = $1::uuid`, [returned.p.id]]])).toBe('42501');
+        // A payment is not recorded for what we asked while what was collected says otherwise, nor the other way round.
+        const succeed = (id: string): [string, unknown[]] => [`UPDATE payments SET status = 'succeeded', "succeededAt" = now(), "liveBookingId" = NULL, version = version + 1 WHERE id = $1::uuid`, [id]];
+        expect(await txError(db, [succeed(open.p.id)])).toBe('23514');
+        expect(await txError(db, [
+          [`INSERT INTO payment_mismatches (id, "paymentId", "bookingId", "expectedMinor", "expectedCurrency", "reportedMinor", "reportedCurrency", state, "updatedAt") VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3, 'AUD', $4, 'AUD', 'held', now())`, [plain.p.id, plain.bookingId, plain.p.amountMinor.toString(), (plain.p.amountMinor + 1n).toString()]],
+          succeed(plain.p.id),
+        ])).toBe('23514');
+        // Money that is still there is not "returned", and no part is more than what is left, or in another currency.
+        expect(await txError(db, [[`UPDATE payment_mismatches SET state = 'returned', "returnedRef" = 'x', "resolvedAt" = now(), version = version + 1 WHERE "paymentId" = $1::uuid`, [open.p.id]]])).toBe('23514');
+        expect(await txError(db, [insert(open.p.id, 'refund', open.p.amountMinor + 1n)])).toBe('23514');
+        expect(await txError(db, [insert(open.p.id, 'refund', 1n, 'AUD')])).toBe('23514');
+        expect(await txError(db, [insert(open.p.id, 'refund_reversed', 1n)])).toBe('23514');
+        expect(await txError(db, [insert(accepted.p.id, 'refund', 1n, 'AUD')])).toBe('23514');
+        for (const change of [`UPDATE payment_mismatch_movements SET "amountMinor" = 1`, 'DELETE FROM payment_mismatch_movements']) expect(await txError(db, [[change, []]])).toBe('42501');
+      } finally {
+        await db.end();
+      }
+    }
+  });
+});

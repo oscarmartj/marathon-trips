@@ -10,6 +10,7 @@ import type { AttemptEvent } from './attempt-state';
 import { PAYMENT_TX_OPTIONS, PaymentAttemptsService } from './attempts.service';
 import type { ReplaceOutcome } from './attempts.service';
 import { ProviderGateway } from './gateway';
+import { moneyOnHold } from './payable';
 import { PaymentMismatchService, amountDiffers } from './payment-mismatch.service';
 import { LOST_CREATE, lostCreateClosesAt } from './lost-create';
 import type { ProviderPayment } from './provider';
@@ -100,6 +101,7 @@ export class PaymentAttemptSyncService {
     const after = await readBookingForPayments(this.prisma, { id: b.id });
     return {
       bookingStatus: (after ?? b).status,
+      moneyOnHold: await moneyOnHold(this.prisma, b.id),
       attempt: latest ? { status: latest.status, method: latest.method as PaymentMethod, amountMinor: latest.amountMinor.toString(), currency: latest.currency } : null,
     };
   }

@@ -325,8 +325,21 @@ enum PaymentMismatchState {
   held
   /// staff applied it to the booking
   accepted
-  /// money in another currency that went back to the customer
+  /// money in another currency that went back to the customer, all of it
   returned
+  /// money in another currency of which none is left, and the customer's bank took some of it
+  charged_back
+}
+
+enum PaymentMismatchMovementKind {
+  /// a refund at the gateway gave this part back
+  refund
+  /// that refund came back
+  refund_reversed
+  /// the customer's bank took this part
+  chargeback
+  /// the bank gave it back to us
+  chargeback_reversed
 }
 
 /// Task 22.2 (plan docs/plans/22.2-stuck-payment-states.md, section 3): a payment the gateway holds for another amount or
@@ -346,7 +359,7 @@ model PaymentMismatch {
   reportedCurrency    String               @db.Char(3)
   /// @nopii
   state               PaymentMismatchState
-  /// @nopii the gateway's reference of the refund that gave back money in another currency
+  /// @nopii the gateway's reference of the refund that gave back the last of the money in another currency
   returnedRef         String?
   /// staff who resolved it (null when the gateway's own event did); the audit log names them too
   resolvedById        String?              @db.Uuid
@@ -358,10 +371,34 @@ model PaymentMismatch {
   createdAt           DateTime             @default(now()) @db.Timestamptz(3)
   /// @nopii timestamp
   updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
+  movements           PaymentMismatchMovement[]
 
   @@unique([paymentId, bookingId, expectedCurrency])
   @@index([bookingId])
   @@map("payment_mismatches")
+}
+
+/// Task 22.2: one part of the money collected in another currency that went back, was taken by the bank or came back to us.
+/// Append-only; each has its ledger posting, `mismatch_movement:<id>`.
+model PaymentMismatchMovement {
+  id           String                      @id @default(uuid(7)) @db.Uuid
+  mismatchId   String                      @db.Uuid
+  mismatch     PaymentMismatch             @relation(fields: [mismatchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// @nopii
+  kind         PaymentMismatchMovementKind
+  /// @nopii the gateway's reference of the refund or the dispute
+  providerRef  String
+  /// @nopii minor units
+  amountMinor  BigInt
+  /// @nopii ISO 4217, the currency it was collected in
+  currency     String                      @db.Char(3)
+  /// staff who recorded it (null when the gateway told us); the audit log names them too
+  recordedById String?                     @db.Uuid
+  /// @nopii timestamp
+  createdAt    DateTime                    @default(now()) @db.Timestamptz(3)
+
+  @@unique([mismatchId, kind, providerRef])
+  @@map("payment_mismatch_movements")
 }
 
 model WebhookEvent {

@@ -1,10 +1,13 @@
 -- Task 22.2 (plan docs/plans/22.2-stuck-payment-states.md): payment states that could get stuck have a way out.
--- Additive: one table, one column with a constant default (no rewrite), and two guards replaced.
+-- Additive: two tables, one column with a constant default (no rewrite), and two guards replaced.
 
 -- A payment the gateway holds for another amount or currency than ours: what we asked for and what it says.
 --   no_money: it ended without money. held: it was collected; the money waits for staff outside the payment plan.
---   accepted: staff applied it to the booking. returned: money in another currency that went back to the customer.
-CREATE TYPE "PaymentMismatchState" AS ENUM ('no_money', 'held', 'accepted', 'returned');
+--   accepted: staff applied it to the booking.
+-- Money in another currency can only go back, in one part or several, or be taken by the customer's bank; it is on hold
+-- while any of it is left. returned: all of it went back. charged_back: none is left and the bank took some of it.
+CREATE TYPE "PaymentMismatchState" AS ENUM ('no_money', 'held', 'accepted', 'returned', 'charged_back');
+CREATE TYPE "PaymentMismatchMovementKind" AS ENUM ('refund', 'refund_reversed', 'chargeback', 'chargeback_reversed');
 CREATE TABLE "payment_mismatches" (
     "id" UUID NOT NULL,
     "paymentId" UUID NOT NULL,
@@ -32,9 +35,92 @@ ALTER TABLE "payment_mismatches"
   ADD CONSTRAINT "payment_mismatches_currency_check" CHECK ("reportedCurrency" ~ '^[A-Z]{3}$'),
   ADD CONSTRAINT "payment_mismatches_differs_check" CHECK ("expectedMinor" <> "reportedMinor" OR "expectedCurrency" <> "reportedCurrency"),
   -- A booking has one currency: money in another one can only go back, and money in its own goes back as a refund.
-  ADD CONSTRAINT "payment_mismatches_outcome_check" CHECK (("state" <> 'accepted' OR ("expectedCurrency" = "reportedCurrency" AND "resolvedById" IS NOT NULL)) AND ("state" <> 'returned' OR "expectedCurrency" <> "reportedCurrency")),
+  ADD CONSTRAINT "payment_mismatches_outcome_check" CHECK (("state" <> 'accepted' OR ("expectedCurrency" = "reportedCurrency" AND "resolvedById" IS NOT NULL)) AND ("state" NOT IN ('returned', 'charged_back') OR "expectedCurrency" <> "reportedCurrency")),
   ADD CONSTRAINT "payment_mismatches_returned_check" CHECK (("state" = 'returned') = ("returnedRef" IS NOT NULL) AND ("returnedRef" IS NULL OR char_length("returnedRef") BETWEEN 1 AND 255)),
-  ADD CONSTRAINT "payment_mismatches_resolved_check" CHECK (("state" IN ('accepted', 'returned')) = ("resolvedAt" IS NOT NULL));
+  ADD CONSTRAINT "payment_mismatches_resolved_check" CHECK (("state" IN ('accepted', 'returned', 'charged_back')) = ("resolvedAt" IS NOT NULL) AND ("resolvedAt" IS NOT NULL OR "resolvedById" IS NULL));
+
+-- What left, or came back to, money collected in another currency: one row per part, each with its ledger posting.
+CREATE TABLE "payment_mismatch_movements" (
+    "id" UUID NOT NULL,
+    "mismatchId" UUID NOT NULL,
+    "kind" "PaymentMismatchMovementKind" NOT NULL,
+    "providerRef" TEXT NOT NULL,
+    "amountMinor" BIGINT NOT NULL,
+    "currency" CHAR(3) NOT NULL,
+    "recordedById" UUID,
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "payment_mismatch_movements_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "payment_mismatch_movements_amount_check" CHECK ("amountMinor" > 0),
+    CONSTRAINT "payment_mismatch_movements_currency_check" CHECK ("currency" ~ '^[A-Z]{3}$'),
+    CONSTRAINT "payment_mismatch_movements_ref_check" CHECK (char_length("providerRef") BETWEEN 1 AND 255)
+);
+CREATE UNIQUE INDEX "payment_mismatch_movements_mismatchId_kind_providerRef_key" ON "payment_mismatch_movements"("mismatchId", "kind", "providerRef");
+ALTER TABLE "payment_mismatch_movements" ADD CONSTRAINT "payment_mismatch_movements_mismatchId_fkey" FOREIGN KEY ("mismatchId") REFERENCES "payment_mismatches"("id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- What is still on hold of one mismatch, in the currency it was collected in. In the booking's own currency its refunds
+-- and disputes are the usual ones; in another one they are the movements above. A refund that is only on its way has not
+-- given anything back yet.
+CREATE FUNCTION public.mt_mismatch_left(mismatch uuid) RETURNS bigint
+  LANGUAGE sql STABLE
+  SET search_path = pg_catalog, public, pg_temp
+AS $$
+  SELECT CASE
+    WHEN m."state" NOT IN ('held', 'returned', 'charged_back') THEN 0
+    WHEN m."reportedCurrency" <> m."expectedCurrency" THEN m."reportedMinor" - COALESCE((
+      SELECT sum(CASE WHEN v."kind" IN ('refund', 'chargeback') THEN v."amountMinor" ELSE -v."amountMinor" END) FROM payment_mismatch_movements v WHERE v."mismatchId" = m."id"), 0)
+    WHEN p."status" <> 'succeeded' THEN 0
+    ELSE GREATEST(0, p."amountMinor"
+      - COALESCE((SELECT sum(r."amountMinor") FROM refunds r WHERE r."paymentId" = p."id" AND r."status" = 'succeeded'), 0)
+      - COALESCE((SELECT sum(d."amountMinor") FROM disputes d WHERE d."paymentId" = p."id" AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL), 0))
+  END::bigint
+  FROM payment_mismatches m JOIN payments p ON p."id" = m."paymentId" WHERE m."id" = mismatch
+$$;
+
+-- Whether a booking has money on hold for staff to decide on, in any currency. While it does, the customer is not asked
+-- to pay again and the booking does not expire: the plan, checkout, links, reminders and the expiry all read this.
+CREATE FUNCTION public.mt_booking_money_on_hold(booking uuid) RETURNS boolean
+  LANGUAGE sql STABLE
+  SET search_path = pg_catalog, public, pg_temp
+AS $$
+  SELECT EXISTS (SELECT 1 FROM payment_mismatches m WHERE m."bookingId" = booking AND m."state" = 'held' AND public.mt_mismatch_left(m."id") > 0)
+$$;
+
+CREATE FUNCTION public.mt_mismatch_movement_insert() RETURNS trigger
+  LANGUAGE plpgsql
+  SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  parent record;
+BEGIN
+  SELECT m."state", m."expectedCurrency", m."reportedCurrency" INTO parent FROM payment_mismatches m WHERE m."id" = NEW."mismatchId" FOR UPDATE;
+  IF NOT FOUND OR parent."state" NOT IN ('held', 'returned', 'charged_back') OR parent."reportedCurrency" = parent."expectedCurrency" OR NEW."currency" <> parent."reportedCurrency" THEN
+    RAISE EXCEPTION 'only money collected in another currency moves here, in that currency' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW."kind" IN ('refund', 'chargeback') THEN
+    IF NEW."amountMinor" > public.mt_mismatch_left(NEW."mismatchId") THEN
+      RAISE EXCEPTION 'more than is left of a payment mismatch cannot go back' USING ERRCODE = 'check_violation';
+    END IF;
+  ELSIF NOT EXISTS (
+    SELECT 1 FROM payment_mismatch_movements v WHERE v."mismatchId" = NEW."mismatchId" AND v."providerRef" = NEW."providerRef" AND v."amountMinor" = NEW."amountMinor"
+      AND v."kind" = CASE NEW."kind" WHEN 'refund_reversed' THEN 'refund'::"PaymentMismatchMovementKind" ELSE 'chargeback' END) THEN
+    RAISE EXCEPTION 'only what went back can come back' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER "payment_mismatch_movements_insert" BEFORE INSERT ON "payment_mismatch_movements" FOR EACH ROW EXECUTE FUNCTION public.mt_mismatch_movement_insert();
+CREATE TRIGGER "payment_mismatch_movements_append_only" BEFORE UPDATE OR DELETE ON "payment_mismatch_movements" FOR EACH ROW EXECUTE FUNCTION public.mt_reject_modification();
+CREATE TRIGGER "payment_mismatch_movements_no_truncate" BEFORE TRUNCATE ON "payment_mismatch_movements" FOR EACH STATEMENT EXECUTE FUNCTION public.mt_reject_modification();
+REVOKE UPDATE, DELETE, TRUNCATE ON "payment_mismatch_movements" FROM mt_app;
+
+-- Whether a payment already recorded as collected says something else than this.
+CREATE FUNCTION public.mt_mismatch_contradicts(payment uuid, minor bigint, currency text) RETURNS boolean
+  LANGUAGE sql STABLE
+  SET search_path = pg_catalog, public, pg_temp
+AS $$
+  SELECT EXISTS (SELECT 1 FROM payments p WHERE p."id" = payment AND p."status" IN ('succeeded', 'voided') AND (p."amountMinor" <> minor OR p."currency" <> currency))
+$$;
 
 CREATE FUNCTION public.mt_payment_mismatch_guard() RETURNS trigger
   LANGUAGE plpgsql
@@ -48,6 +134,9 @@ BEGIN
     IF NEW."state" NOT IN ('no_money', 'held') THEN
       RAISE EXCEPTION 'a payment mismatch starts without money or held' USING ERRCODE = 'check_violation';
     END IF;
+    IF NEW."state" = 'held' AND public.mt_mismatch_contradicts(NEW."paymentId", NEW."reportedMinor", NEW."reportedCurrency") THEN
+      RAISE EXCEPTION 'this payment is already recorded for something else' USING ERRCODE = 'check_violation';
+    END IF;
     RETURN NEW;
   END IF;
   IF NEW."id" IS DISTINCT FROM OLD."id" OR NEW."paymentId" IS DISTINCT FROM OLD."paymentId" OR NEW."bookingId" IS DISTINCT FROM OLD."bookingId"
@@ -56,9 +145,20 @@ BEGIN
      OR (OLD."state" <> 'no_money' AND (NEW."reportedMinor" IS DISTINCT FROM OLD."reportedMinor" OR NEW."reportedCurrency" IS DISTINCT FROM OLD."reportedCurrency")) THEN
     RAISE EXCEPTION 'what a payment mismatch recorded never changes' USING ERRCODE = 'insufficient_privilege';
   END IF;
+  -- Who decided, when and with which refund stay as they were written.
+  IF NEW."state" = OLD."state" AND OLD."state" IN ('accepted', 'returned', 'charged_back') AND NEW IS DISTINCT FROM OLD THEN
+    RAISE EXCEPTION 'a resolved payment mismatch never changes' USING ERRCODE = 'insufficient_privilege';
+  END IF;
   IF NEW."state" IS DISTINCT FROM OLD."state" THEN
-    IF NOT ((OLD."state", NEW."state") IN (('no_money'::"PaymentMismatchState", 'held'::"PaymentMismatchState"), ('held', 'accepted'), ('held', 'returned'))) THEN
+    IF NOT ((OLD."state", NEW."state") IN (('no_money'::"PaymentMismatchState", 'held'::"PaymentMismatchState"), ('held', 'accepted'), ('held', 'returned'), ('held', 'charged_back'), ('returned', 'held'), ('charged_back', 'held'))) THEN
       RAISE EXCEPTION 'a payment mismatch cannot go from % to %', OLD."state", NEW."state" USING ERRCODE = 'check_violation';
+    END IF;
+    -- Money in another currency: the movements say whether any is left, never the caller.
+    IF (NEW."state" IN ('returned', 'charged_back') AND public.mt_mismatch_left(OLD."id") <> 0) OR (OLD."state" IN ('returned', 'charged_back') AND public.mt_mismatch_left(OLD."id") <= 0) THEN
+      RAISE EXCEPTION 'the movements of a payment mismatch say otherwise' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW."state" = 'held' AND public.mt_mismatch_contradicts(NEW."paymentId", NEW."reportedMinor", NEW."reportedCurrency") THEN
+      RAISE EXCEPTION 'this payment is already recorded for something else' USING ERRCODE = 'check_violation';
     END IF;
     IF NEW."version" <= OLD."version" THEN
       RAISE EXCEPTION 'a change of a payment mismatch bumps its version' USING ERRCODE = 'check_violation';
@@ -112,6 +212,11 @@ BEGIN
         AND m."reportedMinor" = NEW."amountMinor" AND m."reportedCurrency" = OLD."currency")) THEN
     RAISE EXCEPTION 'the identity of a payment never changes' USING ERRCODE = 'insufficient_privilege';
   END IF;
+  -- Nor does it succeed for what we asked while what was collected is recorded as something else.
+  IF NEW."status" = 'succeeded' AND OLD."status" <> 'succeeded' AND EXISTS (
+    SELECT 1 FROM public.payment_mismatches m WHERE m."paymentId" = OLD."id" AND m."state" <> 'no_money' AND (m."reportedMinor" <> NEW."amountMinor" OR m."reportedCurrency" <> NEW."currency")) THEN
+    RAISE EXCEPTION 'this payment was collected for something else' USING ERRCODE = 'check_violation';
+  END IF;
   IF NEW."status" IS DISTINCT FROM OLD."status" THEN
     IF NOT ((OLD."status", NEW."status") IN (
       ('created'::"PaymentStatus", 'requires_action'::"PaymentStatus"), ('created', 'pending'), ('created', 'succeeded'), ('created', 'failed'), ('created', 'cancelled'), ('created', 'expired'),
@@ -154,7 +259,7 @@ BEGIN
   END IF;
   -- Task 22.2: money a gateway collected in another currency than ours is posted in the currency it is in.
   IF parent."paymentId" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.id = parent."paymentId" AND p.currency = NEW."currency")
-     AND NOT EXISTS (SELECT 1 FROM public.payment_mismatches m WHERE m."paymentId" = parent."paymentId" AND m."state" IN ('held', 'returned') AND m."reportedCurrency" = NEW."currency") THEN
+     AND NOT EXISTS (SELECT 1 FROM public.payment_mismatches m WHERE m."paymentId" = parent."paymentId" AND m."state" IN ('held', 'returned', 'charged_back') AND m."reportedCurrency" = NEW."currency") THEN
     RAISE EXCEPTION 'the entries of a payment are in its currency' USING ERRCODE = 'check_violation';
   END IF;
   IF parent."supplierPaymentId" IS NOT NULL AND NOT EXISTS (

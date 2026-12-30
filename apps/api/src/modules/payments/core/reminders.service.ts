@@ -18,7 +18,7 @@ import { formatMinor } from './format';
 import { mintPaymentLinkToken, PaymentLinksService } from './payment-links.service';
 import { payable, netCollectedSource } from './payable';
 import { PAYMENT_TX_OPTIONS } from './payable-states';
-import { bookingUnderPaymentReview } from './refunds.service';
+import { paymentBlock } from './refunds.service';
 import { PAYMENT_SETTINGS } from './settings';
 
 export const PAYMENT_REMINDER_TEMPLATE = { key: 'payments.balance_reminder', version: 1 } as const;
@@ -151,8 +151,8 @@ export class PaymentRemindersService implements OnApplicationBootstrap {
       if (!b || !(REMINDABLE_STATES as readonly string[]).includes(b.status)) return 'booking_not_payable';
       // Task 21.4: nobody is asked for the balance of a race that was called off.
       if (!(await lockPaymentsOpen(tx, b))) return 'edition_closed';
-      // No reminder while the booking is under review after a refund (plan 3.3, 12.3).
-      if (await bookingUnderPaymentReview(tx, b.id, this.gateway.mode)) return 'payment_under_review';
+      // No reminder while the booking is under review after a refund (plan 3.3, 12.3) or its money is on hold (task 22.2).
+      if (await paymentBlock(tx, b.id, this.gateway.mode)) return 'payment_under_review';
       const item = await tx.paymentScheduleItem.findUnique({ where: { id: itemId }, select: { id: true, bookingId: true, state: true, kind: true, sequence: true, dueDate: true } });
       if (!item || item.bookingId !== b.id || item.state !== 'active' || !(REMINDABLE_KINDS as readonly string[]).includes(item.kind)) return 'item_changed';
       const offset = reminderOffset(offsets, daysBetween(today, item.dueDate.toISOString().slice(0, 10)));
@@ -242,6 +242,7 @@ export class PaymentRemindersService implements OnApplicationBootstrap {
     if (!item || item.state !== 'active') return false;
     const b = await readBookingForPayments(ctx.tx, { id: item.bookingId });
     if (!b || b.paymentsClosed || !(REMINDABLE_STATES as readonly string[]).includes(b.status)) return false;
+    if (await paymentBlock(ctx.tx, b.id, this.gateway.mode)) return false;
     const items = await ctx.tx.paymentScheduleItem.findMany({ where: { bookingId: b.id, state: 'active' }, select: { sequence: true, amountMinor: true } });
     const collected = await netCollectedSource.collected(ctx.tx, b.id, this.gateway.mode);
     if (payable(items, collected).next?.sequence !== item.sequence) return false;

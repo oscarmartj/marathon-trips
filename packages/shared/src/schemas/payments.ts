@@ -224,6 +224,8 @@ export type CheckoutTermsView = z.infer<typeof checkoutTermsViewSchema>;
 /** Answer of POST /booking-requests/:reference/payments/refresh: where the latest attempt stands, as the gateway says. */
 export const paymentRefreshViewSchema = z.object({
   bookingStatus: z.string(),
+  /** Task 22.2: a payment came in that is not in the plan yet: we are checking it, and the customer is not asked to pay again. */
+  moneyOnHold: z.boolean(),
   attempt: paymentAttemptViewSchema.omit({ nextAction: true, manual: true }).nullable(),
 });
 export type PaymentRefreshView = z.infer<typeof paymentRefreshViewSchema>;
@@ -390,7 +392,8 @@ export type GatewayRefundReference = z.infer<typeof gatewayRefundReferenceSchema
  */
 export interface PaymentMismatchView {
   paymentId: string;
-  state: 'no_money' | 'held' | 'accepted' | 'returned';
+  /** `returned` and `charged_back`: money in another currency of which none is left (`charged_back`: the bank took some). */
+  state: 'no_money' | 'held' | 'accepted' | 'returned' | 'charged_back';
   version: number;
   expectedMinor: string;
   expectedCurrency: string;
@@ -398,8 +401,10 @@ export interface PaymentMismatchView {
   reportedCurrency: string;
   heldMinor: string;
   returnedRef: string | null;
-  /** What staff can do now; null when nothing is on hold. */
-  action: 'accept_or_refund' | 'record_return' | null;
+  /** Money in another currency: each part that left or came back, oldest first, with the gateway's reference. */
+  movements: Array<{ kind: 'refund' | 'refund_reversed' | 'chargeback' | 'chargeback_reversed'; providerRef: string; amountMinor: string; at: string }>;
+  /** What staff can do now; null when nothing is on hold. `refund`: the booking can no longer take the money. */
+  action: 'accept_or_refund' | 'refund' | 'record_return' | null;
 }
 
 /** Task 22.2: a gateway event whose processing keeps failing: codes, dates and its booking, never its body. */
