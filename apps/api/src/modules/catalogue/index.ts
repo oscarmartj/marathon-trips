@@ -4,6 +4,10 @@ export { catalogueManifest, CATALOGUE_PERMISSIONS } from './manifest';
 export { InventoryService, stockOf } from './inventory.service';
 export type { DemandConfiguration, HoldContext, StockState } from './inventory.service';
 export { CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates, PublicPackagePrices, NO_PUBLIC_PRICE } from './open-gates';
+// Task 22.1: bookings moves the dates of a package together with its live bookings.
+export { PackageService } from './package.service';
+export type { PackageDatesInput } from './package.service';
+export type { PackageDateField } from './open-gates';
 export type { PublicFromPrice, PublicPackagePrice, PublicPackagePricesProvider, PackageCopy, PackageCopyHook, OpenGate, OpenGateResult, GatedPackage, ChangeGuard, ChangeTarget } from './open-gates';
 export { PackagePricingReader, stockDemand } from './pricing-view';
 export type { PackagePricingView, PackageStockView } from './pricing-view';
@@ -15,8 +19,8 @@ export {
   effectiveSaleStatus, lockEditionCalledOff, lockEditionTakesPayment, lockEditionTakesSales, lockForSale,
 } from './sellability';
 export type { EditionSaleFacts } from './sellability';
-export { EditionStatusHooks } from './open-gates';
-export type { EditionStatusHook, EditionStatusChange } from './open-gates';
+export { EditionDatesHooks, EditionStatusHooks } from './open-gates';
+export type { EditionBookings, EditionDatesChange, EditionDatesHook, EditionStatusHook, EditionStatusChange } from './open-gates';
 export { PublicCatalogueService, guaranteedEntryOf } from './public.service';
 export { SALE_TRANSITIONS } from './transitions';
 export { readPackageForAutomations, existingCatalogueIds, readEditionLabels, listEditionLabels } from './automation-read';

@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { EDITION_STATUSES } from '@mt/shared';
 import { api } from '@/lib/api-client';
@@ -10,6 +11,7 @@ import { requestPricesRefresh } from '@/lib/prices-refresh-client';
 import { Status } from '../../auth/field';
 import { PackageCsv } from './catalogue-csv';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
+import { raceDayWarning } from './move-dates';
 import { ActionButton, EntityForm, Section, catalogueError, formatDay, outcome, useLoad } from './kit';
 import { LowStockNotice } from './low-stock-notice';
 import { PoolForm } from './pool-form';
@@ -55,6 +57,8 @@ export function EditionDetail({ id }: { id: string }) {
   const newPackageCf = useCustomFieldForm('Package', undefined, true, 'new-package-cf');
   // Task 19.5: what is left before this trip is on sale.
   const goLive = useGoLive(id);
+  // Task 22.1: said beside the form, which starts again with the new version of the edition once it is saved.
+  const [dayWarning, setDayWarning] = useState<string | null>(null);
   if (!edition) return error ? <Status message={error} /> : <p role="status">{t('admin.common.loading')}</p>;
 
   return (
@@ -89,11 +93,16 @@ export function EditionDetail({ id }: { id: string }) {
           initial={{ year: String(edition.year), startDate: edition.startDate ?? '', endDate: edition.endDate ?? '', dateStatus: edition.dateStatus }}
           submit={t('admin.catalogue.common.save')}
           onSubmit={async (body) => {
-            const out = await outcome(() => api(`/admin/catalogue/editions/${id}`, { method: 'PATCH', body: { ...body, version: edition.version } }), t('admin.catalogue.common.saved'));
+            const out = await outcome(async () => {
+              const r = await api(`/admin/catalogue/editions/${id}`, { method: 'PATCH', body: { ...body, version: edition.version } });
+              setDayWarning(raceDayWarning(r));
+              return r;
+            }, t('admin.catalogue.common.saved'));
             if (out.ok) void reload();
             return out;
           }}
         />
+        {dayWarning ? <p className="notice" role="status">{dayWarning} <a href="#edition-packages-title">{t('admin.catalogue.packages.moveDates.raceDayLink')}</a></p> : null}
       </Section>
 
       <EditionItinerarySection editionId={id} itinerary={edition.itinerary ?? []} version={edition.version} accent={race?.accent ?? null} onSaved={() => void reload()} />

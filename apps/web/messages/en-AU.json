@@ -33,15 +33,15 @@
     "step1Body": "Each package lists the entry, hotel and nights it includes, with the full price before you ask for anything.",
     "step2Title": "Build your trip",
     "step2Body": "Choose your room, add nights, bring supporters and add the excursions each race offers.",
-    "step3Title": "We confirm it with you",
-    "step3Body": "Pay the deposit once we confirm your places. The balance is due closer to the race.",
+    "step3Title": "Confirm your places",
+    "step3Body": "Pay the deposit once we confirm your places. On packages with instant booking, paying it by card confirms them straight away. The balance is due closer to the race.",
     "step4Title": "Get to the start line",
     "step4Body": "Your documents, key dates and race-week plan sit in your account. All you carry is your kit.",
     "whyEyebrow": "Why {brand}",
     "whyHeading": "A travel agency that thinks like a runner",
     "whyIntro": "Every trip is planned around race day: where you sleep, how you reach the start and what your supporters do while you run.",
     "whyPoint1": "One clear price, with every mandatory part included.",
-    "whyPoint2": "Nothing is booked until we confirm it with you.",
+    "whyPoint2": "Nothing is booked until your trip shows as confirmed.",
     "whyPoint3": "Supporters travel with you, with their own price.",
     "whyPoint4": "Your documents and key dates in one account.",
     "alertsHeading": "Your race not open yet?",
@@ -322,7 +322,7 @@
       "reference": "Payment reference",
       "referenceNote": "Write this reference exactly as shown in the transfer description. Without it we cannot match your payment to your booking.",
       "expires": "These details are held for you until {when} (Brisbane time).",
-      "afterwards": "We confirm transfers by hand, usually within one business day. We will email you once it is confirmed."
+      "afterwards": "We confirm transfers by hand, usually within one business day. You will see the payment in your account once we confirm it."
     },
     "termsHeading": "Booking terms",
     "termsVersion": "Terms version {version}",
@@ -476,6 +476,8 @@
       "notSignedIn": "You're not signed in.",
       "signInLink": "Sign in",
       "signOut": "Sign out",
+      "signOutFailed": "We could not sign you out. Try again.",
+      "sessionUnknown": "We could not check whether you are signed in. Reload the page to try again.",
       "error": "Something went wrong. Try again.",
       "secondFactor": {
         "heading": "Two-step verification",
@@ -493,7 +495,7 @@
   },
   "alerts": {
     "heading": "Be first to know when packages open",
-    "intro": "Tell us your email and we will write once when a package for this race opens. We will ask you to confirm your address first, and you can unsubscribe in one click from any email.",
+    "intro": "Tell us your email and we will write once when a package for this race opens. We will ask you to confirm your address first, and every alert email has a link to unsubscribe.",
     "email": "Email address",
     "submit": "Alert me",
     "sending": "Sending",
@@ -512,7 +514,11 @@
     },
     "unsubscribe": {
       "title": "Unsubscribe from alerts",
+      "body": "Press the button to stop receiving alerts for this race. Nothing changes until you do.",
+      "button": "Unsubscribe",
       "working": "Unsubscribing",
+      "failed": "We could not unsubscribe you just now. Try again.",
+      "noScript": "Please turn on JavaScript to unsubscribe with this link.",
       "done": "You are unsubscribed. We will not send you any more alerts for this race. You can subscribe again from the race page whenever you like.",
       "invalid": "This unsubscribe link is not valid. Use the link in the latest email we sent you.",
       "browse": "Browse races"
@@ -602,7 +608,7 @@
       "conditions_not_met": "That promotion does not apply to this booking.",
       "invalid": "That code can't be applied to this booking."
     },
-    "requestNote": "Showing a price does not hold your places. Nothing is booked until we confirm it with you.",
+    "requestNote": "Showing a price does not hold your places. Nothing is booked until your trip shows as confirmed.",
     "errors": {
       "network": "We could not reach the pricing service. Check your connection; we will try again when you change a choice.",
       "notOpen": "This package is no longer open for booking.",
@@ -1134,7 +1140,8 @@
       "travellers_added": "travellers added",
       "travellers_removed": "travellers removed",
       "participation": "a traveller's entry",
-      "extras": "extras"
+      "extras": "extras",
+      "dates": "trip dates"
     },
     "creditPending": "We owe you {amount} after a change. Refunds are not available online yet: this credit is pending and our team will contact you to arrange it.",
     "changeLink": "Change nights or extras",

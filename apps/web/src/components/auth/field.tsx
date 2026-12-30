@@ -11,10 +11,10 @@ export function Field({ label, id, ...input }: { label: string; id: string } & I
 }
 
 /** Announces errors and confirmations to screen readers. */
-export function Status({ message, tone = 'error' }: { message: string | null; tone?: 'error' | 'info' }) {
+export function Status({ message, tone = 'error', focusable }: { message: string | null; tone?: 'error' | 'info'; focusable?: boolean }) {
   if (!message) return null;
   return (
-    <p className={tone === 'error' ? 'form-error' : 'notice'} role={tone === 'error' ? 'alert' : 'status'}>
+    <p className={tone === 'error' ? 'form-error' : 'notice'} role={tone === 'error' ? 'alert' : 'status'} tabIndex={focusable ? -1 : undefined}>
       {message}
     </p>
   );

@@ -12,6 +12,8 @@ export const BOOKINGS_PERMISSIONS = {
   confirm: 'bookings.booking.confirm',
   /** Task 6.3: change a booking after its deposit (rooms, travellers, nights, extras), with the difference recalculated. */
   amend: 'bookings.booking.amend',
+  /** Task 22.1: move the dates of a package together with every live booking of it. */
+  moveDates: 'bookings.booking.moveDates',
 } as const;
 
 /** Task 2.5: the panel's customers, and notes and tags on bookings (the shared table tools of task 0.5). Not API key scopes either. */
@@ -37,6 +39,8 @@ export const BOOKING_EVENTS = {
   balancePaid: 'bookings.booking.balance_paid',
   /** Task 6.3: a change of the booking (new snapshot, difference recalculated). */
   amended: 'bookings.booking.amended',
+  /** Task 22.1: the package moved and the booking with it (new snapshot, same price). Not a trigger of automations. */
+  datesMoved: 'bookings.booking.dates_moved',
   /** Task 6.3: a change raised the total of a booking paid in full, which goes back from balance paid to confirmed. */
   balanceReopened: 'bookings.booking.balance_reopened',
   /** Task 3.4: a confirmed transfer was voided and the deposit is no longer covered, so the booking goes back to approved. */
@@ -63,6 +67,9 @@ export const bookingsManifest = {
     // A change moves what the customer owes, takes or gives back stock and cannot be undone except by another change:
     // step-up, owner only by default, never an API key scope (task 6.3).
     def(BOOKINGS_PERMISSIONS.amend, 'Change a booking after its deposit (rooms, travellers, nights, extras); the new price comes from the pricing engine and what is owed changes', true),
+    // Task 22.1: changes what many customers bought at once, and the tier of their cancellation: step-up, never an API key.
+    // The route also asks for catalogue.package.manage.
+    def(BOOKINGS_PERMISSIONS.moveDates, 'Move the dates of a package together with all its live bookings: same prices, new due dates, and cancellations count from the new departure', true),
     def(BOOKINGS_PERMISSIONS.cancel, 'Cancel a booking with the penalty of its cancellation policy (or none, when we cancel it), which gives its stock and promo code back; cannot be undone', true),
     def(BOOKINGS_CRM_PERMISSIONS.annotate, 'Add notes and tags to a booking'),
     def(BOOKINGS_CRM_PERMISSIONS.customerRead, 'See customers with their contact details and history of bookings, quotes and emails'),

@@ -6,7 +6,7 @@ import { ApiError, conflict, notFound, unprocessable } from '../../platform/http
 import { PackagePricingReader, editionClosed } from '../catalogue';
 import { UNKNOWN_CODE, findPromo, promoInputOf, rulesForPackage } from './adjustments';
 import { INTERNAL_CODES, NOT_READY_CODES, PricingError, price } from './engine';
-import type { PriceBreakdown, PromoInput, PromoStatus, RuleInput } from './engine';
+import type { CatalogueView, DepositTerms, PriceBreakdown, PromoInput, PromoStatus, RuleInput } from './engine';
 import { engineView, loadRates, toJson, versionInForce } from './rates';
 
 /**
@@ -40,7 +40,15 @@ export interface AmendmentBasis {
   priceVersionId: string;
   at: Date;
   redeemedPromoCodeId: string | null;
+  /** Task 22.1: what the booking was sold with. The package may have changed since, and none of that is the booking's. */
+  terms: SoldTerms;
 }
+
+/** The dates (rules count the days before check-in) and the deposit terms of a sale. */
+export type SoldTerms = Pick<CatalogueView, 'checkInDate' | 'checkOutDate' | 'balanceDueDate'> & { deposit: DepositTerms };
+
+/** What the API answers of a price: without the deposit terms, which only a snapshot needs. */
+export const withoutTerms = <T extends PriceBreakdown>({ depositTerms: _terms, ...b }: T): Omit<T, 'depositTerms'> => b;
 
 /** A configuration to price for a change: the quote fields without a promo code (a change never adds one). */
 export type AmendmentPriceRequest = Pick<QuoteRequest, 'packageId' | 'rooms' | 'extraNightsBefore' | 'extraNightsAfter' | 'extras'>;
@@ -126,7 +134,8 @@ export class QuoteService {
 
   /**
    * Prices a configuration of an existing booking on its price basis (task 6.3): the given version (not the one in force),
-   * `now` = the basis instant, the package's rules as stored and the booking's redeemed code with its availability taken as
+   * `now` = the basis instant, the dates and deposit terms
+   * it was sold with (task 22.1: never the package's of today), the package's rules as stored and the booking's redeemed code with its availability taken as
    * given (the booking already holds the use: enabled, validity and count are not checked again; its conditions and
    * stacking are, by the engine). No sale status check: the trip is already sold. The engine is the only thing that
    * computes the total; errors map as for the panel's quote.
@@ -146,7 +155,7 @@ export class QuoteService {
         if (!row) throw conflict('amendment_price_basis_unavailable', 'The prices this booking was sold at are no longer available');
         promo = promoInputOf({ ...row, enabled: true, archivedAt: null, validFrom: null, validTo: null, maxRedemptions: null }, basis.at);
       }
-      return price(request, engineView(view), rates, rules, promo, basis.at);
+      return price(request, { ...engineView(view), ...basis.terms }, rates, rules, promo, basis.at);
     } catch (e) {
       if (e instanceof PricingError) {
         const http = pricingErrorToHttp(e);
@@ -164,16 +173,16 @@ export class QuoteService {
 
   /** The public answer: the breakdown without the rule trace, and one status for any code that was not applied. */
   async quotePublic(req: QuoteRequest) {
-    const { trace: _trace, ...b } = await this.run(req, 'public', false, true);
+    const { trace: _trace, ...b } = withoutTerms(await this.run(req, 'public', false, true));
     return toJson({ ...b, promo: { status: publicPromoStatus(b.promo.status) } });
   }
 
   /** The panel's answer: any package that is not deleted, a draft version if asked, and why each rule did or did not apply. */
   async quoteStaff(req: AdminQuoteRequest, opts: { viaApiKey?: boolean } = {}) {
-    if (!opts.viaApiKey) return toJson(await this.run(req, 'staff'));
+    if (!opts.viaApiKey) return toJson(withoutTerms(await this.run(req, 'staff')));
     // An integration's API key (8.4) sees a code as the public does, so a key cannot tell which codes exist (code review
     // 2.2, round 2); a code set up wrong reads `invalid` too.
-    const b = await this.run(req, 'staff', true);
+    const b = withoutTerms(await this.run(req, 'staff', true));
     return toJson({ ...b, promo: { status: publicPromoStatus(b.promo.status) } });
   }
 }
