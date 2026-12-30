@@ -2,6 +2,39 @@
 
 Todo lo que en modo autónomo se decidió, se dejó sin verificar o necesita tus ojos. Lo actualiza el hilo de cierre de cada fase. Nada de esta lista detuvo el trabajo, pero **nada se abre al público ni cobra dinero real hasta haberla repasado.**
 
+## Prioridad al cerrar la fase 23 (2026-12-31)
+
+Fase 23 = hacer que las pruebas signifiquen algo (#205 a #211). No hay migraciones nuevas. Detalle en `docs/done/23.*.md` y `docs/reviews/`.
+
+### Qué hacer
+
+1. **Contesta sobre la 22.2** (¿apruebas una cuarta ronda de revisión?). Ahora también frena tres tareas: 23.2 (pruebas de las pasarelas), 23.8 y 23.9.
+2. **Pagos, después de la 22.2:** la revisión de tareas antiguas dejó pendiente trabajo en dos áreas, los avisos al personal sobre reembolsos (23.8) y la corrección de una transferencia ya registrada (23.9). Todavía no hay ningún pago real.
+3. **Confirma un comportamiento:** la víspera de la salida, en la última hora antes de medianoche (con el intento de pago en 60 minutos, que es lo normal), un cliente puede pedir la reserva pero no pagarla al momento. La solicitud caduca a medianoche si el personal no la aprueba, aunque el texto que ve dice que se revisará.
+4. **En staging (solo tú tienes acceso):**
+   - queda una comprobación pendiente sobre los registros del servidor web;
+   - enciende el acceso de clientes siguiendo los pasos nuevos de "Primer arranque" (`docs/deploy/guide.md`): configura el correo, enciéndelo, pide un enlace a tu propia dirección y apágalo si no llega.
+5. **Despliegue:** los archivos de producción y de staging pasan ahora `JOBS_WORKERS` (tareas en segundo plano, encendidas por defecto).
+
+### Elecciones que esperan tu confirmación
+
+- El único interruptor "necesario para un sitio en marcha" es el acceso de clientes.
+- Si un formulario se envía antes de que la página termine de cargar, se muestra una página que lo explica. En la vuelta del pago dice que mires la reserva antes de pagar otra vez.
+
+### Sin explicar y límites
+
+- Una ejecución de CI se colgó cinco minutos en la prueba de navegador de la configuración de transferencias y no dejó informe; no se repitió en 29 ejecuciones locales.
+- Un error 500 en las pruebas de proveedores con carga y un fallo de la prueba del buscador global vistos en local tampoco se han reproducido.
+- Las ejecuciones con fecha simulada cubrieron 85 de los 242 archivos de pruebas de la API y ninguna prueba de navegador.
+- Nada se ha probado contra Stripe real ni con Docker en marcha.
+
+### Seguimientos anotados, sin hacer
+
+- Lote de operaciones: la respuesta cuando una operación fuera de reservas agota el tiempo.
+- Detalles menores de la revisión de tareas antiguas.
+- Detalles menores del aviso de interruptores y de su guía (23.7) y del aviso de formularios (23.10).
+- Cobertura de las pruebas de topes de peticiones (23.6) y de la guarda de fechas (23.3).
+
 ## Prioridad al cerrar la fase 22 (2026-12-30)
 
 Fase 22 = segunda tanda de arreglos (#195, #196 y #198 a #203). La 22.2 (#197) **no está fusionada**. Detalle en `docs/done/22.*.md` y `docs/reviews/22.*.md`.
@@ -47,15 +80,15 @@ Del resto:
 - El panel muestra a quien publica solo el nombre de la imagen de un borrador, no la imagen ni su texto alternativo.
 - Cada edición de una imagen en una página legal ya pendiente escribe otra entrada de auditoría.
 - Habitaciones, extras y cupos de la exportación de datos llevan la referencia y las etiquetas, pero no qué habitación ni cuántas personas.
-- `amendment.service.ts` lee los viajeros sin un orden fijo.
+- `amendment.service.ts` lee los viajeros sin un orden fijo. *(Fase 23: resuelto en 23.4.)*
 - La vista previa de un cambio de reserva todavía devuelve una fecha de saldo sin tope (la web no la muestra).
 
 ### Pruebas intermitentes
 
-- `finance-reports.test.ts > forecast_brisbane_dates`, si se reutiliza una base.
-- `paypal.unit.test.ts` (límite de 5 s) y `suppliers.test.ts` (un 500), solo en la batería completa con carga.
-- `global-search.test.tsx` (límite de 5 s con carga; no reproducido).
-- `amendments/flow.test.ts > a_change_of_many_places` (orden de los viajeros).
+- `finance-reports.test.ts > forecast_brisbane_dates`, si se reutiliza una base. *(Fase 23: resuelto en 23.4.)*
+- `paypal.unit.test.ts` (límite de 5 s) y `suppliers.test.ts` (un 500), solo en la batería completa con carga. *(Fase 23: PayPal resuelto en 23.4; el 500 de proveedores no se reprodujo.)*
+- `global-search.test.tsx` (límite de 5 s con carga; no reproducido). *(Fase 23: sigue sin reproducirse.)*
+- `amendments/flow.test.ts > a_change_of_many_places` (orden de los viajeros). *(Fase 23: resuelto en 23.4.)*
 - Arregladas en 22.9: `race-form-geo.spec.ts` y la lentitud de `mutations.registry.test.ts`.
 
 ## Prioridad al cerrar la fase 21 (2026-12-30)
