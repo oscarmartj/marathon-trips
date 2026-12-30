@@ -68,6 +68,23 @@ export function contentSecurityPolicy(opts: { nonce?: string; dev: boolean; card
   ].join('; ');
 }
 
+/**
+ * Task 22.6: the HTML 404 answers under `/_next` and `/api` that are neither a build file nor the API proxy. The page reads
+ * without scripts, so none runs.
+ */
+export const NOT_FOUND_POLICY = [
+  `default-src 'self'`,
+  `script-src 'none'`,
+  `style-src 'self' 'unsafe-inline'`,
+  `img-src 'self' data:`,
+  `font-src 'self'`,
+  `frame-src 'none'`,
+  `frame-ancestors 'none'`,
+  `object-src 'none'`,
+  `base-uri 'none'`,
+  `form-action 'self'`,
+].join('; ');
+
 /** Paths (without a language prefix) rendered on every request: they get the nonce policy. */
 const DYNAMIC_PAGES = [/^\/admin(\/.*)?$/, /^\/account$/, /^\/account\/bookings\/.+$/, /^\/trips\/requests\/.+$/, /^\/quotes\/.+$/, /^\/waitlist\/.+$/, /^\/checkout\/.+$/, /^\/pay\/card\/[^/]+$/, /^\/pay\/secure-fields\/[^/]+$/, /^\/pay\/embedded\/simulator\/[^/]+$/, /^\/pay\/embedded\/stripe\/[^/]+$/];
 /** Task 4.4: the card page, whose policy also allows the gateway's hosted fields. */

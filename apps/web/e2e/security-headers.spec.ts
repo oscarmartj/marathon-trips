@@ -50,6 +50,57 @@ test('security_headers_on_every_route_class', async ({ request }) => {
   expect(bad.headers()['cache-control']).toBe('no-store');
 });
 
+// Task 22.6: a free last segment may hold a dot; such an address is still a page, not a file.
+test('dotted_page_addresses_carry_the_policy_and_the_nonce', async ({ request }) => {
+  for (const path of [
+    '/admin/bookings/abc.js', '/admin/races/a.png',
+    '/pay/card/abc.x', '/en-AU/pay/card/abc.x', '/pay/secure-fields/abc.js',
+    '/account/bookings/MT-ABC123.a', '/en-AU/account/bookings/MT-ABC123.a', '/account/bookings/MT-ABC123.a/cancel',
+  ]) {
+    // The panel: the first answer itself, because signed out it redirects to its sign-in page, which has another policy.
+    // Elsewhere the redirect of the default language's prefix (/en-AU/...) is followed to the page.
+    const res = await request.get(path, path.startsWith('/admin') ? { maxRedirects: 0 } : {});
+    const csp = res.headers()['content-security-policy'];
+    expect(csp, path).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
+    expect(csp, path).toContain("frame-ancestors 'none'");
+    expect(csp, path).toContain("object-src 'none'");
+    expect(csp, path).not.toContain('unsafe-eval');
+    // The scripts of the page that came back carry the nonce of its own policy.
+    if (res.headers()['content-type']?.includes('text/html')) {
+      const nonce = /'nonce-([^']+)'/.exec(csp!)![1]!;
+      const scripts = (await res.text()).match(/<script\b[^>]*>/g) ?? [];
+      expect(scripts.length, path).toBeGreaterThan(0);
+      for (const tag of scripts) expect(tag, path).toContain(`nonce="${nonce}"`);
+    }
+  }
+});
+
+// Task 22.6: the HTML 404 answers under the build output and the API prefix carry a policy too; the real ones are untouched.
+test('not_found_pages_under_the_build_and_api_prefixes_carry_a_strict_policy', async ({ page, request }) => {
+  for (const path of ['/api', '/_next', '/_next/x', '/_next/x.js', '/_next/image/x', '/_next/..%2fadmin/bookings']) {
+    const res = await request.get(path, { maxRedirects: 0 });
+    expect(res.status(), path).toBe(404);
+    expect(res.headers()['content-type'], path).toContain('text/html');
+    const csp = res.headers()['content-security-policy'];
+    expect(csp, path).toContain("script-src 'none'");
+    expect(csp, path).toContain("frame-ancestors 'none'");
+    expect(csp, path).toContain("object-src 'none'");
+    expect(csp, path).toContain("base-uri 'none'");
+  }
+  // The page still reads without its scripts.
+  await page.goto('/_next/x');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('navigation').first()).toBeVisible();
+  // Real assets and the API proxy are not touched.
+  await page.goto('/');
+  const script = await page.locator('script[src^="/_next/static/"]').first().getAttribute('src');
+  const asset = await request.get(script!);
+  expect(asset.status()).toBe(200);
+  expect(asset.headers()['content-security-policy']).toBeUndefined();
+  expect((await request.get('/api/health')).headers()['content-security-policy']).toBeUndefined();
+  expect((await request.get('/api/auth/staff/session')).headers()['content-security-policy']).toBe("default-src 'none'; frame-ancestors 'none'");
+});
+
 test('language_redirects_never_leave_the_site', async ({ request }) => {
   for (const path of ['/en-AU//example.com', '/en-AU//example.com/x', '/en-AU/%5Cexample.com', '/en-AU/%2F%2Fexample.com', '//example.com', '/\\example.com']) {
     const res = await request.get(`http://localhost:3000${path}`, { maxRedirects: 0 });
@@ -89,7 +140,7 @@ test('signed_in_panel_and_pdf_preview_run_under_the_policy', async ({ page, cont
   await page.getByLabel('Authenticator code').fill(code(s.secret));
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/admin$/);
-  for (const path of ['/admin/bookings', '/admin/races', '/admin/templates', '/admin/content']) {
+  for (const path of ['/admin/bookings', '/admin/races', '/admin/templates', '/admin/content', '/admin/bookings/abc.js']) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     expect((await page.locator('script[nonce]').count()) > 0, path).toBe(true);
