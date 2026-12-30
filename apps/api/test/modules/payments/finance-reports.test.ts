@@ -264,8 +264,16 @@ describe('the cash forecast (plan section 4)', () => {
   });
 
   it('forecast_brisbane_dates: a payment due today is due until the end of the day in Brisbane (13:59:59.999Z and 14:00Z)', async () => {
-    // A date of its own (the database is shared and costs stay), a few years ahead of every other test's dates.
-    const day = new Date(Date.UTC(2040, 0, 1) + Math.floor(Math.random() * 3000) * 86_400_000).toISOString().slice(0, 10);
+    // A date of its own: the database is shared and costs stay, also those of a run that was cut short. It is after every
+    // CAD date already there (and not before 2040), so whatever is left over is overdue at all three instants below and
+    // never a day of the window (task 23.4: a random day could catch a leftover of an earlier run).
+    const [costs, instalments] = await Promise.all([
+      t.prisma.costItem.aggregate({ where: { currency: 'CAD' }, _max: { dueDate: true } }),
+      t.prisma.paymentScheduleItem.aggregate({ where: { currency: 'CAD' }, _max: { dueDate: true } }),
+    ]);
+    const latest = Math.max(Date.UTC(2040, 0, 1), costs._max.dueDate?.getTime() ?? 0, instalments._max.dueDate?.getTime() ?? 0);
+    // Two days on: the day before `day` is empty too.
+    const day = new Date(latest + 2 * 86_400_000).toISOString().slice(0, 10);
     const prev = new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
     const s = await supplier('CAD');
     const w = await pricedWorld(admin);

@@ -296,7 +296,9 @@ export class BookingAmendmentService {
     const basis = await amendmentBasisOf(tx, b.id, first, snapshot.depositMinor);
 
     // Places: staff rearrange; a customer keeps every place where it is.
-    const placeRows = await tx.bookingTraveller.findMany({ where: { bookingId: b.id }, select: { slot: true, participationType: true, raceDistanceId: true, isLead: true, removedInVersion: true } });
+    // In place order, as everywhere else: the retired places go into the preview's digest and the audit entry, so an
+    // unordered read could refuse to apply what was just previewed (task 23.4).
+    const placeRows = await tx.bookingTraveller.findMany({ where: { bookingId: b.id }, orderBy: { slot: 'asc' }, select: { slot: true, participationType: true, raceDistanceId: true, isLead: true, removedInVersion: true } });
     const currentPlaces = placeRows.filter((p) => p.removedInVersion === null);
     const highest = placeRows.reduce((m, p) => Math.max(m, p.slot), 0);
     const rooms = req.initiatedBy === 'staff' ? req.rooms : keepAllRooms(current);
