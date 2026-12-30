@@ -12,9 +12,12 @@ export interface Finding {
 }
 
 /** Runs in the browser; kept self-contained (no imports) because Playwright serialises it. */
-function auditInPage(expectedLang: string): Finding[] {
+function auditInPage({ expectedLang, within }: { expectedLang: string; within: string | null }): Finding[] {
   const out: Finding[] = [];
-  const add = (rule: string, detail: string) => out.push({ rule, detail });
+  // With `within`, only findings on an element inside it are kept; findings about the page as a whole are left out.
+  const add = (rule: string, detail: string, el?: Element) => {
+    if (!within || el?.closest(within)) out.push({ rule, detail });
+  };
   const describe = (el: Element): string => {
     const id = el.id ? `#${el.id}` : '';
     const text = (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
@@ -53,20 +56,20 @@ function auditInPage(expectedLang: string): Finding[] {
   const levels = headings.map((h) => (h.hasAttribute('aria-level') ? Number(h.getAttribute('aria-level')) : Number(h.tagName.slice(1))));
   if (levels.filter((l) => l === 1).length !== 1) add('1.3.1 headings', `expected one h1, found ${levels.filter((l) => l === 1).length}`);
   levels.forEach((l, i) => {
-    if (i > 0 && l > levels[i - 1]! + 1) add('1.3.1 headings', `h${levels[i - 1]} is followed by h${l} (${describe(headings[i]!)})`);
+    if (i > 0 && l > levels[i - 1]! + 1) add('1.3.1 headings', `h${levels[i - 1]} is followed by h${l} (${describe(headings[i]!)})`, headings[i]);
   });
   headings.forEach((h) => {
-    if (!(h.textContent ?? '').trim() && !h.querySelector('img[alt]:not([alt=""])')) add('2.4.6 headings', 'an empty heading');
+    if (!(h.textContent ?? '').trim() && !h.querySelector('img[alt]:not([alt=""])')) add('2.4.6 headings', 'an empty heading', h);
   });
 
   // Images and SVG.
   document.querySelectorAll('img').forEach((img) => {
-    if (!img.hasAttribute('alt')) add('1.1.1 images', `img without alt: ${img.getAttribute('src')}`);
+    if (!img.hasAttribute('alt')) add('1.1.1 images', `img without alt: ${img.getAttribute('src')}`, img);
   });
   document.querySelectorAll('svg').forEach((svg) => {
     if (svg.closest('[aria-hidden="true"]') || svg.getAttribute('aria-hidden') === 'true') return;
     const named = svg.getAttribute('aria-label') || svg.getAttribute('aria-labelledby') || svg.querySelector('title');
-    if (!named && svg.getAttribute('role') !== 'presentation' && visible(svg)) add('1.1.1 images', 'an svg that is neither named nor hidden from assistive technology');
+    if (!named && svg.getAttribute('role') !== 'presentation' && visible(svg)) add('1.1.1 images', 'an svg that is neither named nor hidden from assistive technology', svg);
   });
 
   // Accessible names.
@@ -86,39 +89,39 @@ function auditInPage(expectedLang: string): Finding[] {
     return `${(el.textContent ?? '').replace(/\s+/g, ' ').trim()} ${imgAlt} ${svgName}`.trim() || (el.getAttribute('title') ?? '');
   };
   document.querySelectorAll('a[href], button, [role="button"], [role="link"]').forEach((el) => {
-    if (!nameOf(el)) add('4.1.2 names', `a link or button with no name: ${el.outerHTML.slice(0, 80)}`);
+    if (!nameOf(el)) add('4.1.2 names', `a link or button with no name: ${el.outerHTML.slice(0, 80)}`, el);
   });
   document.querySelectorAll('input:not([type="hidden"]), select, textarea').forEach((el) => {
-    if (!nameOf(el)) add('3.3.2 labels', `a field with no label: ${el.outerHTML.slice(0, 80)}`);
+    if (!nameOf(el)) add('3.3.2 labels', `a field with no label: ${el.outerHTML.slice(0, 80)}`, el);
     const auto = (el as HTMLInputElement).autocomplete;
     const type = (el as HTMLInputElement).type;
-    if (type === 'email' && el.getAttribute('name') && !auto && /email/i.test(nameOf(el)) && !/search|alert/i.test(nameOf(el))) add('1.3.5 input purpose', `an email field without autocomplete: ${nameOf(el)}`);
+    if (type === 'email' && el.getAttribute('name') && !auto && /email/i.test(nameOf(el)) && !/search|alert/i.test(nameOf(el))) add('1.3.5 input purpose', `an email field without autocomplete: ${nameOf(el)}`, el);
   });
   document.querySelectorAll('fieldset').forEach((f) => {
-    if (!f.querySelector(':scope > legend')) add('1.3.1 groups', 'a fieldset without a legend');
+    if (!f.querySelector(':scope > legend')) add('1.3.1 groups', 'a fieldset without a legend', f);
   });
   document.querySelectorAll('table').forEach((t) => {
-    if (!t.querySelector('th')) add('1.3.1 tables', 'a table without header cells');
+    if (!t.querySelector('th')) add('1.3.1 tables', 'a table without header cells', t);
   });
 
   // Ids are unique and every reference resolves.
   const seen = new Map<string, number>();
   document.querySelectorAll('[id]').forEach((el) => seen.set(el.id, (seen.get(el.id) ?? 0) + 1));
   seen.forEach((n, id) => {
-    if (n > 1) add('4.1.1 duplicate id', `id "${id}" is used ${n} times`);
+    if (n > 1) add('4.1.1 duplicate id', `id "${id}" is used ${n} times`, document.getElementById(id) ?? undefined);
   });
   document.querySelectorAll('[aria-labelledby], [aria-describedby], [aria-controls]').forEach((el) => {
     for (const attr of ['aria-labelledby', 'aria-describedby', 'aria-controls']) {
       (el.getAttribute(attr) ?? '').split(/\s+/).filter(Boolean).forEach((id) => {
-        if (!document.getElementById(id)) add('4.1.2 references', `${attr}="${id}" points at nothing`);
+        if (!document.getElementById(id)) add('4.1.2 references', `${attr}="${id}" points at nothing`, el);
       });
     }
   });
   document.querySelectorAll('[tabindex]').forEach((el) => {
-    if (Number(el.getAttribute('tabindex')) > 0) add('2.4.3 focus order', `positive tabindex on ${describe(el)}`);
+    if (Number(el.getAttribute('tabindex')) > 0) add('2.4.3 focus order', `positive tabindex on ${describe(el)}`, el);
   });
   document.querySelectorAll('a[target="_blank"]').forEach((a) => {
-    if (!/noopener/.test(a.getAttribute('rel') ?? '')) add('security hygiene', `target=_blank without rel=noopener: ${a.getAttribute('href')}`);
+    if (!/noopener/.test(a.getAttribute('rel') ?? '')) add('security hygiene', `target=_blank without rel=noopener: ${a.getAttribute('href')}`, a);
   });
 
   // Target size (2.5.8): at least 24 by 24 CSS pixels, except links inside a sentence.
@@ -131,7 +134,7 @@ function auditInPage(expectedLang: string): Finding[] {
       const own = (block?.textContent ?? '').replace(el.textContent ?? '', '').trim();
       if (block && own.length > 10) return;
     }
-    add('2.5.8 target size', `${describe(el)} is ${Math.round(r.width)}x${Math.round(r.height)}px`);
+    add('2.5.8 target size', `${describe(el)} is ${Math.round(r.width)}x${Math.round(r.height)}px`, el);
   });
 
   // Text contrast (1.4.3): every element with its own text, against the colour actually painted behind it.
@@ -185,13 +188,13 @@ function auditInPage(expectedLang: string): Finding[] {
     const size = parseFloat(s.fontSize);
     const bold = Number(s.fontWeight) >= 700;
     const large = size >= 24 || (bold && size >= 18.66);
-    if (ratio < (large ? 3 : 4.5)) add('1.4.3 contrast', `${describe(el)} has ${ratio.toFixed(2)}:1 (needs ${large ? 3 : 4.5}:1)`);
+    if (ratio < (large ? 3 : 4.5)) add('1.4.3 contrast', `${describe(el)} has ${ratio.toFixed(2)}:1 (needs ${large ? 3 : 4.5}:1)`, el);
   }
   return out;
 }
 
-export async function auditPage(page: Page, lang = 'en-AU'): Promise<Finding[]> {
-  return page.evaluate(auditInPage, lang);
+export async function auditPage(page: Page, lang = 'en-AU', within: string | null = null): Promise<Finding[]> {
+  return page.evaluate(auditInPage, { expectedLang: lang, within });
 }
 
 /** Reflow (1.4.10) at 320px wide, and with the text spacing of 1.4.12 applied: nothing may need a sideways scroll. */

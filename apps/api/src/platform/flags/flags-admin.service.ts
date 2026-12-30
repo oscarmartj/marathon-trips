@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { LiveSiteSwitch } from '@mt/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { AccessService } from '../access/access.service';
 import type { AuthContext } from '../access/auth-context';
@@ -6,7 +7,7 @@ import { PERMISSIONS } from '../access/permissions';
 import { AuditActor, AuditService } from '../audit/audit.service';
 import { PrismaService } from '../database/prisma.service';
 import { conflict, notFound } from '../http/api-error';
-import { FlagRegistry } from './flag-registry';
+import { FlagRegistry, LIVE_SITE_FLAGS } from './flag-registry';
 import { SettingsService } from './flags.service';
 
 /** Administration of feature flags and settings (plan 4.8): declared in code, changed in the panel, always audited. */
@@ -26,6 +27,12 @@ export class FlagsAdminService {
       const row = rows.find((r) => r.key === d.key);
       return { key: d.key, description: d.description, enabled: row?.enabled ?? false, updatedAt: row?.updatedAt.toISOString() ?? null };
     });
+  }
+
+  /** The switches a live site needs that are off now (a missing row is off). Read only: it changes nothing. */
+  async neededForLiveSiteOff(): Promise<LiveSiteSwitch[]> {
+    const on = await this.prisma.featureFlag.findMany({ where: { key: { in: LIVE_SITE_FLAGS.map((f) => f.key) }, enabled: true }, select: { key: true } });
+    return LIVE_SITE_FLAGS.filter((f) => !on.some((r) => r.key === f.key)).map(({ key, reason }) => ({ key, reason }));
   }
 
   async setFlag(actor: AuditActor, key: string, enabled: boolean, reason?: string): Promise<{ key: string; enabled: boolean }> {

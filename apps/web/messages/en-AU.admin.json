@@ -225,6 +225,12 @@
       "gatewaysHelp": "Connect the services that take card payments, and choose which one is used.",
       "crumb": "Settings"
     },
+    "liveSite": {
+      "title": "Switches a live site needs",
+      "intro": "These are off. Turn each one on before customers use the site.",
+      "unavailable": "We could not check whether the switches a live site needs are on.",
+      "link": "Open the switches"
+    },
     "flags": {
       "title": "Feature switches",
       "intro": "Switch features on and off. Every change is recorded in the change history.",
