@@ -73,7 +73,7 @@ const CALLS: Record<string, () => string[]> = {
   'modules/payments/core/refunds.service.ts refundReviewTaskRef(r.id)': () => [refundReviewTaskRef(UUID)],
   'modules/payments/core/refunds.service.ts coverageLostTaskRef(booking.id)': () => [coverageLostTaskRef(UUID)],
   // Task 22.2.
-  'modules/payments/core/refunds.service.ts mismatchTaskRef(r.paymentId)': () => [mismatchTaskRef(UUID)],
+  'modules/payments/core/refunds.service.ts mismatchTaskRef(paymentId)': () => [mismatchTaskRef(UUID)],
   'modules/payments/core/attempts.service.ts mismatchTaskRef(p.id)': () => [mismatchTaskRef(UUID)],
   'modules/payments/core/payment-mismatch.service.ts mismatchTaskRef(p.id)': () => [mismatchTaskRef(UUID)],
   'modules/payments/core/provider-health.service.ts credentialsTaskRef(accountId)': () => [credentialsTaskRef(UUID)],
