@@ -13,11 +13,15 @@ export function ErrorReference() {
   const path = usePathname();
   const [reference, setReference] = useState<string | null>(null);
   useEffect(() => {
-    const show = (e: Event) => setReference(String((e as CustomEvent<string>).detail));
+    function show(e: Event) {
+      setReference(String((e as CustomEvent).detail));
+    }
     window.addEventListener(ERROR_REFERENCE_EVENT, show);
     return () => window.removeEventListener(ERROR_REFERENCE_EVENT, show);
   }, []);
-  useEffect(() => setReference(null), [path]);
+  useEffect(function forget() {
+    setReference(null);
+  }, [path]);
   return (
     <div className="error-reference-region" aria-live="polite">
       {reference ? (

@@ -77,7 +77,8 @@ const faults: Array<{ name: string; error: string; code: string; make: () => Pro
   {
     name: 'a message replaced after the error was made', error: 'PlantedFault', code: 'unexpected_error',
     make: async () => {
-      const e = new PlantedFault(`${ALL}\n    at Jane (/srv/${PLANTED.email}/a.js:1:1)\n    at node:${PLANTED.name}:1:1`);
+      const e = new PlantedFault(`${ALL}\n    at Jane (/srv/${PLANTED.email}/a.js:1:1)\n    at Jane (${process.cwd()}/${PLANTED.email}.ts:1:1)\n    at node:${PLANTED.name}:1:1`);
+      expect(e.stack).toContain(PLANTED.email); // the stack is written when first read, and keeps the first message
       e.message = 'other';
       return e;
     },
