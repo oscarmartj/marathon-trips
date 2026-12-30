@@ -38,6 +38,9 @@ const daysFrom = (date: string, n: number) => {
 };
 /** Noon in Brisbane on a calendar date. */
 const at = (date: string) => new Date(`${date}T02:00:00.000Z`);
+/** A due date years ahead, so the calendar does not overtake it (task 23.3); the other days are counted from it. */
+const FAR = daysFrom(today(), 1531);
+const fromFar = (n: number) => daysFrom(FAR, n);
 
 async function newSupplier(currency = 'DKK') {
   return must(await admin.post('/admin/suppliers', supplierBody({ name: `Lodge ${randomUUID().slice(0, 6)}`, defaultCurrency: currency })), 'supplier').body as { id: string };
@@ -52,11 +55,11 @@ const tasksOf = (entityId: string) => t.prisma.task.findMany({ where: { entityId
 describe('the schedule (section 3)', () => {
   it('schedule_buckets_through_the_api_and_service: overdue and undated always listed, totals per bucket and currency', async () => {
     const s = await newSupplier();
-    const D = '2031-03-10';
+    const D = FAR;
     const due = await newCost(s.id, { dueDate: D });
     const undated = await newCost(s.id, { dueDate: null });
     const eur = await newCost(s.id, { dueDate: D, currency: 'EUR', unitAmountMinor: '700' });
-    const rows: Array<[string, string]> = [['2031-03-01T13:59:59.999Z', 'later'], ['2031-03-02T14:00:00.000Z', 'upcoming'], ['2031-03-10T13:59:59.999Z', 'due_today'], ['2031-03-10T14:00:00.000Z', 'overdue']];
+    const rows: Array<[string, string]> = [[`${fromFar(-9)}T13:59:59.999Z`, 'later'], [`${fromFar(-8)}T14:00:00.000Z`, 'upcoming'], [`${D}T13:59:59.999Z`, 'due_today'], [`${D}T14:00:00.000Z`, 'overdue']];
     for (const [now, bucket] of rows) {
       const r = await schedule.schedule({ supplierId: s.id }, new Date(now));
       const byId = new Map(r.items.map((i) => [i.costItemId, i.bucket]));
@@ -65,11 +68,11 @@ describe('the schedule (section 3)', () => {
       expect(r.totals.filter((x) => x.bucket === bucket)).toEqual([{ bucket, currency: 'DKK', amountMinor: '50000' }, { bucket, currency: 'EUR', amountMinor: '700' }]);
     }
     // A window that ends before the due date leaves it out, unless it is overdue.
-    expect((await schedule.schedule({ supplierId: s.id, from: '2031-01-01', to: '2031-01-31' }, new Date('2031-01-05T00:00:00Z'))).items.map((i) => i.costItemId)).toEqual([undated.id]);
-    expect((await schedule.schedule({ supplierId: s.id, from: '2031-01-01', to: '2031-01-31' }, new Date('2031-04-05T00:00:00Z'))).items.map((i) => i.costItemId).sort()).toEqual([due.id, eur.id, undated.id].sort());
-    const api = must(await admin.get(`/admin/suppliers/payments/schedule?supplierId=${s.id}&currency=EUR&from=2031-01-01&to=2031-12-31`), 'api').body;
+    expect((await schedule.schedule({ supplierId: s.id, from: fromFar(-68), to: fromFar(-38) }, new Date(`${fromFar(-64)}T00:00:00Z`))).items.map((i) => i.costItemId)).toEqual([undated.id]);
+    expect((await schedule.schedule({ supplierId: s.id, from: fromFar(-68), to: fromFar(-38) }, new Date(`${fromFar(26)}T00:00:00Z`))).items.map((i) => i.costItemId).sort()).toEqual([due.id, eur.id, undated.id].sort());
+    const api = must(await admin.get(`/admin/suppliers/payments/schedule?supplierId=${s.id}&currency=EUR&from=${fromFar(-68)}&to=${fromFar(296)}`), 'api').body;
     expect(api.items.map((i: { costItemId: string }) => i.costItemId)).toEqual([eur.id]);
-    expect((await admin.get('/admin/suppliers/payments/schedule?from=2031-02-01&to=2031-01-01')).body.code).toBe('range_invalid');
+    expect((await admin.get(`/admin/suppliers/payments/schedule?from=${fromFar(-37)}&to=${fromFar(-68)}`)).body.code).toBe('range_invalid');
   });
 
   it('schedule_excludes_paid_and_cancelled', async () => {
@@ -101,14 +104,14 @@ describe('the schedule (section 3)', () => {
     const s = await newSupplier();
     const contract = must(await admin.post(`/admin/suppliers/${s.id}/contracts`, { reference: `C-${randomUUID().slice(0, 6)}`, editionId: world.edition.id }), 'contract').body;
     const base = { contractId: contract.id, packageId: world.pkg.id, currency: 'DKK' };
-    const two = [{ description: 'Deposit', unitAmountMinor: '30000', dueDate: '2031-01-10' }, { description: 'Balance', unitAmountMinor: '70000', dueDate: '2031-05-10' }];
+    const two = [{ description: 'Deposit', unitAmountMinor: '30000', dueDate: fromFar(-59) }, { description: 'Balance', unitAmountMinor: '70000', dueDate: fromFar(61) }];
     expect((await admin.post(`/admin/suppliers/${s.id}/costs/instalments`, { ...base, instalments: [two[1], two[0]] })).body.code).toBe('instalment_dates_not_increasing');
     expect((await admin.post(`/admin/suppliers/${s.id}/costs/instalments`, { ...base, instalments: [two[0]] })).status).toBe(422);
     expect((await admin.post(`/admin/suppliers/${s.id}/costs/instalments`, { ...base, instalments: [two[0], { ...two[1], unitAmountMinor: '0' }] })).status).toBe(422);
     expect((await admin.post(`/admin/suppliers/${s.id}/costs/instalments`, { ...base, contractId: randomUUID(), instalments: two })).status).toBe(404);
     expect(await t.prisma.costItem.count({ where: { supplierId: s.id } })).toBe(0);
     const made = must(await admin.post(`/admin/suppliers/${s.id}/costs/instalments`, { ...base, instalments: two }), 'instalments').body;
-    expect(made.items.map((i: { basis: string; quantity: number; amountMinor: string; dueDate: string }) => [i.basis, i.quantity, i.amountMinor, i.dueDate])).toEqual([['fixed', 1, '30000', '2031-01-10'], ['fixed', 1, '70000', '2031-05-10']]);
+    expect(made.items.map((i: { basis: string; quantity: number; amountMinor: string; dueDate: string }) => [i.basis, i.quantity, i.amountMinor, i.dueDate])).toEqual([['fixed', 1, '30000', fromFar(-59)], ['fixed', 1, '70000', fromFar(61)]]);
   });
 });
 

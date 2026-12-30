@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TestApp, makeApp } from '../../support/auth';
 import { closeCatalogue, anonymous, Client } from '../../support/catalogue';
 import { SP, adminWith, buildWorld, must, setSuppliersFlag, supplierBody, supplierWithContract } from '../../support/suppliers';
+import { daysFromToday, trip } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -87,13 +88,13 @@ describe('suppliers, contacts and contracts', () => {
     const w = await buildWorld(admin);
     const s = must(await admin.post('/admin/suppliers', supplierBody()), 'create').body;
     const make = (over: Record<string, unknown>) => admin.post(`/admin/suppliers/${s.id}/contracts`, { reference: 'HB-1', ...over });
-    const c = must(await make({ editionId: w.edition.id, validFrom: '2027-01-01', validTo: '2027-12-31' }), 'contract').body;
-    expect(c).toMatchObject({ validFrom: '2027-01-01', validTo: '2027-12-31', signedAt: null });
+    const c = must(await make({ editionId: w.edition.id, validFrom: daysFromToday(2), validTo: daysFromToday(366) }), 'contract').body;
+    expect(c).toMatchObject({ validFrom: daysFromToday(2), validTo: daysFromToday(366), signedAt: null });
     expect((await make({})).body).toMatchObject({ code: 'contract_reference_taken' });
-    expect((await make({ reference: 'HB-2', validFrom: '2027-12-31', validTo: '2027-01-01' })).status).toBe(422);
+    expect((await make({ reference: 'HB-2', validFrom: daysFromToday(366), validTo: daysFromToday(2) })).status).toBe(422);
     expect((await make({ reference: 'HB-3', editionId: crypto.randomUUID() })).body).toMatchObject({ code: 'edition_not_found' });
-    expect((await make({ reference: 'HB-4', signedAt: '2027-02-30' })).status).toBe(422);
-    const patched = (await admin.patch(`/admin/suppliers/contracts/${c.id}`, { validTo: '2026-12-31', version: 0 }));
+    expect((await make({ reference: 'HB-4', signedAt: `${trip.year}-02-30` })).status).toBe(422);
+    const patched = (await admin.patch(`/admin/suppliers/contracts/${c.id}`, { validTo: daysFromToday(1), version: 0 }));
     expect(patched.status).toBe(409);
     expect((await admin.patch(`/admin/suppliers/contracts/${c.id}`, { terms: 'Net 30', version: 0 })).body).toMatchObject({ terms: 'Net 30', version: 1 });
   });
@@ -119,8 +120,8 @@ describe('allotments', () => {
   it('create with a release date and a cost in the supplier currency; kind comes from the pool', async () => {
     const w = await buildWorld(admin);
     const { supplier, contract } = await supplierWithContract(admin, w);
-    const a = must(await admin.post(`/admin/suppliers/contracts/${contract.id}/allotments`, { poolId: w.roomPoolId, quantity: 8, releaseDate: '2027-04-01', unitCostMinor: '95050', currency: 'DKK' }), 'allotment').body;
-    expect(a).toMatchObject({ kind: 'room', quantity: 8, releaseDate: '2027-04-01', unitCostMinor: '95050', currency: 'DKK', status: 'held', releasedAt: null });
+    const a = must(await admin.post(`/admin/suppliers/contracts/${contract.id}/allotments`, { poolId: w.roomPoolId, quantity: 8, releaseDate: daysFromToday(92), unitCostMinor: '95050', currency: 'DKK' }), 'allotment').body;
+    expect(a).toMatchObject({ kind: 'room', quantity: 8, releaseDate: daysFromToday(92), unitCostMinor: '95050', currency: 'DKK', status: 'held', releasedAt: null });
     const list = (await admin.get(`/admin/suppliers/${supplier.id}/allotments`)).body;
     expect(list.items).toHaveLength(1);
     expect(list.committedCost).toEqual([{ currency: 'DKK', amountMinor: String(8 * 95050) }]);
@@ -128,14 +129,14 @@ describe('allotments', () => {
 
   it('refuses an extra pool, a pool of another edition, a release after the race and bad numbers', async () => {
     const w = await buildWorld(admin);
-    const other = await buildWorld(admin, { year: 2028 });
+    const other = await buildWorld(admin, { year: trip.year + 1 });
     const { contract } = await supplierWithContract(admin, w);
     const post = (over: Record<string, unknown>) => admin.post(`/admin/suppliers/contracts/${contract.id}/allotments`, { poolId: w.roomPoolId, quantity: 1, unitCostMinor: '100', currency: 'AUD', ...over });
     expect((await post({ poolId: w.extraPoolId })).body).toMatchObject({ code: 'pool_kind_not_allowed' });
     expect((await post({ poolId: other.roomPoolId })).body).toMatchObject({ code: 'pool_edition_mismatch' });
     expect((await post({ poolId: crypto.randomUUID() })).body).toMatchObject({ code: 'pool_not_found' });
-    expect((await post({ releaseDate: '2027-06-21' })).body).toMatchObject({ code: 'release_after_event' });
-    expect((await post({ releaseDate: '2027-06-20' })).status).toBe(201);
+    expect((await post({ releaseDate: trip.end })).body).toMatchObject({ code: 'release_after_event' });
+    expect((await post({ releaseDate: trip.raceDay })).status).toBe(201);
     for (const bad of [{ quantity: 0 }, { quantity: 1.5 }, { unitCostMinor: '-1' }, { unitCostMinor: '10.50' }, { unitCostMinor: 100 }, { currency: 'aud' }, { currency: 'QQQ' }, { unitCostMinor: '1000000000001' }, { kind: 'entry' }]) {
       expect((await post(bad)).status, JSON.stringify(bad)).toBe(422);
     }
@@ -178,9 +179,9 @@ describe('allotments', () => {
     const w = await buildWorld(admin);
     const { contract } = await supplierWithContract(admin, w);
     const a = must(await admin.post(`/admin/suppliers/contracts/${contract.id}/allotments`, { poolId: w.roomPoolId, quantity: 4, unitCostMinor: '500', currency: 'AUD' }), 'allotment').body;
-    const u = must(await admin.patch(`/admin/suppliers/allotments/${a.id}`, { unitCostMinor: '650', releaseDate: '2027-05-01', currency: 'EUR', version: a.version }), 'edit').body;
-    expect(u).toMatchObject({ unitCostMinor: '650', releaseDate: '2027-05-01', currency: 'EUR', version: 1 });
-    expect((await admin.patch(`/admin/suppliers/allotments/${a.id}`, { releaseDate: '2027-09-01', version: 1 })).body).toMatchObject({ code: 'release_after_event' });
+    const u = must(await admin.patch(`/admin/suppliers/allotments/${a.id}`, { unitCostMinor: '650', releaseDate: daysFromToday(122), currency: 'EUR', version: a.version }), 'edit').body;
+    expect(u).toMatchObject({ unitCostMinor: '650', releaseDate: daysFromToday(122), currency: 'EUR', version: 1 });
+    expect((await admin.patch(`/admin/suppliers/allotments/${a.id}`, { releaseDate: daysFromToday(245), version: 1 })).body).toMatchObject({ code: 'release_after_event' });
     expect(await t.prisma.auditLog.count({ where: { entityType: 'Allotment', entityId: a.id } })).toBe(2);
   });
 
@@ -201,28 +202,28 @@ describe('release calendar and stock cover', () => {
     const { supplier, contract } = await supplierWithContract(admin, w);
     const mk = async (releaseDate: string | null, poolId = w.roomPoolId) =>
       must(await admin.post(`/admin/suppliers/contracts/${contract.id}/allotments`, { poolId, quantity: 1, releaseDate, unitCostMinor: '1', currency: 'AUD' }), 'allotment').body;
-    const overdue = await mk('2027-01-09');
-    const boundary = await mk('2027-02-09');
-    const far = await mk('2027-02-10');
+    const overdue = await mk(daysFromToday(10));
+    const boundary = await mk(daysFromToday(41));
+    const far = await mk(daysFromToday(42));
     const undated = await mk(null);
-    const done = await mk('2027-01-15');
+    const done = await mk(daysFromToday(16));
     must(await admin.post(`/admin/suppliers/allotments/${done.id}/release`, { version: done.version }), 'release');
-    const res = (await admin.get('/admin/suppliers/releases?withinDays=30&asOf=2027-01-10')).body;
+    const res = (await admin.get(`/admin/suppliers/releases?withinDays=30&asOf=${daysFromToday(11)}`)).body;
     const mine = res.items.filter((i: { contract: { supplier: { id: string } } }) => i.contract.supplier.id === supplier.id);
     expect(mine.map((i: { id: string }) => i.id)).toEqual([overdue.id, boundary.id]);
     expect(mine.map((i: { overdue: boolean }) => i.overdue)).toEqual([true, false]);
     expect(mine.map((i: { id: string }) => i.id)).not.toContain(far.id);
     expect(mine.map((i: { id: string }) => i.id)).not.toContain(undated.id);
-    expect((await admin.get('/admin/suppliers/releases?asOf=2027-13-01')).status).toBe(422);
+    expect((await admin.get('/admin/suppliers/releases?asOf=' + `${trip.year}-13-01`)).status).toBe(422);
     expect((await admin.get('/admin/suppliers/releases?withinDays=-1')).status).toBe(422);
   });
 
   it('editions: the picker lists editions by race and year, for anyone who may read suppliers and no one else (task 19.8)', async () => {
-    const w = await buildWorld(admin, { year: 2031 });
+    const w = await buildWorld(admin, { year: trip.year + 4 });
     const list = await admin.get('/admin/suppliers/editions');
     expect(list.status).toBe(200);
     const mine = list.body.items.find((e: { id: string }) => e.id === w.edition.id);
-    expect(mine).toMatchObject({ year: 2031 });
+    expect(mine).toMatchObject({ year: trip.year + 4 });
     expect(typeof mine.raceName).toBe('string');
     expect(mine.raceName.length).toBeGreaterThan(0);
     expect((await (await adminWith(t, [SP.supplierRead])).get('/admin/suppliers/editions')).status).toBe(200);
@@ -232,7 +233,7 @@ describe('release calendar and stock cover', () => {
 
   it('coverage: none, partial, exact and more than needed; only held; editions kept apart; costs per currency', async () => {
     const w = await buildWorld(admin);
-    const other = await buildWorld(admin, { year: 2028 });
+    const other = await buildWorld(admin, { year: trip.year + 1 });
     const { contract } = await supplierWithContract(admin, w);
     const post = (poolId: string, quantity: number, currency = 'AUD', unitCostMinor = '100') => admin.post(`/admin/suppliers/contracts/${contract.id}/allotments`, { poolId, quantity, unitCostMinor, currency });
     const cov = async (ed: string) => (await admin.get(`/admin/suppliers/coverage?editionId=${ed}`)).body.items as Array<{ poolId: string; capacity: number; contracted: number; uncovered: number; committedCost: Array<{ currency: string; amountMinor: string }> }>;
@@ -261,8 +262,8 @@ describe('cost items', () => {
 
   it('the server works out the amount; the client cannot send one', async () => {
     const s = must(await admin.post('/admin/suppliers', supplierBody()), 'create').body;
-    const c = must(await admin.post(`/admin/suppliers/${s.id}/costs`, cost({ dueDate: '2027-05-01' })), 'cost').body;
-    expect(c).toMatchObject({ quantity: 8, unitAmountMinor: '95050', amountMinor: '760400', currency: 'DKK', status: 'planned', dueDate: '2027-05-01' });
+    const c = must(await admin.post(`/admin/suppliers/${s.id}/costs`, cost({ dueDate: daysFromToday(122) })), 'cost').body;
+    expect(c).toMatchObject({ quantity: 8, unitAmountMinor: '95050', amountMinor: '760400', currency: 'DKK', status: 'planned', dueDate: daysFromToday(122) });
     expect((await admin.post(`/admin/suppliers/${s.id}/costs`, { ...cost(), amountMinor: '1' })).status).toBe(422);
     const u = must(await admin.patch(`/admin/suppliers/costs/${c.id}`, { quantity: 10, version: c.version }), 'edit').body;
     expect(u).toMatchObject({ quantity: 10, amountMinor: '950500' });

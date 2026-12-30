@@ -2,6 +2,7 @@ import { CATALOGUE_PERMISSIONS } from '../../src/modules/catalogue';
 import { PRICING_PERMISSIONS } from '../../src/modules/pricing';
 import { SALE_TRANSITIONS } from '../../src/modules/catalogue/transitions';
 import { STATE_HEADERS, TestApp, createStaff, signInStaff } from './auth';
+import { raceDayIn, trip } from './trip';
 
 export const P = CATALOGUE_PERMISSIONS;
 export const ALL_CATALOGUE_PERMISSIONS = Object.values(CATALOGUE_PERMISSIONS);
@@ -37,7 +38,7 @@ export const raceBody = (over: Record<string, unknown> = {}) => ({
 });
 
 export const packageBody = (over: Record<string, unknown> = {}) => ({
-  slug: slug('pkg'), name: text('Race weekend'), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4,
+  slug: slug('pkg'), name: text('Race weekend'), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4,
   deposit: { mode: 'per_person', amountMinor: '50000' }, ...over,
 });
 
@@ -94,8 +95,9 @@ export async function buildWorld(admin: Client, opts: { year?: number; packageOv
     return r;
   };
   const race = must(await admin.post('/admin/catalogue/races', raceBody()), 'create race').body;
-  const year = opts.year ?? 2027;
-  const edition = must(await admin.post(`/admin/catalogue/races/${race.id}/editions`, { year, startDate: `${year}-06-20`, endDate: `${year}-06-20`, dateStatus: 'confirmed' }), 'create edition').body;
+  const year = opts.year ?? trip.year;
+  const raceDay = opts.year === undefined ? trip.raceDay : raceDayIn(year);
+  const edition = must(await admin.post(`/admin/catalogue/races/${race.id}/editions`, { year, startDate: raceDay, endDate: raceDay, dateStatus: 'confirmed' }), 'create edition').body;
   const distance = must(await admin.post(`/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') }), 'create distance').body;
   const pool = async (kind: string, capacity: number) =>
     must(await admin.post(`/admin/catalogue/editions/${edition.id}/pools`, { kind, label: `${kind} pool`, capacity, lowStockThreshold: 2 }), `create ${kind} pool`).body.id as string;

@@ -6,6 +6,7 @@ import { Client, P, announceEdition, buildWorld, closeCatalogue, setSale, slug, 
 import type { World } from '../../support/catalogue';
 import { cardFor, must, pricedWorld, publishWith, quoteBody, text } from '../../support/pricing';
 import type { PricedWorld } from '../../support/pricing';
+import { daysFromToday, trip, yearOf } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -34,7 +35,7 @@ const offerIn = async (packageId: string, raceExtraId: string) => {
 /** A second package in the world's edition, with the world's hotel and room. */
 const secondPackage = async (w: World) => {
   const src = await packageOf(w.pkg.id);
-  const pkg = (await must(admin.post(`/admin/catalogue/packages/${w.pkg.id}/duplicate`, { targetEditionId: w.edition.id, slug: slug('pkg2'), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18' }), 'duplicate', 201)).body;
+  const pkg = (await must(admin.post(`/admin/catalogue/packages/${w.pkg.id}/duplicate`, { targetEditionId: w.edition.id, slug: slug('pkg2'), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue }), 'duplicate', 201)).body;
   expect(pkg.extras.length).toBe(src.extras.length);
   return pkg as { id: string; extras: Array<{ id: string; raceExtraId: string }> };
 };
@@ -192,8 +193,8 @@ describe('legacy package routes (until task 16.1b)', () => {
     const e = await newEntry(w.race.id);
     await offerIn(w.pkg.id, e.id);
     await must(patchEntry(w.race.id, e.id, { archived: true }), 'archive');
-    const edition = (await must(admin.post(`/admin/catalogue/races/${w.race.id}/editions`, { year: 2028, startDate: '2028-06-20', endDate: '2028-06-20', dateStatus: 'confirmed' }), 'edition', 201)).body;
-    const copy = (await must(admin.post(`/admin/catalogue/packages/${w.pkg.id}/duplicate`, { targetEditionId: edition.id, slug: slug('copy'), checkInDate: '2028-06-18', checkOutDate: '2028-06-21', balanceDueDate: '2028-04-18' }), 'duplicate', 201)).body;
+    const edition = (await must(admin.post(`/admin/catalogue/races/${w.race.id}/editions`, { year: yearOf(daysFromToday(538)), startDate: daysFromToday(538), endDate: daysFromToday(538), dateStatus: 'confirmed' }), 'edition', 201)).body;
+    const copy = (await must(admin.post(`/admin/catalogue/packages/${w.pkg.id}/duplicate`, { targetEditionId: edition.id, slug: slug('copy'), checkInDate: daysFromToday(536), checkOutDate: daysFromToday(539), balanceDueDate: daysFromToday(475) }), 'duplicate', 201)).body;
     const src = await packageOf(w.pkg.id);
     expect(copy.extras.map((x: { raceExtraId: string }) => x.raceExtraId).sort()).toEqual(src.extras.map((x: { raceExtraId: string }) => x.raceExtraId).sort());
     expect(copy.extras.find((x: { raceExtraId: string }) => x.raceExtraId === e.id)).toMatchObject({ catalogueArchived: true, name: text('Glacier walk') });

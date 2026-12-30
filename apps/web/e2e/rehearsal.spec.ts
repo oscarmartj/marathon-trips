@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { expect, test, type APIResponse, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
+import { trip } from '../../api/test/support/trip';
 
 interface Staff {
   email: string;
@@ -83,12 +84,12 @@ test('rehearsal_alert_to_paid_booking', async ({ page, browser }) => {
   if (terms!.status !== 'published') await call('post', `/admin/content/pages/${terms!.id}/status`, { status: 'published', version: terms!.version });
 
   const race = (await call('post', '/admin/catalogue/races', { slug: `fremantle-${run}`, name: text(raceName), countryCode: 'AU', city: 'Perth', timeZone: 'Australia/Perth', raceType: 'road', summary: text('A flat, fast marathon by the sea.') })).body;
-  const edition = (await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' })).body;
+  const edition = (await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' })).body;
   const distance = (await call('post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') })).body;
   const pool = async (kind: string) => (await call('post', `/admin/catalogue/editions/${edition.id}/pools`, { kind, label: `${kind} pool`, capacity: 10, lowStockThreshold: 2 })).body.id as string;
   const [entryPool, roomPool] = [await pool('entry'), await pool('room')];
   const pkg = (await call('post', `/admin/catalogue/editions/${edition.id}/packages`, {
-    slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' },
+    slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' },
   })).body;
   await call('post', `/admin/catalogue/packages/${pkg.id}/entry-options`, { raceDistanceId: distance.id, entryPoolId: entryPool });
   const hotel = (await call('post', '/admin/catalogue/hotels', { name: 'Harbour Hotel', address: '1 Main Street', city: 'Perth', countryCode: 'AU', starRating: 4 })).body;
@@ -154,7 +155,7 @@ test('rehearsal_alert_to_paid_booking', async ({ page, browser }) => {
   const opened = JSON.parse(script('e2e-mail', customer.email, stranger)) as { sent: Array<{ to: string; subject: string }>; queued: Array<{ to: string; templateKey: string; status: string }> };
   const notices = opened.queued.filter((m) => m.templateKey === 'alerts.package_open');
   expect(notices).toEqual([{ to: customer.email, templateKey: 'alerts.package_open', status: 'sent' }]);
-  expect(opened.sent.filter((m) => m.to === customer.email).map((m) => m.subject)).toEqual([`${raceName} 2027: Race weekend ${run} is now open`]);
+  expect(opened.sent.filter((m) => m.to === customer.email).map((m) => m.subject)).toEqual([`${raceName} ${trip.year}: Race weekend ${run} is now open`]);
   expect(opened.sent.filter((m) => m.to === stranger)).toEqual([]);
 
   // ---- 3. Configuration and request: she signs in, builds her trip and asks for it ----
@@ -179,7 +180,7 @@ test('rehearsal_alert_to_paid_booking', async ({ page, browser }) => {
   const reference = (await a.page.getByText(/^MT-[0-9A-Z]{6}$/).first().textContent())!.trim();
 
   await a.page.goto('/account');
-  await a.page.getByRole('link', { name: new RegExp(`${raceName} 2027`) }).click();
+  await a.page.getByRole('link', { name: new RegExp(`${raceName} ${trip.year}`) }).click();
   await expect(a.page).toHaveURL(new RegExp(`/account/bookings/${reference}$`));
   await expect(a.page.getByText(/It is a request, not a confirmed booking/)).toBeVisible();
   await expect(a.page.getByRole('link', { name: /^Pay .* now$/ })).toHaveCount(0);

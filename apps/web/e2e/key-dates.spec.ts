@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { goThroughMenu } from './admin-menu';
 import { Secret, TOTP } from 'otpauth';
+import { today, yearOf } from '../../api/test/support/trip';
 
 interface Staff {
   email: string;
@@ -32,6 +33,9 @@ async function setKeyDates(page: Page, on: boolean) {
 
 const inDays = (n: number): string => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 
+// An edition a few years ahead, so the calendar does not overtake it (task 23.3).
+const raceYear = yearOf(today()) + 5;
+
 test.use({ actionTimeout: 15_000 });
 
 // Task 7.3: add a custom key date to an edition, see it on the calendar, move it, then delete it.
@@ -49,13 +53,13 @@ test('key_date_add_change_delete', async ({ page }) => {
   });
   expect(race.status()).toBe(201);
   const raceId = ((await race.json()) as { id: string }).id;
-  expect((await page.request.post(`/api/admin/catalogue/races/${raceId}/editions`, { headers: csrf, data: { year: 2031 } })).status()).toBe(201);
+  expect((await page.request.post(`/api/admin/catalogue/races/${raceId}/editions`, { headers: csrf, data: { year: raceYear } })).status()).toBe(201);
 
   await setKeyDates(page, true);
   await goThroughMenu(page, 'Today', 'Deadlines');
   await expect(page.getByRole('heading', { level: 1, name: 'Deadlines' })).toBeVisible();
 
-  await page.getByLabel('Race edition').selectOption({ label: `Key date race ${run} 2031` });
+  await page.getByLabel('Race edition').selectOption({ label: `Key date race ${run} ${raceYear}` });
   await page.getByLabel('Kind of date').selectOption({ label: 'Custom date' });
   await page.getByLabel('Name', { exact: true }).fill(name);
   await page.getByLabel(/^Date/).fill(inDays(5));

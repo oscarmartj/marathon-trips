@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PublicCatalogueService } from '../../../src/modules/catalogue';
 import { TestApp, makeApp } from '../../support/auth';
 import { Client, World, announceEdition, anonymous, buildWorld, driveTo, setSale, slug, staffClient, closeCatalogue } from '../../support/catalogue';
+import { trip } from '../../support/trip';
 
 // These tests make many HTTP and database calls; a loaded machine must not fail them on the 5 s default.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -67,15 +68,15 @@ describe('search filters combine (API side of the 1.3 criterion)', () => {
       await admin.post(`/admin/catalogue/races/${w.race.id}/status`, { status: 'published', version: race.version });
       return race.slug as string;
     };
-    const a = await make({ countryCode: 'AU', raceType: 'road', city: 'Gold Coast' }, 2027, '07');
-    const b = await make({ countryCode: 'AU', raceType: 'trail', city: 'Gold Coast' }, 2028, '07');
-    const c = await make({ countryCode: 'NZ', timeZone: 'Pacific/Auckland', raceType: 'road', city: 'Auckland' }, 2027, '10');
+    const a = await make({ countryCode: 'AU', raceType: 'road', city: 'Gold Coast' }, trip.year, '07');
+    const b = await make({ countryCode: 'AU', raceType: 'trail', city: 'Gold Coast' }, trip.year + 1, '07');
+    const c = await make({ countryCode: 'NZ', timeZone: 'Pacific/Auckland', raceType: 'road', city: 'Auckland' }, trip.year, '10');
     const slugs = async (qs: string) => ((await pub().get(`/catalogue/races?q=${tag}&${qs}`)).body.items as Array<{ slug: string }>).map((r) => r.slug).sort();
     expect(await slugs('')).toEqual([a, b, c].sort());
     expect(await slugs('country=AU')).toEqual([a, b].sort());
     expect(await slugs('country=AU&type=road')).toEqual([a]);
     expect(await slugs('month=7')).toEqual([a, b].sort());
-    expect(await slugs('month=7&year=2028')).toEqual([b]);
+    expect(await slugs(`month=7&year=${trip.year + 1}`)).toEqual([b]);
     expect(await slugs('month=10&country=AU')).toEqual([]);
     expect(await slugs('distance=marathon&country=NZ')).toEqual([c]);
     expect(await slugs('distance=half')).toEqual([]);

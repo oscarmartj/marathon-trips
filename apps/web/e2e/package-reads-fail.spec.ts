@@ -1,5 +1,6 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
+import { trip } from '../../api/test/support/trip';
 
 interface Staff {
   email: string;
@@ -31,9 +32,9 @@ async function world(page: Page, run: string) {
     return body;
   };
   const race = await call('/admin/catalogue/races', { slug: `reads-${run}`, name: text(`Reads Run ${run}`), countryCode: 'AU', city: 'Cairns', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('Warm.') });
-  const edition = await call(`/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' });
+  const edition = await call(`/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' });
   await call(`/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') });
-  const pkg = await call(`/admin/catalogue/editions/${edition.id}/packages`, { slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4 });
+  const pkg = await call(`/admin/catalogue/editions/${edition.id}/packages`, { slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4 });
   const linked = await call('/admin/catalogue/hotels', { name: `Linked Lodge ${run}`, address: '1 Main Street', city: 'Cairns', countryCode: 'AU', starRating: 4 });
   const free = await call('/admin/catalogue/hotels', { name: `Free Inn ${run}`, address: '2 Main Street', city: 'Cairns', countryCode: 'AU', starRating: 3 });
   await call(`/admin/catalogue/packages/${pkg.id}/hotels`, { hotelId: linked.id });

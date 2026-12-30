@@ -14,6 +14,7 @@ import { Client, buildWorld, closeCatalogue, pricePackageFully, slug, staffClien
 import type { World } from '../../support/catalogue';
 import { makeBookingFor } from '../../support/bookings';
 import { must, text } from '../../support/pricing';
+import { trip } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 300_000, hookTimeout: 300_000 });
 
@@ -79,7 +80,7 @@ const inline = (packageId: string, body: Record<string, unknown>) =>
 const extrasOf = async (packageId: string) => (await must(admin.get(`/admin/catalogue/packages/${packageId}`), 'package')).body.extras as Array<{ id: string; name: Record<string, string>; version: number; raceExtraId: string }>;
 const withdraw = (packageId: string, extraId: string) => must(admin.delete(`/admin/catalogue/packages/${packageId}/extras/${extraId}`), 'withdraw');
 const copyOf = async (w: World) =>
-  (await must(admin.post(`/admin/catalogue/packages/${w.pkg.id}/duplicate`, { targetEditionId: w.edition.id, slug: slug('copy'), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18' }), 'duplicate', 201)).body.id as string;
+  (await must(admin.post(`/admin/catalogue/packages/${w.pkg.id}/duplicate`, { targetEditionId: w.edition.id, slug: slug('copy'), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue }), 'duplicate', 201)).body.id as string;
 
 describe('migration 0049, Polar Circle 2027: four packages with the same four excursions', () => {
   it('gives four entries, keeps every id, rate, booking line and stored term, and every total', async () => {
@@ -94,7 +95,7 @@ describe('migration 0049, Polar Circle 2027: four packages with the same four ex
     // Three more packages with the same excursions typed again (Oscar typed them four times).
     const packages = [w.pkg.id];
     for (let i = 0; i < 3; i++) {
-      const id = (await must(admin.post(`/admin/catalogue/editions/${w.edition.id}/packages`, { slug: slug('polar'), name: text(`Polar package ${i + 2}`), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' } }), 'package', 201)).body.id as string;
+      const id = (await must(admin.post(`/admin/catalogue/editions/${w.edition.id}/packages`, { slug: slug('polar'), name: text(`Polar package ${i + 2}`), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' } }), 'package', 201)).body.id as string;
       await inline(id, { name: text('Ice cap hike'), poolId: w.extraPoolId });
       await inline(id, { name: text('Musk ox safari'), pricingUnit: 'per_booking', maxPerBooking: 2 });
       await inline(id, { name: text('Kangerlussuaq town tour'), mandatory: true });

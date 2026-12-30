@@ -6,6 +6,7 @@ import { Client, P, buildWorld, closeCatalogue, driveTo, slug, staffClient } fro
 import { PackageCopyHooks } from '../../../src/modules/catalogue';
 import type { World } from '../../support/catalogue';
 import { must } from '../../support/pricing';
+import { daysFromToday, trip } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -150,12 +151,12 @@ describe('duplicate a package within the same edition', () => {
 describe('duplicate a package into another edition', () => {
   it('needs dates, keeps the race, and creates its own empty stock', async () => {
     const w = await buildWorld(admin);
-    const next = await nextEdition(w, 2028);
+    const next = await nextEdition(w, trip.year + 1);
     const noDates = await dup(w.pkg.id, { targetEditionId: next.id });
     expect([noDates.status, noDates.body.code]).toEqual([422, 'duplicate_dates_required']);
-    const ok = await dup(w.pkg.id, { targetEditionId: next.id, checkInDate: '2028-06-16', checkOutDate: '2028-06-19', balanceDueDate: '2028-04-16' });
+    const ok = await dup(w.pkg.id, { targetEditionId: next.id, checkInDate: daysFromToday(534), checkOutDate: daysFromToday(537), balanceDueDate: daysFromToday(473) });
     expect(ok.status).toBe(201);
-    expect(ok.body).toMatchObject({ editionId: next.id, saleStatus: 'draft', slug: `${w.pkg.slug}-copy`, checkInDate: '2028-06-16' });
+    expect(ok.body).toMatchObject({ editionId: next.id, saleStatus: 'draft', slug: `${w.pkg.slug}-copy`, checkInDate: daysFromToday(534) });
     expect(ok.body.entryOptions[0].entryPoolId).not.toBe(w.entryPoolId);
     expect(await t.prisma.inventoryPool.count({ where: { editionId: next.id } })).toBe(3);
     expect(await versionsOf(ok.body.id)).toHaveLength(1);
@@ -171,13 +172,13 @@ describe('duplicate package: failures leave nothing behind', () => {
     const pools = () => t.prisma.inventoryPool.count();
     const start = [await packages(), await versions(), await pools()];
 
-    const wrongRace = await dup(w.pkg.id, { targetEditionId: other.edition.id, checkInDate: '2028-06-16', checkOutDate: '2028-06-19', balanceDueDate: '2028-04-16' });
+    const wrongRace = await dup(w.pkg.id, { targetEditionId: other.edition.id, checkInDate: daysFromToday(534), checkOutDate: daysFromToday(537), balanceDueDate: daysFromToday(473) });
     expect([wrongRace.status, wrongRace.body.code]).toEqual([422, 'duplicate_other_race']);
     expect((await dup(w.pkg.id, { targetEditionId: crypto.randomUUID() })).status).toBe(404);
     expect((await dup(crypto.randomUUID())).status).toBe(404);
     const dates = await dup(w.pkg.id, { checkOutDate: '2020-01-01' });
     expect([dates.status, dates.body.code]).toEqual([422, 'package_dates_invalid']);
-    const balance = await dup(w.pkg.id, { balanceDueDate: '2099-01-01' });
+    const balance = await dup(w.pkg.id, { balanceDueDate: daysFromToday(3650) });
     expect([balance.status, balance.body.code]).toEqual([422, 'balance_due_after_check_in']);
     expect((await dup(w.pkg.id, { slug: 'Not A Slug' })).status).toBe(422);
     expect((await dup(w.pkg.id, { saleStatus: 'open' })).status).toBe(422);
@@ -260,8 +261,8 @@ describe('which price version is copied, and how its rates follow', () => {
     await must(admin.delete(`${base}/packages/${w.pkg.id}/extras/${secondId}`), 'remove extra');
     expect((await ratesOf(versionId)).extras.some((r) => r.extraId === secondId)).toBe(true);
 
-    const next = await nextEdition(w, 2028);
-    const copy = (await must(dup(w.pkg.id, { targetEditionId: next.id, checkInDate: '2028-06-16', checkOutDate: '2028-06-19', balanceDueDate: '2028-04-16' }), 'duplicate', 201)).body;
+    const next = await nextEdition(w, trip.year + 1);
+    const copy = (await must(dup(w.pkg.id, { targetEditionId: next.id, checkInDate: daysFromToday(534), checkOutDate: daysFromToday(537), balanceDueDate: daysFromToday(473) }), 'duplicate', 201)).body;
     const [v] = await versionsOf(copy.id);
     const [from, to] = [await ratesOf(versionId), await ratesOf(v!.id)];
     const copyRoom = copy.hotels[0].rooms[0].id as string;

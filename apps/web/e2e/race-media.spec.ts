@@ -2,6 +2,7 @@ import { deflateSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { daysFromToday } from '../../api/test/support/trip';
 
 // Task 15.2c (plan docs/plans/15.2c-public-media.md): the owner gives a race a main image, a gallery image and a video
 // through the same API the panel uses; the public pages show them. The video stays hidden while catalogue.video_embeds is
@@ -85,7 +86,7 @@ test('race_images_on_public_pages_and_video_loads_only_after_play', async ({ pag
     // A published race, made through the panel's API.
     const created = await page.request.post('/api/admin/catalogue/races', {
       headers: WRITE,
-      data: { slug, name: { 'en-AU': name }, countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: { 'en-AU': 'A flat, fast course.' }, firstEdition: { startDate: '2027-07-04' } },
+      data: { slug, name: { 'en-AU': name }, countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: { 'en-AU': 'A flat, fast course.' }, firstEdition: { startDate: daysFromToday(186) } },
     });
     expect(created.status()).toBe(201);
     const race = await created.json();

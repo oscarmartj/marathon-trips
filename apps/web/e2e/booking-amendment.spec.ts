@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { expect, test, type APIResponse, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
+import { trip } from '../../api/test/support/trip';
 
 interface Staff {
   email: string;
@@ -81,12 +82,12 @@ test('booking_amendment_customer_change_and_payment', async ({ page, browser }) 
   await call('put', '/admin/settings/customerAmendmentsEnabled', { value: true, version: current?.version ?? 0, reason: 'E2E run' });
   try {
     const race = (await call('post', '/admin/catalogue/races', { slug: `margaret-${run}`, name: text(raceName), countryCode: 'AU', city: 'Margaret River', timeZone: 'Australia/Perth', raceType: 'road', summary: text('Vineyards.') })).body;
-    const edition = (await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' })).body;
+    const edition = (await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' })).body;
     const distance = (await call('post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') })).body;
     const pool = async (kind: string) => (await call('post', `/admin/catalogue/editions/${edition.id}/pools`, { kind, label: `${kind} pool`, capacity: 10, lowStockThreshold: 2 })).body.id as string;
     const [entryPool, roomPool] = [await pool('entry'), await pool('room')];
     const pkg = (await call('post', `/admin/catalogue/editions/${edition.id}/packages`, {
-      slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4,
+      slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4,
       maxExtraNightsBefore: 1, maxExtraNightsAfter: 2, deposit: { mode: 'per_person', amountMinor: '50000' },
     })).body;
     await call('post', `/admin/catalogue/packages/${pkg.id}/entry-options`, { raceDistanceId: distance.id, entryPoolId: entryPool });
