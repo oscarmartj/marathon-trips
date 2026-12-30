@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkDeployConfig, checkDockerignore, checkLogging, checkStagingConfig, inBuildContext } from './check-deploy-config.mjs';
 
@@ -393,6 +394,10 @@ const devCompose = readFileSync(new URL('../docker-compose.yml', import.meta.url
 const stagingLogs = readFileSync(new URL('../deploy/docker-compose.staging.yml', import.meta.url), 'utf8');
 const stagingCaddyLogs = readFileSync(new URL('../deploy/Caddyfile.staging', import.meta.url), 'utf8');
 
+/** The files under a directory, relative to it. */
+const walk = (dir, base = dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name), base) : [relative(base, join(dir, e.name))]));
+const root = fileURLToPath(new URL('..', import.meta.url));
+
 for (const [name, file, check] of [
   ['Caddyfile', caddy, (f) => checkDeployConfig(compose, f, dockerfile).join('|')],
   ['Caddyfile.staging', stagingCaddyLogs, (f) => checkStagingConfig(stagingLogs, f).join('|')],
@@ -408,31 +413,99 @@ for (const [name, file, check] of [
     assert.match(check(file.replaceAll('wrap json', 'wrap console')), /log filter/);
   });
 
-  test(`task 24.1: ${name} writes no header with a secret, no query string and no token from the path, in either log`, () => {
-    for (const line of ['request>headers delete', 'resp_headers>Set-Cookie delete', 'resp_headers>Location delete', 'request>uri regexp', 'request>remote_ip ip_mask', 'request>client_ip ip_mask']) {
+  test(`task 24.1: ${name} logs no request or response header, but for the listed ones, in either log`, () => {
+    for (const line of ['request>headers delete', 'resp_headers delete', 'request>uri regexp', 'request>remote_ip ip_mask', 'request>client_ip ip_mask']) {
       assert.equal(file.split(line).length, 3, `${line}: once in the default log and once in the access log`);
-      const at = [file.indexOf(line), file.lastIndexOf(line)];
-      for (const i of at) assert.match(check(`${file.slice(0, i)}# ${file.slice(i)}`), /log filter/, line);
+      for (const i of [file.indexOf(line), file.lastIndexOf(line)]) assert.match(check(`${file.slice(0, i)}# ${file.slice(i)}`), /log filter/, line);
+    }
+    // Deleting headers by name is not enough: the next header a framework adds would be logged.
+    assert.match(check(file.replaceAll('resp_headers delete', 'resp_headers>Set-Cookie delete')), /log filter/);
+    assert.match(check(file.replaceAll('request>headers delete', 'request>headers>Cookie delete')), /log filter/);
+    assert.deepEqual([...file.matchAll(/^\tlog_append (.*)$/gm)].map((m) => m[1]), [
+      'request_id {http.response.header.X-Request-Id}', 'content_type {http.response.header.Content-Type}', 'page_cache {http.response.header.X-Nextjs-Cache}',
+    ]);
+    for (const more of ['referer {http.request.header.Referer}', 'to {http.response.header.Location}', 'query {query}', 'uri {uri}']) {
+      assert.match(check(file.replace('\tencode zstd gzip\n', `\tencode zstd gzip\n\tlog_append ${more}\n`)), /log_append/, more);
     }
     // The error log of a failed proxy goes to the default logger.
     assert.match(check(file.replace(/^\{\n[\s\S]*?\n\}\n/m, '')), /default log/);
   });
 
-  test(`task 24.1: ${name} cannot switch the filter off elsewhere, and drops the visitor's own X-Request-Id`, () => {
+  test(`task 24.1: ${name} cannot switch the filter off elsewhere, and keeps the rewritten address from the visitor`, () => {
     assert.match(check(file.replace('\tencode zstd gzip\n', '\tencode zstd gzip\n\tlog_skip /api/*\n')), /log_skip/);
     assert.match(check(file.replace('\tencode zstd gzip\n', '\tencode zstd gzip\n\tlog other {\n\t\toutput stdout\n\t}\n')), /one access log/);
     assert.match(check(file.replace(/^\{\n/m, '{\n\tservers {\n\t\tlog_credentials\n\t}\n')), /log_credentials/);
-    assert.match(check(file.replace('\trequest_header -X-Request-Id\n', '')), /X-Request-Id/);
+    assert.match(check(file.replace('\t\t-X-Middleware-Rewrite\n', '')), /X-Middleware-Rewrite/);
   });
 }
 
-test('task 24.1: the address filter removes queries and tokens and keeps ordinary addresses', () => {
-  const pattern = new RegExp(/request>uri regexp `([^`]+)`/.exec(caddy)[1], 'g');
-  const shown = (uri) => uri.replace(pattern, '[removed]');
-  assert.equal(shown('/api/admin/customers?q=jane@example.com&page=2'), '/api/admin/customers[removed]');
-  assert.equal(shown(`/api/payments/webhooks/${'aB3_-'.repeat(8)}xyz`), '/api/payments/webhooks/[removed]');
-  assert.equal(shown(`/api/unsubscribe/0c0d3f4e-6a51-4c4b-9d0f-24f1a2b3c4d5.${'a'.repeat(43)}`), '/api/unsubscribe/[removed]');
-  for (const uri of ['/', '/races/gold-coast-marathon', '/api/admin/bookings/0c0d3f4e-6a51-4c4b-9d0f-24f1a2b3c4d5', '/api/account/bookings/MT-ABC123/documents/voucher']) assert.equal(shown(uri), uri);
+/**
+ * Every address of the site: the API's routes from the written table (test/security/route-access.test.ts), as the browser
+ * and a gateway call them, and the web's from its app directory. A new route is here without anybody remembering it.
+ */
+const apiRoutes = [...new Set([...readFileSync(join(root, 'apps/api/test/security/route-access.test.ts'), 'utf8').matchAll(/^ {2}'[A-Z]+ (\/[^']*)': '/gm)].map((m) => `/api${m[1]}`))];
+const webRoutes = [...new Set(walk(join(root, 'apps/web/src/app')).filter((f) => /(^|\/)(page\.tsx|route\.ts|opengraph-image\.tsx)$/.test(f))
+  .map((f) => `/${f.split('/').map((s) => (s === 'opengraph-image.tsx' ? 'opengraph-image' : s)).filter((s) => !/^\(.*\)$|^page\.tsx$|^route\.ts$/.test(s)).join('/')}`)
+  .filter((r) => !r.includes('[...')))];
+const isParam = (segment) => /^:|^\[/.test(segment);
+const paramName = (segment) => segment.replace(/^:|^\[|\]$/g, '');
+
+/** Values that say nothing about a person and give no access: they may be read in the log when they are plain words. */
+const PUBLIC_WORDS = new Set(['slug', 'raceSlug', 'packageSlug', 'kind', 'locale', 'adapterKey', 'key', 'entityType', 'method', 'channel']);
+/** What the other parameters look like, in every form the code makes them. None may be read in the log. */
+const PRIVATE_VALUES = [
+  '0c0d3f4e-6a51-4c4b-9d0f-24f1a2b3c4d5', // an id
+  'MT-ABC123', 'MT-R-104', 'q-7K2M9P', // booking, receipt and quote references
+  `cs_${'0123456789abcdef'.repeat(2)}`, // a card session: 35 characters, a bearer value
+  'aB3_-'.repeat(8) + 'xyz', // 32 random bytes: webhook addresses, checkout tokens
+  `0c0d3f4e-6a51-4c4b-9d0f-24f1a2b3c4d5.${'aB3_-'.repeat(8)}xyz`, // an unsubscribe link
+  'aB3xyz', 'x7', '1', 'jane%40example.com', 'jane.citizen@example.com', '4111111111111111',
+];
+
+test('task 24.1: the logged address keeps the words of the route and none of the values in it, for every route', () => {
+  const [, source, by] = /request>uri regexp `([^`]+)` `([^`]+)`/.exec(caddy);
+  const shown = (uri) => uri.replace(new RegExp(source, 'g'), by);
+  assert.ok(apiRoutes.length > 250 && webRoutes.length > 70, `${apiRoutes.length} API and ${webRoutes.length} web routes`);
+  let withValues = 0;
+  for (const route of [...apiRoutes, ...webRoutes]) {
+    const segments = route.split('/');
+    const secret = segments.filter((s) => isParam(s) && !PUBLIC_WORDS.has(paramName(s)));
+    for (const value of PRIVATE_VALUES) {
+      const uri = segments.map((s) => (isParam(s) ? value : s)).join('/');
+      for (const line of [shown(uri), shown(`${uri}?email=${value}&token=${value}`)]) assert.ok(!line.includes(value), `${route} with ${value}: ${line}`);
+      withValues += secret.length > 0 ? 1 : 0;
+    }
+    // The words stay, so the line still says which route it was.
+    const words = segments.filter((s) => /^[a-z-]+$/.test(s));
+    const line = shown(segments.map((s) => (isParam(s) ? PRIVATE_VALUES[0] : s)).join('/'));
+    assert.deepEqual(line.split('/').filter((s) => /^[a-z-]+$/.test(s)), words, route);
+  }
+  assert.ok(withValues > 1000);
+  // Named here because each one gives access to something.
+  for (const route of ['/api/payments/webhooks/:pathToken', '/api/payments/card-sessions/:ref/authenticated', '/[locale]/pay/card/[ref]', '/[locale]/pay/secure-fields/[ref]']) assert.ok([...apiRoutes, ...webRoutes].includes(route), route);
+  assert.equal(shown('/payments/return?ref=MT-ABC123&token=x&PayerID=y'), `/payments/return${by}`);
+  for (const uri of ['/', '/races/gold-coast-marathon', '/api/admin/bookings', '/account/sign-in/verify']) assert.equal(shown(uri), uri);
+});
+
+test('task 24.1: a route parameter that may be read in the log is one this file names', () => {
+  const names = new Set([...apiRoutes, ...webRoutes].flatMap((r) => r.split('/').filter(isParam).map(paramName)));
+  // Every other parameter: made by us with a digit, a capital or a sign in it (ids, references, tokens), so it is replaced.
+  assert.deepEqual([...names].filter((n) => !PUBLIC_WORDS.has(n)).sort(), [
+    'assetId', 'entryId', 'extraId', 'file', 'id', 'imageId', 'itemId', 'noteId', 'number', 'packageHotelId', 'packageId', 'pathToken', 'paymentId',
+    'raceId', 'ref', 'reference', 'roomId', 'sessionId', 'slot', 'token', 'versionId', 'viewId', 'year',
+  ]);
+});
+
+test('task 24.1: CI validates both Caddyfiles with the image production runs, and reads what they log', () => {
+  const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
+  const job = ci.slice(ci.indexOf('\n  compose-smoke:'));
+  assert.match(job, /run: bash scripts\/check-caddy\.sh\n/);
+  assert.doesNotMatch(job.slice(0, job.indexOf('check-caddy.sh')).split('- name:').at(-1), /continue-on-error|\bif:/);
+  const script = readFileSync(join(root, 'scripts/check-caddy.sh'), 'utf8');
+  assert.match(script, /^set -euo pipefail$/m);
+  assert.match(script, /deploy\/docker-compose\.prod\.yml/); // the image tag is read from there, not written twice
+  assert.match(script, /for file in Caddyfile Caddyfile\.staging; do/);
+  assert.match(script, /caddy validate --config/);
 });
 
 test('task 24.1: every service of every compose file has a bounded log', () => {

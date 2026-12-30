@@ -4,8 +4,8 @@
 # Nothing else of the API is reachable from outside, and the API port stays unpublished.
 # Task 15.2a: the media and upload blocks are the same as in Caddyfile; the body limit lives inside each block.
 
-# Task 24.1: Caddy's own log (docker compose logs caddy). A request that could not be passed on is written here with its
-# address and headers, so it has the same filter as the access log below.
+# Task 24.1: Caddy's own log (docker compose logs caddy). A request that could not be passed on is written here too, so it
+# has the same filter as the access log below.
 {
 	log default {
 		output stderr
@@ -13,9 +13,8 @@
 			wrap json
 			fields {
 				request>headers delete
-				resp_headers>Set-Cookie delete
-				resp_headers>Location delete
-				request>uri regexp `\?.*|[A-Za-z0-9_.~-]{40,}` `[removed]`
+				resp_headers delete
+				request>uri regexp `\?.*|[^/?]*[^a-z/?-][^/?]*` `[removed]`
 				request>remote_ip ip_mask {
 					ipv4 24
 					ipv6 48
@@ -32,10 +31,11 @@
 {$SITE_ADDRESS} {
 	encode zstd gzip
 
-	# Task 24.1: the access log, one JSON line a request, 30 days or 200 MB at most. Never a request header (Cookie, Authorization,
-	# Referer...), Set-Cookie, a redirect's target, a query string, or a path segment of 40 characters or more (webhook and
-	# unsubscribe tokens travel in the path); addresses lose their last part. X-Request-Id of the response stays: it is the
-	# reference a customer sees and the API's log has. Rules: scripts/check-deploy-config.mjs.
+	# Task 24.1: the access log, one JSON line a request. No header of the request or of the response is written, whatever its
+	# name, but for the three log_append lines below. In the address, the query string and every segment with anything but
+	# lowercase letters and hyphens (ids, references, tokens) become "[removed]"; the visitor's address loses its last part.
+	# A full file (20 MB) is put aside; ten are kept, each for 30 days. The file in use has no age limit (guide).
+	# Rules: scripts/check-deploy-config.mjs; CI runs both files (scripts/check-caddy.sh).
 	log {
 		output file /data/logs/access.log {
 			roll_size 20MiB
@@ -46,9 +46,8 @@
 			wrap json
 			fields {
 				request>headers delete
-				resp_headers>Set-Cookie delete
-				resp_headers>Location delete
-				request>uri regexp `\?.*|[A-Za-z0-9_.~-]{40,}` `[removed]`
+				resp_headers delete
+				request>uri regexp `\?.*|[^/?]*[^a-z/?-][^/?]*` `[removed]`
 				request>remote_ip ip_mask {
 					ipv4 24
 					ipv6 48
@@ -61,8 +60,11 @@
 		}
 	}
 
-	# The API gives every request its own id; one sent by the visitor is dropped, so nobody can choose what the logs say.
-	request_header -X-Request-Id
+	# The only headers logged: the reference the customer sees and the API's log has, what kind of answer it was, and whether
+	# the web app had the page ready.
+	log_append request_id {http.response.header.X-Request-Id}
+	log_append content_type {http.response.header.Content-Type}
+	log_append page_cache {http.response.header.X-Nextjs-Cache}
 
 	@media {
 		method GET HEAD
@@ -113,5 +115,8 @@
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		-Server
+		# Next.js says here which address it served, query string included. No browser code reads it (X-Nextjs-Rewritten-Path
+		# and -Query, which the client router does read, are left).
+		-X-Middleware-Rewrite
 	}
 }

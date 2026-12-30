@@ -126,17 +126,24 @@ export function checkCaddyMedia(caddyfile, label) {
 }
 
 /**
- * Task 24.1: what no Caddy log may keep. Written once and compared whole, so a field cannot be dropped or added by accident:
- * all request headers, cookies and redirect targets of the answer, the query string, long path segments (tokens), and the
- * last part of the visitor's address.
+ * Task 24.1: the filter of both Caddy logs. Written once and compared whole, so a field cannot be dropped or added by
+ * accident. All headers go, both ways: deleting them by name would let the next one through (Next.js repeats the address, with
+ * its query string, in headers of its own). In the address, the query string goes, and so does every segment with anything
+ * but lowercase letters and hyphens: the words of our routes stay, and ids, references and tokens, of any length, do not.
  */
 const LOG_FILTER = [
   'format filter {', 'wrap json', 'fields {',
-  'request>headers delete', 'resp_headers>Set-Cookie delete', 'resp_headers>Location delete',
-  'request>uri regexp `\\?.*|[A-Za-z0-9_.~-]{40,}` `[removed]`',
+  'request>headers delete', 'resp_headers delete',
+  'request>uri regexp `\\?.*|[^/?]*[^a-z/?-][^/?]*` `[removed]`',
   'request>remote_ip ip_mask {', 'ipv4 24', 'ipv6 48', '}', 'request>client_ip ip_mask {', 'ipv4 24', 'ipv6 48', '}',
   '}', '}',
 ].join('\n');
+/** The headers that are logged, one by one. Each is ours or a fixed word, never something a visitor wrote. */
+const LOGGED_HEADERS = [
+  'log_append request_id {http.response.header.X-Request-Id}',
+  'log_append content_type {http.response.header.Content-Type}',
+  'log_append page_cache {http.response.header.X-Nextjs-Cache}',
+];
 const ACCESS_LOG_FILE = ['output file /data/logs/access.log {', 'roll_size 20MiB', 'roll_keep 10', 'roll_keep_for 720h', '}'].join('\n');
 
 export function checkCaddyLogs(caddyfile, label) {
@@ -153,9 +160,12 @@ export function checkCaddyLogs(caddyfile, label) {
   if (own.length !== 1 || own[0].name !== 'log default') errors.push(`${label}: the global options must set the default log, and only it (failed requests are written there)`);
   else if (own[0].body !== `output stderr\n${LOG_FILTER}`) errors.push(`${label}: the default log must go to stderr with the log filter of check-deploy-config.mjs, exactly`);
   const live = uncommented(caddyfile);
-  const word = /^\s*(log_credentials|log_skip|skip_log|log_append|log_name|debug)\b/m.exec(live)?.[1];
+  const word = /^\s*(log_credentials|log_skip|skip_log|log_name|debug)\b/m.exec(live)?.[1];
   if (word) errors.push(`${label}: ${word} is not allowed (it changes what the logs hold)`);
-  if (!siteBlocks.some((b) => b.name === 'request_header -X-Request-Id')) errors.push(`${label}: the visitor's X-Request-Id must be dropped (request_header -X-Request-Id)`);
+  const appended = live.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('log_append'));
+  if (appended.join('\n') !== LOGGED_HEADERS.join('\n')) errors.push(`${label}: log_append may only add the headers listed in check-deploy-config.mjs`);
+  const headers = siteBlocks.filter((b) => b.name === 'header').flatMap((b) => b.body.split('\n'));
+  if (!headers.includes('-X-Middleware-Rewrite')) errors.push(`${label}: the site must drop X-Middleware-Rewrite from responses (it repeats the address)`);
   return errors;
 }
 
