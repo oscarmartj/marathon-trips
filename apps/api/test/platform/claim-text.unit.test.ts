@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { NO_CLAIMS, findClaimWord } from '../../src/platform/claims';
+
+// Task 22.5: how claim words are matched. The words are refused outright; no sentence is interpreted.
+describe('claim words', () => {
+  it.each([
+    ['official', 'official'], ['OFFICIALLY endorsed', 'official'], ['the official race website', 'official'], ['unofficial tour', 'official'],
+    ['Operador oficial', 'oficial'], ['oficialmente', 'oficial'],
+    ['accredited agent', 'accredited'], ['Accreditation', 'accredited'], ['agente acreditado', 'acreditado'], ['acreditación', 'acreditado'],
+    ['guaranteed entry', 'guaranteed'], ['Entry guaranteed', 'guaranteed'], ['we guarantee your place', 'guaranteed'], ['guarantees', 'guaranteed'],
+    ['entrada garantizada', 'garantizado'], ['dorsal garantizado', 'garantizado'], ['garantía de dorsal', 'garantizado'],
+    ['Óffïcíal', 'official'], ['off-icial', 'official'], ['offi-\ncial', 'official'], ['o f f i c i a l', 'official'], ['G.U.A.R.A.N.T.E.E.D', 'guaranteed'],
+    ['guaranteed    entry', 'guaranteed'], ['guaranteed-entry', 'guaranteed'], ['off\u200bic\u00adial', 'official'], ['offi&#99;ial', 'official'], ['offi&shy;cial', 'official'],
+    ['оfficiаl', 'official'], ['0fficial', 'official'], ['ＯＦＦＩＣＩＡＬ', 'official'],
+    ['off<b>ic</b>ial', 'official'], ['<p>Accredited</p>', 'accredited'], ['**off**icial', 'official'], ['[official](https://example.org)', 'official'], ['<a title="official">here</a>', 'official'],
+  ])('finds the claim in %j', (text, word) => expect(findClaimWord(text, NO_CLAIMS)).toBe(word));
+
+  it.each([
+    'Race weekend in Brisbane', 'Visit our office', 'La oficina abre a las nueve', 'Pay with a Visa-credit card', 'A great off-road course', 'Credit is applied to the balance',
+  ])('leaves %j alone', (text) => expect(findClaimWord(text, NO_CLAIMS)).toBeNull());
+
+  it('allows a word once its claim is on, and only that word', () => {
+    expect(findClaimWord('Official partner', new Set(['official_partner']))).toBeNull();
+    expect(findClaimWord('Official and accredited', new Set(['official_partner']))).toBe('accredited');
+    expect(findClaimWord('Guaranteed entry', new Set(['official_partner', 'accredited_agent']))).toBe('guaranteed');
+  });
+
+  it('on legal pages refuses a guarantee only when it is about an entry', () => {
+    const legal = { legal: true };
+    expect(findClaimWord('Nothing here limits your rights under the consumer guarantees.', NO_CLAIMS, legal)).toBeNull();
+    expect(findClaimWord('Your entry is guaranteed.', NO_CLAIMS, legal)).toBe('guaranteed');
+    expect(findClaimWord('We offer guaranteed race entries.', NO_CLAIMS, legal)).toBe('guaranteed');
+    expect(findClaimWord('We are an official operator.', NO_CLAIMS, legal)).toBe('official');
+  });
+});
