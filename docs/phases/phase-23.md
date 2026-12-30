@@ -16,7 +16,7 @@
 | 23.8 | Avisos al personal sobre reembolsos. | — | Alto | 22.2 | Pendiente: toca el mismo código de pagos que la 22.2 |
 | 23.9 | Corregir una transferencia ya registrada. | — | Alto | 22.2 | Pendiente: toca el mismo código de pagos que la 22.2 |
 | 23.10 | Cada formulario declara cómo se envía y se comporta bien antes de que carguen los scripts. | #211 (`ff3eb39a`) | Alto | — | Hecha |
-| 23.close | Cierre de fase 23 y documentos de cierre. | (este) | Bajo | todas las hechas | Hecha |
+| 23.close | Cierre de fase 23 y documentos de cierre. | #212 | Bajo | todas las hechas | Hecha |
 
 ## Criterios de aceptación
 
