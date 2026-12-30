@@ -38,12 +38,17 @@ export interface FakePayPalOptions {
 const json = (status: number, body: unknown): PayPalResponse => ({ status, body: body === undefined ? '' : JSON.stringify(body) });
 const issue = (status: number, name: string, issueName?: string) => json(status, { name, message: 'fake', debug_id: 'fake', details: issueName ? [{ issue: issueName }] : [] });
 
+// One signing chain for every fake of a test process (task 23.4). A chain is three RSA-2048 key generations, tens to
+// hundreds of milliseconds of random CPU time: a test that built a fake per case could pass its time limit on a busy
+// machine. A test that needs a chain the fake does not sign with calls paypalTestChain() itself.
+let sharedChain: ReturnType<typeof paypalTestChain> | undefined;
+
 export class FakePayPal {
   private readonly accounts = new Map<string, Account>();
   private readonly byToken = new Map<string, Account>();
   private offsetMs = 0;
   private tick = 0;
-  readonly chain = paypalTestChain();
+  readonly chain = (sharedChain ??= paypalTestChain());
   readonly certUrl = `https://api.sandbox.paypal.com/v1/notifications/certs/CERT-fake-${pid(8)}`;
   /** Captures actually executed (not replays), for A7. */
   captureExecutions = 0;
