@@ -316,8 +316,9 @@ describe('amount mismatch: failure paths (22.2 B)', () => {
     g.reprice(a.p.providerPaymentRef!, { amountMinor: a.p.amountMinor + 2n });
     g.collect(a.p.providerPaymentRef!);
     expect(await g.notifyRefund(g.dashboardRefund(a.p.providerPaymentRef!))).toBe('processed');
-    expect((await keysOf(a.bookingId))[0]).toBe(`payment:${a.p.id}:succeeded`);
-    expect(await keysOf(a.bookingId)).toHaveLength(2);
+    // Both in one transaction, so at the same time: compared without an order.
+    const refund = await t.prisma.refund.findFirstOrThrow({ where: { bookingId: a.bookingId } });
+    expect((await keysOf(a.bookingId)).sort()).toEqual([`payment:${a.p.id}:succeeded`, `refund:${refund.id}:succeeded`]);
     expect((await moneyView(a.bookingId)).mismatches[0]).toMatchObject({ state: 'held', heldMinor: '0', action: null });
     expect(await checkLedger(a.bookingId)).toEqual([]);
   });
@@ -362,6 +363,21 @@ describe('amount mismatch: failure paths (22.2 B)', () => {
     const res = await refundOf(a.bookingId, a.p.id);
     expect([res.status, res.body.amountMinor]).toEqual([201, (a.p.amountMinor + 1n).toString()]);
     expect(await checkLedger(a.bookingId)).toEqual([]);
+  });
+
+  it('ended_here_but_still_open_at_the_gateway_for_another_amount: cancelled there, and the task says how it ended', async () => {
+    const a = await attempt();
+    // Our attempt ended (the gateway said failed), and its object is open again, for something else.
+    expect((await deliver(t, g.acc, await eventFor(t, g.acc, a.p.id, { status: 'failed' }))).outcome).toBe('processed');
+    g.reprice(a.p.providerPaymentRef!, { amountMinor: a.p.amountMinor + 1n });
+    expect((await g.notify(a.p.id)).outcome).toBe('ignored');
+    expect(await jobsOf(a.p.id)).toContain('cancel_orphan');
+    expect(await syncOf(a.p.id, 'cancel_orphan')).toBe('applied');
+    expect(sim.find(g.acc.id, { ref: a.p.providerPaymentRef! })!.status).toBe('cancelled');
+    expect(await rowOf(a.p.id)).toMatchObject({ state: 'no_money', reportedMinor: a.p.amountMinor + 1n });
+    const task = await t.prisma.task.findFirstOrThrow({ where: { sourceRef: `payments:mismatch:${a.p.id}` } });
+    expect(task.description).toMatch(/^We asked for .* It ended without money/);
+    expect(await keysOf(a.bookingId)).toEqual([]);
   });
 
   it('told_by_two_at_once: the webhook and the customer coming back record it once', async () => {

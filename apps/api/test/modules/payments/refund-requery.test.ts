@@ -151,6 +151,33 @@ for (const [name, make] of [['simulator', simulatorGateway], ['stripe', stripeGa
       expect(await t.app.get(PaymentLedgerCheckService).check({ bookingIds: [r.bookingId] })).toEqual([]);
     });
 
+    it('held_at_the_gateway_for_something_else: another amount or currency is never recorded as this refund', async () => {
+      const r = await unanswered();
+      const ref = await g.refundUnheard(r.refundId);
+      const real = t.app.get(ProviderGateway).call.bind(t.app.get(ProviderGateway));
+      for (const over of [{ currency: 'NZD' }, { amountMinor: 1n }]) {
+        const spy = vi.spyOn(t.app.get(ProviderGateway), 'call').mockImplementation(async (...args) => {
+          const found = (await real(...args)) as { amount?: object } | null;
+          return (found?.amount ? { ...found, amount: { ...found.amount, ...over } } : found) as never;
+        });
+        expect(await sync().requery(r.refundId)).toBe('mismatch');
+        expect((await mark(r.refundId, r.version, ref)).body.code).toBe('refund_amount_mismatch');
+        spy.mockRestore();
+      }
+      expect(await refundRow(r.refundId)).toMatchObject({ status: 'requested', providerRefundRef: null });
+      expect(await refundPostings(r.bookingId)).toEqual([]);
+      expect((await tasksOf(r.refundId)).filter((x) => x.status === 'open')).toHaveLength(1);
+    });
+
+    it('marked_with_a_dashboard_refund_of_another_payment: same amount, no id of ours, still not this payment', async () => {
+      const r = await unanswered();
+      const other = await unanswered();
+      const { amountMinor } = await refundRow(r.refundId);
+      const theirs = g.dashboardRefund((await t.prisma.payment.findUniqueOrThrow({ where: { id: other.paymentId } })).providerPaymentRef!, amountMinor);
+      expect((await mark(r.refundId, r.version, theirs)).body.code).toBe('refund_not_at_gateway');
+      expect(await refundRow(r.refundId)).toMatchObject({ status: 'requested', providerRefundRef: null });
+    });
+
     it('marked_with_the_reference_of_another_refund: another payment, or one already recorded here, is refused', async () => {
       const r = await unanswered();
       const other = await unanswered();
