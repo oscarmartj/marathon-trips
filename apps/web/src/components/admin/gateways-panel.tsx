@@ -365,7 +365,7 @@ export function GatewaysPanel({ canManageRules = false }: { canManageRules?: boo
           const adapter = a ? adapterOf(a.adapterKey) : undefined;
           if (!a || !adapter) return null;
           return (
-            <form className="card stack form" onSubmit={(e) => void saveSecrets(e, a, editing.kind)} aria-labelledby="secrets-title" autoComplete="off">
+            <form method="post" className="card stack form" onSubmit={(e) => void saveSecrets(e, a, editing.kind)} aria-labelledby="secrets-title" autoComplete="off">
               <h3 id="secrets-title">{t(editing.kind === 'credentials' ? 'admin.gateways.credentials.title' : 'admin.gateways.webhookSecret.title', { account: a.displayName })}</h3>
               {editing.kind === 'credentials' ? <p>{t('admin.gateways.credentials.intro')}</p> : null}
               {editing.kind === 'credentials'
@@ -388,7 +388,7 @@ export function GatewaysPanel({ canManageRules = false }: { canManageRules?: boo
         <h2 id="gateway-create-title">{t('admin.gateways.create.title')}</h2>
         <p>{t('admin.gateways.create.intro')}</p>
         {creatable.length > 0 ? (
-          <form className="card stack form" onSubmit={(e) => void create(e)} autoComplete="off">
+          <form method="post" className="card stack form" onSubmit={(e) => void create(e)} autoComplete="off">
             <div className="field">
               <label htmlFor="new-adapter">{t('admin.gateways.create.gateway')}</label>
               <select id="new-adapter" name="new-adapter" value={chosen} onChange={(e) => setChosen(e.currentTarget.value)}>

@@ -590,6 +590,14 @@
     "notFoundTitle": "Página no encontrada",
     "notFoundIntro": "Esa página se ha movido o no existe. Vuelve al inicio o busca tu próxima carrera."
   },
+  "formNotSent": {
+    "title": "Esta página aún no estaba lista",
+    "what": "El formulario se ha enviado antes de que la página terminara de cargar, así que no lo hemos usado. No se ha guardado, reservado ni pagado nada, y no hemos conservado lo que has escrito.",
+    "next": "Vuelve a abrir la página, espera un momento a que termine de cargar, rellena el formulario y envíalo.",
+    "fromEmail": "Si has llegado desde un enlace de un correo electrónico, abre de nuevo ese enlace.",
+    "stillHappening": "Si sigue ocurriendo, comprueba que JavaScript está activado en tu navegador o prueba con otro navegador.",
+    "link": "Volver a abrir la página"
+  },
   "waitlist": {
     "heading": "Estás en la lista de espera: esto no es una solicitud de reserva",
     "notABooking": "Te hemos añadido a la lista de espera de {name}. Esto no es una solicitud de reserva ni una reserva.",

@@ -111,7 +111,7 @@ export function SiteLocalesPanel({ pinned }: { pinned: string | null }) {
       {view.registered
         .filter((l) => !l.alwaysOn)
         .map((l) => (
-          <form key={l.tag} className="card stack form" onSubmit={(e) => void change(e, l.tag, !l.enabled)}>
+          <form method="post" key={l.tag} className="card stack form" onSubmit={(e) => void change(e, l.tag, !l.enabled)}>
             <Field label={t('admin.siteLocales.reason')} id={`reason-${l.tag}`} maxLength={500} required minLength={3} disabled={!view.canManage || busy} />
             <div className="actions">
               <button className="btn" type="submit" disabled={!view.canManage || busy}>

@@ -162,6 +162,7 @@ export function RacesPanel() {
       <LowStockNotice />
       <Section id="races-list" title={t('admin.catalogue.races.listTitle')}>
         <form
+          method="post"
           className="inline-form"
           role="search"
           aria-label={t('admin.catalogue.races.searchLabel')}

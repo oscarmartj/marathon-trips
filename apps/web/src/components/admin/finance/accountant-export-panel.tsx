@@ -45,7 +45,7 @@ export function AccountantExportPanel() {
   return (
     <Section id="accountant-export" title={t('admin.tripResults.export.title')}>
       <p>{t('admin.tripResults.export.intro')}</p>
-      <form className="stack form" onSubmit={(e) => void submit(e)} aria-label={t('admin.tripResults.export.title')}>
+      <form method="post" className="stack form" onSubmit={(e) => void submit(e)} aria-label={t('admin.tripResults.export.title')}>
         <div className="field">
           <label htmlFor="dataset">{t('admin.tripResults.export.dataset')}</label>
           <select id="dataset" name="dataset" defaultValue="trip_result">

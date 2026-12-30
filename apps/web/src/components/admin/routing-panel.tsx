@@ -204,7 +204,7 @@ export function RoutingPanel() {
         ))}
       </div>
 
-      <form className="card stack" onSubmit={(e) => void add(e)} aria-labelledby="routing-add-title">
+      <form method="post" className="card stack" onSubmit={(e) => void add(e)} aria-labelledby="routing-add-title">
         <h3 id="routing-add-title">{t('admin.routing.form.title')}</h3>
         <div className="field">
           <label htmlFor="rule-account">{t('admin.routing.form.account')}</label>
@@ -243,7 +243,7 @@ export function RoutingPanel() {
         <button className="btn" type="submit">{t('admin.routing.form.submit')}</button>
       </form>
 
-      <form className="card stack" onSubmit={(e) => void runPreview(e)} aria-labelledby="routing-preview-title">
+      <form method="post" className="card stack" onSubmit={(e) => void runPreview(e)} aria-labelledby="routing-preview-title">
         <h3 id="routing-preview-title">{t('admin.routing.preview.title')}</h3>
         <div className="field">
           <label htmlFor="preview-method">{t('admin.routing.preview.method')}</label>

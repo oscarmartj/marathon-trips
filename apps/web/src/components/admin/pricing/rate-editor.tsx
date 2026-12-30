@@ -100,7 +100,7 @@ export function RateEditor({ pkg, version, editable, onSaved, onReload, onDirty 
 
   const errorCount = errors.size;
   return (
-    <form onSubmit={save} className="stack" aria-label={t('admin.pricing.editor.formLabel')}>
+    <form method="post" onSubmit={save} className="stack" aria-label={t('admin.pricing.editor.formLabel')}>
       {runner.prompt}
       {editable ? <p>{t('admin.pricing.editor.help', { currency: version.currency })}</p> : null}
       {dropped > 0 && editable ? <p className="notice" role="note">{t('admin.pricing.editor.dropped', { count: dropped })}</p> : null}

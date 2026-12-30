@@ -175,7 +175,7 @@ export function BankDetailsView({ method, problem, message, onSubmit, busy = fal
             </div>
           ) : null}
 
-          <form className="stack form" onSubmit={onSubmit} aria-labelledby="bank-form-title" autoComplete="off" noValidate>
+          <form method="post" className="stack form" onSubmit={onSubmit} aria-labelledby="bank-form-title" autoComplete="off" noValidate>
             <h3 id="bank-form-title">{t('admin.gatewaySetup.bank.formTitle')}</h3>
             <p>{t('admin.gatewaySetup.bank.formIntro')}</p>
             {problem && (listed.length > 0 || problem.general) ? (

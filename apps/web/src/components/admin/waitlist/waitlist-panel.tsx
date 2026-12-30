@@ -68,6 +68,7 @@ export function WaitlistPanel() {
   return (
     <div className="stack">
       <form
+        method="post"
         className="form"
         onSubmit={(e) => {
           e.preventDefault();

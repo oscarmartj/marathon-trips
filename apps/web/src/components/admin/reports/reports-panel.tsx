@@ -97,7 +97,7 @@ function Builder({ catalogue, editing, onSaved, onCancel }: { catalogue: Catalog
 
   return (
     <Section id="reports-builder" title={editing ? t('admin.reports.editTitle', { name: editing.name }) : t('admin.reports.newTitle')}>
-      <form onSubmit={save} className="form stack" aria-describedby="reports-builder-note">
+      <form method="post" onSubmit={save} className="form stack" aria-describedby="reports-builder-note">
         <p id="reports-builder-note" className="field__hint">{t('admin.reports.builderNote')}</p>
         <div className="field">
           <label htmlFor="rb-name">{t('admin.reports.fields.name')} <span aria-hidden="true">*</span></label>

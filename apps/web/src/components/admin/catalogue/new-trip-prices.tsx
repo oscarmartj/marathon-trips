@@ -53,7 +53,7 @@ function ExtrasStep({ trip, next, back, prices }: StepProps & { prices: Prices }
         </ul>
       ) : <p>{t(`${P}.noExtras`)}</p>}
       <NewExtraRow raceId={pkg.edition.raceId} packageId={pkg.id} currency={pkg.currency} prices={prices} onChanged={() => { void trip.reload(); void prices.reload(); }} />
-      <form className="form" aria-label={t('admin.newTrip.steps.extras')} onSubmit={(e) => { e.preventDefault(); next(); }}>
+      <form method="post" className="form" aria-label={t('admin.newTrip.steps.extras')} onSubmit={(e) => { e.preventDefault(); next(); }}>
         <StepActions busy={false} onBack={back} label={pkg.extras.length > 0 ? t('admin.newTrip.continue') : t(`${P}.skipExtras`)} />
       </form>
     </div>
@@ -123,7 +123,7 @@ function PricesStep({ trip, next, back, prices, grid }: StepProps & { prices: Pr
           <PreviewPanel pkg={pkg as unknown as PricedPackage} versions={versions} defaultVersionId={previewVersion} rules={[]} packageId={pkg.id} />
         </details>
       ) : null}
-      <form className="form stack" noValidate aria-labelledby="new-trip-deposit-title" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <form method="post" className="form stack" noValidate aria-labelledby="new-trip-deposit-title" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <h3 id="new-trip-deposit-title">{t(`${P}.depositTitle`)}</h3>
         <ErrorSummary problems={problems} />
         <p>{t('admin.catalogue.packages.depositHelp')}</p>

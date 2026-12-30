@@ -21,7 +21,7 @@ export function MagicLinkRequestForm() {
 
   if (sent) return <Status tone="info" message={t('auth.customer.sent')} />;
   return (
-    <form className="stack form" onSubmit={submit} noValidate>
+    <form method="post" className="stack form" onSubmit={submit} noValidate>
       <Status message={error} />
       <Field label={t('auth.customer.email')} id="email" type="email" autoComplete="email" required />
       <button className="btn" type="submit">

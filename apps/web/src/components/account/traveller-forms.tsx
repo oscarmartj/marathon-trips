@@ -99,7 +99,7 @@ function TravellerForm({ reference, traveller, editable, onView }: { reference: 
     );
   }
   return (
-    <form className="stack form" onSubmit={submit} noValidate>
+    <form method="post" className="stack form" onSubmit={submit} noValidate>
       <fieldset className="stack">
         <legend>{legend}</legend>
         <Field label={t('account.travellers.fields.givenName')} id={id('givenName')} value={form.givenName} onChange={set('givenName')} required maxLength={100} autoComplete={ac('given-name')} {...described('givenName')} />

@@ -134,7 +134,7 @@ export function CardPage({ sessionRef }: { sessionRef: string }) {
   }
   if (!card) return <p className="notice" role="status">{t('cardPage.unavailable')}</p>;
   return (
-    <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); void pay(); }}>
+    <form method="post" className="stack" noValidate onSubmit={(e) => { e.preventDefault(); void pay(); }}>
       <p><strong>{t('cardPage.amount', { amount })}</strong></p>
       <p>{t('cardPage.hostedNote')}</p>
       {CARD_FIELD_CONTAINERS.map((c) => (

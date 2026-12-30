@@ -154,7 +154,7 @@ export function EntityForm({
   }
 
   return (
-    <form onSubmit={handle} className="form stack catalogue-form">
+    <form method="post" onSubmit={handle} className="form stack catalogue-form">
       {fields.some((f) => (f.required === true)) ? <p className="field__hint">{t('admin.catalogue.common.requiredNote')}</p> : null}
       {fields.map((f) => {
         const fid = `${id}-${f.key}`;

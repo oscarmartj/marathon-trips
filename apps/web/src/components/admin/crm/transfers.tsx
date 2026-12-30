@@ -134,7 +134,7 @@ export function TransfersPanel({ bookingId, onChanged }: { bookingId: string; on
                 </>
               ) : null}
               {voiding === p.id ? (
-                <form className="stack" data-mutation="transfer-void" onSubmit={(e) => void voidIt(e, p)}>
+                <form method="post" className="stack" data-mutation="transfer-void" onSubmit={(e) => void voidIt(e, p)}>
                   <p>{t('admin.crm.transfers.voidWarning')}</p>
                   <Field label={t('admin.crm.transfers.reason')} id={`reason-${p.id}`} {...{ name: 'reason' }} maxLength={200} required />
                   <div className="actions">
@@ -147,7 +147,7 @@ export function TransfersPanel({ bookingId, onChanged }: { bookingId: string; on
           ))}
         </ul>
       )}
-      <form className="stack form" onSubmit={(e) => void confirm(e)} noValidate>
+      <form method="post" className="stack form" onSubmit={(e) => void confirm(e)} noValidate>
         <h3>{t('admin.crm.transfers.confirmHeading')}</h3>
         <div className="field">
           <label htmlFor="transfer-method">{t('admin.crm.transfers.method')}</label>

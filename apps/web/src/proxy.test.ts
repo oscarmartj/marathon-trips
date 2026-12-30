@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { loadSiteLocales } from '@/lib/site-locales';
 import { resetRedirectCache } from '@/lib/redirects';
+import { NOT_FOUND_POLICY } from '@/lib/csp';
 import { LOCALE_OFF_PATH, proxy } from './proxy';
 
 // Task 12.1 (criterion d): the proxy follows the languages switched on in the panel. The loader is the test stand-in from
@@ -49,5 +50,39 @@ describe('proxy and the language switch', () => {
 
   it('the 404 address matches no page', () => {
     expect(LOCALE_OFF_PATH).toBe('/en-AU/_locale-not-served');
+  });
+});
+
+// Task 23.10: a form the browser submitted by itself never reaches a page.
+describe('proxy and a form sent before the scripts loaded', () => {
+  const post = (path: string, headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded' }) =>
+    proxy(new NextRequest(new URL(path, 'http://localhost:3000'), { method: 'POST', headers, body: headers['content-type'] ? 'typed=marker' : undefined }));
+
+  it.each([
+    ['/admin/sign-in', '/form-not-sent/en-AU'], ['/account/sign-in', '/form-not-sent/en-AU'], ['/', '/form-not-sent/en-AU'],
+    ['/admin/bookings/abc.js', '/form-not-sent/en-AU'], ['/no-such-page', '/form-not-sent/en-AU'], ['/es-ES/account/sign-in', '/form-not-sent/es-ES'],
+  ])('%s is answered by %s', async (path, to) => {
+    served(['en-AU', 'es-ES']);
+    const res = await post(`${path}?ref=marker`);
+    const rewrite = new URL(res.headers.get('x-middleware-rewrite')!);
+    expect([rewrite.origin, rewrite.pathname, rewrite.search]).toEqual(['http://localhost:3000', to, '']);
+    expect(res.headers.get('content-security-policy')).toBe(NOT_FOUND_POLICY);
+    expect(res.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('is the same for a form with files', async () => {
+    expect(rewrittenTo(await post('/admin/bookings', { 'content-type': 'multipart/form-data; boundary=x' }))).toBe('/form-not-sent/en-AU');
+  });
+
+  it.each(['/admin/pricing/refresh', '/admin/races/featured/refresh', '/admin/races/media/refresh', '/admin/settings/languages/refresh'])('the panel\'s own call to %s goes through', async (path) => {
+    const res = await post(path, {});
+    expect(res.headers.get('x-middleware-next')).toBe('1');
+    expect(rewrittenTo(res)).toBeNull();
+  });
+
+  it('leaves the addresses that are not pages alone, and every page load', async () => {
+    served(['en-AU']);
+    for (const path of ['/api', '/_next/x']) expect(rewrittenTo(await post(path)), path).toBeNull();
+    expect(rewrittenTo(await get('/account/sign-in'))).toBe('/en-AU/account/sign-in');
   });
 });

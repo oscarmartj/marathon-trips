@@ -122,7 +122,7 @@ export function useCustomerStepUp() {
           </div>
         </>
       ) : (
-        <form className="stack form" onSubmit={confirm}>
+        <form method="post" className="stack form" onSubmit={confirm}>
           <p>{ask === 'email' ? t('account.security.stepUp.sent') : t('account.security.stepUp.secondFactorHelp')}</p>
           {ask === 'second_factor' && recovery ? (
             <Field key="recovery" label={t('account.security.stepUp.recoveryLabel')} id="stepUpCode" autoComplete="off" maxLength={24} required autoFocus />

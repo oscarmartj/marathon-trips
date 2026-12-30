@@ -89,6 +89,7 @@ function StatusActions({ c, done }: { c: Complaint; done: () => void }) {
       </div>
       {next.includes('resolved') ? (
         <form
+          method="post"
           className="form stack"
           onSubmit={(e: FormEvent) => {
             e.preventDefault();

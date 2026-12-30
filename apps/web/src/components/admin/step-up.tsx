@@ -60,7 +60,7 @@ export function useStepUp() {
   }
 
   const prompt = asking ? (
-    <form className="card stack form" onSubmit={confirm} aria-labelledby="step-up-title">
+    <form method="post" className="card stack form" onSubmit={confirm} aria-labelledby="step-up-title">
       <h2 id="step-up-title">{t('auth.stepUp.title')}</h2>
       <p>{t('auth.stepUp.help')}</p>
       <Status message={error} />

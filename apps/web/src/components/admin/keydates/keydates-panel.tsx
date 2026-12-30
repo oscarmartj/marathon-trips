@@ -39,7 +39,7 @@ function StoredControls({ item, onDone }: { item: CalendarItem; onDone: () => vo
   }
   return (
     <div className="stack">
-      <form onSubmit={save} className="inline-form">
+      <form method="post" onSubmit={save} className="inline-form">
         <label htmlFor={id}>{t('admin.keydates.changeDate', { what: what(item) })}</label>
         <input id={id} type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
         <button className="btn" type="submit">{t('admin.keydates.saveDate')}</button>

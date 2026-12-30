@@ -215,7 +215,7 @@ export function WizardView({ state, actions = {} }: { state: WizardState; action
         {item.creatable ? (
           <>
             <p>{t(manual ? 'admin.gatewaySetup.create.manualIntro' : 'admin.gatewaySetup.create.intro')}</p>
-            <form className="card stack form" onSubmit={actions.onCreate} aria-labelledby="create-title" autoComplete="off">
+            <form method="post" className="card stack form" onSubmit={actions.onCreate} aria-labelledby="create-title" autoComplete="off">
               {problems.create?.general || (problems.create && Object.keys(problems.create.fields).length > 0) ? (
                 <div className="form-error" role="alert" data-testid="create-errors" data-error-summary tabIndex={-1}>
                   {Object.keys(problems.create.fields).length > 0 ? <p>{t('admin.gatewaySetup.errors.summary')}</p> : null}

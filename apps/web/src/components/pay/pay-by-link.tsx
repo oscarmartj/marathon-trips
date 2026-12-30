@@ -96,7 +96,7 @@ export function PayByLinkPanel({ view: v, method, error, busy, choose, pay }: { 
   // Money may be on its way (task 20.fix-2): nothing here starts another payment, and the API would refuse it.
   const onItsWay = v.liveAttempt?.status === 'pending';
   return (
-    <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); if (!onItsWay) pay(); }}>
+    <form method="post" className="stack" noValidate onSubmit={(e) => { e.preventDefault(); if (!onItsWay) pay(); }}>
       <section className="stack" aria-labelledby="link-trip-heading">
         <h2 id="link-trip-heading">{t('payLink.tripHeading')}</h2>
         <dl>

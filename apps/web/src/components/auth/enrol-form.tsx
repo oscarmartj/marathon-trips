@@ -75,7 +75,7 @@ export function EnrolForm() {
     );
   }
   return (
-    <form className="stack form" onSubmit={finish} noValidate>
+    <form method="post" className="stack form" onSubmit={finish} noValidate>
       <Status message={error} />
       <p>{t('auth.enrol.accountFor', { email: started.email })}</p>
       <p>{t('auth.enrol.secretHelp')}</p>

@@ -154,7 +154,7 @@ export function GlobalSearch() {
 
   return (
     <div role="search" className="global-search">
-      <form onSubmit={(e) => e.preventDefault()} className="field global-search__field">
+      <form method="post" onSubmit={(e) => e.preventDefault()} className="field global-search__field">
         <label htmlFor={inputId} className="visually-hidden">{t('admin.search.label')}</label>
         <input
           ref={input}

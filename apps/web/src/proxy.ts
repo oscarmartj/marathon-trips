@@ -4,6 +4,7 @@ import type { NextRequest } from 'next/server';
 import { NOT_FOUND_POLICY, contentSecurityPolicy, newNonce, paymentPage, usesNonce, usesRaceVideos } from '@/lib/csp';
 import { REDIRECTS_FRESH_MS, findRedirect, loadRedirects } from '@/lib/redirects';
 import { routeLocale } from '@/lib/locale-routing';
+import { formNotSentPath, isFormPost } from '@/lib/form-not-sent-path';
 import { DEFAULT_LOCALE, LOCALE_COOKIE, localePath, splitLocale } from '@/lib/locales';
 import { PROXY_MAX_AGE_MS, loadSiteLocales } from '@/lib/site-locales';
 
@@ -42,6 +43,7 @@ const withCsp = (res: NextResponse, csp: string): NextResponse => {
  * language prefix; the target keeps the language). Third, languages: the default language has no prefix in its
  * address, so its pages are served from `/en-AU/...` underneath, and the other enabled languages are served at their
  * own prefix (see `locale-routing.ts`); a language switched off in the panel is a 404. The staff panel gets only the first.
+ * Before all that, a form the browser submitted by itself gets its explanation (task 23.10).
  */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -49,6 +51,14 @@ export async function proxy(request: NextRequest) {
   // No redirects or languages here, only its policy.
   if (pathname === '/api' || pathname === '/_next' || pathname.startsWith('/_next/')) return withCsp(NextResponse.next(), NOT_FOUND_POLICY);
   const { locale: prefixed, rest } = splitLocale(pathname);
+  // Task 23.10: a form the browser submitted by itself, because the page's script had not loaded. No page takes one: the
+  // answer explains it, reads nothing of the form and runs no script, so it has the policy without any.
+  if (isFormPost(request)) {
+    const url = new URL(request.nextUrl.href);
+    url.pathname = formNotSentPath(prefixed ?? DEFAULT_LOCALE);
+    url.search = '';
+    return withCsp(NextResponse.rewrite(url), NOT_FOUND_POLICY);
+  }
   const { csp, requestHeaders } = security(request, isAdmin(pathname) ? pathname : rest);
   const next = () => withCsp(requestHeaders ? NextResponse.next({ request: { headers: requestHeaders } }) : NextResponse.next(), csp);
   if (isAdmin(pathname) || (request.method !== 'GET' && request.method !== 'HEAD')) return next();

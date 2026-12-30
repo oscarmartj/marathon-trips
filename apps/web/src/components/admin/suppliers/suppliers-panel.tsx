@@ -75,6 +75,7 @@ export function SuppliersPanel() {
       <Section id="suppliers-list" title={t('admin.suppliers.listTitle')}>
         {cfDefs && cfDefs.length > 0 ? (
           <form
+            method="post"
             className="inline-form"
             role="search"
             aria-label={t('admin.suppliers.filterLabel')}

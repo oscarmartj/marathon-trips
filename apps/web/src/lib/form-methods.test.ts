@@ -56,9 +56,9 @@ function scan(file: string, source: string): Found {
   return found;
 }
 
-// `mutations.scan.ts` and its register name forms as text (`file <form onSubmit>`); they draw nothing.
-const NAMES_FORMS = new Set(['components/admin/kit/mutations.scan.ts', 'components/admin/kit/mutations.registry.ts']);
-const files = (readdirSync(SRC, { recursive: true, withFileTypes: true }))
+// The register of panel mutations names forms as text (`file <form onSubmit>`); it draws nothing.
+const NAMES_FORMS = new Set(['components/admin/kit/mutations.registry.ts']);
+const files = readdirSync(SRC, { recursive: true, withFileTypes: true })
   .filter((e) => e.isFile() && /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name))
   .map((e) => relative(SRC, join(e.parentPath, e.name)).split('\\').join('/'))
   .filter((f) => !NAMES_FORMS.has(f))

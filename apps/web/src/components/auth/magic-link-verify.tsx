@@ -63,7 +63,7 @@ export function MagicLinkVerify() {
   }
   if (state === 'second_factor') {
     return (
-      <form className="card stack form" onSubmit={secondFactor} aria-labelledby="second-factor-title">
+      <form method="post" className="card stack form" onSubmit={secondFactor} aria-labelledby="second-factor-title">
         <h2 id="second-factor-title">{t('auth.customer.secondFactor.heading')}</h2>
         <p>{t('auth.customer.secondFactor.help')}</p>
         <Status message={error} />
