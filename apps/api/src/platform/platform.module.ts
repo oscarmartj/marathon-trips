@@ -18,6 +18,7 @@ import { RequiresFlagGuard } from './flags/requires-flag.guard';
 import { RequiresModuleGuard } from './flags/requires-module.guard';
 import { MaintenanceGuard } from './http/maintenance.guard';
 import { RawBodyRoutes } from './http/raw-body';
+import { MonitorAlertService } from './monitor/monitor-alert.service';
 import { SystemMonitorService } from './monitor/system-monitor.service';
 import { ApiKeyAuthService } from './integrations/api-key-auth.service';
 import { CsrfGuard } from './http/csrf.guard';
@@ -50,6 +51,7 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
     @Inject(EventsService) private readonly events: EventsService,
     @Inject(MailService) private readonly mail: MailService,
     @Inject(ImageAssetService) private readonly media: ImageAssetService,
+    @Inject(MonitorAlertService) private readonly monitorAlert: MonitorAlertService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -61,6 +63,7 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
     await this.jobs.schedule(QUEUES.eventsMaintenance, '*/5 * * * *');
     // Task 15.2a: due media purges, stuck uploads and the orphan sweep, every 15 minutes.
     await this.media.startWorkers();
+    await this.monitorAlert.startWorkers();
     let running = false;
     this.timer = setInterval(() => {
       if (running) return;
@@ -85,7 +88,7 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
     ConsumerRegistry, OutboxService, EventsService, FeatureFlagService, SettingsService, RequiresModuleGuard,
     IdempotencyService, NumberSequenceService, EntityRegistry, MailTemplateRegistry, MailService, StoredFileService,
     AuditService, PermissionRegistry, AccessService, SessionService, CustomerStepUpPolicy, FlagRegistry,
-    RequiresFlagGuard, CsrfGuard, AuthRateLimitGuard, AccessGuard, MaintenanceGuard, SystemMonitorService, ApiKeyAuthService, RawBodyRoutes,
+    RequiresFlagGuard, CsrfGuard, AuthRateLimitGuard, AccessGuard, MaintenanceGuard, SystemMonitorService, MonitorAlertService, ApiKeyAuthService, RawBodyRoutes,
     {
       provide: FILE_STORAGE,
       useFactory: (c: AppConfig): FileStorage =>

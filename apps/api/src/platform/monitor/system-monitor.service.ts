@@ -1,11 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { readFile } from 'node:fs/promises';
+import { Prisma } from '../../generated/prisma/client';
 import { AppConfig } from '../config/config';
 import { APP_CONFIG, PrismaService } from '../database/prisma.service';
 import { FLAGS } from '../flags/flag-registry';
 import { FeatureFlagService } from '../flags/flags.service';
 import { clientIpWatch } from '../http/client-ip-watch';
-import { QUEUE_LIST } from '../jobs/queues';
+import { OWNER_ROLE } from '../access/access.service';
+import { DAILY_JOBS, QUEUE_LIST } from '../jobs/queues';
 
 /** Thresholds, in seconds unless the name says otherwise. One place, so the monitor and its tests agree. */
 export const MONITOR_LIMITS = {
@@ -14,7 +16,12 @@ export const MONITOR_LIMITS = {
   mailQueuedSeconds: 600,
   backupStaleHours: 26,
   clientIpPrivateHours: 1,
+  /** Task 24.6: a day and two hours without a daily job finishing well. */
+  dailyJobOverdueHours: 26,
 } as const;
+
+/** Task 24.6: whether the owners are emailed about `attention`. A setting, on unless it is stored as false. */
+export const MONITOR_ALERT_SETTING = 'monitorAlertEmail';
 
 export type BackupState = 'ok' | 'stale' | 'unknown';
 
@@ -29,6 +36,10 @@ export interface SystemStatus {
   queues: Array<{ name: string; waiting: number; active: number; failedLast24h: number; oldestWaitingSeconds: number | null }>;
   events: { pendingEvents: number; oldestPendingSeconds: number | null; pendingDeliveries: number; failedDeliveries: number };
   mail: { queued: number; oldestQueuedSeconds: number | null; failedLast24h: number };
+  /** Task 24.6: when each once-a-day job last finished without failing (pg-boss keeps that for 7 days). */
+  dailyJobs: Array<{ name: string; lastSucceededAt: string | null; overdue: boolean }>;
+  /** Task 24.6: the email to the owners: whether it is on, and how many owners it can go to. */
+  alertEmail: { enabled: boolean; recipients: number };
   backup: { state: BackupState; finishedAt: string | null; ageHours: number | null; offsite: boolean | null; encrypted: boolean | null };
   /** Outgoing webhooks (task 8.4): counts only, never an address. */
   webhooks: { pending: number; sending: number; oldestPendingSeconds: number | null; failedLast24h: number; autoDisabledSubscriptions: number };
@@ -56,7 +67,7 @@ export class SystemMonitorService {
     const roundTripMs = Date.now() - t0;
     const day = new Date(now.getTime() - 24 * 3600 * 1000);
 
-    const [jobRows, pendingEvents, oldestEvent, deliveries, mailGroups, oldestMail, mailFailed, maintenance, backup, webhooks] = await Promise.all([
+    const [jobRows, pendingEvents, oldestEvent, deliveries, mailGroups, oldestMail, mailFailed, maintenance, backup, webhooks, dailyJobs, alertEmail] = await Promise.all([
       this.prisma.$queryRaw<Array<{ name: string; waiting: number; active: number; failed: number; oldest: Date | null }>>`
         SELECT name,
                count(*) FILTER (WHERE state IN ('created', 'retry'))::int AS waiting,
@@ -73,6 +84,8 @@ export class SystemMonitorService {
       this.flags.isEnabled(FLAGS.maintenance),
       this.backupState(now),
       this.webhookState(now, day),
+      this.dailyJobState(now),
+      this.alertState(),
     ]);
 
     const byName = new Map(jobRows.map((r) => [r.name, r]));
@@ -96,7 +109,14 @@ export class SystemMonitorService {
     if (mail.failedLast24h > 0) reasons.push('mail_failed');
     if (webhooks.failedLast24h > 0) reasons.push('webhook_deliveries_failed');
     if (webhooks.autoDisabledSubscriptions > 0) reasons.push('webhooks_auto_disabled');
+    for (const j of dailyJobs) if (j.overdue) reasons.push(`job_overdue:${j.name}`);
+    if (alertEmail.enabled && alertEmail.recipients === 0) reasons.push('alert_no_recipient');
     if (backup.state === 'stale') reasons.push('backup_stale');
+    // Task 24.6: a backup only on this server, or readable by whoever gets the file. Development keeps both that way.
+    if (this.config.APP_ENV === 'production' || this.config.APP_ENV === 'staging') {
+      if (backup.offsite === false) reasons.push('backup_not_offsite');
+      if (backup.encrypted === false) reasons.push('backup_not_encrypted');
+    }
     // Outside production nobody runs the backup script, so "unknown" is only a problem there.
     if (backup.state === 'unknown' && this.config.APP_ENV === 'production') reasons.push('backup_unknown');
     // Task 8.5 (S-04): in production a browser is never on a private address; locally everyone is on localhost.
@@ -113,10 +133,48 @@ export class SystemMonitorService {
       queues,
       events,
       mail,
+      dailyJobs,
+      alertEmail,
       backup,
       webhooks,
       clientIp: { proxiedRequests: clientIpWatch.proxied, privateAddressRequests: clientIpWatch.privateAddress, lastPrivateAt: lastPrivate?.toISOString() ?? null },
     };
+  }
+
+  /**
+   * A daily job is overdue 26 hours after it last finished without failing, or after its schedule was first registered
+   * when pg-boss holds no finished run. Without either (no schedule yet) there is nothing to be late against.
+   */
+  async dailyJobState(now: Date): Promise<SystemStatus['dailyJobs']> {
+    const names = DAILY_JOBS.map((q) => q.name);
+    const rows = await this.prisma.$queryRaw<Array<{ name: string; scheduled: Date | null; succeeded: Date | null }>>`
+      SELECT q.name,
+             (SELECT min(s.created_on) FROM pgboss.schedule s WHERE s.name = q.name) AS scheduled,
+             (SELECT max(j.completed_on) FROM pgboss.job j WHERE j.name = q.name AND j.state = 'completed') AS succeeded
+      FROM unnest(${names}::text[]) AS q(name)`;
+    return names.map((name) => {
+      const r = rows.find((x) => x.name === name);
+      const since = r?.succeeded ?? r?.scheduled ?? null;
+      const overdue = !!since && now.getTime() - since.getTime() > MONITOR_LIMITS.dailyJobOverdueHours * 3600_000;
+      return { name, lastSucceededAt: r?.succeeded?.toISOString() ?? null, overdue };
+    });
+  }
+
+  /** Active staff who hold the owner role: where the daily email goes. */
+  ownerRecipients(): Promise<Array<{ id: string; email: string }>> {
+    return this.prisma.user.findMany({
+      where: { kind: 'staff', status: 'active', anonymisedAt: null, roles: { some: { role: { key: OWNER_ROLE }, scope: { equals: Prisma.DbNull } } } },
+      select: { id: true, email: true },
+      orderBy: { id: 'asc' },
+    });
+  }
+
+  async alertState(): Promise<SystemStatus['alertEmail']> {
+    const [setting, owners] = await Promise.all([
+      this.prisma.setting.findUnique({ where: { key: MONITOR_ALERT_SETTING }, select: { value: true } }),
+      this.ownerRecipients(),
+    ]);
+    return { enabled: setting?.value !== false, recipients: owners.length };
   }
 
   async webhookState(now: Date, day: Date): Promise<SystemStatus['webhooks']> {
