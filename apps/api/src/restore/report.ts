@@ -9,15 +9,15 @@ const LISTED = 50;
 // Free text typed by staff (names): never more than one line of output, whatever it holds.
 const line = (s: string): string => s.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim().slice(0, 80);
 const iso = (d: Date | null | undefined): string => (d ? d.toISOString() : 'never');
-const day = (offset: number): string =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Brisbane' }).format(new Date(Date.now() + offset * 86_400_000));
+const brisbaneDay = (at: Date, offset: number): string =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Brisbane' }).format(new Date(at.getTime() + offset * 86_400_000));
 
 /**
  * `restore:report` (task 24.4): what the owner must look at between restoring a backup and switching the background jobs
  * on. It only reads. It prints identifiers, booking references, counts, and what the panel already shows staff about
  * staff, keys, gateway accounts and webhooks: nothing about a customer, and no secret.
  */
-export async function restoreReport(prisma: PrismaService, lists: { erasures?: ErasureList; retirements?: RetirementList }): Promise<string[]> {
+export async function restoreReport(prisma: PrismaService, lists: { erasures?: ErasureList; retirements?: RetirementList }, now: Date = new Date()): Promise<string[]> {
   const out: string[] = [];
   const say = (s = '') => void out.push(s);
   const section = (title: string) => {
@@ -27,7 +27,8 @@ export async function restoreReport(prisma: PrismaService, lists: { erasures?: E
 
   const restored = await restoredAt(prisma);
   const newest = await prisma.auditLog.findFirst({ where: restored ? { occurredAt: { lt: restored } } : {}, orderBy: { occurredAt: 'desc' }, select: { occurredAt: true } });
-  say(`Restore report, ${new Date().toISOString()}`);
+  const day = (offset: number) => brisbaneDay(now, offset);
+  say(`Restore report, ${now.toISOString()}`);
   say(`Restored at: ${restored ? restored.toISOString() : 'not recorded on this database (not restored with restore.sh)'}`);
   say(`Newest audit entry${restored ? ' before that' : ''}: ${iso(newest?.occurredAt)}. What happened after it is not in this database.`);
 

@@ -418,7 +418,7 @@ async function runDiscardQueuedMail(args: string[], print: (line: string) => voi
     if (a === '--apply') apply = true;
     else if (a === '--before' && next && before === undefined) before = args[++i];
     else if (a === '--restored-at' && next && restored === undefined) restored = args[++i];
-    else if (a === '--kind' && next && /^[a-z0-9_.-]{1,80}$/i.test(next)) kinds.push(args[++i]!);
+    else if (a === '--kind' && next && /^[a-z][a-z0-9_.-]{0,79}$/i.test(next)) kinds.push(args[++i]!);
     else {
       print(usage);
       return 2;
