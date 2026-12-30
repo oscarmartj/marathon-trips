@@ -49,7 +49,7 @@ describe('demo data can never be published (phase 1 criterion, plan 6.1)', () =>
       expect(res.body.code).toBe('demo_cannot_be_published');
     }
     await expect(t.prisma.$executeRaw`UPDATE packages SET "saleStatus" = 'open' WHERE id = ${pkg.id}::uuid`).rejects.toThrow();
-    await expect(t.prisma.package.create({ data: { editionId: edition.id, slug: slug('p'), name: {}, checkInDate: new Date('2030-06-18'), checkOutDate: new Date('2030-06-20'), includes: {}, excludes: {}, balanceDueDate: new Date('2030-05-01'), maxTravellers: 2, saleStatus: 'open' } })).rejects.toThrow();
+    await expect(t.prisma.package.create({ data: { editionId: edition.id, slug: slug('p'), name: {}, checkInDate: new Date(trip.start), checkOutDate: new Date(trip.raceDay), includes: {}, excludes: {}, balanceDueDate: new Date(trip.balanceDue), maxTravellers: 2, saleStatus: 'open' } })).rejects.toThrow();
     expect((await admin.get(`/admin/catalogue/packages/${pkg.id}`)).body.saleStatus).toBe('draft');
   });
 

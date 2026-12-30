@@ -178,7 +178,7 @@ describe('duplicate package: failures leave nothing behind', () => {
     expect((await dup(crypto.randomUUID())).status).toBe(404);
     const dates = await dup(w.pkg.id, { checkOutDate: '2020-01-01' });
     expect([dates.status, dates.body.code]).toEqual([422, 'package_dates_invalid']);
-    const balance = await dup(w.pkg.id, { balanceDueDate: '2099-01-01' });
+    const balance = await dup(w.pkg.id, { balanceDueDate: daysFromToday(3650) });
     expect([balance.status, balance.body.code]).toEqual([422, 'balance_due_after_check_in']);
     expect((await dup(w.pkg.id, { slug: 'Not A Slug' })).status).toBe(422);
     expect((await dup(w.pkg.id, { saleStatus: 'open' })).status).toBe(422);

@@ -210,7 +210,7 @@ describe('moving the package and its bookings', () => {
       expect([a.fromVersion, a.toVersion, a.initiatedBy, a.changes, a.priceDifferenceMinor, a.packageDateMoveId]).toEqual([1, 2, 'staff', ['dates'], 0n, res.body.moveId]);
       const audit = await t.prisma.auditLog.findMany({ where: { entityId: s.bookingId, action: 'bookings.booking.dates_moved' } });
       expect(audit).toHaveLength(1);
-      expect(JSON.stringify(audit[0]!.changes)).toContain(daysFromToday(191).slice(0, 8));
+      expect(JSON.stringify(audit[0]!.changes)).toContain(ymd(now.departureDate));
       expect((await t.prisma.auditPiiValue.findFirstOrThrow({ where: { auditLogId: audit[0]!.id, field: '_reason' } })).after).toBe('The organiser moved the race');
       expect(await t.prisma.outboxEvent.count({ where: { aggregateId: s.bookingId, type: 'bookings.booking.dates_moved' } })).toBe(1);
       expect(await t.prisma.outboxEvent.count({ where: { aggregateId: s.bookingId, type: 'bookings.booking.amended' } })).toBe(0);

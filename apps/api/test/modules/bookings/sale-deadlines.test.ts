@@ -139,7 +139,7 @@ describe('a sale close to its departure', () => {
       const checkout = (await must(planSeen(s), 'plan')).body;
       expect([checkout.instant, checkout.items]).toEqual([undefined, []]);
       const paid = await s.c.pay(s.reference, { method: 'card' });
-      expect([paid.status, paid.body.code]).toEqual([409, 'instant_booking_unavailable']);
+      expect([paid.status, paid.body.code, paid.body.reason]).toEqual([409, 'instant_booking_unavailable', 'request_expired']);
     } finally {
       await t.app.get(SettingsService).set(PAYMENT_SETTINGS.attemptExpiryMinutes.key, 15);
     }

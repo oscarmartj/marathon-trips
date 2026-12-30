@@ -54,7 +54,8 @@ describe('create, edit and publish (phase 1 criterion)', () => {
     expect((await admin.post(ed, packageBody({ deposit: { mode: 'per_person', amountMinor: '100000001' } }))).status).toBe(422);
     expect((await admin.post(ed, packageBody({ deposit: { mode: 'percent', bps: 0 } }))).status).toBe(422);
     expect((await admin.post(ed, packageBody({ currency: 'EUR' }))).status).toBe(422);
-    expect((await admin.post(ed, packageBody({ checkInDate: `${trip.year}-02-30`, balanceDueDate: daysFromToday(2) }))).status).toBe(422);
+    const noSuchDay = await admin.post(ed, packageBody({ checkInDate: `${trip.year}-02-30`, balanceDueDate: daysFromToday(2) }));
+    expect([noSuchDay.status, noSuchDay.body.code, noSuchDay.body.fields]).toEqual([422, 'validation_failed', ['checkInDate']]);
     const pkg = (await admin.get(`/admin/catalogue/packages/${w.pkg.id}`)).body;
     const hotelLink = pkg.hotels[0].id;
     const room = (over: object) => admin.post(`/admin/catalogue/packages/${w.pkg.id}/hotels/${hotelLink}/rooms`, { roomType: 'double', name: { 'en-AU': 'R' }, minOccupancy: 1, maxOccupancy: 2, roomPoolId: w.roomPoolId, ...over });
