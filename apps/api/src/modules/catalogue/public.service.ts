@@ -39,7 +39,6 @@ const PUBLIC_RACE = { status: 'published', isDemo: false, deletedAt: null } sati
 const VISIBLE_PACKAGE = { deletedAt: null, saleStatus: { in: [...PUBLIC_SALE_STATUSES] } } satisfies Prisma.PackageWhereInput;
 const VISIBLE_EDITION = { status: { not: 'draft' } } satisfies Prisma.RaceEditionWhereInput;
 
-const localised = (v: unknown): Record<string, string> => (v && typeof v === 'object' ? (v as Record<string, string>) : {});
 
 /** What the package view needs from the database. The panel preview uses the same include and the same builder. */
 export const PACKAGE_VIEW_INCLUDE = {

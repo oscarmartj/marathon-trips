@@ -19,7 +19,10 @@ const en = (s: string) => ({ 'en-AU': s });
 const CLAIM_WORDS = /official|accredit|guarant|oficial|acredit|garant/i;
 const KINDS = ['official_partner', 'accredited_agent', 'guaranteed_entry'] as const;
 
-const ok = async (r: PromiseLike<{ status: number; body: any }>, what: string): Promise<any> => {
+/** A response body whose shape depends on the route; the assertions say what is expected of it. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Body = any;
+const ok = async (r: PromiseLike<{ status: number; body: Body }>, what: string): Promise<Body> => {
   const res = await r;
   if (res.status >= 300) throw new Error(`${what}: ${res.status} ${JSON.stringify(res.body)}`);
   return res.body;
