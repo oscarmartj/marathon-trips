@@ -173,6 +173,8 @@ describe('matching events to payments (plan 0.1, P5)', () => {
 
   it('webhook_processing_failure_retried_and_visible', async () => {
     const { p } = await attempt();
+    // An event that is retried is read again at the gateway (task 22.2), so the gateway has to hold the money too.
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
     const w = await eventFor(t, acc, p.id);
     expect((await sendWebhook(t, acc, w)).status).toBe(200);
     const ev = await eventRow(w.eventId);

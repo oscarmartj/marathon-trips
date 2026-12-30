@@ -50,7 +50,7 @@ export class PayReadinessService {
     const salesCountries = await this.coverageGuard.salesCountries();
     // Task 22.2: health is transient and does not count here (task 20.2), except credentials the gateway refuses: those
     // stay refused until someone changes them, so the account offers customers nothing.
-    const health = await db.providerAccountHealth.findMany({ select: { providerAccountId: true, consecutiveFailures: true, lastFailureCode: true, openUntil: true } });
+    const health = await db.providerAccountHealth.findMany({ select: { providerAccountId: true, openUntil: true } });
     const rejected = new Set(health.filter(credentialsRejected).map((h) => h.providerAccountId));
     const coverage = await this.routing.coverageAccounts(db, { countries: salesCountries, currency }, [...rejected]);
     const rows = await db.providerAccount.findMany({ where: { status: { in: ['active', 'paused'] } }, select: READINESS_ACCOUNT_SELECT, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });

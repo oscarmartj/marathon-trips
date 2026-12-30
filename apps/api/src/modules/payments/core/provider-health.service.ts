@@ -41,8 +41,8 @@ export class ProviderHealthService {
   }
 
   /**
-   * A failed create or connection test. Refused credentials also open a task (task 22.2): the account takes no payment
-   * until someone changes them. `usedSince`: when the credentials of the failed call were stored; a refusal of ones that
+   * A failed create or connection test. Refused credentials also open a task (task 22.2): the account takes no new
+   * payment until the gateway accepts them. `usedSince`: when the credentials of the failed call were stored; a refusal of ones that
    * have been changed since says nothing about the account now.
    */
   async failure(accountId: string, code: BreakerCode, usedSince?: Date): Promise<void> {
@@ -59,7 +59,7 @@ export class ProviderHealthService {
           if (usedSince && account.credentialsChangedAt.getTime() > usedSince.getTime()) return;
           await this.tasks.createSystemIn(tx, {
             title: 'A payment gateway refuses our credentials',
-            description: `A payment gateway account (${account.adapterKey}) was refused with its stored credentials, so customers cannot pay through it. They may have been changed or revoked at the gateway. Open Payment gateways, change the account's credentials and run its connection test. This task closes by itself when the gateway accepts them.`,
+            description: `A payment gateway account (${account.adapterKey}) was refused with its stored credentials. No new payment is sent to it: customers pay through another account where the routing rules have one, and cannot pay where they do not. If the credentials were changed or revoked at the gateway, open Payment gateways and enter the new ones. If they are still right, run its connection test. As soon as the gateway accepts them, payments go there again and this task closes by itself.`,
             entityType: 'ProviderAccount', entityId: accountId, sourceRef: credentialsTaskRef(accountId),
           });
         }

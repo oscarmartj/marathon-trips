@@ -5855,7 +5855,7 @@
         "no_gateway_account": "No payment gateway is connected. Connect one to take card payments.",
         "account_paused": "Activate {account}: it is paused, so customers cannot pay through it.",
         "methods_off": "Offer {account} to customers: it is active, but no way to pay through it is switched on.",
-        "credentials_rejected": "Change the credentials of {account}: the gateway refuses them, so customers cannot pay through it.",
+        "credentials_rejected": "Change the credentials of {account}: the gateway refuses them, so no new payment goes through it. If they are still right, run its connection test.",
         "no_test_payment": "Make a test payment through {account}: nothing shows yet that a payment works with its current details.",
         "bank_details_missing": "Save your bank details: bank transfers cannot be offered without them.",
         "transfer_switched_off": "Switch on bank transfers: your bank details are saved, but customers are not offered them.",

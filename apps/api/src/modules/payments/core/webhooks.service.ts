@@ -39,6 +39,11 @@ const KEPT_HEADERS = ['content-type', 'content-length', 'user-agent'];
 
 export const webhookPathTokenHash = (key: string, token: string): string => hmacHex(key, `payments.webhook_path:${token}`);
 
+/** An event first processed this long after it arrived is read again at the gateway, as one that is retried (task 22.2). */
+export const STALE_EVENT_MINUTES = 5;
+/** How many times a refund event is started again because the refund changed while the gateway was asked (task 22.2). */
+const REFUND_EVENT_ROUNDS = 3;
+
 export type ProcessOutcome = 'processed' | 'ignored' | 'skipped';
 
 /**
@@ -194,7 +199,7 @@ export class PaymentWebhooksService {
   }
 
   private async processOnce(webhookEventId: string): Promise<ProcessOutcome> {
-    const ev = await this.prisma.webhookEvent.findUnique({ where: { id: webhookEventId }, select: { id: true, providerAccountId: true, providerEventId: true, rawBody: true, status: true, providerAccount: { select: { adapterKey: true } } } });
+    const ev = await this.prisma.webhookEvent.findUnique({ where: { id: webhookEventId }, select: { id: true, providerAccountId: true, providerEventId: true, rawBody: true, status: true, attempts: true, receivedAt: true, providerAccount: { select: { adapterKey: true } } } });
     if (!ev) throw notFound();
     if (ev.status !== 'received' && ev.status !== 'failed') return 'skipped';
     const provider = this.gateway.registry.get(ev.providerAccount.adapterKey);
@@ -220,7 +225,11 @@ export class PaymentWebhooksService {
     // Task 22.2 (plan 22.2, section 3): an amount or currency that is not ours is believed only from the gateway itself,
     // read now: an event can be old, and this one can end the attempt or record money. No answer leaves it to be retried.
     const eventDiffers = amountDiffers(await this.prisma.payment.findUniqueOrThrow({ where: { id: match.id }, select: { amountMinor: true, currency: true } }), remote);
-    if (eventDiffers) remote = await this.confirmed(ev.providerAccountId, remote);
+    // So is any event that is not new: tried before, or left waiting. What it says may no longer be so, and an old failure
+    // must not end an attempt the customer is still paying.
+    const old = ev.status === 'failed' || ev.attempts > 0 || Date.now() - ev.receivedAt.getTime() >= STALE_EVENT_MINUTES * 60_000;
+    const asked = eventDiffers || old;
+    if (asked) remote = await this.confirmed(ev.providerAccountId, remote);
 
     return runTransaction(this.prisma, async (tx) => {
       const b = await readBookingForPayments(tx, { id: match.bookingId }, true);
@@ -247,7 +256,7 @@ export class PaymentWebhooksService {
       await this.machine.setReference(tx, p, remote.ref);
       if (amountDiffers(p, remote)) {
         // The payment changed while the gateway was asked: looked at again from the start.
-        if (!eventDiffers) throw new AppError('payment_changed_meanwhile', 'This payment changed while its event was processed');
+        if (!asked) throw new AppError('payment_changed_meanwhile', 'This payment changed while its event was processed');
         const outcome = await this.mismatch.settle(tx, b, p, remote, 'webhook');
         if (outcome === 'waiting' || outcome === 'already_recorded') return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
       } else {
@@ -298,33 +307,40 @@ export class PaymentWebhooksService {
   /**
    * A refund event (plan 3.3, sections 3.3 and 12.6). Outside any transaction, through the account that received it:
    * the payment it refunds (the gateway's word, also used to catch up a payment we have not seen succeed), and the real
-   * state of a refund said to have failed and of this payment's refunds still open locally. A gateway error leaves the
-   * event failed, to be retried. Then booking, payment and refund are locked in that order and the state machine runs.
+   * state of this refund and of the payment's refunds still open locally. A gateway error leaves the event failed, to be
+   * retried. Then booking, payment and refund are locked in that order and the state machine runs.
+   *
+   * Task 22.2: the event is only news that something changed. An event can be old when it is processed (its job gave up,
+   * the gateway sends it again), and a success the bank then sent back must not be posted. So the gateway is always asked
+   * what the refund is now, and if our refund changed between that answer and our locks, it is asked again.
    */
   private async processRefund(ev: { id: string; providerAccountId: string }, said: ProviderRefund): Promise<ProcessOutcome> {
+    for (let round = 1; ; round++) {
+      const outcome = await this.refundOnce(ev, said);
+      if (outcome !== 'changed') return outcome;
+      if (round >= REFUND_EVENT_ROUNDS) throw new AppError('refund_changed_meanwhile', 'This refund kept changing while its event was processed');
+    }
+  }
+
+  /** What we have recorded of the gateway's refund: read before the gateway is asked, and again once it is locked. */
+  private async refundSeen(db: Pick<Prisma.TransactionClient, 'refund'>, accountId: string, ref: string, ourRefundId: string | undefined): Promise<string> {
+    const or = [{ providerRefundRef: ref }, ...(ourRefundId && UUID.test(ourRefundId) ? [{ id: ourRefundId }] : [])];
+    const rows = await db.refund.findMany({ where: { providerAccountId: accountId, OR: or }, orderBy: { id: 'asc' }, select: { id: true, version: true } });
+    return rows.map((r) => `${r.id}:${r.version}`).join();
+  }
+
+  private async refundOnce(ev: { id: string; providerAccountId: string }, said: ProviderRefund): Promise<ProcessOutcome | 'changed'> {
     const accountId = ev.providerAccountId;
+    const seen = await this.refundSeen(this.prisma, accountId, said.ref, said.ourRefundId);
     const remotePayment = await this.gateway.call(accountId, 'retrieve', (provider, ctx) => provider.retrievePayment(ctx, { ref: said.paymentRef }));
-    let remote = said;
-    if (said.status === 'failed' || said.status === 'cancelled') {
-      // A failure is believed only when the gateway confirms it (plan 0.1, 6.2): if it does not know the refund, the event
-      // stays failed and is retried (fail closed), never applied on its own word.
-      const confirmed = await this.gateway.call(accountId, 'retrieve', (provider, ctx) => provider.retrieveRefund(ctx, { ref: said.ref }));
-      if (!confirmed) throw new AppError('refund_not_confirmed_by_gateway', 'The gateway does not confirm this refund');
-      remote = confirmed;
-    }
-    // Task 4.4 (plan 4.4, section 7, review finding 4): a refund event without our id that no refund of ours holds yet
-    // may be the answer to our own request whose response is still on its way (Pin's refunds carry no metadata). The
-    // gateway's adapter is asked first; only if it does not know our id is the refund recorded as made outside the app.
-    // A failure of that call leaves the event failed, to be retried: never recorded as external on a guess.
-    if (!remote.ourRefundId) {
-      const known = await this.prisma.refund.findFirst({ where: { providerAccountId: accountId, providerRefundRef: remote.ref }, select: { id: true } });
-      if (!known) {
-        const reread = await this.gateway.call(accountId, 'retrieve', (provider, ctx) => provider.retrieveRefund(ctx, { ref: said.ref }));
-        if (reread?.ourRefundId && reread.ref === remote.ref) remote = { ...remote, ourRefundId: reread.ourRefundId };
-      }
-    }
     const match = remotePayment ? await matchPayment(this.prisma, accountId, remotePayment) : null;
     if (!match || !remotePayment) return this.unknownPayment(ev.id);
+    // If the gateway does not know the refund, the event stays failed and is retried (fail closed), never applied on its
+    // own word; staff get the task of an event that keeps failing. Its answer also carries our refund id where the event
+    // cannot (task 4.4, plan 4.4, section 7, review finding 4: Pin's refunds have no metadata), so a refund we asked for,
+    // whose response is still on its way, is not recorded as made outside the app.
+    const remote = await this.gateway.call(accountId, 'retrieve', (provider, ctx) => provider.retrieveRefund(ctx, { ref: said.ref }));
+    if (!remote || remote.ref !== said.ref) throw new AppError('refund_not_confirmed_by_gateway', 'The gateway does not confirm this refund');
     // Refunds of this payment still open here: their real state first, so a stale one never blocks a real refund.
     const open = await this.prisma.refund.findMany({ where: { paymentId: match.id, status: { in: ['requested', 'pending'] }, providerRefundRef: { not: null }, NOT: { providerRefundRef: said.ref } }, select: { id: true, providerRefundRef: true } });
     const refreshed: Array<{ id: string; event: RefundEvent; failureCode?: string }> = [];
@@ -342,6 +358,7 @@ export class PaymentWebhooksService {
       if (current.status !== 'received' && current.status !== 'failed') return 'skipped' as const;
       const [owner] = await tx.$queryRaw<Array<{ erased: boolean }>>`SELECT ("anonymisedAt" IS NOT NULL) AS erased FROM customers WHERE id = ${b.customerId}::uuid`;
       await tx.webhookEvent.update({ where: { id: ev.id }, data: { bookingId: b.id, paymentId: p.id, ...(owner?.erased ? { rawBody: null } : {}) } });
+      if ((await this.refundSeen(tx, accountId, said.ref, said.ourRefundId)) !== seen) return 'changed' as const;
       // The payment first (plan 0.1, P7): a refund of money we have not seen arrive catches the payment up.
       const caught = await this.catchUp(tx, b, p, remotePayment);
       if (caught === 'reference_mismatch') return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
@@ -362,6 +379,11 @@ export class PaymentWebhooksService {
         if (r) await this.refunds.apply(tx, b, p, r, f.event, { source: 'webhook', failureCode: f.failureCode });
       }
       if (remote.amount.currency !== p.currency) return this.refusedRefund(tx, ev.id, b.reference, p.id, 'refund_currency_mismatch');
+      // An event about another amount than the gateway holds for that refund: nothing is taken from it, and staff look.
+      if (said.amount.currency !== remote.amount.currency || said.amount.amountMinor !== remote.amount.amountMinor) {
+        const code = said.amount.currency !== p.currency ? 'refund_currency_mismatch' : said.amount.amountMinor > p.amountMinor ? 'refund_over_payment' : 'refund_amount_mismatch';
+        return this.refusedRefund(tx, ev.id, b.reference, p.id, code);
+      }
 
       const byOurs = remote.ourRefundId && UUID.test(remote.ourRefundId)
         ? await tx.refund.findFirst({ where: { id: remote.ourRefundId, providerAccountId: accountId }, select: { id: true } })

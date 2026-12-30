@@ -658,6 +658,8 @@ describe('gateway errors never end a live attempt by themselves (review G1)', ()
     sim.queue(acc.id, 'auth_failed');
     expect((await c.pay(one.reference, { method: 'card' })).body.status).toBe('failed');
     expect((await paymentsOf(one.bookingId))[0]).toMatchObject({ status: 'failed', failureCode: 'provider_auth_failed', liveBookingId: null });
+    // A refused credential takes the account out of routing at once (task 22.2); the gateway accepts it again.
+    await resetGatewayHealth(t);
     const two = await fresh();
     sim.queue(acc.id, 'rejected');
     sim.failNextRetrieve(acc.id, 'unavailable');

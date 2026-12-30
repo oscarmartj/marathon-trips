@@ -3,11 +3,15 @@
 import { randomUUID } from 'node:crypto';
 import type { FailedWebhookEventView } from '@mt/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PaymentDisputesService } from '../../../src/modules/payments/core/disputes.service';
+import { PaymentLedgerCheckService } from '../../../src/modules/payments/core/ledger-check.service';
+import { PaymentRefundStateMachine } from '../../../src/modules/payments/core/refunds.service';
 import { FAILED_EVENT_MAX_AGE_HOURS, PaymentsMaintenanceService, failedEventDue } from '../../../src/modules/payments/core/maintenance.service';
 import { PaymentStateMachine } from '../../../src/modules/payments/core/attempt-state';
+import { PaymentAdapterRegistry } from '../../../src/modules/payments/core/registry';
 import { PaymentWebhooksService } from '../../../src/modules/payments/core/webhooks.service';
 import { TestApp, makeApp } from '../../support/auth';
-import { cleanBookingEvents } from '../../support/bookings';
+import { cleanBookingEvents, staffCancel } from '../../support/bookings';
 import { CATALOGUE_AND_PRICING, Client, closeCatalogue, staffClient } from '../../support/catalogue';
 import { ledgerOf } from '../../support/ledger';
 import { pricedWorld } from '../../support/pricing';
@@ -173,6 +177,132 @@ describe('a gateway event whose job gave up (22.2 A)', () => {
     expect(await webhooks().process(e.eventId)).toBe('processed');
     expect((await deliver(t, acc, older)).outcome).toBe('processed');
     expect(await paymentStatus(e.paymentId)).toBe('succeeded');
+  });
+
+  /** A signed event received, whose job then failed as many times as pg-boss tries it, on `failing`. */
+  async function exhausted(w: { eventId: string } & Parameters<typeof sendWebhook>[2], failing: () => { mockRestore(): void }) {
+    expect((await sendWebhook(t, acc, w)).status).toBe(200);
+    const ev = await t.prisma.webhookEvent.findUniqueOrThrow({ where: { providerAccountId_providerEventId: { providerAccountId: acc.id, providerEventId: w.eventId } } });
+    const spy = failing();
+    try {
+      for (let i = 0; i < 6; i++) await expect(webhooks().process(ev.id)).rejects.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
+    await clearJobs();
+    return ev.id;
+  }
+  /** A cancelled booking whose payment is being refunded, and the gateway has not finished. */
+  async function refunding() {
+    const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
+    expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
+    const p = await t.prisma.payment.findFirstOrThrow({ where: { bookingId } });
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    expect((await deliver(t, acc, await eventFor(t, acc, p.id))).outcome).toBe('processed');
+    const { version } = await t.prisma.booking.findUniqueOrThrow({ where: { id: bookingId } });
+    expect((await staffCancel(admin, bookingId, { version, reason: 'Changed their mind' })).status).toBe(200);
+    sim.queueRefund(acc.id, 'pending');
+    const row = ((await admin.get(`/admin/payments/bookings/${bookingId}/refunds`)).body as { refundable: Array<{ paymentId: string; paymentVersion: number; refundableMinor: string }> }).refundable.find((r) => r.paymentId === p.id)!;
+    const res = await admin.post(`/admin/payments/payments/${p.id}/refunds`, { paymentVersion: row.paymentVersion, purpose: 'overpayment_return', reason: 'Cancelled' }).set('Idempotency-Key', randomUUID());
+    expect([res.status, res.body.status]).toEqual([201, 'pending']);
+    const refund = await t.prisma.refund.findFirstOrThrow({ where: { bookingId } });
+    return { reference, bookingId, p, refund, ref: refund.providerRefundRef! };
+  }
+  const refundNow = (id: string) => t.prisma.refund.findUniqueOrThrow({ where: { id } });
+
+  it('out_of_order_after_a_retry, a refund: a success that the gateway took back is never posted when it is replayed', async () => {
+    const r = await refunding();
+    sim.settleRefund(acc.id, r.ref, 'succeeded');
+    const eventId = await exhausted(sim.refundEvent(acc.secret, acc.id, r.ref), () => vi.spyOn(t.app.get(PaymentRefundStateMachine), 'apply').mockRejectedValue(new Error('database went away')));
+    // The bank sent the money back: the gateway says failed, and staff are told to refund it another way.
+    sim.settleRefund(acc.id, r.ref, 'failed');
+    expect((await deliver(t, acc, sim.refundEvent(acc.secret, acc.id, r.ref))).outcome).toBe('processed');
+    expect((await refundNow(r.refund.id)).status).toBe('failed');
+    const before = await ledgerOf(t, r.bookingId);
+    const tasks = () => t.prisma.task.findMany({ where: { entityId: { in: [r.refund.id, r.bookingId, r.p.id] }, status: 'open' }, select: { sourceRef: true }, orderBy: { sourceRef: 'asc' } });
+    const told = await tasks();
+    expect(told.length).toBeGreaterThan(0);
+
+    expect((await sweep(31 * MIN)).requeued).toContain(eventId);
+    await webhooks().process(eventId);
+    expect((await refundNow(r.refund.id)).status).toBe('failed');
+    expect(await ledgerOf(t, r.bookingId)).toEqual(before);
+    expect((await t.prisma.booking.findUniqueOrThrow({ where: { id: r.bookingId } })).status).toBe('cancelled');
+    expect(await tasks()).toEqual(told);
+    expect(((await admin.get(`/admin/payments/bookings/${r.bookingId}/refunds`)).body as { refundable: Array<{ paymentId: string; refundableMinor: string }> }).refundable.find((x) => x.paymentId === r.p.id)!.refundableMinor).toBe(r.p.amountMinor.toString());
+    expect(await t.app.get(PaymentLedgerCheckService).check({ bookingIds: [r.bookingId] })).toEqual([]);
+  });
+
+  it('a_refund_event_the_gateway_does_not_confirm: nothing is applied on its own word; it is retried, and staff get its task', async () => {
+    const r = await refunding();
+    const w = sim.refundEvent(acc.secret, acc.id, r.ref, { status: 'succeeded' });
+    expect((await sendWebhook(t, acc, w)).status).toBe(200);
+    const { id } = await t.prisma.webhookEvent.findUniqueOrThrow({ where: { providerAccountId_providerEventId: { providerAccountId: acc.id, providerEventId: w.eventId } } });
+    for (const outcome of ['not_found', 'unavailable'] as const) {
+      sim.failNextRefundRetrieve(acc.id, outcome);
+      await expect(webhooks().process(id)).rejects.toMatchObject({ code: outcome === 'not_found' ? 'refund_not_confirmed_by_gateway' : 'provider_unavailable' });
+      expect((await refundNow(r.refund.id)).status).toBe('pending');
+    }
+    expect((await sweep(31 * MIN)).failedFlagged).toContain(id);
+    // Asked again, the gateway says it is still on its way: that is what counts, not the event.
+    expect(await webhooks().process(id)).toBe('processed');
+    expect((await refundNow(r.refund.id)).status).toBe('pending');
+  });
+
+  it('a_refund_that_changes_while_the_gateway_is_asked: the older answer is thrown away and it is asked again', async () => {
+    const r = await refunding();
+    sim.settleRefund(acc.id, r.ref, 'succeeded');
+    const w = sim.refundEvent(acc.secret, acc.id, r.ref);
+    expect((await sendWebhook(t, acc, w)).status).toBe(200);
+    const { id } = await t.prisma.webhookEvent.findUniqueOrThrow({ where: { providerAccountId_providerEventId: { providerAccountId: acc.id, providerEventId: w.eventId } } });
+    const adapter = t.app.get(PaymentAdapterRegistry).get('simulator')!;
+    const real = adapter.retrieveRefund.bind(adapter);
+    let first = true;
+    const spy = vi.spyOn(adapter, 'retrieveRefund').mockImplementation(async (ctx, by) => {
+      const answer = await real(ctx, by);
+      if (first) {
+        first = false;
+        // Between that answer and our lock, the gateway takes it back and its event is processed.
+        sim.settleRefund(acc.id, r.ref, 'failed');
+        expect((await deliver(t, acc, sim.refundEvent(acc.secret, acc.id, r.ref))).outcome).toBe('processed');
+      }
+      return answer;
+    });
+    try {
+      await webhooks().process(id);
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await refundNow(r.refund.id)).status).toBe('failed');
+    expect((await ledgerOf(t, r.bookingId)).map((x) => x.idempotencyKey)).not.toContain(`refund:${r.refund.id}:succeeded`);
+  });
+
+  it('out_of_order_after_a_retry, a dispute: one that was won is not opened again, and its money moves once', async () => {
+    const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
+    expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
+    const p = await t.prisma.payment.findFirstOrThrow({ where: { bookingId } });
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    await deliver(t, acc, await eventFor(t, acc, p.id));
+    const d = sim.openDispute(acc.id, p.providerPaymentRef!, { withdrawn: true });
+    const eventId = await exhausted(sim.disputeEvent(acc.secret, acc.id, d.ref), () => vi.spyOn(t.app.get(PaymentDisputesService), 'applyRemote').mockRejectedValue(new Error('database went away')));
+    sim.moveDispute(acc.id, d.ref, { status: 'won', fundsReinstated: true });
+    expect((await deliver(t, acc, sim.disputeEvent(acc.secret, acc.id, d.ref))).outcome).toBe('processed');
+    const before = await ledgerOf(t, bookingId);
+    expect((await sweep(31 * MIN)).requeued).toContain(eventId);
+    expect(await webhooks().process(eventId)).toBe('processed');
+    expect((await t.prisma.dispute.findFirstOrThrow({ where: { bookingId } })).status).toBe('won');
+    expect(await ledgerOf(t, bookingId)).toEqual(before);
+  });
+
+  it('a_replayed_payment_event_is_read_again: an old failure does not end an attempt the gateway still holds open', async () => {
+    const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
+    expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
+    const p = await t.prisma.payment.findFirstOrThrow({ where: { bookingId } });
+    const eventId = await exhausted(await eventFor(t, acc, p.id, { status: 'failed' }), () => vi.spyOn(t.app.get(PaymentStateMachine), 'apply').mockRejectedValue(new Error('database went away')));
+    // The customer tried another card meanwhile: the same payment is on its way at the gateway.
+    sim.settle(acc.id, p.providerPaymentRef!, 'pending');
+    expect(await webhooks().process(eventId)).toBe('processed');
+    expect(await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ status: 'pending', liveBookingId: bookingId });
   });
 
   it('process_again_permission_and_step_up', async () => {

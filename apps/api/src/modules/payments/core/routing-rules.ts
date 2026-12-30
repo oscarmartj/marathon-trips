@@ -246,13 +246,15 @@ export const countsForBreaker = (code: string): code is BreakerCode => (BREAKER_
 /**
  * The health after a failure at `now` (plan 3, 15.2, 15.3). A closed breaker counts failures within the window and
  * opens at the threshold; once opened (no success since), every failure reopens or extends it at once, whatever the
- * window, and frees the probe. Opened by a refused credential, it stays open until a success (no automatic half-open).
+ * window, and frees the probe. A refused credential opens it at the first refusal (task 22.2: with a sale every few
+ * minutes a count would never be reached, and every one of them would be lost) and it stays open until a success (no
+ * automatic half-open).
  */
 export function afterFailure(h: HealthCounters | undefined, code: BreakerCode, now: Date, s: BreakerSettings): HealthCounters {
   const prev: HealthCounters = h ?? { consecutiveFailures: 0, lastFailureAt: null, lastFailureCode: null, openedAt: null, openUntil: null, probeUntil: null, lastSuccessAt: null };
   const inWindow = prev.lastFailureAt !== null && now.getTime() - prev.lastFailureAt.getTime() <= s.windowSeconds * 1000;
   const count = prev.openedAt !== null || inWindow ? prev.consecutiveFailures + 1 : 1;
-  const opens = prev.openedAt !== null || count >= s.failures;
+  const opens = prev.openedAt !== null || count >= s.failures || code === 'provider_auth_failed';
   const cooldownEnd = new Date(now.getTime() + s.cooldownSeconds * 1000);
   let openUntil = prev.openUntil;
   if (opens) {
@@ -266,12 +268,11 @@ export function afterFailure(h: HealthCounters | undefined, code: BreakerCode, n
 }
 
 /**
- * Task 22.2: whether the gateway refuses the account's credentials: its last failed charge or connection test was that,
- * or the breaker is open for it. From the first refusal: an account with few sales may never reach the breaker's count.
+ * Task 22.2: whether the gateway refuses the account's credentials. Until it accepts them (a charge, the connection test or
+ * new ones), routing sends it nothing and "Can customers pay?" counts it out: both read the breaker, so they never differ.
  */
-export function credentialsRejected(h: Pick<HealthCounters, 'consecutiveFailures' | 'lastFailureCode' | 'openUntil'> | null | undefined): boolean {
-  if (!h) return false;
-  return (h.openUntil !== null && h.openUntil.getTime() >= AUTH_FAILED_OPEN_UNTIL.getTime()) || (h.consecutiveFailures > 0 && h.lastFailureCode === 'provider_auth_failed');
+export function credentialsRejected(h: Pick<HealthRow, 'openUntil'> | null | undefined): boolean {
+  return !!h?.openUntil && h.openUntil.getTime() >= AUTH_FAILED_OPEN_UNTIL.getTime();
 }
 
 /** The health after a success of a call that started at `startedAt`: ignored if a failure was recorded since (15.6). */

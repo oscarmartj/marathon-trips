@@ -3,6 +3,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { credentialsAad } from '../../../src/modules/payments/core/gateway';
 import { ProviderHealthService } from '../../../src/modules/payments/core/provider-health.service';
+import { credentialsRejected } from '../../../src/modules/payments/core/routing-rules';
 import { TestApp, makeApp } from '../../support/auth';
 import { cleanBookingEvents } from '../../support/bookings';
 import { Client, closeCatalogue } from '../../support/catalogue';
@@ -56,16 +57,46 @@ describe('a gateway that refuses our credentials (22.2 C)', () => {
     expect(r.missing).toContainEqual(expect.objectContaining({ code: 'credentials_rejected', accountId: acc.id }));
   });
 
-  it('the_first_refusal_is_enough: with few sales the breaker may never open, but staff are told and the readiness answer changes', async () => {
+  it('the_first_refusal_is_enough: no more customers are sent there, staff are told how it ends, and a connection test that passes ends it', async () => {
     await refused(1);
-    expect((await t.prisma.providerAccountHealth.findUniqueOrThrow({ where: { providerAccountId: acc.id } })).openUntil).toBeNull();
-    expect(await openTasks(acc.id)).toHaveLength(1);
+    expect(credentialsRejected(await t.prisma.providerAccountHealth.findUniqueOrThrow({ where: { providerAccountId: acc.id } }))).toBe(true);
+    const [task, ...more] = await openTasks(acc.id);
+    expect(more).toEqual([]);
+    // What the task says is what happens: no new payment goes there, and what ends it.
+    expect(task!.description).toContain('No new payment is sent to it');
+    expect(task!.description).toMatch(/run its connection test/);
     expect((await admin.get(READINESS)).body.verdict).toBe('nobody');
-    // It was a passing refusal: the next charge goes through, and both go back.
     const { reference } = await approvedBooking(t, admin, await pricedWorld(admin), c);
-    expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
+    expect((await c.pay(reference, { method: 'card' })).body.code).toBe('no_payment_method_available');
+    expect((await admin.post(`/admin/payments/provider-accounts/${acc.id}/connection-test`, {})).body.result).toBe('ok');
     expect(await openTasks(acc.id)).toHaveLength(0);
     expect((await admin.get(READINESS)).body.verdict).toBe('test_only');
+    expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
+  });
+
+  it('spaced_refusals: with a sale every few minutes only the first one is lost, and nothing but the gateway accepting the credentials brings the account back', async () => {
+    const backup = await simulatorAccount(t);
+    await t.prisma.routingRule.updateMany({ where: { providerAccountId: backup.id }, data: { priority: 200 } });
+    const sale = async () => {
+      const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
+      sim.queue(acc.id, 'auth_failed');
+      const r = await c.pay(reference, { method: 'card' });
+      return { status: r.body.status as string, on: (await t.prisma.payment.findFirst({ where: { bookingId } }))?.providerAccountId };
+    };
+    /** Time passes: further than the breaker's window looks. */
+    const later = () => t.prisma.$executeRaw`UPDATE provider_account_health SET "lastFailureAt" = "lastFailureAt" - interval '6 minutes', "openedAt" = "openedAt" - interval '6 minutes' WHERE "providerAccountId" = ${acc.id}::uuid`;
+    expect(await sale()).toEqual({ status: 'failed', on: acc.id });
+    for (let i = 0; i < 3; i++) {
+      await later();
+      expect(await sale()).toEqual({ status: 'requires_action', on: backup.id });
+    }
+    // The gateway not answering says nothing about the credentials.
+    await later();
+    await t.app.get(ProviderHealthService).failure(acc.id, 'provider_unavailable');
+    expect((await sale()).on).toBe(backup.id);
+    expect(await openTasks(acc.id)).toHaveLength(1);
+    expect((await admin.post(`/admin/payments/provider-accounts/${acc.id}/connection-test`, {})).body.result).toBe('ok');
+    expect((await sale()).on).toBe(acc.id);
   });
 
   it('no_secret_anywhere: not in the task, the answer, the audit or the log', async () => {
