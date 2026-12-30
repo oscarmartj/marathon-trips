@@ -342,10 +342,11 @@ describe('what stops a move: nothing changes and every booking in the way is lis
     const w = await amendWorld(admin);
     const s = await soldIn(f, w, 'confirmed');
     // One the gateway reports as pending: written by the owner, as the cancellation tests do.
+    const deposit = (await f.payments(s.bookingId))[0]!;
     await asOwner((db) => db.query(
       `INSERT INTO refunds (id, "paymentId", "bookingId", "providerAccountId", mode, currency, "amountMinor", origin, reason, status, "idempotencyKey", "providerRefundRef", "updatedAt")
        SELECT $2::uuid, p.id, p."bookingId", p."providerAccountId", p.mode, p.currency, 1, 'external', 'In flight', 'pending', 'refund:test:' || $2, 'ext_' || $2, now() FROM payments p WHERE p.id = $1::uuid`,
-      [(await f.payments(s.bookingId))[0]!.id, randomUUID()],
+      [deposit.id, randomUUID()],
     ));
     await refusedWith(w, [[s.reference, 'refund_in_progress']]);
   });
