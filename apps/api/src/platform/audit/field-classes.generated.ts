@@ -446,6 +446,19 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     createdAt: 'nopii',
     updatedAt: 'nopii'
   },
+  ContentPendingChange: {
+    id: 'nopii',
+    pageId: 'nopii',
+    guideId: 'nopii',
+    faqId: 'nopii',
+    bannerId: 'nopii',
+    menuItemId: 'nopii',
+    changes: 'nopii',
+    base: 'nopii',
+    version: 'nopii',
+    createdAt: 'nopii',
+    updatedAt: 'nopii'
+  },
   ContentRedirect: {
     id: 'nopii',
     fromPath: 'nopii',

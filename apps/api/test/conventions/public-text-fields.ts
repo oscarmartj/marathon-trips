@@ -40,6 +40,8 @@ export const NOT_PUBLIC_TEXT: Listed = {
   ContentBanner: { ...because(CODE, 'locale'), ...because(ADDRESS, 'linkHref') },
   ContentMenuItem: { ...because(CODE, 'locale'), ...because(ADDRESS, 'href') },
   ContentRedirect: because(ADDRESS, 'fromPath toPath'),
+  // Never served: ContentService checks these by the rules of the row they would change, when stored and when published.
+  ContentPendingChange: { ...because(STAFF, 'changes'), ...because(COPY, 'base') },
   Quote: { ...because(CODE, 'reference engineVersion'), ...because(COPY, 'configuration priceBreakdown') },
   CustomFieldDefinition: because(CODE, 'entityType key validation'),
   Traveller: because(PEOPLE, 'givenName familyName emergencyContactName emergencyContactPhone'),

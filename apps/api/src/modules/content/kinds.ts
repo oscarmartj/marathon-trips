@@ -4,6 +4,7 @@ import {
   updateBannerSchema, updateFaqSchema, updateGuideSchema, updateMediaSchema, updateMenuItemSchema, updatePageSchema,
 } from '@mt/shared';
 import type { ContentKind } from '@mt/shared';
+import { isLegalAddress } from '../../platform/claims';
 import { conflict, notFound, unprocessable } from '../../platform/http/api-error';
 import { type Tx, paragraphs } from './support';
 
@@ -14,8 +15,11 @@ export interface Delegate {
   count(args: unknown): Promise<number>;
   create(args: unknown): Promise<Record<string, unknown>>;
   updateMany(args: unknown): Promise<{ count: number }>;
-  delete(args: unknown): Promise<unknown>;
+  deleteMany(args: unknown): Promise<{ count: number }>;
 }
+
+/** The column of ContentPendingChange that points at a row of each kind with a published state. */
+export type PendingOwner = 'pageId' | 'guideId' | 'faqId' | 'bannerId' | 'menuItemId';
 
 export interface KindSpec {
   /** Prisma model accessor on the transaction client. */
@@ -28,6 +32,8 @@ export interface KindSpec {
   update: ZodType;
   /** Rows have a draft/published status. */
   hasStatus: boolean;
+  /** Where a change to a published row waits; absent for a kind with no published state. */
+  pendingOwner?: PendingOwner;
   /** Rows carry publishedAt, set when the status becomes published. */
   hasPublishedAt: boolean;
   include?: Record<string, unknown>;
@@ -45,10 +51,16 @@ export interface KindSpec {
   deleteGuard?(tx: Tx, row: Record<string, unknown>): Promise<void>;
 }
 
-async function mediaExists(tx: Tx, id: unknown): Promise<void> {
+/** Also keeps the image as it is until the transaction ends: whoever is changing it finds out what shows it afterwards. */
+export async function mediaExists(tx: Tx, id: unknown): Promise<void> {
   if (id === null || id === undefined) return;
-  if (!(await tx.mediaAsset.findUnique({ where: { id: id as string }, select: { id: true } }))) throw notFound('media_not_found', 'Image not found');
+  const found = await tx.$queryRaw<unknown[]>`SELECT id FROM content_media WHERE id = ${id as string}::uuid FOR SHARE`;
+  if (found.length === 0) throw notFound('media_not_found', 'Image not found');
 }
+
+const assertPageAddress = (kind: unknown, slug: unknown): void => {
+  if (kind !== 'legal' && isLegalAddress(slug)) throw unprocessable('page_slug_legal', 'This address is for a legal page. Create it with the type Legal.');
+};
 
 const filled = (row: Record<string, unknown>, keys: string[]): boolean => keys.some((k) => typeof row[k] === 'string' && paragraphs(row[k] as string).length > 0);
 
@@ -60,16 +72,16 @@ const bannerCheck = (m: { linkLabel: string; linkHref: string; startsAt: Date | 
 export const KINDS: Record<ContentKind, KindSpec> = {
   pages: {
     model: 'contentPage', entityType: 'ContentPage', noun: 'page', create: createPageSchema, update: updatePageSchema, hasStatus: true, hasPublishedAt: true,
-    include: { heroMedia: true }, orderBy: [{ locale: 'asc' }, { slug: 'asc' }], filters: ['status', 'locale', 'kind'],
+    pendingOwner: 'pageId', include: { heroMedia: true, pendingChange: true }, orderBy: [{ locale: 'asc' }, { slug: 'asc' }], filters: ['status', 'locale', 'kind'],
     uniqueConflict: { code: 'page_slug_taken', message: 'A page with this address already exists in this language' },
     // A new legal page starts as pending legal review. Only the legal review route (its own permission) clears that.
-    prepareCreate: async (tx, d) => { await mediaExists(tx, d.heroMediaId); return { ...d, legalReviewPending: d.kind === 'legal' }; },
-    prepareUpdate: async (tx, _b, d) => { await mediaExists(tx, d.heroMediaId); },
+    prepareCreate: async (tx, d) => { assertPageAddress(d.kind, d.slug); await mediaExists(tx, d.heroMediaId); return { ...d, legalReviewPending: d.kind === 'legal' }; },
+    prepareUpdate: async (tx, b, d) => { assertPageAddress(b.kind, d.slug ?? b.slug); await mediaExists(tx, d.heroMediaId); },
     publishGuard: (row) => { if (!filled(row, ['body'])) throw conflict('page_empty', 'Write the page before publishing it'); },
   },
   guides: {
     model: 'contentGuide', entityType: 'ContentGuide', noun: 'guide', create: createGuideSchema, update: updateGuideSchema, hasStatus: true, hasPublishedAt: true,
-    include: { heroMedia: true, race: { select: { id: true, slug: true, name: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], filters: ['status', 'locale', 'raceId'],
+    pendingOwner: 'guideId', include: { heroMedia: true, pendingChange: true, race: { select: { id: true, slug: true, name: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], filters: ['status', 'locale', 'raceId'],
     uniqueConflict: { code: 'guide_exists', message: 'This race already has a guide in this language' },
     prepareCreate: async (tx, d) => {
       if (!(await tx.race.findFirst({ where: { id: d.raceId as string, deletedAt: null }, select: { id: true } }))) throw notFound('race_not_found', 'Race not found');
@@ -81,16 +93,19 @@ export const KINDS: Record<ContentKind, KindSpec> = {
   },
   faqs: {
     model: 'contentFaq', entityType: 'ContentFaq', noun: 'faq', create: createFaqSchema, update: updateFaqSchema, hasStatus: true, hasPublishedAt: false,
+    pendingOwner: 'faqId', include: { pendingChange: true },
     orderBy: [{ locale: 'asc' }, { category: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }], filters: ['status', 'locale'],
   },
   banners: {
     model: 'contentBanner', entityType: 'ContentBanner', noun: 'banner', create: createBannerSchema, update: updateBannerSchema, hasStatus: true, hasPublishedAt: false,
+    pendingOwner: 'bannerId', include: { pendingChange: true },
     orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], filters: ['status', 'locale'],
     prepareCreate: async (_tx, d) => { bannerCheck(d as never); return d; },
     prepareUpdate: async (_tx, b, d) => { bannerCheck({ ...(b as never as Parameters<typeof bannerCheck>[0]), ...(d as object) }); },
   },
   menu: {
     model: 'contentMenuItem', entityType: 'ContentMenuItem', noun: 'menu_item', create: createMenuItemSchema, update: updateMenuItemSchema, hasStatus: true, hasPublishedAt: false,
+    pendingOwner: 'menuItemId', include: { pendingChange: true },
     orderBy: [{ locale: 'asc' }, { location: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }], filters: ['status', 'locale', 'location'],
   },
   media: {
@@ -102,7 +117,8 @@ export const KINDS: Record<ContentKind, KindSpec> = {
     },
     deleteGuard: async (tx, row) => {
       const id = row.id as string;
-      const inUse = (await tx.contentPage.count({ where: { heroMediaId: id } })) + (await tx.contentGuide.count({ where: { heroMediaId: id } }));
+      const inUse = (await tx.contentPage.count({ where: { heroMediaId: id } })) + (await tx.contentGuide.count({ where: { heroMediaId: id } }))
+        + (await tx.contentPendingChange.count({ where: { changes: { path: ['heroMediaId'], equals: id } } }));
       if (inUse > 0) throw conflict('media_in_use', 'This image is used by a page or a guide. Change those first.');
     },
   },
