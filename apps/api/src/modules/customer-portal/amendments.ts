@@ -65,7 +65,7 @@ export class CustomerAmendmentsService {
       await this.audit.record(tx, { actor: ctx.actor, action: 'customerPortal.traveller.carried', entityType: 'Traveller', entityId: row.id, context: { bookingId: ctx.bookingId, fromSlot: c.from, toSlot: c.to } });
     }
     if (ctx.retired.length === 0) return;
-    const gone = await tx.traveller.findMany({ where: { bookingId: ctx.bookingId, slot: { in: ctx.retired } }, select: { id: true, slot: true } });
+    const gone = await tx.traveller.findMany({ where: { bookingId: ctx.bookingId, slot: { in: ctx.retired } }, orderBy: { slot: 'asc' }, select: { id: true, slot: true } });
     for (const g of gone) {
       await tx.traveller.delete({ where: { id: g.id } });
       await this.audit.record(tx, { actor: ctx.actor, action: 'customerPortal.traveller.retired', entityType: 'Traveller', entityId: g.id, context: { bookingId: ctx.bookingId, slot: g.slot } });

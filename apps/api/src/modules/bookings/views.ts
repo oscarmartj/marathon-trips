@@ -43,11 +43,11 @@ export async function staffView(db: Db, id: string) {
       snapshots: { orderBy: { version: 'asc' } },
       travellers: { orderBy: { slot: 'asc' } },
       // As the booking stands (task 6.3: a change marks the rows it replaces removed); the snapshots keep the history.
-      rooms: { where: { removedInVersion: null } },
-      extras: { where: { removedInVersion: null } },
+      rooms: { where: { removedInVersion: null }, orderBy: { id: 'asc' } },
+      extras: { where: { removedInVersion: null }, orderBy: { id: 'asc' } },
       amendments: { orderBy: { toVersion: 'asc' }, omit: { requestKeyHash: true, requestBodyHash: true } },
-      claims: { orderBy: { poolId: 'asc' } },
-      promoRedemptions: { select: { promoCodeId: true, redeemedAt: true, releasedAt: true } },
+      claims: { orderBy: [{ poolId: 'asc' }, { id: 'asc' }] },
+      promoRedemptions: { orderBy: [{ redeemedAt: 'asc' }, { id: 'asc' }], select: { promoCodeId: true, redeemedAt: true, releasedAt: true } },
     },
   });
   return b ? jsonOf(b) : null;
