@@ -88,7 +88,7 @@ export function MoveDatesPanel({ packageId, version, from, refused, onMoved, onC
     setMessage(null);
     setBlockers([]);
     try {
-      const r = await stepUp.run(() => api(`/admin/catalogue/packages/${packageId}/move-dates`, { method: 'POST', body, headers: { 'Idempotency-Key': key } }));
+      const r = await stepUp.run(() => api(`/admin/bookings/packages/${packageId}/move-dates`, { method: 'POST', body, headers: { 'Idempotency-Key': key } }));
       if (r.status === 200 || r.status === 201) {
         onMoved(t(`${M}.done`, { bookings: bookingCount((r.body as { movedBookings?: number }).movedBookings ?? 0) }));
         return;

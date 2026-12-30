@@ -40,7 +40,7 @@ export async function editPackage(admin: Client, id: string, change: object): Pr
 /** The explicit move of a package and its bookings. */
 export async function moveDates(admin: Client, id: string, dates: PackageDates, opts: { key?: string; version?: number; reason?: string } = {}): Promise<Answer> {
   const version = opts.version ?? (await packageOf(admin, id)).version;
-  return admin.post(`/admin/catalogue/packages/${id}/move-dates`, { version, ...dates, reason: opts.reason ?? 'The organiser moved the race' }).set('Idempotency-Key', opts.key ?? randomUUID());
+  return admin.post(`/admin/bookings/packages/${id}/move-dates`, { version, ...dates, reason: opts.reason ?? 'The organiser moved the race' }).set('Idempotency-Key', opts.key ?? randomUUID());
 }
 
 /** A request for a runner and a supporter in the double room (A$1,325; deposit A$1,000), or the rooms given. */

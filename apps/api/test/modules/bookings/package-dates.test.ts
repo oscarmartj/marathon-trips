@@ -370,7 +370,7 @@ describe('what stops a move: nothing changes and every booking in the way is lis
       [{ reason: '' }, 422, 'validation_failed'], [{ totalMinor: '1' }, 422, 'validation_failed'],
     ];
     for (const [over, status, code] of cases) {
-      const res = await admin.post(`/admin/catalogue/packages/${w.pkgId}/move-dates`, { version, ...shifted(21), reason: 'Test', ...over }).set('Idempotency-Key', randomUUID());
+      const res = await admin.post(`/admin/bookings/packages/${w.pkgId}/move-dates`, { version, ...shifted(21), reason: 'Test', ...over }).set('Idempotency-Key', randomUUID());
       expect([over, res.status, res.body.code]).toEqual([over, status, code]);
     }
     expect(await footprint(t, w.pkgId)).toBe(before);
@@ -395,7 +395,7 @@ describe('who may do it, and how often', () => {
     await t.prisma.session.updateMany({ where: { userId: mover.staff.id, revokedAt: null }, data: { mfaVerifiedAt: new Date(Date.now() - 6 * 60_000) } });
     const stale = await moveDates(mover, w.pkgId, shifted(7));
     expect([stale.status, stale.body.code]).toEqual([403, 'step_up_required']);
-    const noKey = await admin.post(`/admin/catalogue/packages/${w.pkgId}/move-dates`, { version: 1, ...shifted(7), reason: 'Test' });
+    const noKey = await admin.post(`/admin/bookings/packages/${w.pkgId}/move-dates`, { version: 1, ...shifted(7), reason: 'Test' });
     expect([noKey.status, noKey.body.code]).toEqual([422, 'idempotency_key_required']);
     expect((await packageOf(admin, w.pkgId)).checkInDate).toBe(SOLD.checkInDate);
   });

@@ -159,11 +159,10 @@ export class BookingsAdminController {
 }
 
 /**
- * Task 22.1: the dates of a package that has live bookings. The route is the package's, but it lives here because it
- * writes the bookings, and the catalogue never imports them. It needs its own permission (with step-up) and the one that
- * changes a package.
+ * Task 22.1: moves the dates of a package together with its live bookings. It is a route of the bookings because it writes
+ * them, and the catalogue never imports them. It needs its own permission (with step-up) and the one that changes a package.
  */
-@Controller('admin/catalogue/packages')
+@Controller('admin/bookings/packages')
 export class PackageMovesController {
   constructor(
     @Inject(PackageMoveService) private readonly moves: PackageMoveService,

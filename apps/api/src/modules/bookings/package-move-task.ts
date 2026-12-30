@@ -21,6 +21,7 @@ export function packageMovedTaskText(trip: string, from: PackageDates, to: Packa
       `The package moved from ${long(from.checkInDate)} – ${long(from.checkOutDate)} to ${long(to.checkInDate)} – ${long(to.checkOutDate)}. The balance is due on ${long(to.balanceDueDate)} (before: ${long(from.balanceDueDate)}).`,
       'These bookings moved with it, at the same price, and nobody was told: contact each customer.',
       'Documents downloaded before show the old dates, and payment links sent before may no longer work: ask the customer to download the documents again and send a new link if they need one.',
+      'Quotes sent with the old dates can no longer be accepted: make new ones.',
       'If the race day moved too, change it on the edition. Check the hotels, transfers and other suppliers.',
       '', ...lines,
     ].join('\n'),
