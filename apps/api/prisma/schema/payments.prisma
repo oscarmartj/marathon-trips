@@ -862,6 +862,10 @@ model ProviderAccountHealth {
   probeUntil          DateTime?       @db.Timestamptz(3)
   /// @nopii timestamp
   lastSuccessAt       DateTime?       @db.Timestamptz(3)
+  /// @nopii when the sweep tests refused credentials again (task 22.2); null when they are not refused
+  retestAt            DateTime?       @db.Timestamptz(3)
+  /// @nopii automatic tests made since the last charge that went through
+  retests             Int             @default(0)
   /// @nopii timestamp
   updatedAt           DateTime        @default(now()) @db.Timestamptz(3)
 

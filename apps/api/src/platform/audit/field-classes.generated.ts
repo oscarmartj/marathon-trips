@@ -1168,6 +1168,8 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     openUntil: 'nopii',
     probeUntil: 'nopii',
     lastSuccessAt: 'nopii',
+    retestAt: 'nopii',
+    retests: 'nopii',
     updatedAt: 'nopii'
   },
   Quote: {

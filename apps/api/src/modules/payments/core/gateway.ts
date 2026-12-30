@@ -199,7 +199,8 @@ export class ProviderGateway {
     const startedAt = await this.health?.dbNow().catch(() => undefined);
     const result = await this.runTest(provider, ctx);
     // A stored account's test feeds its health (plan 4.2, 15.6); candidate tests below never do.
-    if (result === 'ok' && startedAt) await this.health?.success(account.id, startedAt);
+    // Task 22.2: a missing webhook secret is told only once the gateway took the key, so the credentials are good.
+    if ((result === 'ok' || result === 'webhook_secret_missing') && startedAt) await this.health?.success(account.id, startedAt, 'test');
     else if (startedAt) await this.noteFailure(account.id, result, row.credentialsChangedAt);
     return { result, credentialsChangedAt: row.credentialsChangedAt };
   }

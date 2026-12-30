@@ -1,5 +1,5 @@
 -- Task 22.2 (plan docs/plans/22.2-stuck-payment-states.md): payment states that could get stuck have a way out.
--- Additive: two tables, one column with a constant default (no rewrite), and two guards replaced.
+-- Additive: two tables, columns with constant defaults (no rewrite), and two guards replaced.
 
 -- A payment the gateway holds for another amount or currency than ours: what we asked for and what it says.
 --   no_money: it ended without money. held: it was collected; the money waits for staff outside the payment plan.
@@ -174,6 +174,12 @@ REVOKE DELETE, TRUNCATE ON "payment_mismatches" FROM mt_app;
 -- What a reconciliation could not read at the gateway, item by item (kind, the gateway's reference and a code).
 ALTER TABLE "reconciliation_runs" ADD COLUMN "unreadItems" JSONB NOT NULL DEFAULT '[]';
 ALTER TABLE "reconciliation_runs" ADD CONSTRAINT "reconciliation_runs_unread_check" CHECK (jsonb_typeof("unreadItems") = 'array');
+
+-- Refused credentials are tested again by the sweep: when next, and how many tests so far.
+ALTER TABLE "provider_account_health" ADD COLUMN "retestAt" TIMESTAMPTZ(3), ADD COLUMN "retests" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "provider_account_health" ADD CONSTRAINT "provider_account_health_retests_check" CHECK ("retests" >= 0);
+-- Accounts already out for that reason start being tested too.
+UPDATE "provider_account_health" SET "retestAt" = clock_timestamp() WHERE "openUntil" >= '9999-12-31';
 
 -- The payment guard of 0053, except for the amount (see inside).
 CREATE OR REPLACE FUNCTION public.mt_payment_guard()

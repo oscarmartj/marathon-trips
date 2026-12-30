@@ -12,6 +12,8 @@ import { PaymentAmendmentService } from './amendment-plan.service';
 import { PaymentRefundSyncService } from './refund-sync.service';
 import { AppRefundsService } from './app-refunds.service';
 import { ManualTransfersService } from './manual-transfers.service';
+import { ProviderGateway } from './gateway';
+import { ProviderHealthService } from './provider-health.service';
 
 export const RAW_BODY_RETENTION_DAYS = 180;
 export const REJECTION_RETENTION_DAYS = 30;
@@ -55,6 +57,8 @@ export class PaymentsMaintenanceService implements OnApplicationBootstrap {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(PaymentRefundSyncService) private readonly refundSync: PaymentRefundSyncService,
     @Inject(AppRefundsService) private readonly appRefunds: AppRefundsService,
+    @Inject(ProviderGateway) private readonly gateway: ProviderGateway,
+    @Inject(ProviderHealthService) private readonly health: ProviderHealthService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -65,7 +69,7 @@ export class PaymentsMaintenanceService implements OnApplicationBootstrap {
     await this.jobs.schedule(QUEUES.paymentsMaintenance, '*/10 * * * *');
   }
 
-  async run(now: Date = new Date()): Promise<{ expiring: string[]; requeued: string[]; failedFlagged: string[]; bodiesPurged: number; rejectionsPurged: number; manualIntentsClosed: string[]; refundsRequeried: string[]; refundsRetried: string[]; manualRefundsWaiting: string[] }> {
+  async run(now: Date = new Date()): Promise<{ expiring: string[]; requeued: string[]; failedFlagged: string[]; bodiesPurged: number; rejectionsPurged: number; manualIntentsClosed: string[]; refundsRequeried: string[]; refundsRetried: string[]; manualRefundsWaiting: string[]; credentialsRetested: string[] }> {
     // An attempt whose collected money could not be applied waits for Oscar (its task): no loop (plan 3.2, section 11.8).
     const due = await this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT p.id::text AS id FROM payments p
@@ -139,6 +143,17 @@ export class PaymentsMaintenanceService implements OnApplicationBootstrap {
     } catch (err) {
       this.logger.error(`refund retry sweep failed: ${safeError(err).code}`);
     }
+    // Task 22.2: credentials a gateway refused are tested again, with growing waits: a refusal can be passing (a firewall, an
+    // incident), and sales must not wait for a person. One authenticated read per account, never a charge.
+    const credentialsRetested: string[] = [];
+    try {
+      for (const id of await this.health.takeRetests(this.gateway.mode, now)) {
+        credentialsRetested.push(id);
+        await this.gateway.testConnection(id).catch((err: unknown) => this.logger.warn(`credentials retest failed: ${safeError(err).code}`));
+      }
+    } catch (err) {
+      this.logger.error(`credentials retest sweep failed: ${safeError(err).code}`);
+    }
     let bodiesPurged = 0;
     let rejectionsPurged = 0;
     try {
@@ -147,6 +162,6 @@ export class PaymentsMaintenanceService implements OnApplicationBootstrap {
     } catch (err) {
       this.logger.error(`payments retention failed: ${safeError(err).code}`);
     }
-    return { expiring: due.map((d) => d.id), requeued, failedFlagged: flagged, bodiesPurged, rejectionsPurged, manualIntentsClosed, refundsRequeried, refundsRetried, manualRefundsWaiting };
+    return { expiring: due.map((d) => d.id), requeued, failedFlagged: flagged, bodiesPurged, rejectionsPurged, manualIntentsClosed, refundsRequeried, refundsRetried, manualRefundsWaiting, credentialsRetested };
   }
 }

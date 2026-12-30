@@ -4,6 +4,7 @@ import { ManualMethodsService } from '../../../src/modules/payments/core/manual-
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PaymentsMaintenanceService } from '../../../src/modules/payments/core/maintenance.service';
 import { PaymentAttemptSyncService } from '../../../src/modules/payments/core/attempt-sync.service';
 import { PaymentAttemptsService } from '../../../src/modules/payments/core/attempts.service';
 import { ProviderGateway, modeForEnv } from '../../../src/modules/payments/core/gateway';
@@ -658,8 +659,8 @@ describe('gateway errors never end a live attempt by themselves (review G1)', ()
     sim.queue(acc.id, 'auth_failed');
     expect((await c.pay(one.reference, { method: 'card' })).body.status).toBe('failed');
     expect((await paymentsOf(one.bookingId))[0]).toMatchObject({ status: 'failed', failureCode: 'provider_auth_failed', liveBookingId: null });
-    // A refused credential takes the account out of routing at once (task 22.2); the gateway accepts it again.
-    await resetGatewayHealth(t);
+    // A refused credential takes the account out of routing at once (task 22.2), until the sweep's own test passes.
+    await t.app.get(PaymentsMaintenanceService).run(new Date(Date.now() + 11 * 60_000));
     const two = await fresh();
     sim.queue(acc.id, 'rejected');
     sim.failNextRetrieve(acc.id, 'unavailable');

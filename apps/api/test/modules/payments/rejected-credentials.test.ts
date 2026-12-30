@@ -2,7 +2,9 @@
 // are told, "Can customers pay?" says so, another account takes over if the rules allow, and new credentials end it.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { credentialsAad } from '../../../src/modules/payments/core/gateway';
+import { PaymentsMaintenanceService } from '../../../src/modules/payments/core/maintenance.service';
 import { ProviderHealthService } from '../../../src/modules/payments/core/provider-health.service';
+import { PaymentAdapterRegistry } from '../../../src/modules/payments/core/registry';
 import { credentialsRejected } from '../../../src/modules/payments/core/routing-rules';
 import { TestApp, makeApp } from '../../support/auth';
 import { cleanBookingEvents } from '../../support/bookings';
@@ -99,6 +101,42 @@ describe('a gateway that refuses our credentials (22.2 C)', () => {
     expect((await sale()).on).toBe(acc.id);
   });
 
+  const MIN = 60_000;
+  const health = (id: string) => t.prisma.providerAccountHealth.findUniqueOrThrow({ where: { providerAccountId: id } });
+  const sweep = (inMs: number) => t.app.get(PaymentsMaintenanceService).run(new Date(Date.now() + inMs));
+
+  it('a_passing_refusal_ends_by_itself: the sweep repeats the connection test, never a charge, and sales go on with nobody doing anything', async () => {
+    await refused(1);
+    const task = (await openTasks(acc.id))[0]!;
+    expect(task.description).toMatch(/tested again automatically\. Next automatic test: .*Brisbane time/);
+    const { reference } = await approvedBooking(t, admin, await pricedWorld(admin), c);
+    expect((await c.pay(reference, { method: 'card' })).body.code).toBe('no_payment_method_available');
+    // Not yet: the first test is ten minutes after the refusal.
+    expect((await sweep(9 * MIN)).credentialsRetested).not.toContain(acc.id);
+    const charges = await t.prisma.payment.count({ where: { providerAccountId: acc.id } });
+    expect((await sweep(11 * MIN)).credentialsRetested).toContain(acc.id);
+    expect(await t.prisma.payment.count({ where: { providerAccountId: acc.id } })).toBe(charges);
+    expect(await openTasks(acc.id)).toEqual([]);
+    expect((await t.prisma.task.findUniqueOrThrow({ where: { id: task.id } })).description).toMatch(/^The gateway accepts the credentials again/);
+    expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
+    expect((await health(acc.id)).retestAt).toBeNull();
+  });
+
+  it('a_key_that_passes_the_test_and_is_refused_for_charges: each time the wait is longer, until a charge goes through', async () => {
+    const wait = async () => Math.round(((await health(acc.id)).retestAt!.getTime() - (await health(acc.id)).lastFailureAt!.getTime()) / MIN);
+    const waits: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      await refused(1);
+      waits.push(await wait());
+      await sweep(7 * 60 * MIN);
+    }
+    expect(waits).toEqual([10, 30, 60]);
+    const { reference } = await approvedBooking(t, admin, await pricedWorld(admin), c);
+    expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
+    await refused(1);
+    expect(await wait()).toBe(10);
+  });
+
   it('no_secret_anywhere: not in the task, the answer, the audit or the log', async () => {
     const row = await t.prisma.providerAccount.findUniqueOrThrow({ where: { id: acc.id } });
     const { apiKey } = JSON.parse(t.box.decrypt(row.credentialsCiphertext, row.credentialsKeyVersion, credentialsAad(acc.id))) as { apiKey: string };
@@ -170,6 +208,32 @@ describe('refused credentials, changed in the panel (22.2 C): Stripe', () => {
     expect((await admin.get(READINESS)).body.verdict).toBe('test_only');
     const { reference } = await approvedBooking(t, admin, await pricedWorld(admin), c);
     expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
+  });
+
+  it('credentials_that_are_really_bad: still out after every automatic test, one call each, with longer waits up to six hours, and one task that says when the next is', async () => {
+    await attempts(1);
+    const row = () => t.prisma.providerAccountHealth.findUniqueOrThrow({ where: { providerAccountId: g.acc.id } });
+    const waits: number[] = [];
+    let at = (await row()).retestAt!;
+    const test = vi.spyOn(t.app.get(PaymentAdapterRegistry).get('stripe')!, 'testConnection');
+    for (let i = 0; i < 5; i++) {
+      const now = new Date(at.getTime() + 1000);
+      // Two sweeps at once: one test.
+      const runs = await Promise.all([t.app.get(PaymentsMaintenanceService).run(now), t.app.get(PaymentsMaintenanceService).run(now)]);
+      expect(runs.flatMap((r) => r.credentialsRetested).filter((id) => id === g.acc.id)).toHaveLength(1);
+      const next = (await row()).retestAt!;
+      waits.push(Math.round((next.getTime() - now.getTime()) / 60_000));
+      at = next;
+    }
+    expect(waits).toEqual([30, 60, 360, 360, 360]);
+    expect(test.mock.calls.filter(([ctx]) => ctx.accountId === g.acc.id)).toHaveLength(5);
+    test.mockRestore();
+    expect((await admin.get(READINESS)).body.verdict).toBe('nobody');
+    const [task, ...more] = await openTasks(g.acc.id);
+    expect(more).toEqual([]);
+    expect(task!.description!.match(/Next automatic test:/g)).toHaveLength(1);
+    const { reference } = await approvedBooking(t, admin, await pricedWorld(admin), c);
+    expect((await c.pay(reference, { method: 'card' })).body.code).toBe('no_payment_method_available');
   });
 
   it('new_credentials_before_the_webhook_secret: the key was accepted, so the breaker closes all the same', async () => {

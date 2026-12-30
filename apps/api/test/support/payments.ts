@@ -65,7 +65,7 @@ const id8 = () => Math.random().toString(36).slice(2, 10);
  * open the breaker for the next test on the same account. Suites that share an account reset it before each test.
  */
 export async function resetGatewayHealth(t: TestApp): Promise<void> {
-  await t.prisma.$executeRawUnsafe(`UPDATE provider_account_health SET "consecutiveFailures" = 0, "lastFailureAt" = NULL, "lastFailureCode" = NULL, "openedAt" = NULL, "openUntil" = NULL, "probeUntil" = NULL`);
+  await t.prisma.$executeRawUnsafe(`UPDATE provider_account_health SET "consecutiveFailures" = 0, "lastFailureAt" = NULL, "lastFailureCode" = NULL, "openedAt" = NULL, "openUntil" = NULL, "probeUntil" = NULL, "retestAt" = NULL, retests = 0`);
 }
 
 export async function onlyAccount(t: TestApp, keep: string | null): Promise<void> {
