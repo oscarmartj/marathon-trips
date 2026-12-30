@@ -613,7 +613,7 @@ describe('each rule of what is too late', () => {
     const gone = await queue();
     expect(await attempt(gone.id)).toBe('expired');
     const due = await queue();
-    await t.prisma.user.update({ where: { id: due.userId }, data: { totpEnabledAt: new Date(), totpResetDueAt: new Date(Date.now() + 86_400_000) } });
+    await t.prisma.user.update({ where: { id: due.userId }, data: { totpSecretCiphertext: 'test', totpKeyVersion: 1, totpEnabledAt: new Date(), totpResetDueAt: new Date(Date.now() + 86_400_000) } });
     expect(await attempt(due.id)).toBe('sent');
   });
 
