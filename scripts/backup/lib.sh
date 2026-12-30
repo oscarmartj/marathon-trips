@@ -34,7 +34,12 @@ manifest_value() { grep -m1 "^$2=" "$1" | cut -d= -f2-; }
 # Lines after [counts] in a MANIFEST file.
 manifest_counts() { sed -n '/^\[counts\]$/,$p' "$1" | tail -n +2 | LC_ALL=C sort; }
 
+# What is encrypted is always a tar archive. The encryption carries no authentication, so openssl alone does not tell a
+# wrong passphrase apart: about one in 256 leaves a valid padding, and it then succeeds and writes noise. Output without
+# the tar magic ("ustar" at byte 257) is therefore reported the same way. Nothing about the file format depends on this.
 decrypt_to() { # <in.enc> <out> <passphrase-file>
   [ -r "$3" ] || die "passphrase file $3 is not readable"
-  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass "file:$3" -in "$1" -out "$2" 2>/dev/null || die "cannot decrypt $1 (wrong passphrase or damaged file)"
+  local wrong="cannot decrypt $1 (wrong passphrase or damaged file)"
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass "file:$3" -in "$1" -out "$2" 2>/dev/null || die "$wrong"
+  [ "$(od -An -tx1 -j257 -N5 "$2" 2>/dev/null | tr -d ' \n')" = 7573746172 ] || die "$wrong"
 }
