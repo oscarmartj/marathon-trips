@@ -79,6 +79,10 @@ img, svg { max-width: 100%; height: auto; }
 .page-header { padding-block: var(--space-12) var(--space-6); }
 .notice { background: var(--color-notice); color: var(--color-on-notice); padding: var(--space-3) var(--space-4); border-radius: var(--radius); font-weight: 600; }
 
+/* Task 23.7: the panel's switches notice. The link takes the notice's own text colour to keep its contrast. */
+.live-site { margin-bottom: var(--space-4); }
+.live-site a { color: inherit; }
+
 .site-footer ul { list-style: none; margin: 0; padding: 0; }
 
 /* Admin shell (task 19.1). Document order: top bar, page header (h1), menu, content. A wide screen puts the menu in a
