@@ -19,7 +19,7 @@ import { todayInBrisbane } from '../../bookings';
 import { PAYMENT_EVENTS } from './attempt-state';
 import { PaymentAttemptsService } from './attempts.service';
 import { DisputeSyncService } from './dispute-sync.service';
-import { ProviderGateway } from './gateway';
+import { ProviderGateway, failureCodeOf } from './gateway';
 import type { PaymentProvider, ProviderActivity, ProviderContext } from './provider';
 import { ProviderError } from './provider';
 import { CUT_OFF_AFTER, CUT_OFF_CODES, Difference, MAX_UNREAD_ITEMS, UnreadItem, dedupe, differencesSchema, moneySide, unreadItemsSchema } from './reconciliation-types';
@@ -473,7 +473,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
           if (d) out.differences.push(d);
         } catch (err) {
           if (err instanceof CutOff || (err instanceof ProviderError && err.code === 'provider_auth_failed')) throw err;
-          const code = safeError(err).code;
+          const code = failureCodeOf(err);
           out.unread.push({ kind: item.kind, ref: item.ref, code: /^[a-zA-Z0-9_]{1,64}$/.test(code) ? code : 'error' });
         }
       }

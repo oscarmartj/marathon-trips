@@ -9,7 +9,7 @@ import { bossDb } from '../../../platform/database/boss-db';
 import { APP_CONFIG, PrismaService } from '../../../platform/database/prisma.service';
 import { runTransaction } from '../../../platform/database/transaction';
 import { hmacHex, sha256Hex } from '../../../platform/crypto/hmac';
-import { AppError, safeError } from '../../../platform/errors/safe-error';
+import { AppError } from '../../../platform/errors/safe-error';
 import { ApiError, notFound } from '../../../platform/http/api-error';
 import { JobsService } from '../../../platform/jobs/jobs.service';
 import { QUEUES } from '../../../platform/jobs/queues';
@@ -20,7 +20,7 @@ import type { LockedPayment } from './attempt-state';
 import { redactBrowserSecrets, redactsBrowserSecrets } from './browser-secrets';
 import { CoverageFailedError } from './coverage.service';
 import { PAYMENT_TX_OPTIONS, PaymentAttemptsService } from './attempts.service';
-import { ACCOUNT_PUBLIC_SELECT, ProviderGateway } from './gateway';
+import { ACCOUNT_PUBLIC_SELECT, ProviderGateway, failureCodeOf } from './gateway';
 import type { AccountForCall } from './gateway';
 import { matchPayment, resolveGatewayPayment } from './gateway-payment';
 import { PaymentMismatchService, amountDiffers } from './payment-mismatch.service';
@@ -154,7 +154,7 @@ export class PaymentWebhooksService {
     try {
       return await this.processOnce(webhookEventId);
     } catch (err) {
-      await this.prisma.webhookEvent.updateMany({ where: { id: webhookEventId, status: { in: ['received', 'failed'] } }, data: { status: 'failed', attempts: { increment: 1 }, errorCode: safeError(err).code.slice(0, 64) } });
+      await this.prisma.webhookEvent.updateMany({ where: { id: webhookEventId, status: { in: ['received', 'failed'] } }, data: { status: 'failed', attempts: { increment: 1 }, errorCode: failureCodeOf(err).slice(0, 64) } });
       // The coverage rule failed: the payment is not recorded, and Oscar gets a task now (plan 3.2, section 11.8).
       if (err instanceof CoverageFailedError) await this.attempts.afterCoverageFailure(err);
       throw err;
@@ -187,7 +187,7 @@ export class PaymentWebhooksService {
       try {
         await this.process(id);
       } catch (err) {
-        this.logger.warn(`payment webhook processed again by staff and failed: ${safeError(err).code}`);
+        this.logger.warn(`payment webhook processed again by staff and failed: ${failureCodeOf(err)}`);
       }
     }
     return this.prisma.webhookEvent.findUniqueOrThrow({ where: { id }, select: { status: true, errorCode: true } });

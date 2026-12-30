@@ -5,6 +5,7 @@ import { AuditService, SYSTEM_ACTOR } from '../../../platform/audit/audit.servic
 import type { AppConfig } from '../../../platform/config/config';
 import type { SecretBox } from '../../../platform/crypto/secret-box';
 import { APP_CONFIG, PrismaService } from '../../../platform/database/prisma.service';
+import { safeError } from '../../../platform/errors/safe-error';
 import { ApiError } from '../../../platform/http/api-error';
 import { SECRET_BOX } from '../../../platform/auth/staff-auth.service';
 import type { AdapterManifest, PaymentModeName, PaymentProvider, ProviderContext, ProviderPayment, WebhookVerification } from './provider';
@@ -28,6 +29,9 @@ export interface AccountForCall {
 
 /** Columns of provider_accounts that anything but this file may read: never a secret. */
 export const ACCOUNT_PUBLIC_SELECT = { id: true, adapterKey: true, mode: true, status: true } as const;
+
+/** The code of a failure for a row, a task or a log (task 22.2): a gateway's own closed codes too, never its words. */
+export const failureCodeOf = (err: unknown): string => (err instanceof ProviderError || err instanceof ApiError ? err.code : safeError(err).code);
 
 /** The mode of money this environment counts and charges: live only in production (plan 0.1, P11). */
 export const modeForEnv = (env: AppEnv): PaymentModeName => (env === 'production' ? 'live' : 'test');

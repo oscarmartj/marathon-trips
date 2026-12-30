@@ -5,12 +5,11 @@ import { PrismaService } from '../../../platform/database/prisma.service';
 import { runTransaction } from '../../../platform/database/transaction';
 import { readBookingForPayments } from '../../bookings';
 import { lockPayment } from './attempt-state';
-import { ProviderGateway } from './gateway';
+import { ProviderGateway, failureCodeOf } from './gateway';
 import { PAYMENT_TX_OPTIONS } from './payable-states';
 import { LATE_PENDING_CODE, PaymentRefundStateMachine, lockRefund, refundEventOf, refundPendingTaskRef, refundReviewTaskRef } from './refunds.service';
 import { MANUAL_KEY } from '../adapters/manual/manual';
 import type { ProviderRefund } from './provider';
-import { safeError } from '../../../platform/errors/safe-error';
 
 /** Refunds left `requested` or `pending` this long are read again from the gateway (plan 0.1, 6.2; plan 3.3, 12.6). */
 export const REFUND_REQUERY_AFTER_MS = 24 * 3_600_000;
@@ -64,7 +63,7 @@ export class PaymentRefundSyncService {
   async requery(refundId: string): Promise<RefundRequery> {
     const row = await this.prisma.refund.findUniqueOrThrow({ where: { id: refundId }, select: { id: true, paymentId: true, bookingId: true, providerAccountId: true, providerRefundRef: true, idempotencyKey: true, createdAt: true, payment: { select: { providerPaymentRef: true } } } });
     const remote = await this.ask(row).catch(async (err: unknown) => {
-      await this.unanswered(row, safeError(err).code);
+      await this.unanswered(row, failureCodeOf(err));
       throw err;
     });
     return this.apply(row, remote);
