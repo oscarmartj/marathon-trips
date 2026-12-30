@@ -20,6 +20,7 @@ import {
 } from '../../support/package-dates';
 import { SimAccount, cleanPayments, deliver, ensureTerms, eventFor, onlyAccount, resetGatewayHealth, sim, simulatorAccount } from '../../support/payments';
 import { must } from '../../support/pricing';
+import { daysFromToday, longDate, trip } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -65,14 +66,14 @@ describe('changing the package by its own route', () => {
     expect([res.status, res.body.code, res.body.bookings]).toEqual([409, 'package_has_live_bookings', 1]);
     expect(res.body.fields).toEqual(['checkInDate', 'checkOutDate', 'balanceDueDate']);
     expect(await footprint(t, w.pkgId)).toBe(before);
-    expect(await datesOf(s.bookingId)).toEqual({ departure: '2027-06-18', return: '2027-06-21', balance: '2027-04-18' });
+    expect(await datesOf(s.bookingId)).toEqual({ departure: trip.start, return: trip.end, balance: trip.balanceDue });
   });
 
   it('refuses each date on its own, counts every live booking, and takes the same date as no change', async () => {
     const w = await amendWorld(admin);
     await requested(t, w);
     await requested(t, w);
-    for (const [field, value] of [['checkInDate', '2027-06-17'], ['checkOutDate', '2027-06-22'], ['balanceDueDate', '2027-04-01']] as const) {
+    for (const [field, value] of [['checkInDate', daysFromToday(169)], ['checkOutDate', daysFromToday(174)], ['balanceDueDate', daysFromToday(92)]] as const) {
       const res = await editPackage(admin, w.pkgId, { [field]: value });
       expect([field, res.status, res.body.code, res.body.bookings, res.body.fields]).toEqual([field, 409, 'package_has_live_bookings', 2, [field]]);
     }
@@ -91,7 +92,7 @@ describe('changing the package by its own route', () => {
     expect((await editPackage(admin, w.pkgId, shifted(1))).body.bookings).toBe(1);
     await must(staffCancel(admin, cancelled.bookingId, { version: (await f.booking(cancelled.bookingId)).version, reason: 'Asked' }), 'cancel');
     expect((await editPackage(admin, w.pkgId, shifted(1))).status).toBe(200);
-    expect(await datesOf(cancelled.bookingId)).toMatchObject({ departure: '2027-06-18' });
+    expect(await datesOf(cancelled.bookingId)).toMatchObject({ departure: trip.start });
   });
 });
 
@@ -118,10 +119,10 @@ describe('a later change of the package never reaches a booking already sold', (
     const s = await soldIn(f, w, 'confirmed');
     await editPackage(admin, w.pkgId, shifted(21));
     // A package moved before this rule existed: its dates and those of the booking differ.
-    await t.prisma.$executeRawUnsafe(`UPDATE packages SET "checkInDate" = '2027-07-09', "checkOutDate" = '2027-07-12', "balanceDueDate" = '2027-05-09' WHERE id = $1::uuid`, w.pkgId);
+    await t.prisma.$executeRawUnsafe(`UPDATE packages SET "checkInDate" = daysFromToday(191), "checkOutDate" = daysFromToday(194), "balanceDueDate" = daysFromToday(130) WHERE id = $1::uuid`, w.pkgId);
     const p = await amend(t, admin, s.bookingId, { extraNightsAfter: 1 });
-    expect([p.departureDate, p.returnDate, p.price.balanceDueDate]).toEqual(['2027-06-18', '2027-06-22', '2027-04-18']);
-    expect(await datesOf(s.bookingId)).toEqual({ departure: '2027-06-18', return: '2027-06-22', balance: '2027-04-18' });
+    expect([p.departureDate, p.returnDate, p.price.balanceDueDate]).toEqual([trip.start, daysFromToday(174), trip.balanceDue]);
+    expect(await datesOf(s.bookingId)).toEqual({ departure: trip.start, return: daysFromToday(174), balance: trip.balanceDue });
   });
 
   it('a booking sold before the deposit terms were stored keeps the amount of its deposit', async () => {
@@ -156,7 +157,7 @@ const stripTerms = (bookingId: string): Promise<void> => asOwner(async (db) => {
 });
 
 describe('moving the package and its bookings', () => {
-  // The booking is A$1,325 with A$1,000 paid. Days are counted from today; the trip was sold for `daysUntil(18 June 2027)`.
+  // The booking is A$1,325 with A$1,000 paid. Days are counted from today; the trip was sold for `daysUntil(trip.start)`.
   it.each([
     ['later, out of the 100 % tier', 21, [[10, 1000], [null, 10_000]], '100000', '13250', '86750'],
     ['later, from 50 % to 10 %', 21, [[10, 1000], [-10, 5000], [null, 10_000]], '66250', '13250', '86750'],
@@ -192,7 +193,7 @@ describe('moving the package and its bookings', () => {
 
     const res = (await moveConfirmed(admin, w.pkgId, shifted(21))).moved;
     expect([res.status, res.body.created, res.body.movedBookings]).toEqual([201, true, 4]);
-    expect(await packageOf(admin, w.pkgId)).toMatchObject({ checkInDate: '2027-07-09', checkOutDate: '2027-07-12', balanceDueDate: '2027-05-09' });
+    expect(await packageOf(admin, w.pkgId)).toMatchObject({ checkInDate: daysFromToday(191), checkOutDate: daysFromToday(194), balanceDueDate: daysFromToday(130) });
 
     for (const [i, s] of sold.entries()) {
       const { b, v1 } = before[i]!;
@@ -200,16 +201,16 @@ describe('moving the package and its bookings', () => {
       const v2 = await snapshotOf(t, s.bookingId, 2);
       const withNights = i === 0 || i === 2;
       expect([now.status, now.currentSnapshotVersion, now.totalMinor, now.depositMinor, now.version]).toEqual([b.status, 2, b.totalMinor, b.depositMinor, b.version + 1]);
-      expect(await datesOf(s.bookingId)).toEqual({ departure: withNights ? '2027-07-08' : '2027-07-09', return: withNights ? '2027-07-14' : '2027-07-12', balance: '2027-05-09' });
+      expect(await datesOf(s.bookingId)).toEqual({ departure: withNights ? daysFromToday(190) : daysFromToday(191), return: withNights ? daysFromToday(196) : daysFromToday(194), balance: daysFromToday(130) });
       // Version 1 is as it was; version 2 is the same but for its dates.
       expect(await snapshotOf(t, s.bookingId, 1)).toEqual(v1);
       expect([v2.kind, v2.configuration, v2.priceVersionId, v2.cancellationPolicyId]).toEqual(['amendment', v1.configuration, v1.priceVersionId, v1.cancellationPolicyId]);
-      expect(v2.priceBreakdown).toEqual({ ...(v1.priceBreakdown as object), departureDate: ymd(now.departureDate), returnDate: ymd(now.returnDate), balanceDueDate: '2027-05-09' });
+      expect(v2.priceBreakdown).toEqual({ ...(v1.priceBreakdown as object), departureDate: ymd(now.departureDate), returnDate: ymd(now.returnDate), balanceDueDate: daysFromToday(130) });
       const a = await t.prisma.bookingAmendment.findFirstOrThrow({ where: { bookingId: s.bookingId } });
       expect([a.fromVersion, a.toVersion, a.initiatedBy, a.changes, a.priceDifferenceMinor, a.packageDateMoveId]).toEqual([1, 2, 'staff', ['dates'], 0n, res.body.moveId]);
       const audit = await t.prisma.auditLog.findMany({ where: { entityId: s.bookingId, action: 'bookings.booking.dates_moved' } });
       expect(audit).toHaveLength(1);
-      expect(JSON.stringify(audit[0]!.changes)).toContain('2027-07-');
+      expect(JSON.stringify(audit[0]!.changes)).toContain(daysFromToday(191).slice(0, 8));
       expect((await t.prisma.auditPiiValue.findFirstOrThrow({ where: { auditLogId: audit[0]!.id, field: '_reason' } })).after).toBe('The organiser moved the race');
       expect(await t.prisma.outboxEvent.count({ where: { aggregateId: s.bookingId, type: 'bookings.booking.dates_moved' } })).toBe(1);
       expect(await t.prisma.outboxEvent.count({ where: { aggregateId: s.bookingId, type: 'bookings.booking.amended' } })).toBe(0);
@@ -225,7 +226,7 @@ describe('moving the package and its bookings', () => {
     expect(`${tasks[0]!.title} ${tasks[0]!.description}`).not.toMatch(/Ada|example\.test|organiser moved/);
     expect(await t.prisma.outboundEmail.count()).toBe(mails);
     const move = await t.prisma.packageDateMove.findUniqueOrThrow({ where: { id: res.body.moveId } });
-    expect([ymd(move.fromCheckInDate), ymd(move.toCheckInDate), ymd(move.fromBalanceDueDate), ymd(move.toBalanceDueDate), move.bookings]).toEqual(['2027-06-18', '2027-07-09', '2027-04-18', '2027-05-09', 4]);
+    expect([ymd(move.fromCheckInDate), ymd(move.toCheckInDate), ymd(move.fromBalanceDueDate), ymd(move.toBalanceDueDate), move.bookings]).toEqual([trip.start, daysFromToday(191), trip.balanceDue, daysFromToday(130), 4]);
   });
 
   it('the balance, its reminder, the documents and the trip lists follow the new dates', async () => {
@@ -235,13 +236,13 @@ describe('moving the package and its bookings', () => {
     const link = (await must(f.sendLink(s.bookingId), 'link', 201)).body.id as string;
     const deposit = (await planOf(t, s.bookingId))[0]!;
     await moveConfirmed(admin, w.pkgId, shifted(21));
-    expect(await planOf(t, s.bookingId)).toEqual([deposit, ['balance', 40_500n, '2027-05-09']]);
+    expect(await planOf(t, s.bookingId)).toEqual([deposit, ['balance', 40_500n, daysFromToday(130)]]);
     expect((await t.prisma.paymentLink.findUniqueOrThrow({ where: { id: link } })).status).toBe('revoked');
 
     const reminders = t.app.get(PaymentRemindersService);
     const sweep = async (day: string) => (await reminders.run(new Date(`${day}T10:00:00+10:00`), { bookingId: s.bookingId })).queued;
-    expect(await sweep(addDays('2027-04-18', -14))).toBe(0);
-    expect(await sweep(addDays('2027-05-09', -14))).toBe(1);
+    expect(await sweep(addDays(trip.balanceDue, -14))).toBe(0);
+    expect(await sweep(addDays(daysFromToday(130), -14))).toBe(1);
 
     const doc = async (kind: string) => {
       const res = await t.http().get(`/account/bookings/${s.reference}/documents/${kind}`).set('Cookie', s.c.cookie).buffer(true).parse((r, cb) => {
@@ -254,21 +255,21 @@ describe('moving the package and its bookings', () => {
     };
     for (const kind of ['confirmation', 'itinerary']) {
       const text = await doc(kind);
-      expect([kind, text.includes('9 July 2027'), text.includes('12 July 2027'), text.includes('18 June 2027')]).toEqual([kind, true, true, false]);
+      expect([kind, text.includes(longDate(daysFromToday(191))), text.includes(longDate(daysFromToday(194))), text.includes(longDate(trip.start))]).toEqual([kind, true, true, false]);
     }
     await f.payNext(s);
     expect((await f.booking(s.bookingId)).status).toBe('balance_paid');
-    expect(await doc('voucher')).toContain('9 July 2027');
+    expect(await doc('voucher')).toContain(longDate(daysFromToday(191)));
 
     const request = (await t.http().get(`/booking-requests/${s.reference}`).set('Cookie', s.c.cookie)).body;
-    expect([request.departureDate, request.price.returnDate, 'depositTerms' in request.price]).toEqual(['2027-07-09', '2027-07-12', false]);
+    expect([request.departureDate, request.price.returnDate, 'depositTerms' in request.price]).toEqual([daysFromToday(191), daysFromToday(194), false]);
     const account = (await t.http().get(`/account/bookings/${s.reference}`).set('Cookie', s.c.cookie)).body;
-    expect(JSON.stringify(account)).not.toContain('2027-06-18');
+    expect(JSON.stringify(account)).not.toContain(trip.start);
     const lists = await staffClient(t, ['tripops.lists.read', P.packageRead]);
     const rooming = (await must(lists.get(`/admin/trip-ops/trips/${w.pkgId}/rooming-list`), 'rooming')).body;
-    expect([rooming.trip.checkInDate, rooming.hotels[0].rooms[0].checkIn, rooming.hotels[0].rooms[0].checkOut]).toEqual(['2027-07-09', '2027-07-09', '2027-07-12']);
+    expect([rooming.trip.checkInDate, rooming.hotels[0].rooms[0].checkIn, rooming.hotels[0].rooms[0].checkOut]).toEqual([daysFromToday(191), daysFromToday(191), daysFromToday(194)]);
     const transfers = JSON.stringify((await must(lists.get(`/admin/trip-ops/trips/${w.pkgId}/transfers`), 'transfers')).body);
-    expect([transfers.includes(s.reference), transfers.includes('2027-07-09'), transfers.includes('2027-06-18')]).toEqual([true, true, false]);
+    expect([transfers.includes(s.reference), transfers.includes(daysFromToday(191)), transfers.includes(trip.start)]).toEqual([true, true, false]);
   });
 
   it('a change of the booking after the move keeps the new dates and the price it was sold at, even when a price rule counts the days before the trip', async () => {
@@ -283,10 +284,10 @@ describe('moving the package and its bookings', () => {
     await moveConfirmed(admin, w.pkgId, shifted(-21));
     expect((await f.booking(s.bookingId)).totalMinor).toBe(119_250n);
     const p = await amend(t, admin, s.bookingId, { extraNightsAfter: 1 });
-    expect([p.basisDriftMinor, p.newTotalMinor, p.departureDate, p.returnDate, p.price.balanceDueDate]).toEqual(['0', '146250', '2027-05-28', '2027-06-01', '2027-03-28']);
+    expect([p.basisDriftMinor, p.newTotalMinor, p.departureDate, p.returnDate, p.price.balanceDueDate]).toEqual(['0', '146250', daysFromToday(149), daysFromToday(153), daysFromToday(88)]);
     // And a second move of a booking already changed: only the dates again.
     await moveConfirmed(admin, w.pkgId, SOLD);
-    expect(await datesOf(s.bookingId)).toEqual({ departure: '2027-06-18', return: '2027-06-22', balance: '2027-04-18' });
+    expect(await datesOf(s.bookingId)).toEqual({ departure: trip.start, return: daysFromToday(174), balance: trip.balanceDue });
     expect([(await f.booking(s.bookingId)).totalMinor, (await f.booking(s.bookingId)).currentSnapshotVersion]).toEqual([146_250n, 4]);
   });
 
@@ -302,7 +303,7 @@ describe('moving the package and its bookings', () => {
     const w = await amendWorld(admin);
     const res = await moveDates(admin, w.pkgId, shifted(7));
     expect([res.status, res.body.movedBookings]).toEqual([201, 0]);
-    expect((await packageOf(admin, w.pkgId)).checkInDate).toBe('2027-06-25');
+    expect((await packageOf(admin, w.pkgId)).checkInDate).toBe(daysFromToday(177));
     expect(await tasksOf(w.pkgId)).toEqual([]);
   });
 });
@@ -320,11 +321,11 @@ describe('what a person has to confirm by name', () => {
     const asked = await moveDates(admin, w.pkgId, shifted(-21));
     expect([asked.status, asked.body.code, asked.body.bookings, asked.body.stale, asked.body.paidInFull]).toEqual([409, 'package_move_needs_confirmation', 2, false, []]);
     expect(asked.body.worseOff).toEqual([
-      { bookingId: paid.bookingId, reference: paid.reference, why: ['penalty_higher_today', 'penalty_rises_sooner', 'other_nights', 'payment_due_sooner'], currency: 'AUD', penaltyBeforeMinor: '13250', penaltyAfterMinor: '100000', departureBefore: '2027-06-18', departureAfter: '2027-05-28',
-        returnBefore: '2027-06-21', returnAfter: '2027-05-31', nightsBefore: 3, nightsAfter: 3, dueSooner: [{ amountMinor: '32500', before: '2027-04-18', after: '2027-03-28' }] },
+      { bookingId: paid.bookingId, reference: paid.reference, why: ['penalty_higher_today', 'penalty_rises_sooner', 'other_nights', 'payment_due_sooner'], currency: 'AUD', penaltyBeforeMinor: '13250', penaltyAfterMinor: '100000', departureBefore: trip.start, departureAfter: daysFromToday(149),
+        returnBefore: trip.end, returnAfter: daysFromToday(152), nightsBefore: 3, nightsAfter: 3, dueSooner: [{ amountMinor: '32500', before: trip.balanceDue, after: daysFromToday(88) }] },
       // Nothing paid yet, but every step of the penalty will come sooner for them too.
-      { bookingId: waiting.bookingId, reference: waiting.reference, why: ['penalty_rises_sooner', 'other_nights', 'payment_due_sooner'], currency: 'AUD', penaltyBeforeMinor: '0', penaltyAfterMinor: '0', departureBefore: '2027-06-17', departureAfter: '2027-05-27',
-        returnBefore: '2027-06-21', returnAfter: '2027-05-31', nightsBefore: 4, nightsAfter: 4, dueSooner: [{ amountMinor: '62500', before: '2027-04-18', after: '2027-03-28' }] },
+      { bookingId: waiting.bookingId, reference: waiting.reference, why: ['penalty_rises_sooner', 'other_nights', 'payment_due_sooner'], currency: 'AUD', penaltyBeforeMinor: '0', penaltyAfterMinor: '0', departureBefore: daysFromToday(169), departureAfter: daysFromToday(148),
+        returnBefore: trip.end, returnAfter: daysFromToday(152), nightsBefore: 4, nightsAfter: 4, dueSooner: [{ amountMinor: '62500', before: trip.balanceDue, after: daysFromToday(88) }] },
     ]);
     const digest = asked.body.confirmationDigest as string;
 
@@ -353,7 +354,7 @@ describe('what a person has to confirm by name', () => {
     const w = await amendWorld(admin);
     await steep(w);
     await soldIn(f, w, 'confirmed');
-    const longer = { ...SOLD, checkOutDate: '2027-06-24', balanceDueDate: '2027-05-09' };
+    const longer = { ...SOLD, checkOutDate: daysFromToday(176), balanceDueDate: daysFromToday(130) };
     const res = await moveDates(admin, w.pkgId, longer, { confirm: 'a'.repeat(64) });
     expect([res.status, res.body.stale, res.body.worseOff, res.body.paidInFull]).toEqual([409, true, [], []]);
     expect((await moveDates(admin, w.pkgId, longer)).status).toBe(201);
@@ -370,7 +371,7 @@ describe('what a person has to confirm by name', () => {
     expect(asked.body.worseOff.map((x: { reference: string; why: string[] }) => [x.reference, x.why]).sort()).toEqual([[full.reference, ['other_nights']], [other.reference, ['other_nights']]].sort());
     expect(asked.body.paidInFull).toEqual([{ bookingId: full.bookingId, reference: full.reference }]);
     const now = await f.booking(full.bookingId);
-    expect([now.status, now.currentSnapshotVersion, ymd(now.departureDate)]).toEqual(['balance_paid', 2, '2027-07-09']);
+    expect([now.status, now.currentSnapshotVersion, ymd(now.departureDate)]).toEqual(['balance_paid', 2, daysFromToday(191)]);
     expect(await ledger()).toBe(entries);
     const [task] = await tasksOf(w.pkgId);
     expect(task!.description!.split('\n')[1]).toBe(`Paid in full, now or before a change: send the voucher again, the one already issued shows the old dates (1): ${full.reference}`);
@@ -388,29 +389,29 @@ describe('what does not move on its own', () => {
     const change = async (body: object) => must(admin.patch(`/admin/catalogue/editions/${w.editionId}`, { version: (await must(admin.get(`/admin/catalogue/editions/${w.editionId}`), 'edition')).body.version, ...body }), 'edition');
     const open = () => t.prisma.task.findMany({ where: { entityId: w.editionId, source: 'system', status: 'open' } });
     // Nobody has booked: nothing to say.
-    expect((await change({ startDate: '2027-06-27', endDate: '2027-06-27' })).body.dateWarning).toBeUndefined();
+    expect((await change({ startDate: daysFromToday(179), endDate: daysFromToday(179) })).body.dateWarning).toBeUndefined();
     await soldIn(f, w, 'confirmed');
     await requested(t, w);
-    const res = await change({ startDate: '2027-07-10', endDate: '2027-07-10' });
-    expect([res.body.startDate, res.body.dateWarning]).toEqual(['2027-07-10', { code: 'edition_has_live_bookings', bookings: 2, packages: [{ packageId: w.pkgId, bookings: 2 }] }]);
+    const res = await change({ startDate: daysFromToday(192), endDate: daysFromToday(192) });
+    expect([res.body.startDate, res.body.dateWarning]).toEqual([daysFromToday(192), { code: 'edition_has_live_bookings', bookings: 2, packages: [{ packageId: w.pkgId, bookings: 2 }] }]);
     expect((await open()).map((x) => [x.title.includes('2 bookings keep their dates'), /move it together with its bookings/.test(x.description!), x.description!.includes('Race weekend: 2 bookings')])).toEqual([[true, true, true]]);
     // The same day again is no change; another day replaces the task.
-    expect((await change({ startDate: '2027-07-10' })).body.dateWarning).toBeUndefined();
-    await change({ startDate: '2027-07-11', endDate: '2027-07-11' });
-    expect((await open()).map((x) => x.description!.includes('to 11 July 2027'))).toEqual([true]);
+    expect((await change({ startDate: daysFromToday(192) })).body.dateWarning).toBeUndefined();
+    await change({ startDate: daysFromToday(193), endDate: daysFromToday(193) });
+    expect((await open()).map((x) => x.description!.includes(`to ${longDate(daysFromToday(193))}`))).toEqual([true]);
   });
 
   it('the time of a transfer, written by hand: the task names it, with or without bookings', async () => {
     const w = await amendWorld(admin);
     const extra = (await must(admin.get(`/admin/catalogue/packages/${w.pkgId}`), 'package')).body.extras.find((x: { id: string }) => x.id === w.transferId);
-    await must(admin.patch(`/admin/catalogue/packages/${w.pkgId}/extras/${w.transferId}`, { version: extra.version, schedule: { departure: '2027-06-18 14:00', origin: 'Airport' } }), 'schedule');
+    await must(admin.patch(`/admin/catalogue/packages/${w.pkgId}/extras/${w.transferId}`, { version: extra.version, schedule: { departure: `${trip.start} 14:00`, origin: 'Airport' } }), 'schedule');
     await must(moveDates(admin, w.pkgId, shifted(7)), 'move', 201);
     await soldIn(f, w, 'confirmed', { extras: [{ extraId: w.transferId, quantity: 1 }] });
     await moveConfirmed(admin, w.pkgId, shifted(21));
     const tasks = await tasksOf(w.pkgId);
     expect(tasks).toHaveLength(2);
     expect(tasks.some((x) => x.title.endsWith('correct the times of its extras'))).toBe(true);
-    for (const x of tasks) expect(x.description).toContain('Correct it on the package: Airport transfer (2027-06-18 14:00).');
+    for (const x of tasks) expect(x.description).toContain(`Correct it on the package: Airport transfer (${trip.start} 14:00).`);
   });
 });
 
@@ -436,15 +437,15 @@ describe('a package that moved before its bookings could', () => {
   it('brings the bookings left behind into line, and only those', async () => {
     const w = await amendWorld(admin);
     const behind = await soldIn(f, w, 'confirmed');
-    await t.prisma.$executeRawUnsafe(`UPDATE packages SET "checkInDate" = '2027-07-09', "checkOutDate" = '2027-07-12', "balanceDueDate" = '2027-05-09' WHERE id = $1::uuid`, w.pkgId);
+    await t.prisma.$executeRawUnsafe(`UPDATE packages SET "checkInDate" = daysFromToday(191), "checkOutDate" = daysFromToday(194), "balanceDueDate" = daysFromToday(130) WHERE id = $1::uuid`, w.pkgId);
     const fine = await requested(t, w);
     const { version } = await packageOf(admin, w.pkgId);
     const dates = async () => (await must(admin.get(`/admin/bookings/packages/${w.pkgId}/dates`), 'dates')).body;
     expect(await dates()).toEqual({ liveBookings: 2, outOfStep: 1 });
     const res = (await moveConfirmed(admin, w.pkgId, shifted(21))).moved;
     expect(res.body.movedBookings).toBe(1);
-    expect(await datesOf(behind.bookingId)).toEqual({ departure: '2027-07-09', return: '2027-07-12', balance: '2027-05-09' });
-    expect((await planOf(t, behind.bookingId)).at(-1)).toEqual(['balance', 32_500n, '2027-05-09']);
+    expect(await datesOf(behind.bookingId)).toEqual({ departure: daysFromToday(191), return: daysFromToday(194), balance: daysFromToday(130) });
+    expect((await planOf(t, behind.bookingId)).at(-1)).toEqual(['balance', 32_500n, daysFromToday(130)]);
     expect((await f.booking(fine.bookingId)).currentSnapshotVersion).toBe(1);
     expect((await packageOf(admin, w.pkgId)).version).toBe(version);
     expect((await tasksOf(w.pkgId))[0]!.description).toContain('These bookings still had other dates.');
@@ -539,7 +540,7 @@ describe('what stops a move: nothing changes and every booking in the way is lis
     const before = await footprint(t, w.pkgId);
     const { version } = await packageOf(admin, w.pkgId);
     const cases: Array<[object, number, string]> = [
-      [{ checkOutDate: shifted(21).checkInDate }, 422, 'package_dates_invalid'], [{ balanceDueDate: '2027-08-01' }, 422, 'balance_due_after_check_in'],
+      [{ checkOutDate: shifted(21).checkInDate }, 422, 'package_dates_invalid'], [{ balanceDueDate: daysFromToday(214) }, 422, 'balance_due_after_check_in'],
       [{ version: version + 1 }, 409, 'version_conflict'], [{ ...SOLD }, 422, 'package_dates_unchanged'], [{ balanceDueDate: addDays(todayHere(), -1) }, 422, 'balance_due_in_past'],
       [{ reason: '' }, 422, 'validation_failed'], [{ totalMinor: '1' }, 422, 'validation_failed'],
     ];

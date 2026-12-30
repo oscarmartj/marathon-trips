@@ -12,6 +12,7 @@ import type { Client } from '../../support/catalogue';
 import { SalesFlows, ownerClient, salesStaff } from '../../support/closed-edition';
 import { PackageDates, SOLD, amend, cancelOwn, daysUntil, editPackage, footprint, moveDates, packageOf, requested, shifted, soldIn, ymd } from '../../support/package-dates';
 import { cleanPayments, ensureTerms, onlyAccount, resetGatewayHealth, simulatorAccount } from '../../support/payments';
+import { daysFromToday, trip } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -201,7 +202,7 @@ describe('a booking that is changing', () => {
     expect(move).toMatchObject({ status: 'fulfilled', value: { status: 201 } });
     const b = await f.booking(s.bookingId);
     if (change.status === 'rejected') expect(String(change.reason)).toMatch(/version_conflict/);
-    expect([ymd(b.departureDate), ymd(b.returnDate)]).toEqual(['2027-06-18', change.status === 'fulfilled' ? '2027-07-13' : '2027-07-12']);
+    expect([ymd(b.departureDate), ymd(b.returnDate)]).toEqual([trip.start, change.status === 'fulfilled' ? daysFromToday(195) : daysFromToday(194)]);
   });
 
   it('a payment that starts while the package moves is waited for, and stops the move', async () => {

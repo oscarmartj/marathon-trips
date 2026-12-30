@@ -3,6 +3,7 @@ import { SALE_STATUSES } from '@mt/shared';
 import { SALE_TRANSITIONS, RACE_TRANSITIONS, EDITION_TRANSITIONS } from '../../../src/modules/catalogue/transitions';
 import { TestApp, makeApp } from '../../support/auth';
 import { Client, buildWorld, driveTo, makeOpenable, packageBody, pricePackageFully, raceBody, setSale, staffClient, closeCatalogue } from '../../support/catalogue';
+import { daysFromToday, trip } from '../../support/trip';
 
 // These tests make many HTTP and database calls; a loaded machine must not fail them on the 5 s default.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -27,7 +28,7 @@ describe('create, edit and publish (phase 1 criterion)', () => {
     const edition = (await admin.get(`/admin/catalogue/editions/${w.edition.id}`)).body;
     expect(edition.packages).toHaveLength(1);
     const pkg = (await admin.get(`/admin/catalogue/packages/${w.pkg.id}`)).body;
-    expect(pkg).toMatchObject({ saleStatus: 'open', deposit: { mode: 'per_person', amountMinor: '50000' }, currency: 'AUD', checkInDate: '2027-06-18' });
+    expect(pkg).toMatchObject({ saleStatus: 'open', deposit: { mode: 'per_person', amountMinor: '50000' }, currency: 'AUD', checkInDate: trip.start });
     expect(pkg.hotels[0].rooms).toHaveLength(1);
     expect(pkg.extras).toHaveLength(1);
     expect(pkg.entryOptions).toHaveLength(1);
@@ -47,13 +48,13 @@ describe('create, edit and publish (phase 1 criterion)', () => {
     const w = await buildWorld(admin);
     const ed = `/admin/catalogue/editions/${w.edition.id}/packages`;
     expect((await admin.post(ed, packageBody({ surprise: 1 }))).status).toBe(422);
-    expect((await admin.post(ed, packageBody({ checkOutDate: '2027-06-18' }))).body.code).toBe('package_dates_invalid');
-    expect((await admin.post(ed, packageBody({ balanceDueDate: '2027-06-19' }))).body.code).toBe('balance_due_after_check_in');
+    expect((await admin.post(ed, packageBody({ checkOutDate: trip.start }))).body.code).toBe('package_dates_invalid');
+    expect((await admin.post(ed, packageBody({ balanceDueDate: daysFromToday(171) }))).body.code).toBe('balance_due_after_check_in');
     expect((await admin.post(ed, packageBody({ deposit: { mode: 'per_person', amountMinor: 50000 } }))).status).toBe(422);
     expect((await admin.post(ed, packageBody({ deposit: { mode: 'per_person', amountMinor: '100000001' } }))).status).toBe(422);
     expect((await admin.post(ed, packageBody({ deposit: { mode: 'percent', bps: 0 } }))).status).toBe(422);
     expect((await admin.post(ed, packageBody({ currency: 'EUR' }))).status).toBe(422);
-    expect((await admin.post(ed, packageBody({ checkInDate: '2027-02-30', balanceDueDate: '2027-01-01' }))).status).toBe(422);
+    expect((await admin.post(ed, packageBody({ checkInDate: `${trip.year}-02-30`, balanceDueDate: daysFromToday(2) }))).status).toBe(422);
     const pkg = (await admin.get(`/admin/catalogue/packages/${w.pkg.id}`)).body;
     const hotelLink = pkg.hotels[0].id;
     const room = (over: object) => admin.post(`/admin/catalogue/packages/${w.pkg.id}/hotels/${hotelLink}/rooms`, { roomType: 'double', name: { 'en-AU': 'R' }, minOccupancy: 1, maxOccupancy: 2, roomPoolId: w.roomPoolId, ...over });
@@ -76,7 +77,7 @@ describe('create, edit and publish (phase 1 criterion)', () => {
 
   it('duplicate slugs and editions are 409; options from another race or edition are refused', async () => {
     const w = await buildWorld(admin);
-    const other = await buildWorld(admin, { year: 2028 });
+    const other = await buildWorld(admin, { year: trip.year + 1 });
     expect((await admin.post('/admin/catalogue/races', raceBody({ slug: w.race.slug }))).body.code).toBe('race_slug_taken');
     expect((await admin.post(`/admin/catalogue/races/${w.race.id}/editions`, { year: w.edition.year })).body.code).toBe('edition_year_taken');
     expect((await admin.post(`/admin/catalogue/editions/${w.edition.id}/packages`, packageBody({ slug: w.pkg.slug }))).body.code).toBe('package_slug_taken');

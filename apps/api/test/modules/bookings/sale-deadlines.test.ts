@@ -19,6 +19,7 @@ import { addDays, editPackage, moveConfirmed, moveDates, planOf, requested, sold
 import { SimAccount, acceptCurrentTerms, cleanPayments, ensureTerms, onlyAccount, resetGatewayHealth, simulatorAccount } from '../../support/payments';
 import { must } from '../../support/pricing';
 import type { PricedWorld } from '../../support/pricing';
+import { trip } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -137,7 +138,7 @@ describe('a sale close to its departure', () => {
     await must(f.approve(s.bookingId), 'approve');
     const b = await f.booking(s.bookingId);
     expect(b.approvalExpiresAt!.getTime() - b.approvedAt!.getTime()).toBe(APPROVAL_HOURS * HOUR);
-    expect((await planOf(t, s.bookingId)).map((i) => i[2])).toEqual([dayOf(b.approvalExpiresAt!), '2027-04-18']);
+    expect((await planOf(t, s.bookingId)).map((i) => i[2])).toEqual([dayOf(b.approvalExpiresAt!), trip.balanceDue]);
   });
 });
 

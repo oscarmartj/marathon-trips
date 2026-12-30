@@ -13,6 +13,7 @@ import { cleanBookingEvents, customerClient } from '../../support/bookings';
 import { acceptQuote, crmStaff, linkedCustomer, makeQuote, quoteConfiguration, sendQuote } from '../../support/crm';
 import { cardFor, pricedWorld, publishWith } from '../../support/pricing';
 import type { PricedWorld } from '../../support/pricing';
+import { addDays, daysFromToday, trip } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -350,7 +351,7 @@ describe('accepting a quote', () => {
   });
 
   it('expired_quote_cannot_be_accepted: the instant itself and after it are closed, a moment before is open', () => {
-    const at = new Date('2027-01-31T14:00:00.000Z');
+    const at = new Date(`${daysFromToday(32)}T14:00:00.000Z`);
     expect(quoteIsOpenAt(new Date(at.getTime() + 1), at)).toBe(true);
     expect(quoteIsOpenAt(new Date(at.getTime()), at)).toBe(false);
     expect(quoteIsOpenAt(new Date(at.getTime() - 1), at)).toBe(false);
@@ -625,13 +626,13 @@ describe('what a sent quote offers is still true when it is sent (review 2.5, ro
     await setBalanceDue(w.pkg.id, addDays(todayInBrisbane(new Date()), 2));
     const r1 = await sendIt();
     expect([r1.status, r1.body.code]).toEqual([409, 'quote_price_changed']);
-    await setBalanceDue(w.pkg.id, '2027-04-18');
-    await owner.query(`UPDATE packages SET "checkInDate" = '2027-06-17', "checkOutDate" = '2027-06-20' WHERE id = $1`, [w.pkg.id]);
+    await setBalanceDue(w.pkg.id, trip.balanceDue);
+    await owner.query(`UPDATE packages SET "checkInDate" = daysFromToday(169), "checkOutDate" = trip.raceDay WHERE id = $1`, [w.pkg.id]);
     const r2 = await sendIt();
     expect([r2.status, r2.body.code]).toEqual([409, 'quote_price_changed']);
-    await owner.query(`UPDATE packages SET "checkInDate" = '2027-06-19', "checkOutDate" = '2027-06-22' WHERE id = $1`, [w.pkg.id]);
+    await owner.query(`UPDATE packages SET "checkInDate" = daysFromToday(171), "checkOutDate" = daysFromToday(174) WHERE id = $1`, [w.pkg.id]);
     expect((await sendIt()).body.code).toBe('quote_price_changed');
-    await owner.query(`UPDATE packages SET "checkInDate" = '2027-06-18', "checkOutDate" = '2027-06-21' WHERE id = $1`, [w.pkg.id]);
+    await owner.query(`UPDATE packages SET "checkInDate" = trip.start, "checkOutDate" = trip.end WHERE id = $1`, [w.pkg.id]);
     expect((await sendIt()).status).toBe(200);
   });
 
@@ -644,13 +645,13 @@ describe('what a sent quote offers is still true when it is sent (review 2.5, ro
     const r = await acceptQuote(t, client, q.reference);
     expect([r.status, r.body.code]).toEqual([409, 'quote_not_available']);
     expect(await t.prisma.booking.count({ where: { customerId } })).toBe(0);
-    await setBalanceDue(w.pkg.id, '2027-04-18');
+    await setBalanceDue(w.pkg.id, trip.balanceDue);
     expect((await acceptQuote(t, client, q.reference)).status).toBe(200);
   });
 
   it.each([
-    ['the check-in day', '2027-06-17', '2027-06-20'],
-    ['the check-out day', '2027-06-18', '2027-06-22'],
+    ['the check-in day', daysFromToday(169), trip.raceDay],
+    ['the check-out day', trip.start, daysFromToday(174)],
   ])('moving %s between send and accept (same length of stay or not) voids the offer', async (_n, checkIn, checkOut) => {
     const w = await pricedWorld(admin);
     await widen(w);
@@ -660,7 +661,7 @@ describe('what a sent quote offers is still true when it is sent (review 2.5, ro
     const r = await acceptQuote(t, client, q.reference);
     expect([r.status, r.body.code]).toEqual([409, 'quote_not_available']);
     expect(await t.prisma.booking.count({ where: { customerId } })).toBe(0);
-    await owner.query(`UPDATE packages SET "checkInDate" = '2027-06-18', "checkOutDate" = '2027-06-21' WHERE id = $1`, [w.pkg.id]);
+    await owner.query(`UPDATE packages SET "checkInDate" = trip.start, "checkOutDate" = trip.end WHERE id = $1`, [w.pkg.id]);
     expect((await acceptQuote(t, client, q.reference)).status).toBe(200);
   });
 });

@@ -12,6 +12,7 @@ import { SalesFlows, ownerClient, salesStaff } from '../../support/closed-editio
 import { LiveState, PackageDates, SOLD, addDays, amend, footprint, moveDates, planOf, shifted, soldIn, todayHere } from '../../support/package-dates';
 import { cleanPayments, ensureTerms, onlyAccount, resetGatewayHealth, simulatorAccount } from '../../support/payments';
 import { must } from '../../support/pricing';
+import { daysFromToday, trip } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -43,13 +44,13 @@ describe('a customer worse off without a dearer cancellation or an earlier depar
     const w = await amendWorld(admin);
     const s = await confirmed(w);
     const before = await footprint(t, w.pkgId);
-    const dates = { checkInDate: '2027-06-18', checkOutDate: '2027-06-19', balanceDueDate: soon() };
+    const dates = { checkInDate: trip.start, checkOutDate: daysFromToday(171), balanceDueDate: soon() };
     const asked = await moveDates(admin, w.pkgId, dates);
     expect([asked.status, asked.body.code, asked.body.paidInFull]).toEqual([409, 'package_move_needs_confirmation', []]);
     expect(asked.body.worseOff).toEqual([{
       bookingId: s.bookingId, reference: s.reference, why: ['fewer_nights', 'payment_due_sooner'], currency: 'AUD', penaltyBeforeMinor: '0', penaltyAfterMinor: '0',
-      departureBefore: '2027-06-18', departureAfter: '2027-06-18', returnBefore: '2027-06-21', returnAfter: '2027-06-19', nightsBefore: 3, nightsAfter: 1,
-      dueSooner: [{ amountMinor: '32500', before: '2027-04-18', after: soon() }],
+      departureBefore: trip.start, departureAfter: trip.start, returnBefore: trip.end, returnAfter: daysFromToday(171), nightsBefore: 3, nightsAfter: 1,
+      dueSooner: [{ amountMinor: '32500', before: trip.balanceDue, after: soon() }],
     }]);
     expect(await footprint(t, w.pkgId)).toBe(before);
 
@@ -67,15 +68,15 @@ describe('a customer worse off without a dearer cancellation or an earlier depar
   const D = (checkInDate: string, checkOutDate: string, balanceDueDate = SOLD.balanceDueDate): PackageDates => ({ checkInDate, checkOutDate, balanceDueDate });
   it.each<[string, LiveState, () => PackageDates, string[] | null]>([
     ['the same nights a week later', 'confirmed', () => shifted(7), ['other_nights']],
-    ['more nights, but not the first one booked', 'confirmed', () => D('2027-06-19', '2027-06-25'), ['other_nights']],
-    ['one night less at the start', 'confirmed', () => D('2027-06-19', '2027-06-21'), ['fewer_nights']],
-    ['the same days, the balance a day earlier', 'confirmed', () => D('2027-06-18', '2027-06-21', '2027-04-17'), ['payment_due_sooner']],
-    ['the balance a day earlier, before the deposit is paid', 'approved', () => D('2027-06-18', '2027-06-21', '2027-04-17'), ['payment_due_sooner']],
-    ['the balance a day earlier, for a request', 'requested', () => D('2027-06-18', '2027-06-21', '2027-04-17'), ['payment_due_sooner']],
-    ['a longer stay that starts a day earlier: the penalty still comes sooner', 'confirmed', () => D('2027-06-17', '2027-06-21'), ['penalty_rises_sooner']],
-    ['nights added at the end', 'confirmed', () => D('2027-06-18', '2027-06-24'), null],
-    ['the same days, the balance later', 'confirmed', () => D('2027-06-18', '2027-06-21', '2027-05-18'), null],
-    ['nights added at the end and the balance later', 'approved', () => D('2027-06-18', '2027-06-24', '2027-05-18'), null],
+    ['more nights, but not the first one booked', 'confirmed', () => D(daysFromToday(171), daysFromToday(177)), ['other_nights']],
+    ['one night less at the start', 'confirmed', () => D(daysFromToday(171), trip.end), ['fewer_nights']],
+    ['the same days, the balance a day earlier', 'confirmed', () => D(trip.start, trip.end, daysFromToday(108)), ['payment_due_sooner']],
+    ['the balance a day earlier, before the deposit is paid', 'approved', () => D(trip.start, trip.end, daysFromToday(108)), ['payment_due_sooner']],
+    ['the balance a day earlier, for a request', 'requested', () => D(trip.start, trip.end, daysFromToday(108)), ['payment_due_sooner']],
+    ['a longer stay that starts a day earlier: the penalty still comes sooner', 'confirmed', () => D(daysFromToday(169), trip.end), ['penalty_rises_sooner']],
+    ['nights added at the end', 'confirmed', () => D(trip.start, daysFromToday(176)), null],
+    ['the same days, the balance later', 'confirmed', () => D(trip.start, trip.end, daysFromToday(139)), null],
+    ['nights added at the end and the balance later', 'approved', () => D(trip.start, daysFromToday(176), daysFromToday(139)), null],
   ])('%s (%s)', async (_what, state, dates, why) => {
     const w = await amendWorld(admin);
     const s = await soldIn(f, w, state);
@@ -87,7 +88,7 @@ describe('a customer worse off without a dearer cancellation or an earlier depar
   it('who owes nothing is not asked about an earlier balance date, only about their voucher', async () => {
     const w = await amendWorld(admin);
     const full = await soldIn(f, w, 'balance_paid');
-    const res = await moveDates(admin, w.pkgId, D('2027-06-18', '2027-06-21', '2027-04-01'));
+    const res = await moveDates(admin, w.pkgId, D(trip.start, trip.end, daysFromToday(92)));
     expect([res.status, res.body.worseOff, res.body.paidInFull]).toEqual([409, [], [{ bookingId: full.bookingId, reference: full.reference }]]);
   });
 });
@@ -100,7 +101,7 @@ describe('a booking that was once paid in full', () => {
     await amend(t, admin, full.bookingId, { extraNightsAfter: 1 });
     expect((await f.booking(full.bookingId)).status).toBe('confirmed');
     // Only nights added at the end: nobody is worse off, and still somebody may travel with the old voucher.
-    const dates = { checkInDate: '2027-06-18', checkOutDate: '2027-06-22', balanceDueDate: '2027-05-18' };
+    const dates = { checkInDate: trip.start, checkOutDate: daysFromToday(174), balanceDueDate: daysFromToday(139) };
     const asked = await moveDates(admin, w.pkgId, dates);
     expect([asked.status, asked.body.worseOff, asked.body.paidInFull]).toEqual([409, [], [{ bookingId: full.bookingId, reference: full.reference }]]);
     await must(moveDates(admin, w.pkgId, dates, { confirm: asked.body.confirmationDigest as string }), 'move', 201);
@@ -112,14 +113,14 @@ describe('a booking that was once paid in full', () => {
 
 describe('dueSooner', () => {
   const item = (sequence: number, kind: 'deposit' | 'balance' | 'adjustment', amountMinor: bigint, dueDate: string) => ({ sequence, kind, amountMinor, dueDate });
-  const old = [item(1, 'deposit', 1000n, '2027-01-10'), item(2, 'balance', 300n, '2027-04-18'), item(3, 'adjustment', 50n, '2027-05-01')];
+  const old = [item(1, 'deposit', 1000n, daysFromToday(11)), item(2, 'balance', 300n, trip.balanceDue), item(3, 'adjustment', 50n, daysFromToday(122))];
   it.each([
     ['nothing moved', old, 0n, []],
-    ['all of it later', old.map((i) => ({ ...i, dueDate: '2027-06-01' })), 0n, []],
-    ['only what is left to pay counts', [item(1, 'deposit', 1000n, '2027-01-05'), old[1]!, old[2]!], 1000n, []],
-    ['part of an item is already paid', [old[0]!, item(2, 'balance', 300n, '2027-02-01'), old[2]!], 1100n, [{ amountMinor: 200n, before: '2027-04-18', after: '2027-02-01' }]],
-    ['items in another order', [old[0]!, item(2, 'adjustment', 50n, '2027-04-01'), item(3, 'balance', 300n, '2027-05-01')], 1000n, [{ amountMinor: 50n, before: '2027-04-18', after: '2027-04-01' }]],
-    ['a debt to us beyond the plan changes nothing', [item(1, 'deposit', 1000n, '2027-01-09'), old[1]!, old[2]!], -500n, [{ amountMinor: 1000n, before: '2027-01-10', after: '2027-01-09' }]],
+    ['all of it later', old.map((i) => ({ ...i, dueDate: daysFromToday(153) })), 0n, []],
+    ['only what is left to pay counts', [item(1, 'deposit', 1000n, daysFromToday(6)), old[1]!, old[2]!], 1000n, []],
+    ['part of an item is already paid', [old[0]!, item(2, 'balance', 300n, daysFromToday(33)), old[2]!], 1100n, [{ amountMinor: 200n, before: trip.balanceDue, after: daysFromToday(33) }]],
+    ['items in another order', [old[0]!, item(2, 'adjustment', 50n, daysFromToday(92)), item(3, 'balance', 300n, daysFromToday(122))], 1000n, [{ amountMinor: 50n, before: trip.balanceDue, after: daysFromToday(92) }]],
+    ['a debt to us beyond the plan changes nothing', [item(1, 'deposit', 1000n, daysFromToday(10)), old[1]!, old[2]!], -500n, [{ amountMinor: 1000n, before: daysFromToday(11), after: daysFromToday(10) }]],
   ])('%s', (_what, after, collected, expected) => {
     expect(dueSooner(old, after, collected)).toEqual(expected);
   });
