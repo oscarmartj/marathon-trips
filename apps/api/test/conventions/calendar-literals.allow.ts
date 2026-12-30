@@ -19,6 +19,7 @@ export const ALLOWED: Readonly<Record<string, string>> = {
   'apps/api/test/modules/bookings/amendments/unit.test.ts': FIXED,
   'apps/api/test/modules/bookings/overview.test.ts': FIXED,
   'apps/api/test/modules/bookings/package-move.unit.test.ts': FIXED,
+  'apps/api/test/modules/bookings/row-order.test.ts': SEPARATE,
   'apps/api/test/modules/catalogue/featured-races.test.ts': SEPARATE,
   'apps/api/test/modules/catalogue/race-collections.test.ts': SEPARATE,
   'apps/api/test/modules/catalogue/race-geo-date.test.ts': BOUNDARY,

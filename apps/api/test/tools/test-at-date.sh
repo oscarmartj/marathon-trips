@@ -2,6 +2,7 @@
 # Task 23.3, test tool only: runs a command as if today were another day, with its own throwaway PostgreSQL, so the real
 # code (including now() and the triggers) sees that date. Linux, run as root, needs gcc and PostgreSQL 16 server binaries.
 # Usage, from apps/api:  test/tools/test-at-date.sh 2027-07-01 -- npx vitest run --config vitest.config.mts test/modules/bookings
+# The day starts at 10:00 Brisbane time, or at the time given (2027-12-31T23:50) and the clock runs on from there.
 # "real" instead of a date runs today, on the same throwaway server.
 set -euo pipefail
 day="$1"; shift; [ "${1:-}" = -- ] && shift
@@ -15,7 +16,8 @@ chown postgres "$dir"
 su postgres -c "$bin/pg_ctl -D $dir/data stop -m fast" >/dev/null 2>&1 || true
 shift_env=()
 if [ "$day" != real ]; then
-  seconds=$(( $(date -d "$day 10:00:00 +1000" +%s) - $(date +%s) ))
+  at="$day 10:00:00"; [[ "$day" == *T* ]] && at="${day/T/ }:00"   # Brisbane time
+  seconds=$(( $(date -d "$at +1000" +%s) - $(date +%s) ))
   shift_env=(LD_PRELOAD="$dir/clock-shift.so" CLOCK_SHIFT_SECONDS="$seconds")
 fi
 su postgres -c "env ${shift_env[*]:-} $bin/pg_ctl -D $dir/data -o '-p $port -k $dir -c fsync=off -c timezone=UTC' -l $dir/log -w start" >/dev/null
