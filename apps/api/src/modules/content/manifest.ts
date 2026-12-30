@@ -1,7 +1,7 @@
 import type { PermissionDef } from '../../platform/access/permissions';
 
 // Permissions follow <module>.<resource>.<action>. Editing a draft and putting it on the public site are separate, so a
-// helper can write guides without being able to publish them. Legal review has its own permission on purpose.
+// helper can write guides without being able to publish them, or to change or delete one that is already published. Legal review has its own permission on purpose.
 export const CONTENT_PERMISSIONS = {
   contentRead: 'content.content.read',
   contentManage: 'content.content.manage',
@@ -20,8 +20,8 @@ export const contentManifest = {
   flagKey: null,
   permissions: [
     def(CONTENT_PERMISSIONS.contentRead, 'See every page, guide, FAQ, banner, menu item, redirect and image, drafts included'),
-    def(CONTENT_PERMISSIONS.contentManage, 'Create, edit and delete pages, guides, FAQs, banners, menu items and images (as drafts)'),
-    def(CONTENT_PERMISSIONS.contentPublish, 'Publish and unpublish pages, guides, FAQs, banners and menu items'),
+    def(CONTENT_PERMISSIONS.contentManage, 'Create, edit and delete drafts of pages, guides, FAQs, banners and menu items, and images that nothing published shows. Suggest changes to what is published'),
+    { ...def(CONTENT_PERMISSIONS.contentPublish, 'Publish and unpublish pages, guides, FAQs, banners and menu items. Together with content.content.manage, also change and delete what is published'), stepUpWhen: 'a legal page is published, unpublished, changed or deleted, or its image is' },
     { ...def(CONTENT_PERMISSIONS.redirectManage, 'Create, edit, switch off and delete redirects'), stepUpWhen: 'the redirect leads, or led before the change, to an address outside the site' },
     def(CONTENT_PERMISSIONS.legalReview, 'Mark a legal page as reviewed, or as pending legal review again'),
     { key: CONTENT_PERMISSIONS.localeManage, module: 'content', description: "Switch the public site's languages on and off (es-ES needs a native-speaker review first)", requiresStepUp: true, apiKeyScopable: false },

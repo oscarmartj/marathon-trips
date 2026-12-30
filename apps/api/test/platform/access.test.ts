@@ -188,7 +188,27 @@ describe('permissions (plan 4.3)', () => {
     const create: Send = (body) => ({ method: 'post', path: '/admin/content/redirects', body: { fromPath: path(), ...body } });
     const patch = (id: string): Send => (body) => ({ method: 'patch', path: `/admin/content/redirects/${id}`, body: { version: 0, ...body } });
     const remove = (id: string) => ({ method: 'delete' as const, path: `/admin/content/redirects/${id}`, body: {} });
-    const cases: Record<string, { refused: Array<ReturnType<Send>>; allowed: Array<ReturnType<Send>> }> = {
+    // Task 22.3: a page of each sort, with the image of each, and a change waiting on one of the legal ones.
+    const image = () => t.prisma.mediaAsset.create({ data: { label: 'x', src: '/placeholders/x.svg', altText: 'x' } });
+    const [onLegal, onOrdinary] = [await image(), await image()];
+    const page = (kind: 'legal' | 'general', live: boolean, heroMediaId: string | null = null) =>
+      t.prisma.contentPage.create({ data: { slug: path().slice(1), title: 'x', body: 'x', kind, heroMediaId, ...(live ? { status: 'published', publishedAt: new Date() } : {}) } });
+    const pages = { legal: await page('legal', true, onLegal.id), legalDraft: await page('legal', false), waiting: await page('legal', true), ordinary: await page('general', true, onOrdinary.id), gone: await page('general', true) };
+    await t.prisma.contentPendingChange.create({ data: { pageId: pages.waiting.id, changes: { title: 'y' }, base: { title: 'x' } } });
+    const content = (method: 'post' | 'patch' | 'delete', to: string, body: object = {}) => ({ method, path: `/admin/content/${to}`, body: method === 'delete' ? body : { version: 0, ...body } });
+    // `with`: what else the routes ask for, so that the code is the only thing missing.
+    const cases: Record<string, { with?: string[]; refused: Array<ReturnType<Send>>; allowed: Array<ReturnType<Send>> }> = {
+      'content.content.publish': {
+        with: ['content.content.manage'],
+        refused: [
+          content('post', `pages/${pages.legalDraft.id}/status`, { status: 'published' }), content('post', `pages/${pages.legal.id}/status`, { status: 'draft' }), content('patch', `pages/${pages.legal.id}`, { title: 'y' }),
+          content('delete', `pages/${pages.legal.id}`), content('post', `pages/${pages.waiting.id}/pending/publish`, { change: { id: pages.waiting.id, digest: '0'.repeat(64) } }), content('patch', `media/${onLegal.id}`, { altText: 'y' }), content('delete', `media/${onLegal.id}`),
+        ],
+        allowed: [
+          content('patch', `pages/${pages.legalDraft.id}`, { title: 'y' }), content('patch', `pages/${pages.ordinary.id}`, { title: 'y' }), content('patch', `media/${onOrdinary.id}`, { altText: 'y' }),
+          content('post', `pages/${pages.ordinary.id}/status`, { status: 'draft', version: 2 }), content('delete', `pages/${pages.gone.id}`),
+        ],
+      },
       'content.redirect.manage': {
         refused: [create({ toPath: 'https://elsewhere.example/' }), patch(redirect.inside.id)({ toPath: 'https://elsewhere.example/' }), patch(redirect.from.id)({ toPath: '/faq' }), patch(redirect.from.id)({ statusCode: 302 }), remove(redirect.from.id)],
         allowed: [create({ toPath: '/faq' }), patch(redirect.inside.id)({ toPath: '/about' }), remove(redirect.inside.id)],
@@ -197,7 +217,7 @@ describe('permissions (plan 4.3)', () => {
     const declared = t.app.get(PermissionRegistry).all().filter((d) => d.stepUpWhen !== undefined);
     expect(declared.map((d) => d.key).sort()).toEqual(Object.keys(cases).sort());
     for (const d of declared) {
-      const holder = await createStaff(t, { permissions: [d.key] });
+      const holder = await createStaff(t, { permissions: [d.key, ...(cases[d.key]!.with ?? [])] });
       const cookie = await signInStaff(t, holder);
       await stepUpOld(holder.id);
       const send = (r: ReturnType<Send>) => t.http()[r.method](r.path).set(STATE_HEADERS).set('Cookie', cookie).send(r.body);

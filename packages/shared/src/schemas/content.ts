@@ -8,6 +8,11 @@ import { DEFAULT_LOCALE, LOCALE_PATTERN, slugSchema, versionSchema } from './cat
 
 export const CONTENT_STATUSES = ['draft', 'published'] as const;
 export const PAGE_KINDS = ['general', 'legal'] as const;
+/**
+ * Addresses whose page is always a legal one (task 22.3): the site and the checkout find them by address, so an ordinary
+ * page there would be read as the terms without the care a legal page gets. The CHECK content_pages_legal_slug has the same list.
+ */
+export const LEGAL_PAGE_SLUGS = ['terms', 'privacy', 'complaints', 'cancellation', 'cancellation-policy'] as const;
 export const BANNER_TONES = ['info', 'notice', 'warning'] as const;
 export const MENU_LOCATIONS = ['header', 'footer_company', 'footer_legal'] as const;
 export const REDIRECT_CODES = [301, 302, 307, 308] as const;
@@ -138,6 +143,27 @@ export const updateMenuItemSchema = z.strictObject({ ...optional({ location: men
 // ---- Status (publish and unpublish) ----
 
 export const contentStatusSchema = z.strictObject({ status: z.enum(CONTENT_STATUSES), version: versionSchema, reason });
+
+// ---- A change to something published, waiting to be published (task 22.3) ----
+
+/** A waiting change exactly as someone read it: which one, and a digest of all it would put up (its image as it was included). */
+export const pendingChangeReadSchema = z.strictObject({ id: z.uuid(), digest: z.string().regex(/^[0-9a-f]{64}$/) });
+export type PendingChangeRead = z.infer<typeof pendingChangeReadSchema>;
+/** `changes` is checked against the update schema of its kind. `replaces` is the waiting change it takes the place of, if any. */
+export const pendingChangeSchema = z.strictObject({ changes: z.record(z.string(), z.unknown()), version: versionSchema, replaces: pendingChangeReadSchema.nullable().default(null), reason });
+/** The published version and the change, both as they were read: only that is published. */
+export const publishPendingChangeSchema = z.strictObject({ version: versionSchema, change: pendingChangeReadSchema, reason });
+
+/** What the person asking may do with a row, for the panel to offer. Each request is checked again. */
+export interface ContentAllowed {
+  /** Edit it in place: a draft, or something published by someone who may publish. */
+  edit: boolean;
+  /** Save a change to something published for someone else to publish. */
+  proposeChange: boolean;
+  publish: boolean;
+  remove: boolean;
+  legalReview: boolean;
+}
 
 // ---- Redirects ----
 

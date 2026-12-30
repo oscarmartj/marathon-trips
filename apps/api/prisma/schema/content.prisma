@@ -77,6 +77,7 @@ model ContentPage {
   legalReviewPending Boolean        @default(false)
   heroMediaId        String?        @db.Uuid
   heroMedia          MediaAsset?    @relation(fields: [heroMediaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  pendingChange      ContentPendingChange?
   /// @nopii optimistic lock for the admin panel
   version            Int            @default(0)
   /// @nopii timestamp
@@ -113,6 +114,7 @@ model ContentGuide {
   seoDescription String        @default("")
   heroMediaId    String?       @db.Uuid
   heroMedia      MediaAsset?   @relation(fields: [heroMediaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  pendingChange  ContentPendingChange?
   /// @nopii optimistic lock for the admin panel
   version        Int           @default(0)
   /// @nopii timestamp
@@ -145,6 +147,7 @@ model ContentFaq {
   createdAt DateTime      @default(now()) @db.Timestamptz(3)
   /// @nopii timestamp
   updatedAt DateTime      @updatedAt @db.Timestamptz(3)
+  pendingChange ContentPendingChange?
 
   @@index([locale, status, sortOrder])
   @@map("content_faqs")
@@ -174,6 +177,7 @@ model ContentBanner {
   createdAt DateTime      @default(now()) @db.Timestamptz(3)
   /// @nopii timestamp
   updatedAt DateTime      @updatedAt @db.Timestamptz(3)
+  pendingChange ContentPendingChange?
 
   @@index([locale, status])
   @@map("content_banners")
@@ -199,9 +203,43 @@ model ContentMenuItem {
   createdAt DateTime      @default(now()) @db.Timestamptz(3)
   /// @nopii timestamp
   updatedAt DateTime      @updatedAt @db.Timestamptz(3)
+  pendingChange ContentPendingChange?
 
   @@index([locale, location, status, sortOrder])
   @@map("content_menu_items")
+}
+
+/// Task 22.3: a change to something published, waiting for someone who may publish it. At most one for each row, and it
+/// belongs to exactly one (CHECK). Visitors keep seeing the published row, which this never touches.
+model ContentPendingChange {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  pageId     String?          @unique @db.Uuid
+  /// @fkException pending-change-goes-with-its-content: it means nothing once what it would change is deleted
+  page       ContentPage?     @relation(fields: [pageId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  guideId    String?          @unique @db.Uuid
+  /// @fkException pending-change-goes-with-its-content
+  guide      ContentGuide?    @relation(fields: [guideId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  faqId      String?          @unique @db.Uuid
+  /// @fkException pending-change-goes-with-its-content
+  faq        ContentFaq?      @relation(fields: [faqId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  bannerId   String?          @unique @db.Uuid
+  /// @fkException pending-change-goes-with-its-content
+  banner     ContentBanner?   @relation(fields: [bannerId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  menuItemId String?          @unique @db.Uuid
+  /// @fkException pending-change-goes-with-its-content
+  menuItem   ContentMenuItem? @relation(fields: [menuItemId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  /// @nopii only the fields that would change, with their new values (editorial text)
+  changes    Json
+  /// @nopii the published values those fields had when the change was written
+  base       Json
+  /// @nopii optimistic lock for the admin panel
+  version    Int              @default(0)
+  /// @nopii timestamp
+  createdAt  DateTime         @default(now()) @db.Timestamptz(3)
+  /// @nopii timestamp
+  updatedAt  DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@map("content_pending_changes")
 }
 
 model ContentRedirect {
