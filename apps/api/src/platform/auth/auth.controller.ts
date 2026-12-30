@@ -10,7 +10,7 @@ import { PrismaService } from '../database/prisma.service';
 import { RequiresFlag } from '../flags/requires-flag.guard';
 import { FLAGS } from '../flags/flag-registry';
 import { unauthorised } from '../http/api-error';
-import { mailSourceKey, rateLimitKey } from '../http/client-ip-watch';
+import { rateLimitKey } from '../http/client-ip-watch';
 import { AuthRateLimit } from '../http/rate-limit.guard';
 import type { ApiRequest } from '../http/request-context';
 import { ZodPipe } from '../http/zod.pipe';
@@ -155,7 +155,7 @@ export class AuthController {
   @RequiresFlag(FLAGS.customerSignIn)
   @AuthRateLimit()
   async magicLink(@Body(new ZodPipe(magicLinkRequestSchema)) body: { email: string }, @Req() req: ApiRequest) {
-    await this.customers.requestLink(body.email, req.requestId, mailSourceKey(req.ip));
+    await this.customers.requestLink(body.email, req.requestId);
     return { status: 'sent' };
   }
 

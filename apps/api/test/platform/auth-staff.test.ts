@@ -186,6 +186,8 @@ describe('staff sign-in', () => {
       expect(statuses, email).toEqual([401, 401, 401, 429]);
     }
     expect(await passwordFailures(s.email)).toBe(3);
+    // The old row really was from the same source as these attempts.
+    expect(await t.prisma.staffSignInAttempt.groupBy({ by: ['sourceKey'], where: { accountKey: accountKeyOf(t, s.email) } })).toHaveLength(1);
     const { UnknownAccountDelay } = await import('../../src/platform/auth/attempt-limiter');
     const d = new UnknownAccountDelay();
     const t0 = 1_000_000;

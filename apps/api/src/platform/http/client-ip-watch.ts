@@ -84,7 +84,7 @@ export function rateLimitKey(ip: string | undefined): string {
 }
 
 /**
- * Task 22.4: the source an email request counts under when several share one person's inbox: an IPv4 address or an IPv6
+ * Task 22.4: the source a request for an email counts under when it spends another person's share of emails: an IPv4 address or an IPv6
  * /48 (a site's allocation), so one site cannot pose as many by changing /64.
  */
 export function mailSourceKey(ip: string | undefined): string {

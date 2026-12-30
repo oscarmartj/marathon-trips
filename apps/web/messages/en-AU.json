@@ -427,6 +427,7 @@
       "useRecovery": "Use a recovery code instead",
       "useCode": "Use your authenticator code instead",
       "recoveryLabel": "Recovery code",
+      "startAgain": "Codes not working? Start again and check your password",
       "signIn": "Sign in",
       "invalidCredentials": "The email or password is not right.",
       "invalidCode": "That code is not right.",

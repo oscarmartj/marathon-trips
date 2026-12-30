@@ -74,6 +74,10 @@ export function StaffSignInForm() {
       <button className="link-button" type="button" onClick={() => setRecovery(!recovery)}>
         {recovery ? t('auth.staff.useCode') : t('auth.staff.useRecovery')}
       </button>
+      {/* Task 22.4: under attack the API refuses a wrong password only here, as a wrong code, so the way back is offered. */}
+      <button className="link-button" type="button" onClick={() => { setError(null); setStep('password'); }}>
+        {t('auth.staff.startAgain')}
+      </button>
     </form>
   );
 }
