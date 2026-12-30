@@ -12,7 +12,7 @@ import { OutboxService } from '../../platform/events/outbox.service';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { ApiError, conflict, notFound, unauthorised, unprocessable } from '../../platform/http/api-error';
 import { EDITION_SALE_SELECT, InventoryService, assertEditionTakesSales, editionClosed, editionTakesSales } from '../catalogue';
-import { PromoRedemptionService, QuoteService, priceDifference, publicPromoStatus } from '../pricing';
+import { PromoRedemptionService, QuoteService, priceDifference, publicPromoStatus, withoutTerms } from '../pricing';
 import type { AmendmentBasis, PriceBreakdown } from '../pricing';
 import { BookingAmendmentHooks } from './amendment-hooks';
 import type { AmendmentMoneyAfter } from './amendment-hooks';
@@ -27,6 +27,7 @@ import { readAmendmentSettings } from './settings';
 import type { AmendmentSettings } from './settings';
 import { snapshotBreakdownSchema, snapshotConfigurationSchema } from './snapshot-schema';
 import type { SnapshotBreakdown, SnapshotConfiguration } from './snapshot-schema';
+import { onTripDates, packageDatesOf, soldTermsOf } from './sold-terms';
 import { WaitlistOffersService } from './waitlist-offers.service';
 import { Tx, dbNow, jsonOf, toDate } from './support';
 
@@ -72,6 +73,20 @@ const addDays = (date: string, days: number): string => {
   return d.toISOString().slice(0, 10);
 };
 const ymd = (d: Date): string => d.toISOString().slice(0, 10);
+
+/**
+ * The price basis of a booking (6.3, decision 3): the latest change's, else the first snapshot's version and pricing
+ * instant. Task 22.1: with the terms of the sale, from the first snapshot. `depositMinor` is the current snapshot's.
+ */
+export async function amendmentBasisOf(tx: Tx, bookingId: string, first: { priceVersionId: string; priceBreakdown: unknown }, depositMinor: bigint): Promise<AmendmentBasis> {
+  const last = await tx.bookingAmendment.findFirst({ where: { bookingId }, orderBy: { toVersion: 'desc' }, select: { basisPriceVersionId: true, basisAt: true } });
+  const redemption = await tx.promoRedemption.findFirst({ where: { bookingId, releasedAt: null }, select: { promoCodeId: true } });
+  const sold = first.priceBreakdown as SnapshotBreakdown;
+  return {
+    priceVersionId: last?.basisPriceVersionId ?? first.priceVersionId, at: last?.basisAt ?? new Date(sold.computedAt),
+    redeemedPromoCodeId: redemption?.promoCodeId ?? null, terms: soldTermsOf(sold, depositMinor),
+  };
+}
 
 /** Errors after which a task for Oscar is opened (plan, decision 4): the prices behind a sold booking changed. */
 const BASIS_ERRORS = new Set(['amendment_price_basis_drifted', 'amendment_price_basis_unavailable']);
@@ -263,7 +278,7 @@ export class BookingAmendmentService {
   private async evaluate(tx: Tx, ref: { id: string }, req: AmendmentRequest, settings: AmendmentSettings, at: Date): Promise<Evaluation> {
     const b = await tx.booking.findUnique({
       where: { id: ref.id },
-      select: { id: true, reference: true, customerId: true, packageId: true, currency: true, status: true, edition: { select: EDITION_SALE_SELECT }, currentSnapshotVersion: true, departureDate: true, snapshots: { select: { version: true, configuration: true, priceBreakdown: true, totalMinor: true, priceVersionId: true } } },
+      select: { id: true, reference: true, customerId: true, packageId: true, currency: true, status: true, edition: { select: EDITION_SALE_SELECT }, currentSnapshotVersion: true, departureDate: true, snapshots: { select: { version: true, configuration: true, priceBreakdown: true, totalMinor: true, depositMinor: true, priceVersionId: true } } },
     });
     if (!b) throw notFound('booking_not_found', 'Booking not found');
     if (req.initiatedBy === 'customer' && !settings.customerEnabled) throw conflict('amendments_unavailable', 'Changes cannot be made online yet. Contact us to change your booking.');
@@ -277,7 +292,8 @@ export class BookingAmendmentService {
     const snapshot = b.snapshots.find((s) => s.version === b.currentSnapshotVersion)!;
     const current = snapshotConfigurationSchema.parse(snapshot.configuration);
     const stored = snapshot.priceBreakdown as unknown as SnapshotBreakdown;
-    const basis = await this.basisOf(tx, b.id, b.snapshots);
+    const first = b.snapshots.find((s) => s.version === 1)!;
+    const basis = await amendmentBasisOf(tx, b.id, first, snapshot.depositMinor);
 
     // Places: staff rearrange; a customer keeps every place where it is.
     const placeRows = await tx.bookingTraveller.findMany({ where: { bookingId: b.id }, select: { slot: true, participationType: true, raceDistanceId: true, isLead: true, removedInVersion: true } });
@@ -297,7 +313,8 @@ export class BookingAmendmentService {
 
     // The new configuration and the unchanged one, on the same basis (decisions 3 and 4).
     const priced = await this.quotes.priceAmendmentIn(tx, { packageId: b.packageId, rooms: places.rooms, extraNightsBefore: req.extraNightsBefore, extraNightsAfter: req.extraNightsAfter, extras }, basis);
-    const breakdown = relabelSlots(priced, places.positionToSlot);
+    // Task 22.1: priced with the dates of the sale, and travelled on the booking's dates (a move may have changed them).
+    const breakdown = onTripDates(relabelSlots(priced, places.positionToSlot), packageDatesOf(stored));
     let again: PriceBreakdown;
     try {
       const currentPositions = [...slotToPosition(current).entries()].sort((x, y) => x[1] - y[1]).map(([s]) => s);
@@ -338,15 +355,6 @@ export class BookingAmendmentService {
       basis, current, places, breakdown, previousTotalMinor: snapshot.totalMinor, differenceMinor, driftMinor, changes, collectedMinor: facts.collectedMinor,
       digest, today, redeemedPromoCodeId: redemption?.promoCodeId ?? null, reasonCode,
     };
-  }
-
-  /** The price basis (decision 3): the latest change's, else the first snapshot's version and pricing instant. */
-  private async basisOf(tx: Tx, bookingId: string, snapshots: Array<{ version: number; priceVersionId: string; priceBreakdown: unknown }>): Promise<AmendmentBasis> {
-    const last = await tx.bookingAmendment.findFirst({ where: { bookingId }, orderBy: { toVersion: 'desc' }, select: { basisPriceVersionId: true, basisAt: true } });
-    const redemption = await tx.promoRedemption.findFirst({ where: { bookingId, releasedAt: null }, select: { promoCodeId: true } });
-    if (last) return { priceVersionId: last.basisPriceVersionId, at: last.basisAt, redeemedPromoCodeId: redemption?.promoCodeId ?? null };
-    const first = snapshots.find((s) => s.version === 1)!;
-    return { priceVersionId: first.priceVersionId, at: new Date((first.priceBreakdown as SnapshotBreakdown).computedAt), redeemedPromoCodeId: redemption?.promoCodeId ?? null };
   }
 
   private async writeParts(tx: Tx, e: Evaluation, to: number): Promise<void> {
@@ -400,7 +408,7 @@ export class BookingAmendmentService {
   }
 
   private previewView(e: Evaluation, who: 'customer' | 'staff') {
-    const { trace, ...rest } = e.breakdown;
+    const { trace, ...rest } = withoutTerms(e.breakdown);
     const price = who === 'staff' ? { ...rest, trace } : { ...rest, promo: { status: publicPromoStatus(rest.promo.status) } };
     return jsonOf({
       fromVersion: e.fromVersion,

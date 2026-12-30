@@ -14,6 +14,7 @@ import { runTransaction } from '../../platform/database/transaction';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict, forbidden, notFound, unprocessable } from '../../platform/http/api-error';
 import { CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates } from './open-gates';
+import type { PackageDateField } from './open-gates';
 import { RaceExtrasService, changedEntryFields } from './race-extras.service';
 import { PackageReadiness } from './readiness';
 import { EDITION_CLOSED, assertEditionTakesSales } from './sellability';
@@ -21,6 +22,8 @@ import { LIVE_SALE_STATUSES, SALE_TRANSITIONS, canMove } from './transitions';
 import { Tx, assertVersion, defined, fromDate, lockPackage, orConflict, orInUse, toDate, versionConflict, view } from './support';
 
 const COPY_SUFFIX = ' (copy)';
+const DATE_FIELDS: readonly PackageDateField[] = ['checkInDate', 'checkOutDate', 'balanceDueDate'];
+export type PackageDatesInput = Record<PackageDateField, string>;
 
 type Actor = AuditActor & { id: string };
 /** Readiness items about stock, which a live package may lack once it sells out (task 16.3). */
@@ -100,7 +103,9 @@ export class PackageService {
     const { version, reason, deposit, customFields, ...rest } = input;
     await orConflict('package_slug_taken', 'This edition already has a package with that slug', () =>
       this.prisma.$transaction(async (tx) => {
-        await lockPackage(tx, id, 'share');
+        // Task 22.1: FOR UPDATE, not shared: a sale holds the package shared until it commits, so its booking is counted
+        // below, or it waits and is sold with the new dates.
+        await lockPackage(tx, id, 'update');
         const before = await tx.package.findFirst({ where: { id, deletedAt: null, edition: { race: { deletedAt: null } } } });
         assertVersion(before, version, 'Package not found');
         this.checkDates({
@@ -110,6 +115,9 @@ export class PackageService {
           minTravellers: rest.minTravellers ?? before.minTravellers,
           maxTravellers: rest.maxTravellers ?? before.maxTravellers,
         });
+        // Task 22.1: its bookings copied these dates; moving them is a separate action (move-dates). The same date is no change.
+        const moved = DATE_FIELDS.filter((k) => rest[k] !== undefined && rest[k] !== fromDate(before[k]));
+        if (moved.length > 0) await this.refuseChange(tx, { kind: 'package_dates', packageId: id, fields: moved });
         if (deposit === null && LIVE_SALE_STATUSES.includes(before.saleStatus as SaleStatus)) throw conflict('open_package_needs_deposit', 'A package on sale needs its deposit');
         // Task 10.4 (plan 10.4, D3): instant booking confirms on the deposit, so it needs automatic confirmation on.
         if (before.instantBooking && (rest.autoConfirmOnDeposit === false || deposit === null)) throw conflict('instant_booking_needs_auto_confirm', 'Switch instant booking off first: it confirms bookings when the deposit is paid');
@@ -132,6 +140,28 @@ export class PackageService {
       }),
     );
     return this.get(id);
+  }
+
+  /**
+   * Task 22.1: the package's side of moving its dates together with its live bookings, in the caller's transaction, with
+   * the package already locked FOR UPDATE. Bookings calls it (PackageMoveService) and moves its rows next; no route does.
+   */
+  async moveDatesIn(tx: Tx, actor: Actor, id: string, input: PackageDatesInput & { version: number; reason: string }): Promise<{ before: PackageDatesInput; changed: boolean }> {
+    const { version, reason, ...dates } = input;
+    const before = await tx.package.findFirst({ where: { id, deletedAt: null, edition: { race: { deletedAt: null } } } });
+    assertVersion(before, version, 'Package not found');
+    this.checkDates({ ...dates, minTravellers: before.minTravellers, maxTravellers: before.maxTravellers });
+    const old = { checkInDate: fromDate(before.checkInDate)!, checkOutDate: fromDate(before.checkOutDate)!, balanceDueDate: fromDate(before.balanceDueDate)! };
+    // The package may already be there, and only its bookings behind: then there is nothing to write here.
+    if (DATE_FIELDS.every((k) => old[k] === dates[k])) return { before: old, changed: false };
+    const res = await tx.package.updateMany({
+      where: { id, version }, data: { checkInDate: toDate(dates.checkInDate), checkOutDate: toDate(dates.checkOutDate), balanceDueDate: toDate(dates.balanceDueDate), version: { increment: 1 } },
+    });
+    if (res.count !== 1) throw versionConflict();
+    const after = await tx.package.findUniqueOrThrow({ where: { id } });
+    await this.audit.record(tx, { actor, action: 'catalogue.package.dates_moved', entityType: 'Package', entityId: id, reason, before: view(before), after: view(after) });
+    await this.recheckOnSale(tx, after);
+    return { before: old, changed: true };
   }
 
   /**
@@ -365,7 +395,7 @@ export class PackageService {
 
   private async refuseChange(tx: Tx, target: Parameters<CatalogueChangeGuards['firstFailure']>[1]): Promise<void> {
     const failed = await this.changeGuards.firstFailure(tx, target);
-    if (failed) throw conflict(failed.code, failed.message);
+    if (failed) throw conflict(failed.code, failed.message, failed.details);
   }
 
   /** The package, locked FOR SHARE so its sale status cannot change until this change to its options commits. */

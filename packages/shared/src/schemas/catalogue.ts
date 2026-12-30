@@ -339,6 +339,30 @@ export const updatePackageSchema = z.strictObject({
   reason,
 });
 
+/**
+ * Task 22.1: moves the dates of a package together with every live booking of it. The three dates are always sent, so what
+ * the person confirmed is what is written; there is no amount, because a move never changes a price.
+ */
+export const movePackageDatesSchema = z.strictObject({
+  version: versionSchema,
+  checkInDate: isoDateSchema,
+  checkOutDate: isoDateSchema,
+  balanceDueDate: isoDateSchema,
+  reason: z.string().trim().min(1).max(500),
+  /**
+   * The digest of the bookings the API said need a person's yes (409 package_move_needs_confirmation): those worse off and
+   * those paid in full. It stands for exactly that list, amounts and dates included; any other list is asked about again.
+   */
+  confirmationDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+});
+export type MovePackageDates = z.infer<typeof movePackageDatesSchema>;
+/** Why a customer is worse off after a move: cancelling today costs more, or the penalty goes up on an earlier day. */
+export const PACKAGE_MOVE_WORSE = ['penalty_higher_today', 'penalty_rises_sooner'] as const;
+export type PackageMoveWorse = (typeof PACKAGE_MOVE_WORSE)[number];
+/** Why a booking cannot be moved with its package. One of them stops the whole move. */
+export const PACKAGE_MOVE_BLOCKERS = ['trip_started', 'new_dates_too_soon', 'paid_in_full', 'payment_in_progress', 'refund_in_progress', 'dispute_open', 'cancellation_requested'] as const;
+export type PackageMoveBlocker = (typeof PACKAGE_MOVE_BLOCKERS)[number];
+
 export const setParticipationSchema = z.strictObject({
   types: z.array(z.enum(PARTICIPATION_TYPES)).max(3).refine((a) => new Set(a).size === a.length, { message: 'Duplicate type' }),
 });

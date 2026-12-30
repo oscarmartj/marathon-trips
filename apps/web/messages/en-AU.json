@@ -1147,7 +1147,8 @@
       "travellers_added": "travellers added",
       "travellers_removed": "travellers removed",
       "participation": "a traveller's entry",
-      "extras": "extras"
+      "extras": "extras",
+      "dates": "trip dates"
     },
     "creditPending": "We owe you {amount} after a change. Refunds are not available online yet: this credit is pending and our team will contact you to arrange it.",
     "changeLink": "Change nights or extras",

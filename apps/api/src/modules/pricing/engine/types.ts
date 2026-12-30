@@ -5,6 +5,9 @@ export type Component = 'accommodation' | 'participation' | 'extras';
 export type Target = Component | 'subtotal';
 export const COMPONENTS: readonly Component[] = ['accommodation', 'participation', 'extras'];
 
+/** How a package works out its deposit. */
+export type DepositTerms = { mode: 'per_person' | 'per_booking'; amountMinor: bigint } | { mode: 'percent'; bps: number };
+
 /** What the engine needs to know about a package; the catalogue supplies it. */
 export interface CatalogueView {
   packageId: string;
@@ -17,7 +20,7 @@ export interface CatalogueView {
   maxTravellers: number;
   maxExtraNightsBefore: number;
   maxExtraNightsAfter: number;
-  deposit: { mode: 'per_person' | 'per_booking'; amountMinor: bigint } | { mode: 'percent'; bps: number } | null;
+  deposit: DepositTerms | null;
   rooms: Array<{ id: string; minOccupancy: number; maxOccupancy: number }>;
   participationTypes: ParticipationType[];
   /** Distances offered through the package's entry options. */
@@ -141,6 +144,11 @@ export interface PriceBreakdown {
   /** Signed: per-booking charges plus surcharges minus discounts, which belong to no one traveller. */
   unattributedMinor: bigint;
   depositMinor: bigint | null;
+  /**
+   * Task 22.1: the terms the deposit was worked out with. A booking's snapshot keeps them, so a later change of the booking
+   * uses the terms it was sold with. No price the API answers has them (`withoutTerms`); staff see them in the snapshot.
+   */
+  depositTerms: DepositTerms | null;
   balanceMinor: bigint | null;
   balanceDueDate: string;
   fullPaymentDue: boolean;
