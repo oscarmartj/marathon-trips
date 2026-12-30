@@ -53,9 +53,19 @@ describe('GET /health', () => {
     await request(app.getHttpServer()).get('/health').expect(200);
   }, 25_000);
 
-  it('asks the database at most once however many requests arrive together', async () => {
+  // The controller's clock is moved by the test, so a slow machine cannot change the count.
+  it('asks the database once for any number of requests until the answer is a second old', async () => {
+    const base = performance.now();
+    let now = base;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
     const query = vi.spyOn(prisma, '$queryRaw');
-    for (let i = 0; i < 3; i++) await Promise.all(Array.from({ length: 5 }, () => request(app.getHttpServer()).get('/health').expect(200)));
+    const batch = () => Promise.all(Array.from({ length: 5 }, () => request(app.getHttpServer()).get('/health').expect(200)));
+    await batch();
+    now = base + 999;
+    await batch();
     expect(query).toHaveBeenCalledTimes(1);
+    now = base + 1_001;
+    await batch();
+    expect(query).toHaveBeenCalledTimes(2);
   });
 });

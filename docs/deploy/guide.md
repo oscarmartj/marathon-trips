@@ -193,9 +193,9 @@ Una copia trae la base como estaba: correos en cola, eventos de las pasarelas si
 
 ## Monitor del sistema y modo mantenimiento (tarea 8.6)
 
-- **Monitor:** `GET /admin/system/status` (permiso `platform.system.read`; el rol de propietario lo tiene). Devuelve el estado de la base, cada cola de tareas (esperando, activas, fallidas en 24 h, antigüedad de la más antigua), eventos pendientes y fallidos, correos en cola y fallidos, y la última copia (`ok`, `stale` si pasa de 26 h, `unknown` si no hay archivo). `status` es `ok` o `attention`, con `reasons` en códigos fijos (`queue_backlog:mail.send`, `mail_failed`, `backup_stale`...). Solo cuentas, edades y nombres de cola: nunca direcciones ni datos de trabajos. Aún no hay pantalla en el panel; hasta entonces, con la sesión del panel abierta, se consulta en el navegador `https://<dominio>/api/admin/system/status`.
+- **Monitor:** `GET /admin/system/status` (permiso `platform.system.read`; el rol de propietario lo tiene). Devuelve el estado de la base, cada cola de tareas (esperando, activas, fallidas en 24 h, antigüedad de la más antigua), eventos pendientes y fallidos, correos en cola y fallidos, y la última copia (`ok`, `stale` si pasa de 26 h, `unknown` si no hay archivo). `status` es `ok` o `attention`, con `reasons` en códigos fijos (`queue_backlog:mail.send`, `mail_failed`, `backup_stale`...). Solo cuentas, edades y nombres de cola: nunca direcciones ni datos de trabajos. En el panel se ven los códigos en **Ajustes (`/admin/settings`), sección «System monitor»**; el detalle completo, con la sesión del panel abierta, en `https://<dominio>/api/admin/system/status`.
 - **Vigilancia externa (tarea 24.6).** A un servicio de vigilancia se le da **`https://<dominio>/api/uptime`**: `200` si la web, la API y la base responden, `503` si la API o la base no. No uses `/api/health`: solo dice que el proceso web está en pie (es lo que Docker pregunta a ese contenedor). En modo mantenimiento `/api/uptime` sigue en `200`. `GET /health` de la API (interno) responde `503` si la base no contesta en 2 s.
-- **Aviso por correo (tarea 24.6).** Cada hora, si el estado es `attention`, se envía a cada propietario activo un correo con los códigos y la dirección del monitor, como máximo uno al día (día de Brisbane). Se apaga con el ajuste `monitorAlertEmail` (panel de ajustes, por defecto encendido). Sigue las reglas de correo: en producción solo llega con `MAIL_MODE=live`; en staging y desarrollo, solo a la lista permitida. Si la API o la base están caídas no puede enviar nada: para eso está la vigilancia externa.
+- **Aviso por correo (tarea 24.6).** Cada hora, si el estado es `attention`, se envía a cada propietario activo un correo con los códigos y el enlace a `/admin/settings`, como máximo uno al día (día de Brisbane); si al ir a enviarse todo está bien, está apagado o falla el envío, ese día no se da por avisado. Se apaga en **Ajustes (`/admin/settings`), sección «System monitor», botón «Turn off the email»** (permiso `platform.setting.manage`; por defecto encendido). Sigue las reglas de correo: en producción solo llega con `MAIL_MODE=live`; en staging y desarrollo, solo a la lista permitida. Si la API o la base están caídas no puede enviar nada: para eso está la vigilancia externa.
 - **Tareas diarias (tarea 24.6).** `dailyJobs` muestra cuándo terminó bien por última vez la limpieza de sesiones (`auth.maintenance`), la comprobación del libro (`payments.ledger`) y la conciliación (`payments.reconciliation`). Una ejecución perdida porque la API estaba parada se hace una vez al arrancar (desde el segundo arranque con esta versión).
 
 | Código | Qué significa | Qué hacer |
@@ -203,19 +203,25 @@ Una copia trae la base como estaba: correos en cola, eventos de las pasarelas si
 | `maintenance_on` | El modo mantenimiento está encendido. | Apágalo cuando termines (`maintenance:off`). |
 | `queue_backlog:<cola>` | Un trabajo espera hace más de 5 minutos. | `docker compose ... logs api`; comprueba `JOBS_WORKERS=on` y reinicia `api`. |
 | `queue_failed:<cola>` | Trabajos fallidos en las últimas 24 h. | Busca el código del error en los registros de `api`. |
-| `job_overdue:<cola>` | Una tarea diaria no ha terminado bien en 26 h. | Comprueba `JOBS_WORKERS=on`, mira los registros y reinicia `api` (se recupera al arrancar). |
+| `job_overdue:<cola>` | Una tarea diaria no ha terminado bien en 26 h. | Ver «Tarea diaria atrasada», debajo de la tabla. |
 | `events_pending_old` | Eventos sin repartir hace más de 5 minutos. | Registros de `api`; reinícialo. |
 | `event_deliveries_failed` | Un evento no se pudo entregar a su destino interno. | Registros de `api`; avisa a quien mantenga el código. |
 | `mail_queued_old` | Correos en cola hace más de 10 minutos. | Comprueba el proveedor SMTP y la cola `mail.send`. |
 | `mail_failed` | Correos fallidos en las últimas 24 h. | Sección "Correo (SMTP)": credenciales, remitente, proveedor. |
 | `webhook_deliveries_failed` | Webhooks salientes fallidos en 24 h. | Panel de integraciones: revisa el destino. |
 | `webhooks_auto_disabled` | Un webhook saliente se desactivó tras 50 fallos. | Arregla el destino y reactívalo en el panel. |
-| `alert_no_recipient` | El aviso está encendido y no hay propietario activo. | Crea o reactiva un propietario, o apaga `monitorAlertEmail`. |
+| `alert_no_recipient` | El aviso está encendido y no hay propietario activo. | Crea o reactiva un propietario, o apaga el aviso (Ajustes, sección «System monitor»). |
 | `backup_unknown` | (Producción) no hay registro de ninguna copia. | Haz una copia y programa el `cron` (sección de copias). |
 | `backup_stale` | La última copia buena tiene más de 26 h. | Ejecuta la copia a mano y mira su error. |
-| `backup_not_offsite` | (Producción y staging) la última copia quedó solo en el servidor. | Configura `BACKUP_REMOTE_KIND` y el destino, y copia de nuevo. |
-| `backup_not_encrypted` | (Producción y staging) la última copia no está cifrada. | Configura la frase de cifrado y copia de nuevo. |
+| `backup_not_offsite` | (Producción y staging) la última copia quedó solo en el servidor, o su registro no lo dice. | Configura `BACKUP_REMOTE_KIND` y el destino, y copia de nuevo. |
+| `backup_not_encrypted` | (Producción y staging) la última copia no está cifrada, o su registro no lo dice. | Configura la frase de cifrado y copia de nuevo. |
 | `client_ip_private` | (Producción) llegan peticiones sin la IP real del cliente. | Sección "IP real del cliente": `TRUST_PROXY` y `WEB_TRUSTED_PROXY_HOPS`. |
+
+**Tarea diaria atrasada (`job_overdue:`).**
+
+- **La API o las tareas estaban paradas a su hora** (servidor apagado, `JOBS_WORKERS=off`): enciéndelas; al arrancar `api` se hace la ejecución perdida, una vez.
+- **La tarea se ejecutó y falló:** reiniciar **no** la repite. Vuelve a ejecutarse en su próxima hora programada (UTC: `auth.maintenance` 03:17, `payments.ledger` 17:40, `payments.reconciliation` 18:10). Mira el código del error con `docker compose ... exec db psql -U postgres -d marathon_trips -c "SELECT name, completed_on, output FROM pgboss.job WHERE state = 'failed' ORDER BY completed_on DESC LIMIT 10"` y los registros de `api`, y corrige la causa.
+- **Conciliación:** puedes lanzarla a mano en el panel, **Money › Reconciliation**, botón «Run now for …» (pide el código del autenticador). Sirve para revisar las cuentas ya, pero el código sigue hasta que la ejecución programada termine bien. La comprobación del libro y la limpieza no tienen ejecución manual.
 
 - **Modo mantenimiento:** con el interruptor `platform.maintenance` encendido (panel de interruptores, auditado, o por línea de comandos), todo responde `503` con `Retry-After: 120`, salvo `GET /health`, el inicio de sesión del personal y la API del panel (`/admin/*`), para que el personal pueda ver el monitor y apagarlo. Las tareas en segundo plano siguen funcionando. Si nadie puede entrar al panel: `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml exec api pnpm api:cli maintenance:on` (también `maintenance:off` y `maintenance:status`). La web pública todavía no tiene una página propia de mantenimiento: los visitantes verán su pantalla de error genérica mientras dure; para un aviso bonito, la mejora es una página estática en Caddy.
 

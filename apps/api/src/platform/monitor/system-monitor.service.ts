@@ -114,8 +114,9 @@ export class SystemMonitorService {
     if (backup.state === 'stale') reasons.push('backup_stale');
     // Task 24.6: a backup only on this server, or readable by whoever gets the file. Development keeps both that way.
     if (this.config.APP_ENV === 'production' || this.config.APP_ENV === 'staging') {
-      if (backup.offsite === false) reasons.push('backup_not_offsite');
-      if (backup.encrypted === false) reasons.push('backup_not_encrypted');
+      // A status file that does not say so counts as not (fail closed); without a readable file it is backup_unknown.
+      if (backup.finishedAt && backup.offsite !== true) reasons.push('backup_not_offsite');
+      if (backup.finishedAt && backup.encrypted !== true) reasons.push('backup_not_encrypted');
     }
     // Outside production nobody runs the backup script, so "unknown" is only a problem there.
     if (backup.state === 'unknown' && this.config.APP_ENV === 'production') reasons.push('backup_unknown');

@@ -3,8 +3,8 @@ export const MONITOR_ALERT_MESSAGES: Record<string, { subject: string; intro: st
   'en-AU': {
     subject: '{brand}: the system needs attention',
     intro: 'The system monitor reports these problems:',
-    open: 'Sign in to the staff panel, then open the monitor:',
+    open: 'See them in the staff panel, under Settings, in the section "System monitor":',
     guide: 'What each code means and what to do is in the deployment guide.',
-    off: 'This email is sent at most once a day. The setting "{setting}" turns it off.',
+    off: 'This email is sent at most once a day. To turn it off, use the button "Turn off the email" in that section.',
   },
 };

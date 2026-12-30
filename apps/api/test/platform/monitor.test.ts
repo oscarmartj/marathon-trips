@@ -185,6 +185,26 @@ describe('daily jobs as the monitor sees them (task 24.6)', () => {
     expect(after.reasons).toContain('job_overdue:payments.ledger');
   });
 
+  /** A run that ends badly with no retry left: pg-boss stores it as failed, with a completion time of now. */
+  const failOnce = async () => {
+    const boss = (t.app.get(JobsService) as unknown as { boss: PgBoss }).boss;
+    await boss.send(queue.name, {}, { retryLimit: 0 });
+    const [job] = await boss.fetch(queue.name);
+    await boss.fail(queue.name, job!.id);
+  };
+
+  it('a_failed_run_is_not_a_finished_one', async () => {
+    await asOwner('DELETE FROM pgboss.job WHERE name = $1', [queue.name]);
+    await age('created_on', 'schedule', 1);
+    await runOnce();
+    await age('completed_on', 'job', 27);
+    const before = (await read()).job.lastSucceededAt;
+    await failOnce();
+    const after = await read();
+    expect(after.job).toEqual({ name: queue.name, lastSucceededAt: before, overdue: true });
+    expect(after.reasons).toContain('job_overdue:payments.ledger');
+  });
+
   it('shows_when_it_last_finished_and_is_overdue_26_hours_later', async () => {
     await runOnce();
     const fresh = await read();
@@ -212,6 +232,11 @@ describe('a backup that is not offsite or not encrypted (task 24.6)', () => {
     expect(await reasons(env, { offsite: true, encrypted: true })).toEqual([]);
   });
 
+  it.each(['production', 'staging'])('is_assumed_in_%s_when_the_status_file_does_not_say', async (env) => {
+    expect(await reasons(env, {})).toEqual(['backup_not_offsite', 'backup_not_encrypted']);
+    expect(await reasons(env, { offsite: 'yes', encrypted: 1 } as never)).toEqual(['backup_not_offsite', 'backup_not_encrypted']);
+  });
+
   it.each(['development', 'test', 'ci'])('is_not_in_%s_where_backups_stay_local', async (env) => {
     expect(await reasons(env, { offsite: false, encrypted: false })).toEqual([]);
   });
@@ -233,7 +258,8 @@ describe('the email about a system that needs attention (task 24.6)', () => {
     return vi.spyOn(monitor, 'status').mockResolvedValue({ ...real, status: 'ok', reasons: [] });
   };
   /** Something for the monitor to report: an email that failed. */
-  const somethingWrong = () => email('alert-cause', { status: 'failed' });
+  let causes = 0;
+  const somethingWrong = () => email(`alert-cause-${(causes += 1)}`, { status: 'failed' });
   const activeOwners = async () =>
     (await t.prisma.user.findMany({ where: { kind: 'staff', status: 'active', roles: { some: { role: { key: OWNER_ROLE } } } }, select: { id: true } })).map((u) => u.id);
 
@@ -273,7 +299,9 @@ describe('the email about a system that needs attention (task 24.6)', () => {
     expect(sentTo()).toHaveLength(before + 1);
     const mail = sentTo().at(-1)!;
     expect(mail.text).toContain('mail_failed');
-    expect(mail.text).toContain(`${new URL(t.config.WEB_ORIGIN).origin}/api/admin/system/status`);
+    // The page where the reasons are shown and where the email is turned off.
+    expect(mail.text).toContain(`${new URL(t.config.WEB_ORIGIN).origin}/admin/settings`);
+    expect(mail.text).toContain('System monitor');
     expect(mail.text).not.toContain('secret-person');
     // The next day it may be told again.
     await service().run(new Date(Date.now() + 26 * 3600_000));
@@ -288,6 +316,55 @@ describe('the email about a system that needs attention (task 24.6)', () => {
     await send();
     expect(sentTo()).toHaveLength(before);
     expect((await alerts())[0]!.status).toBe('suppressed');
+    // Nothing was told, so a problem later the same day still is.
+    vi.restoreAllMocks();
+    await somethingWrong();
+    await service().run();
+    await service().run();
+    expect((await alerts()).map((e) => e.status).sort()).toEqual(['queued', 'suppressed']);
+    await send();
+    expect(sentTo()).toHaveLength(before + 1);
+    // And now it has been told: no third one today.
+    await service().run();
+    expect(await alerts()).toHaveLength(2);
+  });
+
+  it('an_email_that_failed_does_not_use_up_the_day', async () => {
+    await somethingWrong();
+    await service().run();
+    vi.spyOn(t.mail, 'send').mockRejectedValue(new Error('smtp down'));
+    const [first] = await alerts();
+    for (let i = 0; i < 5; i++) await t.app.get(MailService).processSend(first!.id).catch(() => undefined);
+    vi.restoreAllMocks();
+    expect((await alerts())[0]!.status).toBe('failed');
+    await service().run();
+    expect((await alerts()).map((e) => e.status).sort()).toEqual(['failed', 'queued']);
+  });
+
+  it('is_not_sent_if_it_was_turned_off_after_it_was_queued', async () => {
+    await somethingWrong();
+    await service().run();
+    await t.prisma.setting.create({ data: { key: MONITOR_ALERT_SETTING, value: false, schemaVersion: 1 } });
+    const before = sentTo().length;
+    await send();
+    expect(sentTo()).toHaveLength(before);
+    expect((await alerts())[0]!.status).toBe('suppressed');
+  });
+
+  it('is_not_sent_to_someone_who_stopped_being_an_owner', async () => {
+    await somethingWrong();
+    await service().run();
+    const user = await t.prisma.user.findUniqueOrThrow({ where: { kind_email: { kind: 'staff', email: owners[0]! } } });
+    const held = await t.prisma.userRole.findMany({ where: { userId: user.id, role: { key: OWNER_ROLE } }, select: { userId: true, roleId: true } });
+    await t.prisma.userRole.deleteMany({ where: { userId: user.id, roleId: { in: held.map((h) => h.roleId) } } });
+    try {
+      const before = sentTo().length;
+      await send();
+      expect(sentTo()).toHaveLength(before);
+      expect((await alerts())[0]!.status).toBe('failed');
+    } finally {
+      await t.prisma.userRole.createMany({ data: held });
+    }
   });
 
   it('can_be_turned_off', async () => {

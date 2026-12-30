@@ -40,6 +40,13 @@ describe('GET /api/uptime', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
   });
 
+  it('gives up on an API that never answers, in seconds', async () => {
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('timed out', 'TimeoutError')));
+    })));
+    expect((await GET()).status).toBe(503);
+  }, 6_000);
+
   it('gets the page security headers from next.config.mjs', async () => {
     const h = await configHeadersFor('/api/uptime');
     expect(h['x-content-type-options']).toBe('nosniff');
