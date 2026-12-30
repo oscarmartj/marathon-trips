@@ -47,7 +47,7 @@ export async function staffView(db: Db, id: string) {
       extras: { where: { removedInVersion: null }, orderBy: { id: 'asc' } },
       amendments: { orderBy: { toVersion: 'asc' }, omit: { requestKeyHash: true, requestBodyHash: true } },
       claims: { orderBy: [{ poolId: 'asc' }, { id: 'asc' }] },
-      promoRedemptions: { orderBy: [{ redeemedAt: 'asc' }, { id: 'asc' }], select: { promoCodeId: true, redeemedAt: true, releasedAt: true } },
+      promoRedemptions: { select: { promoCodeId: true, redeemedAt: true, releasedAt: true } },
     },
   });
   return b ? jsonOf(b) : null;

@@ -11,7 +11,7 @@ import type { AmendWorld } from '../../support/amendments';
 import { ALL_BOOKING_PERMISSIONS, cleanBookingEvents, staffCancel } from '../../support/bookings';
 import { CATALOGUE_AND_PRICING, closeCatalogue, staffClient } from '../../support/catalogue';
 import type { Client } from '../../support/catalogue';
-import { ALL_PAYMENT_PERMISSIONS, SimAccount, cleanPayments, ensureTerms, onlyAccount, payingCustomer, simulatorAccount } from '../../support/payments';
+import { ALL_PAYMENT_PERMISSIONS, SimAccount, cleanPayments, ensureTerms, onlyAccount, payingCustomer, simulatorAccount, deliver, eventFor, sim } from '../../support/payments';
 import type { PayingCustomer } from '../../support/payments';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
@@ -138,5 +138,34 @@ describe('booking rows kept in another order', () => {
     const sections = (res.body as { sections: Record<string, Array<{ bookingReference: string; toVersion?: number }>> }).sections;
     expect(sections.BookingAmendment!.map((r) => [r.bookingReference, r.toVersion])).toEqual([[first.reference, 2], [first.reference, 3], [second.reference, 2], [second.reference, 3]]);
     expect(sections.Cancellation!.map((r) => r.bookingReference)).toEqual([first.reference, second.reference]);
+  });
+
+  it('the data export lists blocked cancellation requests by booking and day', async () => {
+    const who = await payingCustomer(t);
+    const booked = async () => {
+      const b = await requestIn(t, who.cookie, w, { rooms: [{ roomOptionId: w.doubleId, travellers: [runner(w), supporter] }] });
+      await payDeposit(t, admin, acc, who, b);
+      // The balance is on its way at the bank, which blocks a cancellation and records that it was asked.
+      expect((await who.pay(b.reference, { method: 'card' })).status).toBe(201);
+      const p = (await t.prisma.payment.findMany({ where: { bookingId: b.bookingId }, orderBy: { attemptNumber: 'asc' } })).at(-1)!;
+      sim.settle(acc.id, p.providerPaymentRef!, 'pending');
+      expect((await deliver(t, acc, await eventFor(t, acc, p.id, { status: 'pending' }))).outcome).toBe('processed');
+      return b;
+    };
+    const first = await booked();
+    const second = await booked();
+    // Asked in the other order, so the order they were written is not the order of the bookings.
+    for (const b of [second, first]) {
+      const { version } = await t.prisma.booking.findUniqueOrThrow({ where: { id: b.bookingId }, select: { version: true } });
+      expect((await staffCancel(admin, b.bookingId, { version, reason: 'test' })).body.code).toBe('cancellation_blocked_by_pending_payment');
+    }
+    // And one from an earlier day, written last: the API cannot be asked on a past day.
+    await t.prisma.$executeRawUnsafe(
+      `INSERT INTO cancellation_requests (id, "bookingId", "requestedBy", "requestedById", "businessDate", "blockedReason", "quoteDigest") VALUES (gen_random_uuid(), $1::uuid, 'customer', gen_random_uuid(), DATE '2026-01-05', 'cancellation_blocked_by_pending_payment', repeat('a', 64))`, first.bookingId);
+
+    const res = await t.http().get('/account/privacy/export').set('Cookie', who.cookie);
+    expect(res.status).toBe(200);
+    const rows = (res.body as { sections: Record<string, Array<{ bookingReference: string; businessDate: string }>> }).sections.CancellationRequest!;
+    expect(rows.map((r) => [r.bookingReference, r.businessDate.slice(0, 10) === '2026-01-05'])).toEqual([[first.reference, true], [first.reference, false], [second.reference, false]]);
   });
 });
