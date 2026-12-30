@@ -6,7 +6,7 @@ En modo autónomo (`docs/autonomous.md`) lo actualiza solo el hilo de cierre de 
 
 ## Ahora
 
-Fases 0 a 13 cerradas; fases 14 a 22 en `main` (la 22 sin la 22.2). Migraciones en `main`: 0001 a 0060 salvo la 0056, que es de la PR abierta #197 (la 0061 es la siguiente libre).
+Fases 0 a 13 cerradas; fases 14 a 23 en `main` (la 22 sin la 22.2; la 23 sin la 23.2, 23.8 y 23.9). Migraciones en `main`: 0001 a 0060 salvo la 0056, que es de la PR abierta #197 (la 0061 es la siguiente libre).
 
 - **Fases 0 a 12 completas; no hay siguiente tarea automática** (`phase-12.md` no define fase 13). La 12: interruptor de `es-ES` en el panel (12.1), plantillas de correo propias y envío de prueba (12.2), borradores de `terms`, `privacy` y `complaints` (12.3) y arreglo de una prueba dependiente de la fecha (12.4). Después: datos de contacto, fecha y plazos en los textos (12.5), proveedores de privacidad por categoría (12.6) y cláusulas de `terms` tras comparar con otros operadores (12.7).
 - **Ninguna pasarela es `verified`:** sin modo real, claves reales ni cuentas externas. **Antes de cobrar:** publicar `terms` y resolver sus `[TO CONFIRM]` (ya no queda ninguno desde 12.8; falta correr la orden en el entorno real, quitar `legalReviewPending` en el panel y publicar) (orden `pnpm api:cli content:legal-drafts`, revisión legal).
@@ -42,6 +42,9 @@ Fases 0 a 13 cerradas; fases 14 a 22 en `main` (la 22 sin la 22.2). Migraciones 
 - **Fase 22 (2026-12-30):** segunda tanda de arreglos (#195, #196, #198 a #203): traslado de fechas con reservas, permisos de contenido, entrada del personal, palabras de acreditación, cierre de sesión y bajas, exportación de datos, plazos y auditoría.
 - **Fase 22, pendiente de Oscar:** la 22.2 (PR #197, sin fusionar) espera que apruebe una cuarta ronda; migraciones 0055 y 0057 a 0060, pasos y decisiones en `docs/FINAL-REVIEW.md` (fase 22).
 
+- **Fase 23 (2026-12-31):** que las pruebas signifiquen algo (#205 a #211): tareas en segundo plano probadas, fechas derivadas de hoy, duraciones, topes y permisos fijados, aviso de interruptores y formularios antes de los scripts. Sin migraciones nuevas.
+- **Fase 23, pendiente:** 23.2, 23.8 y 23.9 esperan a la 22.2; pasos y decisiones en `docs/FINAL-REVIEW.md` (fase 23).
+
 - **Paso reforzado del owner (2026-12-06, #129 y #130):** el TOTP de entrada vale toda la sesión del owner, salvo personal, roles, claves de API, pasarelas, datos de cobro, destino de reembolsos y borrado de datos personales. Tras desplegar, los owners deben volver a entrar.
 
 ## Pendiente de Oscar
@@ -50,7 +53,7 @@ Fases 0 a 13 cerradas; fases 14 a 22 en `main` (la 22 sin la 22.2). Migraciones 
 
 ## Hecho
 
-Fases 0 a 21 completas y la 22 salvo la 22.2 (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
+Fases 0 a 21 completas, la 22 salvo la 22.2 y la 23 salvo la 23.2, 23.8 y 23.9 (con `9.fix-1`, `10.fix-1`); más 1.fix-1, 7.fix-1, 7.fix-2, 7.fix-3, 7.fix-4, 7.fix-5 y el arreglo de CI: ver `docs/done/`.
 
 ## Sin verificar
 
