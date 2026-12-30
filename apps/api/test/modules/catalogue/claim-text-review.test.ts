@@ -156,25 +156,59 @@ describe('staff are told when "guaranteed" stops holding', () => {
   });
 });
 
+// Review round 2: the page stays up, without the paragraphs that make the claim.
 describe('a general page published before the check', () => {
-  it('stays up, and one staff task lists it after the first run', async () => {
-    const content = await contentAdmin(t);
-    const address = slug('about');
-    const page = await ok(content.post('/admin/content/pages', { slug: address, title: 'About us', body: 'Body.' }), 'page');
-    await ok(content.post(`/admin/content/pages/${page.id}/status`, { status: 'published', version: page.version }), 'publish');
-    await t.prisma.contentPage.update({ where: { id: page.id }, data: { body: 'We are the official operator.' } });
-    expect((await ok(t.http().get(`/content/pages/${address}`), 'served')).body).toBe('We are the official operator.');
-    expect((await ok(t.http().get('/content/pages'), 'list')).items.map((p: { slug: string }) => p.slug)).toContain(address);
-
-    const ref = 'catalogue:claim_texts_after_deploy';
-    await t.prisma.task.deleteMany({ where: { sourceRef: ref } });
+  const ref = 'catalogue:claim_texts_after_deploy';
+  const sweepNow = async () => {
     const sweep = t.app.get(ClaimsSweepService);
     await sweep.openTaskForStoredTexts();
     await sweep.openTaskForStoredTexts();
-    const tasks = await t.prisma.task.findMany({ where: { sourceRef: ref } });
+    return t.prisma.task.findMany({ where: { sourceRef: ref } });
+  };
+  // Other files leave claiming rows behind; the task lists a limited number.
+  const onlyOurs = () => t.prisma.contentPage.deleteMany({ where: { locale: 'de-DE' } });
+
+  it('stays up without the claiming paragraph, and one staff task lists what was left out', async () => {
+    const content = await contentAdmin(t);
+    const address = slug('about');
+    const locale = 'de-DE';
+    await onlyOurs();
+    const page = await ok(content.post('/admin/content/pages', { slug: address, locale, title: 'About us', body: 'Body.' }), 'page');
+    await ok(content.post(`/admin/content/pages/${page.id}/status`, { status: 'published', version: page.version }), 'publish');
+    const body = 'We run race trips.\n\nWe are the official operator.\n\nSee you at the start.';
+    await t.prisma.contentPage.update({ where: { id: page.id }, data: { body, title: 'Your official trip', seoDescription: 'Guaranteed entry' } });
+
+    const served = await ok(t.http().get(`/content/pages/${address}?locale=${locale}`), 'served');
+    expect(served.body).toBe('We run race trips.\n\nSee you at the start.');
+    expect([served.title, served.seoDescription]).toEqual(['Information', '']);
+    const list = await ok(t.http().get(`/content/pages?locale=${locale}`), 'list');
+    expect(list.items).toEqual([expect.objectContaining({ slug: address, title: 'Information' })]);
+    expect((await t.prisma.contentPage.findUniqueOrThrow({ where: { id: page.id } })).body).toBe(body);
+
+    await t.prisma.task.deleteMany({ where: { sourceRef: ref } });
+    const tasks = await sweepNow();
     expect(tasks).toHaveLength(1);
-    expect(tasks[0]!.description).toContain(page.id);
-    await t.prisma.contentPage.delete({ where: { id: page.id } });
+    const text = tasks[0]!.description!;
+    expect(text).toContain(page.id);
+    expect(text).toContain(`/${address}`);
+    expect(text).toContain('paragraph 2: "We are the official operator."');
+    expect(text).not.toContain('See you at the start');
+    expect(text).toMatch(/pages stay up without the paragraphs listed/i);
+    expect(text).toMatch(/FAQ entries, banners and menu items are hidden/i);
+    await onlyOurs();
+    await t.prisma.task.deleteMany({ where: { sourceRef: ref } });
+  });
+
+  it('a later start does not repeat the texts of a race that already has its task', async () => {
+    const w = await pricedWorld(admin);
+    await claim(w, 'guaranteed_entry', true);
+    await confirmEntries(w, true);
+    await rename(w, 'Guaranteed entry weekend');
+    await claim(w, 'guaranteed_entry', false);
+    expect(await raceTasks(w)).toHaveLength(1);
+    await t.prisma.task.deleteMany({ where: { sourceRef: ref } });
+    const tasks = await sweepNow();
+    for (const task of tasks) expect(task.description).not.toContain(w.pkg.id);
     await t.prisma.task.deleteMany({ where: { sourceRef: ref } });
   });
 });

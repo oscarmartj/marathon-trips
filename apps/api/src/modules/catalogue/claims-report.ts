@@ -1,8 +1,14 @@
 import type { Prisma } from '../../generated/prisma/client';
-import { NO_CLAIMS, claimsIn, isLegalAddress, type AllowedClaims, type ClaimModel, type ClaimOptions } from '../../platform/claims';
+import { NO_CLAIMS, claimsIn, isLegalAddress, omitClaims, type AllowedClaims, type ClaimModel, type ClaimOptions } from '../../platform/claims';
 import { packageClaimsAllowed, raceClaimsAllowed } from './claims';
 
-export interface ClaimRow { model: ClaimModel; id: string; field: string; word: string; kind: string }
+export interface ClaimRow {
+  model: ClaimModel; id: string; field: string; word: string; kind: string;
+  /** Set for a race's own texts. */
+  raceId?: string;
+  /** A content page's address, and the paragraphs the website leaves out of it. */
+  slug?: string; omitted?: Array<{ number: number; text: string }>;
+}
 
 type Row = { id: string } & Record<string, unknown>;
 
@@ -32,6 +38,7 @@ export async function claimsReport(db: Prisma.TransactionClient, opts: { raceId?
     },
   });
   for (const race of races) {
+    const before = out.length;
     const allowed = raceClaimsAllowed(race.claims);
     add('Race', [race], allowed);
     add('RaceDistance', race.distances, allowed);
@@ -48,14 +55,21 @@ export async function claimsReport(db: Prisma.TransactionClient, opts: { raceId?
         add('Extra', p.extras, own);
       }
     }
+    for (const row of out.slice(before)) row.raceId = race.id;
   }
   if (opts.raceId) return out;
 
   add('Hotel', await db.hotel.findMany({ where: { deletedAt: null } }));
   add('RaceCollection', await db.raceCollection.findMany());
   const pages = await db.contentPage.findMany();
-  add('ContentPage', pages.filter((p) => !isLegalAddress(p.slug)));
-  add('ContentPage', pages.filter((p) => isLegalAddress(p.slug)), NO_CLAIMS, { legal: true });
+  for (const p of pages) {
+    const legal = isLegalAddress(p.slug);
+    for (const hit of claimsIn('ContentPage', p, NO_CLAIMS, { legal })) {
+      const value = hit.field === 'ContentPage.intro' ? p.intro : hit.field === 'ContentPage.body' ? p.body : null;
+      const omitted = !legal && value !== null ? omitClaims(value, NO_CLAIMS).omitted : [];
+      out.push({ model: 'ContentPage', id: p.id, ...hit, slug: p.slug, ...(omitted.length ? { omitted } : {}) });
+    }
+  }
   add('ContentFaq', await db.contentFaq.findMany());
   add('ContentBanner', await db.contentBanner.findMany());
   add('ContentMenuItem', await db.contentMenuItem.findMany());

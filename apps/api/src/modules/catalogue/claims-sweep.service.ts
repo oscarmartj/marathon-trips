@@ -7,7 +7,7 @@ import { claimsReport } from './claims-report';
 
 /**
  * Task 22.5: texts stored before claim words were checked are put in front of staff once, on the first start that finds
- * them. A published page stays up meanwhile. Idempotent: one task ever, whatever its state.
+ * them. A published page stays up meanwhile, without the claim. Idempotent: one task ever, whatever its state.
  */
 @Injectable()
 export class ClaimsSweepService implements OnApplicationBootstrap {
@@ -30,13 +30,21 @@ export class ClaimsSweepService implements OnApplicationBootstrap {
       // Two instances starting together take turns, so there is one task.
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('catalogue:claim_texts_after_deploy'))::text`;
       if (await tx.task.findFirst({ where: { sourceRef: 'catalogue:claim_texts_after_deploy' }, select: { id: true } })) return;
-      // Pages first: they stay visible as written.
-      const rows = (await claimsReport(tx)).sort((a, b) => Number(b.model === 'ContentPage') - Number(a.model === 'ContentPage'));
+      // A race that already has its own task is not listed a second time.
+      const told = new Set((await tx.task.findMany({ where: { sourceRef: { startsWith: 'catalogue:claim_off:' }, deletedAt: null }, select: { entityId: true } })).map((r) => r.entityId));
+      // Pages first: they stay visible.
+      const rows = (await claimsReport(tx)).filter((r) => !r.raceId || !told.has(r.raceId)).sort((a, b) => Number(b.model === 'ContentPage') - Number(a.model === 'ContentPage'));
       const first = rows[0];
       if (!first) return;
       await this.tasks.createSystemIn(tx, {
         title: 'Correct the texts that use a claim word',
-        description: `These stored texts use a claim word that is not switched on. Published pages are still shown as written.\n${listTexts(rows)}`,
+        description: [
+          'These stored texts use a claim word that is not switched on.',
+          'Published general pages stay up without the paragraphs listed (a title with the word is replaced).',
+          'FAQ entries, banners and menu items are hidden, and race, package and guide texts are left out of the website.',
+          'Email templates are sent as written, and legal texts are shown as written.',
+          listTexts(rows),
+        ].join('\n'),
         entityType: first.model, entityId: first.id, sourceRef: `catalogue:claim_texts_after_deploy`,
       });
     }, { timeout: 60_000 });

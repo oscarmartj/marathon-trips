@@ -10,7 +10,11 @@ import { claimsReport, type ClaimRow } from './claims-report';
 export const MAX_LISTED_TEXTS = 40;
 
 export function listTexts(rows: ClaimRow[]): string {
-  const listed = rows.slice(0, MAX_LISTED_TEXTS).map((r) => `${r.field} (${r.id}): "${r.word}"`);
+  const excerpt = (s: string) => (s.length > 120 ? `${s.slice(0, 120)}…` : s);
+  const listed = rows.slice(0, MAX_LISTED_TEXTS).map((r) => [
+    `${r.field} (${r.id}${r.slug ? `, page /${r.slug}` : ''}): "${r.word}"`,
+    ...(r.omitted ?? []).map((o) => `  left out, paragraph ${o.number}: "${excerpt(o.text)}"`),
+  ].join('\n'));
   if (rows.length > MAX_LISTED_TEXTS) listed.push(`and ${rows.length - MAX_LISTED_TEXTS} more: run claims:report`);
   return listed.join('\n');
 }

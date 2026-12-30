@@ -3,13 +3,28 @@ import { PrismaService } from '../../platform/database/prisma.service';
 import { notFound } from '../../platform/http/api-error';
 import { view } from './support';
 import { PUBLIC_RACE, withNotApplied } from './redirect-rules';
-import { NO_CLAIMS, claimsIn, isLegalAddress, makesUnapprovedClaim, publicString, type ClaimModel } from '../../platform/claims';
+import { NO_CLAIMS, claimsIn, isLegalAddress, makesUnapprovedClaim, omitClaims, publicString, type ClaimModel } from '../../platform/claims';
 import { raceClaimsAllowed } from '../catalogue';
 
 /** Task 22.5: a global entry that uses a claim word is not served; the image's words are emptied instead. */
 const clean = (model: ClaimModel) => (row: object) => claimsIn(model, row as Record<string, unknown>, NO_CLAIMS).length === 0;
 const cleanMedia = <T extends { altText: string } | null>(m: T, allowed: ReadonlySet<string> = NO_CLAIMS): T =>
   m && makesUnapprovedClaim(m.altText, allowed) ? { ...m, altText: '' } : m;
+
+const UNTITLED = 'Information';
+
+/**
+ * Task 22.5: a published page is never taken down. One that is not on a legal address is served without the paragraphs that
+ * make a claim (the report and a staff task list them); the stored page is not changed.
+ */
+function words(p: { slug: string; title: string; intro: string; body: string; seoTitle: string; seoDescription: string }) {
+  const { slug, title, intro, body, seoTitle, seoDescription } = p;
+  if (isLegalAddress(slug)) return { title, intro, body, seoTitle, seoDescription };
+  return {
+    title: publicString(title, NO_CLAIMS, UNTITLED), intro: omitClaims(intro, NO_CLAIMS).text, body: omitClaims(body, NO_CLAIMS).text,
+    seoTitle: publicString(seoTitle, NO_CLAIMS), seoDescription: publicString(seoDescription, NO_CLAIMS),
+  };
+}
 
 const media = { select: { src: true, altText: true, decorative: true, width: true, height: true } } as const;
 
@@ -20,10 +35,9 @@ export class PublicContentService {
 
   async page(slug: string, locale: string) {
     const p = await this.prisma.contentPage.findFirst({ where: { slug, locale, status: 'published' }, include: { heroMedia: media } });
-    // Task 22.5: a published page is never taken down or cut: one with a claim word is in the report and in a staff task.
     if (!p) throw notFound('not_found', 'Not found');
     return view({
-      slug: p.slug, locale: p.locale, kind: p.kind, title: p.title, intro: p.intro, body: p.body, seoTitle: p.seoTitle, seoDescription: p.seoDescription,
+      slug: p.slug, locale: p.locale, kind: p.kind, ...words(p),
       legalReviewPending: p.kind === 'legal' && p.legalReviewPending, publishedAt: p.publishedAt, updatedAt: p.updatedAt, heroMedia: isLegalAddress(p.slug) ? p.heroMedia : cleanMedia(p.heroMedia),
     });
   }
@@ -31,7 +45,7 @@ export class PublicContentService {
   /** Published general pages, for the sitemap and the `/pages/[slug]` route. */
   async pages(locale: string) {
     const rows = await this.prisma.contentPage.findMany({ where: { locale, status: 'published', kind: 'general' }, select: { slug: true, title: true, updatedAt: true }, orderBy: { slug: 'asc' }, take: 500 });
-    return view({ items: rows });
+    return view({ items: rows.map((r) => (isLegalAddress(r.slug) ? r : { ...r, title: publicString(r.title, NO_CLAIMS, UNTITLED) })) });
   }
 
   async guide(raceSlug: string, locale: string) {

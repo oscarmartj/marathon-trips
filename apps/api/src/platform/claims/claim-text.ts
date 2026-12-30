@@ -202,6 +202,17 @@ export function assertClaimFree(
 }
 
 /**
+ * Plain text without the paragraphs (split at blank lines, as the website shows them) that make a claim. `omitted` numbers
+ * them from 1. Unchanged when there is nothing to leave out.
+ */
+export function omitClaims(text: string, allowed: AllowedClaims): { text: string; omitted: Array<{ number: number; text: string }> } {
+  const all = text.split(/\r?\n\s*\r?\n/).map((p) => p.trim()).filter(Boolean);
+  const omitted = all.flatMap((p, i) => (makesUnapprovedClaim(p, allowed) ? [{ number: i + 1, text: p }] : []));
+  if (omitted.length === 0) return { text, omitted };
+  return { text: all.filter((p) => !makesUnapprovedClaim(p, allowed)).join('\n\n'), omitted };
+}
+
+/**
  * The localised text for a public answer: only the site's languages (the vocabulary is English and Spanish), and none that
  * uses a claim that is not allowed.
  */
