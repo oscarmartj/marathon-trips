@@ -16,7 +16,7 @@ import { MAIL_NOT_SENDABLE, MailService } from '../../../platform/mail/mail.serv
 import type { RenderContext, RenderedMail } from '../../../platform/mail/templates';
 import { lockPaymentsOpen, readBookingForPayments } from '../../bookings';
 import type { BookingForPayments, LockedBooking } from '../../bookings';
-import { EDITION_CLOSED, editionClosed, publicTripNames } from '../../catalogue';
+import { EDITION_CLOSED, editionClosed } from '../../catalogue';
 import { TemplatesService } from '../../templates';
 import { PaymentAttemptSyncService } from './attempt-sync.service';
 import { PaymentAttemptsService } from './attempts.service';
@@ -233,10 +233,9 @@ export class PaymentLinksService {
     const minted = await mintPaymentLinkToken(ctx.tx, linkId, this.gateway.mode);
     const b = await ctx.tx.booking.findUniqueOrThrow({
       where: { id: minted.bookingId },
-      select: { reference: true, customer: { select: { givenName: true } }, package: { select: { id: true, edition: { select: { year: true } } } } },
+      select: { reference: true, customer: { select: { givenName: true } }, package: { select: { name: true, edition: { select: { year: true, race: { select: { name: true } } } } } } },
     });
-    const names = await publicTripNames(ctx.tx, b.package.id);
-    const trip = `${en(names.raceName)} ${b.package.edition.year}: ${en(names.packageName)}`;
+    const trip = `${en(b.package.edition.race.name)} ${b.package.edition.year}: ${en(b.package.name)}`;
     const link = `${new URL(this.config.WEB_ORIGIN).origin}/pay#token=${minted.token}`;
     const values = { givenName: b.customer.givenName, reference: b.reference, trip, expiresAt: dateTime(minted.expiresAt), link };
     const custom = await this.templates.renderEmail(ctx.tx, PAYMENT_LINK_TEMPLATE.key, ctx.email.locale, values);
@@ -279,8 +278,7 @@ export class PaymentLinksService {
 
   async view(token: string): Promise<PaymentLinkView> {
     const { link, booking: b, amountDueMinor } = await this.resolve(token);
-    const pkg = await this.prisma.booking.findUniqueOrThrow({ where: { id: b.id }, select: { departureDate: true, returnDate: true, package: { select: { id: true, edition: { select: { year: true } } } } } });
-    const names = await publicTripNames(this.prisma, pkg.package.id);
+    const pkg = await this.prisma.booking.findUniqueOrThrow({ where: { id: b.id }, select: { departureDate: true, returnDate: true, package: { select: { name: true, edition: { select: { year: true, race: { select: { name: true } } } } } } } });
     // A bank transfer needs the customer's own session, so a link never offers it.
     const methods = (await this.routing.methods(this.prisma, { currency: b.currency, country: b.residenceCountry, amountMinor: amountDueMinor })).filter((m) => !isManualMethod(m));
     const terms = await this.terms.current();
@@ -293,8 +291,8 @@ export class PaymentLinksService {
     const reason = (await bookingUnderPaymentReview(this.prisma, b.id, this.gateway.mode)) ? 'booking_payment_under_review' : methods.length === 0 && live?.status !== 'pending' ? 'no_payment_method_available' : undefined;
     return {
       reference: b.reference,
-      package: { name: names.packageName },
-      race: { name: names.raceName },
+      package: { name: pkg.package.name as Record<string, string> },
+      race: { name: pkg.package.edition.race.name as Record<string, string> },
       editionYear: pkg.package.edition.year,
       departureDate: day(pkg.departureDate), returnDate: day(pkg.returnDate),
       currency: b.currency, amountDueMinor: amountDueMinor.toString(),

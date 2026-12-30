@@ -1,3 +1,5 @@
+import { TasksService } from '../../platform/common/tasks/tasks.service';
+import { noteGuaranteeLost } from './claim-task';
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { createPoolSchema, updatePoolSchema } from '@mt/shared';
@@ -102,6 +104,7 @@ export class InventoryService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
+    @Inject(TasksService) private readonly tasks: TasksService,
   ) {}
 
   /** Takes `places` from the pool. 409 `inventory_unavailable` when fewer remain; 404 when the pool does not exist. */
@@ -212,6 +215,10 @@ export class InventoryService {
         const after = await tx.inventoryPool.findUniqueOrThrow({ where: { id } });
         if (after.capacity !== before.capacity) {
           await tx.inventoryMovement.create({ data: { poolId: id, delta: after.capacity - before.capacity, reason: 'capacity_change', actorType: actor.type, actorId: actor.id } });
+        }
+        if (before.confirmedBySupplier && !after.confirmedBySupplier && after.kind === 'entry') {
+          const edition = await tx.raceEdition.findUniqueOrThrow({ where: { id: after.editionId }, select: { raceId: true } });
+          await noteGuaranteeLost(tx, this.tasks, edition.raceId);
         }
         await this.audit.record(tx, { actor, action: 'catalogue.inventory.updated', entityType: 'InventoryPool', entityId: id, reason, before: view(before), after: view(after) });
         return { ...after, ...stockOf(after) };

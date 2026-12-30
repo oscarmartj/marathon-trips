@@ -2,7 +2,7 @@ import type { Prisma } from '../../generated/prisma/client';
 import { NO_CLAIMS, claimsIn, type AllowedClaims, type ClaimModel, type ClaimOptions } from '../../platform/claims';
 import { packageClaimsAllowed, raceClaimsAllowed } from './claims';
 
-export interface ClaimRow { model: ClaimModel; id: string; field: string; word: string }
+export interface ClaimRow { model: ClaimModel; id: string; field: string; word: string; kind: string }
 
 type Row = { id: string } & Record<string, unknown>;
 
@@ -61,7 +61,7 @@ export async function claimsReport(db: Prisma.TransactionClient, opts: { raceId?
   add('ContentMenuItem', await db.contentMenuItem.findMany());
   add('MediaAsset', await db.mediaAsset.findMany());
   add('MessageTemplate', await db.messageTemplate.findMany({ where: { status: { not: 'archived' } } }));
-  add('CancellationPolicy', await db.cancellationPolicy.findMany({ where: { status: { not: 'archived' } } }));
+  add('CancellationPolicy', await db.cancellationPolicy.findMany({ where: { status: { not: 'archived' } } }), NO_CLAIMS, { legal: true });
   add('PaymentMethodConfig', await db.paymentMethodConfig.findMany());
   add('CustomFieldDefinition', await db.customFieldDefinition.findMany({ where: { archivedAt: null } }));
   return out;

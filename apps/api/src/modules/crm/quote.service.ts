@@ -208,7 +208,8 @@ export class QuoteService {
     const acceptable = !closed && q.status === 'sent' && q.expiresAt !== null && q.expiresAt.getTime() > at[0]!.at.getTime();
     // Task 6.4 (plan section 13, M2): the cancellation policy accepting would bind the customer to; sent back on accept.
     const { policy } = await this.policies.publicForPackage(q.packageId);
-    const names = await publicTripNames(this.prisma, q.packageId);
+    // Task 22.5: once accepted it is the record of a sale and keeps its names; until then it is an offer.
+    const names = q.booking ? { packageName: q.package.name, raceName: q.package.edition.race.name } : await publicTripNames(this.prisma, q.packageId);
     return jsonOf({
       cancellationPolicy: policy,
       reference: q.reference, status: q.status, acceptable, ...(closed ? { editionClosed: true } : {}), expiresAt: q.expiresAt, departureDate: q.departureDate, returnDate: q.returnDate, balanceDueDate: q.balanceDueDate,

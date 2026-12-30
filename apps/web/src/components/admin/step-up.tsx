@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { api, type ApiResult } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { Field, Status } from '../auth/field';
+import { claimRefusal } from '@/components/admin/claim-refusal';
 
 /**
  * Runs an admin action; if the API answers step_up_required, asks for a fresh authenticator code and runs it again.
@@ -77,7 +78,9 @@ export function useStepUp() {
   return { run, prompt };
 }
 
-export const errorMessage = (r: { status: number }): string => {
+export const errorMessage = (r: { status: number; body?: unknown }): string => {
+  const claim = claimRefusal(r.body);
+  if (claim) return claim;
   if (r.status === 403) return t('admin.common.forbidden');
   if (r.status === 409) return t('admin.common.conflict');
   return t('admin.common.error');

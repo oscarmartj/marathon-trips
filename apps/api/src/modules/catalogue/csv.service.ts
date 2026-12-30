@@ -7,7 +7,7 @@ import { CsvParseError, parseCsv, toCsv, unguardCell } from '../../platform/comm
 import { CustomFieldsService } from '../../platform/common/custom-fields/custom-fields.service';
 import type { RuleDef } from '../../platform/common/custom-fields/values';
 import { PrismaService } from '../../platform/database/prisma.service';
-import { NO_CLAIMS, claimsIn, type AllowedClaims, type ClaimModel } from '../../platform/claims';
+import { NO_CLAIMS, claimOffered, claimsIn, type AllowedClaims, type ClaimModel } from '../../platform/claims';
 import { notFound } from '../../platform/http/api-error';
 import { raceAllowed } from './claims';
 import { orConflict, fromDate } from './support';
@@ -20,6 +20,8 @@ type Cells = Record<string, string>;
 export interface CsvIssue {
   column: string;
   code: string;
+  /** Task 22.5: the claim word, one of a fixed list, never the cell. */
+  word?: string;
 }
 export interface CsvError extends CsvIssue {
   row: number;
@@ -65,7 +67,7 @@ function zodIssues(error: z.ZodError, columnOf: (key: string) => string): CsvIss
 
 /** Task 22.5: the check run names the same claim words that the write would refuse. */
 const claimIssues = (model: ClaimModel, value: object, allowed: AllowedClaims): CsvIssue[] =>
-  claimsIn(model, value as Record<string, unknown>, allowed).map((hit) => ({ column: hit.field.slice(model.length + 1), code: 'claim_text' }));
+  claimsIn(model, value as Record<string, unknown>, allowed).map((hit) => ({ column: hit.field.slice(model.length + 1), code: claimOffered(hit.field, hit.kind) ? 'claim_text' : 'claim_text_never', word: hit.word }));
 
 /**
  * CSV for races and for the packages of one edition (task 1.2), in the shape of the shared table CSV (task 0.5): a check

@@ -4,7 +4,8 @@
  * declared there as not public. Which claims a row may use:
  *  - race: its race's official partner and accredited agent claims (never "guaranteed": there is no race badge for it);
  *  - package: those of its race, plus guaranteed entry where the package's badge shows;
- *  - none: the text belongs to no race, so no claim is ever allowed (legal pages: see claim-text.ts).
+ *  - none: the text belongs to no race, so no claim is ever allowed.
+ * Texts the customer accepts (cancellation policy, legal pages) are only reported: never refused, changed or left out.
  */
 export const CLAIM_TEXT_FIELDS = {
   Race: ['slug', 'name', 'city', 'summary', 'seo', 'customFields', 'challengeFacts', 'knowBeforeYouGo'],
@@ -31,3 +32,13 @@ export const CLAIM_TEXT_FIELDS = {
 } as const;
 
 export type ClaimModel = keyof typeof CLAIM_TEXT_FIELDS;
+
+const RACE_SCOPE = new Set<string>(['Race', 'RaceDistance', 'RaceEdition', 'RaceExtra', 'Extra', 'RaceMediaItem', 'ImageAsset', 'ContentGuide']);
+const PACKAGE_SCOPE = new Set<string>(['Package', 'RoomOption', 'Extra.schedule']);
+
+/** The claim that would allow a word of this kind in `Model.field`, or undefined when no flag can. */
+export function claimOffered(field: string, kind: string): string | undefined {
+  const model = field.split('.')[0]!;
+  if (PACKAGE_SCOPE.has(field) || PACKAGE_SCOPE.has(model)) return kind;
+  return RACE_SCOPE.has(model) && kind !== 'guaranteed_entry' ? kind : undefined;
+}

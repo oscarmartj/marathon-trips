@@ -10,10 +10,12 @@ interface CsvError {
   row: number;
   column: string;
   code: string;
+  word?: string;
 }
 
 function line(e: CsvError): string {
-  const message = maybe(`admin.table.csvCodes.${e.code}`, e.code);
+  // Task 22.5: these two name the word that was refused.
+  const message = e.word ? t(`admin.table.csvCodes.${e.code}`, { word: e.word }) : maybe(`admin.table.csvCodes.${e.code}`, e.code);
   if (e.row === 0 && e.column === '') return t('admin.table.csv.errorFile', { message });
   if (e.row === 0) return t('admin.table.csv.errorColumn', { column: e.column, message });
   if (e.column === '') return t('admin.table.csv.errorRow', { row: e.row, message });

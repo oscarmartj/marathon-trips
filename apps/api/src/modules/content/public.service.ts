@@ -20,18 +20,18 @@ export class PublicContentService {
 
   async page(slug: string, locale: string) {
     const p = await this.prisma.contentPage.findFirst({ where: { slug, locale, status: 'published' }, include: { heroMedia: media } });
-    // Task 22.5: legal pages are served as written (cutting terms a customer accepts would be worse) and are in the report.
-    if (!p || (p.kind !== 'legal' && !clean('ContentPage')(p))) throw notFound('not_found', 'Not found');
+    // Task 22.5: a published page is never taken down or cut: one with a claim word is in the report and in a staff task.
+    if (!p) throw notFound('not_found', 'Not found');
     return view({
       slug: p.slug, locale: p.locale, kind: p.kind, title: p.title, intro: p.intro, body: p.body, seoTitle: p.seoTitle, seoDescription: p.seoDescription,
-      legalReviewPending: p.kind === 'legal' && p.legalReviewPending, publishedAt: p.publishedAt, updatedAt: p.updatedAt, heroMedia: cleanMedia(p.heroMedia),
+      legalReviewPending: p.kind === 'legal' && p.legalReviewPending, publishedAt: p.publishedAt, updatedAt: p.updatedAt, heroMedia: p.kind === 'legal' ? p.heroMedia : cleanMedia(p.heroMedia),
     });
   }
 
   /** Published general pages, for the sitemap and the `/pages/[slug]` route. */
   async pages(locale: string) {
-    const rows = await this.prisma.contentPage.findMany({ where: { locale, status: 'published', kind: 'general' }, select: { slug: true, title: true, intro: true, body: true, seoTitle: true, seoDescription: true, updatedAt: true }, orderBy: { slug: 'asc' }, take: 500 });
-    return view({ items: rows.filter(clean('ContentPage')).map(({ slug, title, updatedAt }) => ({ slug, title, updatedAt })) });
+    const rows = await this.prisma.contentPage.findMany({ where: { locale, status: 'published', kind: 'general' }, select: { slug: true, title: true, updatedAt: true }, orderBy: { slug: 'asc' }, take: 500 });
+    return view({ items: rows });
   }
 
   async guide(raceSlug: string, locale: string) {

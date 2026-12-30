@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { isSiteLocale } from '@mt/shared';
 import { unprocessable } from '../http/api-error';
-import { CLAIM_TEXT_FIELDS, type ClaimModel } from './fields';
+import { CLAIM_TEXT_FIELDS, claimOffered, type ClaimModel } from './fields';
 
 /**
  * The one rule about claim words in public text (task 22.5, plan docs/plans/22.5-catalogue-claims.md). A text may only say
@@ -12,24 +12,55 @@ import { CLAIM_TEXT_FIELDS, type ClaimModel } from './fields';
 export type AllowedClaims = ReadonlySet<string>;
 export const NO_CLAIMS: AllowedClaims = new Set<string>();
 
-/** `legal`: legal pages, where the statutory "consumer guarantee" is needed and only a guarantee about an entry is refused. */
+/**
+ * `legal`: a text the customer accepts (legal pages, cancellation policy). It is never refused or left out; the option is
+ * for the report, where the statutory "consumer guarantee" is not listed and only a guarantee about an entry is.
+ */
 export interface ClaimOptions { legal?: boolean }
 
-/** The claim each family of words needs, and the fixed word an error names (never a value from the request). */
-const WORDS: ReadonlyArray<{ kind: string; word: string; stem: string }> = [
-  { kind: 'official_partner', word: 'official', stem: 'official' },
-  { kind: 'official_partner', word: 'oficial', stem: 'oficial' },
-  { kind: 'accredited_agent', word: 'accredited', stem: 'accredit' },
-  { kind: 'accredited_agent', word: 'acreditado', stem: 'acredit' },
-  { kind: 'guaranteed_entry', word: 'guaranteed', stem: 'guarant(?:ee|y|i)' },
-  { kind: 'guaranteed_entry', word: 'garantizado', stem: 'garant(?:iz|ic|ia)' },
-];
+/** The claim a word needs, and the fixed word an error names (never a value from the request). */
+interface Word { kind: string; word: string; stem?: string; near?: readonly string[] }
 
 const ENTRY = '(?:entry|entries|place|places|spot|spots|start|bib|bibs|entrada|entradas|dorsal|dorsales|plaza|plazas|inscripcion|inscripciones)';
 const GUARANTEE = '(?:guarant|garant)[a-z]*';
 const BETWEEN = '(?:[^a-z.!?;]+[a-z]+){0,2}[^a-z.!?;]+';
 /** A guarantee about a place in the race, either way round: "guaranteed entry", "your entry is guaranteed". */
 const ENTRY_GUARANTEE = new RegExp(`${GUARANTEE}${BETWEEN}${ENTRY}(?![a-z])|(?<![a-z])${ENTRY}${BETWEEN}${GUARANTEE}`, 'u');
+
+const GAP = '[^\\p{L}.!?;]+';
+const whole = (group: string) => `(?<!\\p{L})(?:${group})(?!\\p{L})`;
+// Softer words for a guarantee count only beside an entry ("start" is left out: "confirmed start time").
+const PLACE = whole('entry|entries|place|places|spot|spots|bib|bibs|entrada|entradas|dorsal|dorsales|plaza|plazas|inscripcion|inscripciones');
+const LINK = `(?:(?:is|are|has|have|been|was|your|the|a|an|race|marathon|esta|queda|tu|su|la|el)${GAP}){0,3}`;
+const besidePlace = (adjective: string): string[] => [`${whole(adjective)}${GAP}${LINK}${PLACE}`, `${PLACE}${GAP}${LINK}${whole(adjective)}`];
+// Words of authority count only beside a seller or partner ("certified course" says nothing about the agency).
+const SELLER = whole('operator|operators|agent|agents|agency|agencies|partner|partners|reseller|seller|operador|operadora|operadores|agente|agentes|agencia|agencias|socio|socios|distribuidor');
+const FEW = `${GAP}(?:\\p{L}+${GAP}){0,2}`;
+const besideSeller = (adjective: string): string[] => [`${whole(adjective)}${FEW}${SELLER}`, `${SELLER}${FEW}${whole(adjective)}`];
+const BY_THE_RACE = `${whole('endorsed')}${GAP}by${GAP}(?:the${GAP})?${whole('race|organiser|organisers|organizer|organizers|event|marathon')}`;
+
+const WORDS: readonly Word[] = [
+  { kind: 'official_partner', word: 'official', stem: 'official' },
+  { kind: 'official_partner', word: 'oficial', stem: 'oficial' },
+  { kind: 'official_partner', word: 'endorsed', near: [...besideSeller('endorsed'), BY_THE_RACE] },
+  { kind: 'accredited_agent', word: 'accredited', stem: 'accredit' },
+  { kind: 'accredited_agent', word: 'acreditado', stem: 'acredit' },
+  { kind: 'accredited_agent', word: 'authorised', near: besideSeller('authorised|authorized') },
+  { kind: 'accredited_agent', word: 'approved', near: besideSeller('approved') },
+  { kind: 'accredited_agent', word: 'certified', near: besideSeller('certified') },
+  { kind: 'accredited_agent', word: 'autorizado', near: besideSeller('autorizad[oa]s?') },
+  { kind: 'accredited_agent', word: 'homologado', near: besideSeller('homologad[oa]s?') },
+  { kind: 'guaranteed_entry', word: 'guaranteed', stem: 'guarant(?:ee|y|i)' },
+  { kind: 'guaranteed_entry', word: 'garantizado', stem: 'garant(?:iz|ic|ia)' },
+  { kind: 'guaranteed_entry', word: 'assured', near: besidePlace('assured') },
+  { kind: 'guaranteed_entry', word: 'secured', near: besidePlace('secured') },
+  { kind: 'guaranteed_entry', word: 'confirmed', near: besidePlace('confirmed') },
+  { kind: 'guaranteed_entry', word: 'asegurado', near: besidePlace('asegurad[oa]s?') },
+  { kind: 'guaranteed_entry', word: 'confirmado', near: besidePlace('confirmad[oa]s?') },
+];
+
+/** Exact words that say nothing about the agency: "race officials" are people. */
+const PEOPLE = /(?<!\p{L})officials(?!\p{L})/gu;
 
 // Letters of other scripts and variants that read as Latin ones. A short list of the likely ones, not all of Unicode.
 const LOOK_ALIKES: Readonly<Record<string, string>> = {
@@ -71,21 +102,29 @@ function formsOf(text: string): { plain: string[]; joined: string[] } {
   return { plain, joined };
 }
 
-/** The claim word `text` uses without the claim being allowed, or null. */
-export function findClaimWord(text: string, allowed: AllowedClaims, opts: ClaimOptions = {}): string | null {
-  const { plain, joined } = formsOf(text);
-  for (const { kind, word, stem } of WORDS) {
+export interface ClaimHit { word: string; kind: string }
+
+/** The first claim `text` makes without it being allowed, or null. */
+export function findClaim(text: string, allowed: AllowedClaims, opts: ClaimOptions = {}): ClaimHit | null {
+  const forms = formsOf(text);
+  const plain = forms.plain.map((s) => s.replace(PEOPLE, ' '));
+  const joined = forms.joined.map((s) => s.replace(PEOPLE, ' '));
+  const all = [...plain, ...joined];
+  for (const { kind, word, stem, near } of WORDS) {
     if (allowed.has(kind)) continue;
-    const anywhere = new RegExp(stem, 'u');
-    const atStart = new RegExp(`(?<!\\p{L})(?:un)?${stem}`, 'u');
-    if (!plain.some((s) => anywhere.test(s)) && !joined.some((s) => atStart.test(s))) continue;
-    if (opts.legal && kind === 'guaranteed_entry' && ![...plain, ...joined].some((s) => ENTRY_GUARANTEE.test(s))) continue;
-    return word;
+    const found = near
+      ? near.some((source) => all.some((s) => new RegExp(source, 'u').test(s)))
+      : plain.some((s) => new RegExp(stem!, 'u').test(s)) || joined.some((s) => new RegExp(`(?<!\\p{L})(?:un)?${stem}`, 'u').test(s));
+    if (!found) continue;
+    if (opts.legal && kind === 'guaranteed_entry' && !near && !all.some((s) => ENTRY_GUARANTEE.test(s))) continue;
+    return { word, kind };
   }
   return null;
 }
 
-export const makesUnapprovedClaim = (text: string, allowed: AllowedClaims, opts: ClaimOptions = {}): boolean => findClaimWord(text, allowed, opts) !== null;
+export const findClaimWord = (text: string, allowed: AllowedClaims, opts: ClaimOptions = {}): string | null => findClaim(text, allowed, opts)?.word ?? null;
+
+export const makesUnapprovedClaim = (text: string, allowed: AllowedClaims, opts: ClaimOptions = {}): boolean => findClaim(text, allowed, opts) !== null;
 
 /** Every text inside a stored value: a string, a localised object, a list of days, facts or options. */
 export function textsOf(v: unknown): string[] {
@@ -94,24 +133,31 @@ export function textsOf(v: unknown): string[] {
   return [];
 }
 
-export function claimWordIn(value: unknown, allowed: AllowedClaims, opts: ClaimOptions = {}): string | null {
+export function claimIn(value: unknown, allowed: AllowedClaims, opts: ClaimOptions = {}): ClaimHit | null {
   for (const s of textsOf(value)) {
-    const word = findClaimWord(s, allowed, opts);
-    if (word) return word;
+    const hit = findClaim(s, allowed, opts);
+    if (hit) return hit;
   }
   return null;
 }
 
 /** The registered fields of one record that use a word they may not (publish checks and the report). */
-export function claimsIn(model: ClaimModel, row: Record<string, unknown>, allowed: AllowedClaims, opts: ClaimOptions = {}): Array<{ field: string; word: string }> {
+export function claimsIn(model: ClaimModel, row: Record<string, unknown>, allowed: AllowedClaims, opts: ClaimOptions = {}): Array<ClaimHit & { field: string }> {
   return CLAIM_TEXT_FIELDS[model].flatMap((field) => {
-    const word = claimWordIn(row[field], allowed, opts);
-    return word ? [{ field: `${model}.${field}`, word }] : [];
+    const hit = claimIn(row[field], allowed, opts);
+    return hit ? [{ field: `${model}.${field}`, ...hit }] : [];
   });
 }
 
-export const claimTextRefused = (field: string, word: string, code = 'claim_text') =>
-  unprocessable(code, 'This text uses a claim word that is not switched on here. Remove it, or switch the claim on for the race.', { field, word });
+/** `claim` is sent only when switching that claim on would allow the word in this field. */
+export function claimTextRefused(field: string, hit: ClaimHit, code = 'claim_text') {
+  const claim = claimOffered(field, hit.kind);
+  return unprocessable(
+    code,
+    claim ? 'This text uses a claim word that is not switched on for this race. Remove it, or switch the claim on.' : 'This field can never use that claim word. Remove it.',
+    { field, word: hit.word, ...(claim ? { claim } : {}) },
+  );
+}
 
 /**
  * Throws 422 naming the field and the word when a registered field of `data` uses a claim that is not allowed. With
@@ -125,8 +171,8 @@ export function assertClaimFree(
   const before = opts.previous as Record<string, unknown> | null | undefined;
   for (const field of CLAIM_TEXT_FIELDS[model]) {
     if (next[field] === undefined || (before && isDeepStrictEqual(before[field], next[field]))) continue;
-    const word = claimWordIn(next[field], allowed, opts);
-    if (word) throw claimTextRefused(`${model}.${field}`, word, opts.code);
+    const hit = claimIn(next[field], allowed, opts);
+    if (hit) throw claimTextRefused(`${model}.${field}`, hit, opts.code);
   }
 }
 

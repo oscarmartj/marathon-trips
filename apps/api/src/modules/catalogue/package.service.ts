@@ -1,3 +1,5 @@
+import { TasksService } from '../../platform/common/tasks/tasks.service';
+import { noteGuaranteeLost } from './claim-task';
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type {
@@ -63,6 +65,7 @@ export class PackageService {
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(RaceExtrasService) private readonly raceExtras: RaceExtrasService,
     @Inject(PackageReadiness) private readonly readiness: PackageReadiness,
+    @Inject(TasksService) private readonly tasks: TasksService,
   ) {}
 
   // ---- Packages ----
@@ -192,7 +195,7 @@ export class PackageService {
     ];
     for (const [model, row, claims] of rows) {
       const [hit] = claimsIn(model, row as Record<string, unknown>, claims);
-      if (hit) throw claimTextRefused(hit.field, hit.word);
+      if (hit) throw claimTextRefused(hit.field, hit);
     }
   }
 
@@ -441,6 +444,7 @@ export class PackageService {
         const row = await orInUse('pool_not_found', 'That stock was deleted or changed while you were saving. Reload and try again.', () => tx.packageEntryOption.create({ data: { packageId, ...input } }));
         await this.audit.record(tx, { actor, action: 'catalogue.entry_option.created', entityType: 'PackageEntryOption', entityId: row.id, after: view(row) });
         await this.recheckOnSale(tx, pkg);
+        await noteGuaranteeLost(tx, this.tasks, pkg.edition.raceId);
       }),
     );
     return this.get(packageId);
@@ -455,6 +459,7 @@ export class PackageService {
       await orInUse('entry_option_in_use', 'Something still uses this entry option', () => tx.packageEntryOption.delete({ where: { id } }));
       await this.audit.record(tx, { actor, action: 'catalogue.entry_option.deleted', entityType: 'PackageEntryOption', entityId: id, before: view(row) });
       await this.recheckOnSale(tx, pkg);
+      await noteGuaranteeLost(tx, this.tasks, pkg.edition.raceId);
     });
     return this.get(packageId);
   }

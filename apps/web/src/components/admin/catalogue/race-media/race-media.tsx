@@ -13,6 +13,7 @@ import { Section } from '../kit';
 import { GalleryList, VideoForm, itemName, type VideoInput } from './gallery';
 import { ImageCard } from './image-card';
 import { UploadZone } from './upload-zone';
+import { claimRefusal } from '@/components/admin/claim-refusal';
 
 /** Call signatures are interfaces because the copy test reads an arrow followed by text and a tag as page text. */
 interface ApiCall {
@@ -29,6 +30,8 @@ interface Answer {
 
 /** The wording for an API answer (every code the media API sends has its own text; others fall back to a general one). */
 export function mediaMessage(r: Answer, maxBytes: number): string {
+  const claim = claimRefusal(r.body);
+  if (claim) return claim;
   const key = mediaErrorKey(r.status, r.body?.code, r.body?.hint);
   const params = { max: megabytes(maxBytes) };
   try {

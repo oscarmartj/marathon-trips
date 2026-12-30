@@ -2,7 +2,6 @@
 // edited freely; activating freezes it (trigger in 0038) and is what bookings are sold under; a package's assignment
 // is what new bookings freeze in their snapshot. Every change is audited and uses the row's version as an optimistic lock.
 import { Inject, Injectable } from '@nestjs/common';
-import { NO_CLAIMS, assertClaimFree, withoutClaims } from '../../platform/claims';
 import type { z } from 'zod';
 import type { CancellationPolicyPublicView, CancellationTierView, assignPackageCancellationPolicySchema, createCancellationPolicySchema, setCancellationTiersSchema, updateCancellationPolicySchema } from '@mt/shared';
 import type { Prisma } from '../../generated/prisma/client';
@@ -48,7 +47,7 @@ export const tierView = (t: Omit<CancellationTierInput, 'id'>): CancellationTier
 });
 
 export const publicPolicyView = (p: FrozenCancellationPolicy): CancellationPolicyPublicView => ({
-  id: p.id, digest: p.digest, description: withoutClaims(p.description, NO_CLAIMS), tiers: byDaysDesc(p.tiers).map(tierView),
+  id: p.id, digest: p.digest, description: p.description, tiers: byDaysDesc(p.tiers).map(tierView),
 });
 
 /** Reads a policy and its tiers (any status). */
@@ -90,7 +89,6 @@ export class CancellationPolicyService {
 
   async create(actor: Actor, input: z.infer<typeof createCancellationPolicySchema>) {
     const id = await runTransaction(this.prisma, async (tx) => {
-      assertClaimFree('CancellationPolicy', input, NO_CLAIMS);
       const row = await tx.cancellationPolicy.create({ data: { name: input.name, description: input.description } });
       await this.audit.record(tx, { actor, action: 'pricing.cancellation_policy.created', entityType: 'CancellationPolicy', entityId: row.id, after: { name: row.name, status: row.status } });
       return row.id;
@@ -101,8 +99,6 @@ export class CancellationPolicyService {
   async update(actor: Actor, id: string, input: z.infer<typeof updateCancellationPolicySchema>) {
     await runTransaction(this.prisma, async (tx) => {
       const before = await this.lockDraft(tx, id, input.version);
-      const stored = await tx.cancellationPolicy.findUniqueOrThrow({ where: { id }, select: { description: true } });
-      assertClaimFree('CancellationPolicy', { description: input.description }, NO_CLAIMS, { previous: stored });
       await tx.cancellationPolicy.update({ where: { id }, data: { ...(input.name !== undefined ? { name: input.name } : {}), ...(input.description !== undefined ? { description: input.description } : {}), version: { increment: 1 } } });
       await this.audit.record(tx, { actor, action: 'pricing.cancellation_policy.updated', entityType: 'CancellationPolicy', entityId: id, before: { name: before.name }, after: { name: input.name ?? before.name } });
     });
@@ -151,7 +147,6 @@ export class CancellationPolicyService {
   async activate(actor: Actor, id: string, version: number) {
     await runTransaction(this.prisma, async (tx) => {
       await this.lockDraft(tx, id, version);
-      assertClaimFree('CancellationPolicy', await tx.cancellationPolicy.findUniqueOrThrow({ where: { id }, select: { description: true } }), NO_CLAIMS);
       const tiers = await tx.cancellationTier.findMany({ where: { policyId: id } });
       const { problems, currency } = validatePolicy(tiers);
       if (problems.length > 0) throw unprocessable('cancellation_policy_invalid', 'This policy cannot be activated yet', { problems });

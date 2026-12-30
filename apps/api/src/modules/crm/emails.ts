@@ -72,12 +72,11 @@ export class CrmEmails {
       select: {
         reference: true, currency: true, totalMinor: true, departureDate: true, approvedAt: true,
         customer: { select: { givenName: true, anonymisedAt: true } },
-        package: { select: { id: true, edition: { select: { year: true } } } },
+        package: { select: { name: true, edition: { select: { year: true, race: { select: { name: true } } } } } },
       },
     });
     if (!b || b.customer.anonymisedAt) throw new AppError(MAIL_NOT_SENDABLE, 'The booking or its customer is no longer available');
-    const names = await publicTripNames(ctx.tx, b.package.id);
-    const trip = `${en(names.raceName)} ${b.package.edition.year}: ${en(names.packageName)}`;
+    const trip = `${en(b.package.edition.race.name)} ${b.package.edition.year}: ${en(b.package.name)}`;
     const link = this.url(`/trips/requests/${b.reference}`);
     const total = formatMinor(b.totalMinor, b.currency);
     // Wording staff have put into use in the panel (task 5.4) wins over the built-in wording below.

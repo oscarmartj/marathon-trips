@@ -86,7 +86,8 @@ export class AutomationEmails {
     const entity = await loadEntity(ctx.tx, type, id);
     const rec = entity?.entityType === 'Booking' ? entity.booking : entity?.entityType === 'Quote' ? entity.quote : null;
     if (!rec || rec.customer.unavailable) throw new AppError(MAIL_NOT_SENDABLE, 'The record or its customer is no longer available');
-    const names = await publicTripNames(ctx.tx, rec.packageId);
+    // Task 22.5: a booking keeps the names it was bought under; a quote is still an offer.
+    const names = type === 'Booking' ? rec.trip : await publicTripNames(ctx.tx, rec.packageId);
     const trip = `${en(names.raceName)} ${rec.trip.year}: ${en(names.packageName)}`;
     const link = this.url(type === 'Booking' ? `/trips/requests/${rec.reference}` : `/quotes/${rec.reference}`);
     return { givenName: rec.customer.givenName, reference: rec.reference, trip, link };

@@ -1,3 +1,4 @@
+import { openClaimTextsTask } from './claim-task';
 import { isDeepStrictEqual } from 'node:util';
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
@@ -11,7 +12,6 @@ import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor, AuditContext } from '../../platform/audit/audit.service';
 import { CustomFieldsService } from '../../platform/common/custom-fields/custom-fields.service';
 import { TasksService } from '../../platform/common/tasks/tasks.service';
-import { claimsReport } from './claims-report';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { runTransaction } from '../../platform/database/transaction';
 import { OutboxService } from '../../platform/events/outbox.service';
@@ -25,7 +25,6 @@ import { EDITION_TRANSITIONS, RACE_TRANSITIONS, canMove } from './transitions';
 import { Tx, assertVersion, defined, fromDate, orConflict, orInUse, toDate, versionConflict, view } from './support';
 
 type Actor = AuditActor & { id: string };
-const MAX_LISTED_TEXTS = 40;
 
 /** A change of an edition's status may wait for the sales in progress (each at most 15 s, REQUEST_TX_OPTIONS in bookings). */
 const EDITION_STATUS_TX = { isolationLevel: 'ReadCommitted' as const, timeout: 20_000, maxWait: 5_000 };
@@ -184,7 +183,7 @@ export class RaceService {
     const allowed = await raceAllowed(tx, raceId);
     for (const [model, row] of rows) {
       const [hit] = claimsIn(model, row as Record<string, unknown>, allowed);
-      if (hit) throw claimTextRefused(hit.field, hit.word);
+      if (hit) throw claimTextRefused(hit.field, hit);
     }
   }
 
@@ -255,7 +254,7 @@ export class RaceService {
         const after = before
           ? await tx.raceClaim.update({ where: { id: before.id }, data })
           : await tx.raceClaim.create({ data: { raceId, kind, ...data } });
-        if (before?.enabled && !input.enabled) await this.openClaimTextsTask(tx, raceId, kind);
+        if (before?.enabled && !input.enabled) await openClaimTextsTask(tx, this.tasks, raceId, kind);
         await this.audit.record(tx, {
           actor, action: 'catalogue.claim.changed', entityType: 'RaceClaim', entityId: after.id, reason: input.reason,
           before: before ? view({ kind, enabled: before.enabled, evidenceNote: before.evidenceNote }) : null,
@@ -264,23 +263,6 @@ export class RaceService {
         return after;
       }),
     );
-  }
-
-  /**
-   * Task 22.5: a claim switched off can leave texts that relied on it. The public answers leave them out at once; this task
-   * tells staff which to correct. Nothing is unpublished or changed.
-   */
-  private async openClaimTextsTask(tx: Tx, raceId: string, kind: ClaimKind): Promise<void> {
-    const rows = await claimsReport(tx, { raceId });
-    if (rows.length === 0) return;
-    const race = await tx.race.findUniqueOrThrow({ where: { id: raceId }, select: { slug: true } });
-    const listed = rows.slice(0, MAX_LISTED_TEXTS).map((r) => `${r.field} (${r.id}): "${r.word}"`);
-    if (rows.length > MAX_LISTED_TEXTS) listed.push(`and ${rows.length - MAX_LISTED_TEXTS} more: run claims:report`);
-    await this.tasks.createSystemIn(tx, {
-      title: `Claim switched off: correct the texts of race ${race.slug}`,
-      description: `These texts use a claim word that is no longer switched on. The website leaves them out until they are corrected.\n${listed.join('\n')}`,
-      entityType: 'Race', entityId: raceId, sourceRef: `catalogue:claim_off:${raceId}:${kind}`,
-    });
   }
 
   // ---- Editions ----

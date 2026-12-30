@@ -1,4 +1,4 @@
-import { makesUnapprovedClaim as uses, textsOf, claimTextRefused, claimWordIn, withoutClaims as without, type AllowedClaims } from '../../platform/claims';
+import { makesUnapprovedClaim as uses, textsOf, claimTextRefused, claimIn, withoutClaims as without, type AllowedClaims } from '../../platform/claims';
 import { raceClaimsAllowed } from './claims';
 
 /**
@@ -10,6 +10,6 @@ const raceLevel = (enabled: AllowedClaims): AllowedClaims => new Set([...enabled
 export const makesUnapprovedClaim = (text: string, enabled: AllowedClaims): boolean => uses(text, raceLevel(enabled));
 export const withoutClaims = (v: unknown, enabled: AllowedClaims): Record<string, string> => without(v, raceLevel(enabled));
 export function assertNoClaimText(enabled: AllowedClaims, ...texts: unknown[]): void {
-  const word = claimWordIn(texts.flatMap(textsOf), raceLevel(enabled));
-  if (word) throw claimTextRefused('RaceMediaItem.caption', word, 'media_claim_text');
+  const hit = claimIn(texts.flatMap(textsOf), raceLevel(enabled));
+  if (hit) throw claimTextRefused('RaceMediaItem.caption', hit, 'media_claim_text');
 }

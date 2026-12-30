@@ -250,7 +250,8 @@ export class WaitlistService {
       },
     });
     if (!e) return null;
-    const names = await publicTripNames(this.prisma, e.package.id);
+    // Task 22.5: an entry that became a booking keeps the names it was bought under.
+    const names = e.booking ? { packageName: e.package.name, raceName: e.package.edition.race.name } : await publicTripNames(this.prisma, e.package.id);
     return {
       id: e.id, status: e.status, reason: e.reason, joinedAt: iso(e.createdAt), travellers: e.travellers,
       offerExpiresAt: e.status === 'offered' ? iso(e.offerExpiresAt) : null, bookingReference: e.booking?.reference ?? null,
