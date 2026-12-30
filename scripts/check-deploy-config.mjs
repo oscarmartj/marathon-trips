@@ -203,6 +203,30 @@ const WORKERS_SWITCH = '${JOBS_WORKERS:-on}';
 
 /** Task 24.3: owner and administrator credentials, in any of the spellings the compose files use. */
 const OWNER_CREDENTIALS = /MIGRATION_DATABASE_URL|\bmt_owner\b|MT_OWNER_PASSWORD|POSTGRES_ADMIN_PASSWORD/;
+const OWNER_ONLY = /MIGRATION_DATABASE_URL|\bmt_owner\b|MT_OWNER_PASSWORD/;
+/** The one-shot migration step and the opt-in backup are the only services that act as the owner. */
+const OWNER_SERVICES = ['migrate', 'backup'];
+/** A YAML anchor, alias or merge key: it would bring into a service what its own block does not show. */
+const YAML_REFERENCE = /<<\s*:|(?:^\s*-|:|[[{,])\s+[&*][\w-]|[[{,][&*][\w-]/m;
+/** An env file, or a directory that holds them (the repository root, deploy/), as the source of a mount. */
+const ENV_SOURCE = /\.env(?![\w(])|(?:^\s*-\s+|source:\s*|[[{,]\s*)["']?(?:\.|\.\.|\.\.?\/deploy)\/?["']?(?::|\s*$)/m;
+const volumesOf = (block) => /^ {4}volumes:.*\n?(?:(?: {5,}.*|[ \t]*)\n?)*/m.exec(uncommented(block))?.[0] ?? '';
+
+/**
+ * Task 24.3, for the production compose and the staging override alike. The database server alone also gets the
+ * administrator's password.
+ */
+function checkOwnerReach(compose, services, label) {
+  const errors = [];
+  if (YAML_REFERENCE.test(uncommented(compose))) errors.push(`${label}: no YAML anchors, aliases or merge keys (they hide what a service receives)`);
+  for (const [name, block] of Object.entries(services)) {
+    if (OWNER_SERVICES.includes(name)) continue;
+    if ((name === 'db' ? OWNER_ONLY : OWNER_CREDENTIALS).test(uncommented(block))) errors.push(`${label}${name} must not have owner or administrator database credentials`);
+    if (ENV_SOURCE.test(volumesOf(block))) errors.push(`${label}${name} must not mount an env file or the directory that holds it`);
+    if (outsideKey(block, 'env_file')) errors.push(`${label}${name} must not use env_file`);
+  }
+  return errors;
+}
 /** Keys that could bring in variables, or replace what runs, from outside the block that is checked. */
 const outsideKey = (block, keys) => new RegExp(`^ {4}["']?(${keys})["']?\\s*:`, 'm').exec(uncommented(block))?.[1];
 /** The keys of a block's "environment:" map. */
@@ -241,8 +265,8 @@ export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
     const key = outsideKey(s.migrate, 'env_file|extends|entrypoint|profiles|volumes');
     if (key) errors.push(`migrate must not use ${key}`);
   }
+  errors.push(...checkOwnerReach(compose, s, ''));
   for (const name of ['api', 'web']) {
-    if (OWNER_CREDENTIALS.test(uncommented(s[name]))) errors.push(`${name} must not have owner or administrator database credentials`);
     const key = outsideKey(s[name], 'env_file|extends|entrypoint|command');
     if (key) errors.push(`${name} must not use ${key}`);
   }
@@ -339,7 +363,7 @@ export function checkStagingConfig(stagingCompose, stagingCaddyfile) {
   if (!s.api) { errors.push('staging override must configure the api service'); return errors; }
   if (PORTS_KEY.test(live)) errors.push('staging override must not publish ports (only the production compose publishes 80 and 443, through caddy)');
   // Task 24.3: the override cannot give the API back the owner's address, or take away its wait for the migrate step.
-  if (OWNER_CREDENTIALS.test(uncommented(s.api))) errors.push('staging api must not have owner or administrator database credentials');
+  errors.push(...checkOwnerReach(stagingCompose, s, 'staging '));
   const replaced = outsideKey(s.api, 'env_file|extends|entrypoint|command|depends_on');
   if (replaced) errors.push(`staging api must not use ${replaced}`);
   const appEnv = value(s.api, 'APP_ENV');

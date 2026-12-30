@@ -327,6 +327,7 @@ jobs:
           docker compose ps -a migrate
           test "$(docker compose ps -a --format '{{.State}} {{.ExitCode}}' migrate)" = "exited 0"
           docker compose exec -T api node -e "process.exit(process.env.MIGRATION_DATABASE_URL ? 1 : 0)"
+          docker compose exec -T api node -e "process.exit(Object.values(process.env).some((v) => v.includes('mt_owner')) ? 1 : 0)"
       - name: Show service state and API health
         if: always()
         run: |

@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { checkSchemaVersion } from '../../src/platform/database/schema-version';
+import { assertSchemaVersion, checkSchemaVersion } from '../../src/platform/database/schema-version';
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 120_000 });
 
@@ -122,6 +122,14 @@ describe('API start-up schema check', () => {
     const result = await check();
     expect(result.refusal).toBeUndefined();
     expect(result.warning).toContain('9999_from_a_newer_version');
+    // And it is printed: the start-up goes on, with that line in the log.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      await assertSchemaVersion({ DATABASE_URL: appUrl, APP_ENV: 'production' });
+      expect(warn.mock.calls).toEqual([[result.warning]]);
+    } finally {
+      warn.mockRestore();
+    }
     asOwner(`DELETE FROM _prisma_migrations WHERE migration_name = '9999_from_a_newer_version';`);
   });
 

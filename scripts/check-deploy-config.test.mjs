@@ -433,3 +433,31 @@ test('task 24.3: the development compose has the same one-shot step', () => {
   assert.match(devCompose, /migrate: \{ condition: service_completed_successfully \}/);
   assert.equal(devCompose.match(/MIGRATION_DATABASE_URL/g).length, 1);
 });
+
+test('task 24.3: no anchors or merge keys, which would carry variables into a service from outside its block', () => {
+  const api = '      API_PORT: "4000"\n';
+  for (const line of ['      <<: *owner\n', '      SOMETHING: *owner\n', '      SOMETHING: &owner x\n']) {
+    assert.match(problems(changed(api, `${api}${line}`, compose)), /anchors, aliases or merge keys/, line);
+    assert.match(stagingProblems(changed('      MAIL_MODE: catch\n', `      MAIL_MODE: catch\n${line}`, stagingCompose)), /anchors, aliases or merge keys/, line);
+  }
+  assert.match(problems(changed('services:\n', 'x-owner: &owner\n  MIGRATION_DATABASE_URL: x\nservices:\n', compose)), /anchors, aliases or merge keys/);
+  assert.match(problems(changed('    environment:\n      APP_ENV: production\n      API_PORT', '    environment: *owner\n      APP_ENV: production\n      API_PORT', compose)), /anchors, aliases or merge keys/);
+});
+
+test('task 24.3: no service but migrate and backup has owner credentials or an env file', () => {
+  const caddyEnv = '      SITE_ADDRESS: ${SITE_ADDRESS:?set the domain name, without https://}\n';
+  for (const line of ['X: ${MT_OWNER_PASSWORD:?}', 'PGUSER: mt_owner', 'MIGRATION_DATABASE_URL: x', 'ADMIN: ${POSTGRES_ADMIN_PASSWORD:?}']) {
+    assert.match(problems(changed(caddyEnv, `${caddyEnv}      ${line}\n`, compose)), /caddy must not have owner/, line);
+  }
+  assert.match(problems(changed('      POSTGRES_PASSWORD:', '      X: ${MT_OWNER_PASSWORD:?}\n      POSTGRES_PASSWORD:', compose)), /db must not have owner/);
+  const caddyFile = '      - ../deploy/Caddyfile:/etc/caddy/Caddyfile:ro\n';
+  for (const mount of ['../deploy/production.env:/run/x:ro', './production.env:/run/x', '../.env:/run/x', '../deploy:/srv/deploy:ro', '..:/srv/repo']) {
+    assert.match(problems(changed(caddyFile, `${caddyFile}      - ${mount}\n`, compose)), /caddy must not mount an env file/, mount);
+    assert.match(problems(changed('      - filedata:/data/files\n      - publicmedia', `      - filedata:/data/files\n      - ${mount}\n      - publicmedia`, compose)), /api must not mount an env file/, mount);
+  }
+  assert.match(problems(changed(caddyFile, `${caddyFile}      - type: bind\n        source: ../deploy/production.env\n        target: /run/x\n`, compose)), /caddy must not mount an env file/);
+  assert.match(problems(changed(caddyEnv, `${caddyEnv}    env_file: production.env\n`, compose)), /caddy must not use env_file/);
+  const stagingFile = '      - ../deploy/Caddyfile.staging:/etc/caddy/Caddyfile:ro\n';
+  assert.match(stagingProblems(changed(stagingFile, `${stagingFile}      - ../deploy/staging.env:/run/x:ro\n`, stagingCompose)), /caddy must not mount an env file/);
+  assert.match(stagingProblems(changed(stagingFile, `${stagingFile}    environment:\n      X: \${MT_OWNER_PASSWORD:?}\n`, stagingCompose)), /caddy must not have owner/);
+});

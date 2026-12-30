@@ -251,29 +251,34 @@ dc() { docker compose --env-file deploy/production.env -f deploy/docker-compose.
 4. **Construye:** `dc build`. Nada cambia todavía en la web. No lo saltes: sin construir, `migrate` ejecutaría las migraciones de la versión anterior.
 5. **Ensaya en una copia restaurada** (apartado "Ensayar antes").
 6. **Para la web:** `dc exec api pnpm api:cli maintenance:on` y después `dc stop web api`.
-7. **Migra:** `dc run --rm migrate` y lee el resultado. `echo $?` justo después debe decir `0`, y el texto debe acabar indicando que las migraciones se han aplicado o que no había ninguna pendiente. Si no, ve a "Si falla la migración" y **no sigas**.
-8. **Arranca:** `dc up -d`. Vuelve a ejecutar `migrate` (no hace nada) y después arranca la API y la web.
-9. **Comprueba:** `dc ps` con todo `healthy`, `dc logs --tail 50 api` sin `Refusing to start`, y entra en `/admin`. Luego `dc exec api pnpm api:cli maintenance:off`.
+7. **Segunda copia, con la web ya parada:** `dc --profile tools run --rm backup` (solo necesita la base). **No sigas si no termina en `backup: ok`.** Es la copia a la que volverías: la del paso 1 no tiene las reservas ni los pagos escritos desde entonces.
+8. **Migra:** `dc run --rm migrate` y lee el resultado. `echo $?` justo después debe decir `0`, y el texto debe acabar indicando que las migraciones se han aplicado o que no había ninguna pendiente. Si no, ve a "Si falla la migración" y **no sigas**.
+9. **Arranca:** `dc up -d`. Vuelve a ejecutar `migrate` (no hace nada) y después arranca la API y la web.
+10. **Comprueba:** `dc ps` con todo `healthy`, `dc logs --tail 50 api` sin `Refusing to start`, y entra en `/admin`. Luego `dc exec api pnpm api:cli maintenance:off`.
 
-Si alguien ejecuta `dc up -d --build` sin seguir estos pasos: se construye, `migrate` aplica lo pendiente (sin copia previa) y arranca la API; si la migración falla, la API nueva no arranca. Tras reiniciar el servidor, Docker arranca los contenedores sin mirar el orden: la API puede reiniciarse varias veces con esa misma línea en el registro hasta que la base responde; si la línea dice que la base va atrasada o que hay una migración sin resolver, no se arregla sola.
+Si alguien ejecuta `dc up -d --build` sin seguir estos pasos: se construye, `migrate` aplica lo pendiente (sin copia previa) y arranca la API; si la migración falla, la API nueva no arranca y lo más probable es que la web también quede caída, porque Compose suele quitar antes los contenedores anteriores (no probado aquí). Tras reiniciar el servidor, Docker arranca los contenedores sin mirar el orden: la API puede reiniciarse varias veces con esa misma línea en el registro hasta que la base responde; si la línea dice que la base va atrasada o que hay una migración sin resolver, no se arregla sola.
 
 ### Ensayar antes en una copia restaurada
 
 Hazlo siempre antes del paso 6: una migración puede fallar con los datos reales aunque en pruebas vaya bien. `verify-restore.sh` restaura una copia en una base desechable, pero la borra al terminar; para el ensayo usa `restore.sh`, que la deja. Con el código nuevo ya construido (paso 4):
 
+Pega el bloque entero, **con los paréntesis**: lo que se carga o se exporta dentro desaparece al cerrarlos. Sin ellos, las variables de `production.env` quedarían en la terminal, y en Compose lo que hay en la terminal manda sobre `--env-file`: un cambio posterior en el archivo (por ejemplo `JOBS_WORKERS=off` tras restaurar) no tendría efecto en esa terminal.
+
 ```bash
-set -a; . deploy/production.env; set +a   # staging: deploy/staging.env
-# El paquete de la copia del paso 1, traído a /tmp como en "Probar la restauración".
-dc --profile tools run --rm --entrypoint bash -e PGUSER=postgres -e PGPASSWORD="$POSTGRES_ADMIN_PASSWORD" -v /tmp:/restore \
-  backup /scripts/backup/restore.sh /restore/<paquete>.tar.enc --database marathon_trips_rehearsal --files-dir /tmp/rehearsal-files
-export MIGRATION_DATABASE_URL="postgresql://mt_owner:${MT_OWNER_PASSWORD}@db:5432/marathon_trips_rehearsal"
-# Comprueba a qué base va a ir: tiene que escribir /marathon_trips_rehearsal. Si escribe otra cosa, NO sigas.
-dc run --rm -e MIGRATION_DATABASE_URL migrate node -e "console.log(new URL(process.env.MIGRATION_DATABASE_URL).pathname)"
-dc run --rm -e MIGRATION_DATABASE_URL migrate
-unset MIGRATION_DATABASE_URL
+(
+  set -a; . deploy/production.env; set +a   # staging: deploy/staging.env
+  # El paquete de la copia del paso 1, traído a /tmp como en "Probar la restauración".
+  dc --profile tools run --rm --entrypoint bash -e PGUSER=postgres -e PGPASSWORD="$POSTGRES_ADMIN_PASSWORD" -v /tmp:/restore \
+    backup /scripts/backup/restore.sh /restore/<paquete>.tar.enc --database marathon_trips_rehearsal --files-dir /tmp/rehearsal-files &&
+  export MIGRATION_DATABASE_URL="postgresql://mt_owner:${MT_OWNER_PASSWORD}@db:5432/marathon_trips_rehearsal" &&
+  # Solo migra si la orden va a ir a la base del ensayo.
+  [ "$(dc run --rm -T -e MIGRATION_DATABASE_URL migrate node -e 'console.log(new URL(process.env.MIGRATION_DATABASE_URL).pathname)')" = /marathon_trips_rehearsal ] &&
+  dc run --rm -e MIGRATION_DATABASE_URL migrate
+  echo "ensayo: $?"
+)
 ```
 
-Debe terminar bien (compruébalo con `echo $?` justo tras la orden `dc run ... migrate`, antes del `unset`: tiene que dar `0`). Si falla, la web sigue como estaba: no actualices, vuelve a la versión anterior (`git checkout <la anotada> && dc build`) y guarda el error. Al terminar, borra la copia, que tiene datos de clientes: `dc exec db psql -U postgres -c "DROP DATABASE marathon_trips_rehearsal WITH (FORCE)"`.
+La última línea debe decir `ensayo: 0`. Si dice otra cosa, la web sigue como estaba: no actualices, vuelve a la versión anterior (`git checkout <la anotada> && dc build`) y guarda el error. Al terminar, borra la copia, que tiene datos de clientes: `dc exec db psql -U postgres -c "DROP DATABASE marathon_trips_rehearsal WITH (FORCE)"`.
 
 ## Si falla la migración
 
@@ -284,6 +289,8 @@ Qué pasa: `migrate` termina con error y Prisma deja esa migración marcada como
 ```bash
 dc exec db psql -U postgres -d marathon_trips -x -c "SELECT migration_name, started_at, logs FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL"
 ```
+
+**Si no sale ninguna fila**, la migración no llegó a empezar (lo habitual: no pudo conectar, o la contraseña de `mt_owner` no es la del `.env`). Lee el error de la orden, arregla la causa y repite `dc run --rm migrate`; **no uses `resolve`**.
 
 La columna `logs` guarda el error. Puede citar datos de la base: no la pegues en ningún sitio público. Si se cortó a medias (se apagó el servidor, se cerró la orden), `logs` puede estar vacía.
 
@@ -301,13 +308,13 @@ dc exec db psql -U postgres -c "SELECT pid, state, left(query, 80) FROM pg_stat_
 |---|---|---|
 | **Nada** de la migración (lo normal tras un error) | `dc run --rm migrate pnpm exec prisma migrate resolve --rolled-back <nombre>` | "No se aplicó": se volverá a intentar |
 | **Todo** (se cortó después de aplicarse, antes de anotarlo) | `dc run --rm migrate pnpm exec prisma migrate resolve --applied <nombre>` | "Ya está": no se repetirá |
-| **Una parte** | Ninguna | No marques nada: restaura la copia del paso 1 ("Restaurar de verdad") o pide ayuda |
+| **Una parte** | Ninguna | No marques nada: restaura la copia del paso 7, la hecha con la web parada ("Restaurar de verdad"), o pide ayuda |
 
 `--applied` sobre una migración que no está entera deja la base rota sin aviso: ante la duda, no lo uses.
 
 **5. Sigue por uno de estos caminos:**
 
-- **La causa está arreglada** (faltaba espacio en disco, se cortó, o hay una versión corregida): si hay versión nueva, `git checkout` y `dc build`; después `dc run --rm migrate` y los pasos 8 y 9. Con el mismo código y los mismos datos, un error de datos volverá a fallar.
+- **La causa está arreglada** (faltaba espacio en disco, se cortó, o hay una versión corregida): si hay versión nueva, `git checkout` y `dc build`; después `dc run --rm migrate` y los pasos 9 y 10. Con el mismo código y los mismos datos, un error de datos volverá a fallar.
 - **No hay arreglo todavía:** vuelve a la versión anterior (abajo).
 
 ### Volver a la versión anterior
@@ -322,7 +329,7 @@ git ls-tree --name-only <versión anterior> apps/api/prisma/migrations/
 ```
 
 - **No se aplicó ninguna migración que la versión anterior no tenga:** es seguro. `git checkout <versión anterior> && dc build && dc up -d`, comprueba y quita el modo mantenimiento.
-- **Se aplicó alguna:** las migraciones no se deshacen solas. **No es seguro** si la migración quita o renombra una tabla o columna, añade una columna obligatoria sin valor por defecto, endurece una restricción o un disparador, o añade un tipo de valor que ya se haya guardado: el código viejo no puede funcionar así. Solo si la migración únicamente **añade** cosas opcionales puede el código viejo seguir (la API avisa con `The database is ahead of this version` y arranca). Si no lo tienes claro, trátalo como no seguro: restaura la copia del paso 1 ("Restaurar de verdad", con el código anterior ya construido; se pierde lo escrito desde la copia) o espera a una versión corregida.
+- **Se aplicó alguna:** las migraciones no se deshacen solas. **No es seguro** si la migración quita o renombra una tabla o columna, añade una columna obligatoria sin valor por defecto, endurece una restricción o un disparador, o añade un tipo de valor que ya se haya guardado: el código viejo no puede funcionar así. Solo si la migración únicamente **añade** cosas opcionales puede el código viejo seguir (la API avisa con `The database is ahead of this version` y arranca). Si no lo tienes claro, trátalo como no seguro: restaura la copia del paso 7 ("Restaurar de verdad", con el código anterior ya construido; se pierde lo escrito desde esa copia, y como se hizo en modo mantenimiento, apágalo al terminar) o espera a una versión corregida.
 
 - **Sistema:** `sudo apt full-upgrade` cada mes y reinicio si lo pide el kernel.
 
