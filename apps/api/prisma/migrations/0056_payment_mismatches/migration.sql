@@ -4,8 +4,9 @@
 -- A payment the gateway holds for another amount or currency than ours: what we asked for and what it says.
 --   no_money: it ended without money. held: it was collected; the money waits for staff outside the payment plan.
 --   accepted: staff applied it to the booking.
--- Money in another currency can only go back, in one part or several, or be taken by the customer's bank; it is on hold
--- while any of it is left. returned: all of it went back. charged_back: none is left and the bank took some of it.
+-- Otherwise it goes back, in one part or several, or is taken by the customer's bank; it is on hold while any of it is left.
+-- "extra": the gateway collected what we asked, while other money of the booking was on hold.
+--   returned: all of it went back. charged_back: none is left and the bank took some of it.
 CREATE TYPE "PaymentMismatchState" AS ENUM ('no_money', 'held', 'accepted', 'returned', 'charged_back');
 CREATE TYPE "PaymentMismatchMovementKind" AS ENUM ('refund', 'refund_reversed', 'chargeback', 'chargeback_reversed');
 CREATE TABLE "payment_mismatches" (
@@ -17,6 +18,7 @@ CREATE TABLE "payment_mismatches" (
     "reportedMinor" BIGINT NOT NULL,
     "reportedCurrency" CHAR(3) NOT NULL,
     "state" "PaymentMismatchState" NOT NULL,
+    "extra" BOOLEAN NOT NULL DEFAULT false,
     "returnedRef" TEXT,
     "resolvedById" UUID,
     "resolvedAt" TIMESTAMPTZ(3),
@@ -33,9 +35,9 @@ ALTER TABLE "payment_mismatches" ADD CONSTRAINT "payment_mismatches_payment_fkey
 ALTER TABLE "payment_mismatches"
   ADD CONSTRAINT "payment_mismatches_amounts_check" CHECK ("expectedMinor" > 0 AND "reportedMinor" >= 0 AND ("state" = 'no_money' OR "reportedMinor" > 0)),
   ADD CONSTRAINT "payment_mismatches_currency_check" CHECK ("reportedCurrency" ~ '^[A-Z]{3}$'),
-  ADD CONSTRAINT "payment_mismatches_differs_check" CHECK ("expectedMinor" <> "reportedMinor" OR "expectedCurrency" <> "reportedCurrency"),
-  -- A booking has one currency: money in another one can only go back, and money in its own goes back as a refund.
-  ADD CONSTRAINT "payment_mismatches_outcome_check" CHECK (("state" <> 'accepted' OR ("expectedCurrency" = "reportedCurrency" AND "resolvedById" IS NOT NULL)) AND ("state" NOT IN ('returned', 'charged_back') OR "expectedCurrency" <> "reportedCurrency")),
+  ADD CONSTRAINT "payment_mismatches_differs_check" CHECK ("extra" = ("expectedMinor" = "reportedMinor" AND "expectedCurrency" = "reportedCurrency")),
+  -- A booking has one currency: money in another one can only go back.
+  ADD CONSTRAINT "payment_mismatches_outcome_check" CHECK ("state" <> 'accepted' OR ("expectedCurrency" = "reportedCurrency" AND "resolvedById" IS NOT NULL)),
   ADD CONSTRAINT "payment_mismatches_returned_check" CHECK (("state" = 'returned') = ("returnedRef" IS NOT NULL) AND ("returnedRef" IS NULL OR char_length("returnedRef") BETWEEN 1 AND 255)),
   ADD CONSTRAINT "payment_mismatches_resolved_check" CHECK (("state" IN ('accepted', 'returned', 'charged_back')) = ("resolvedAt" IS NOT NULL) AND ("resolvedAt" IS NOT NULL OR "resolvedById" IS NULL));
 
@@ -142,7 +144,7 @@ BEGIN
   IF NEW."id" IS DISTINCT FROM OLD."id" OR NEW."paymentId" IS DISTINCT FROM OLD."paymentId" OR NEW."bookingId" IS DISTINCT FROM OLD."bookingId"
      OR NEW."expectedMinor" IS DISTINCT FROM OLD."expectedMinor" OR NEW."expectedCurrency" IS DISTINCT FROM OLD."expectedCurrency"
      OR NEW."createdAt" IS DISTINCT FROM OLD."createdAt"
-     OR (OLD."state" <> 'no_money' AND (NEW."reportedMinor" IS DISTINCT FROM OLD."reportedMinor" OR NEW."reportedCurrency" IS DISTINCT FROM OLD."reportedCurrency")) THEN
+     OR (OLD."state" <> 'no_money' AND (NEW."reportedMinor" IS DISTINCT FROM OLD."reportedMinor" OR NEW."reportedCurrency" IS DISTINCT FROM OLD."reportedCurrency" OR NEW."extra" IS DISTINCT FROM OLD."extra")) THEN
     RAISE EXCEPTION 'what a payment mismatch recorded never changes' USING ERRCODE = 'insufficient_privilege';
   END IF;
   -- Who decided, when and with which refund stay as they were written.
@@ -153,7 +155,7 @@ BEGIN
     IF NOT ((OLD."state", NEW."state") IN (('no_money'::"PaymentMismatchState", 'held'::"PaymentMismatchState"), ('held', 'accepted'), ('held', 'returned'), ('held', 'charged_back'), ('returned', 'held'), ('charged_back', 'held'))) THEN
       RAISE EXCEPTION 'a payment mismatch cannot go from % to %', OLD."state", NEW."state" USING ERRCODE = 'check_violation';
     END IF;
-    -- Money in another currency: the movements say whether any is left, never the caller.
+    -- What went back or was taken says whether any is left, never the caller.
     IF (NEW."state" IN ('returned', 'charged_back') AND public.mt_mismatch_left(OLD."id") <> 0) OR (OLD."state" IN ('returned', 'charged_back') AND public.mt_mismatch_left(OLD."id") <= 0) THEN
       RAISE EXCEPTION 'the movements of a payment mismatch say otherwise' USING ERRCODE = 'check_violation';
     END IF;

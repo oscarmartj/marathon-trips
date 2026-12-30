@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { PaymentMismatchView } from '@mt/shared';
 import { BookingExpiryService } from '../../../src/modules/bookings/expiry.service';
 import { PaymentPendingService } from '../../../src/modules/payments';
+import { PaymentAttemptSyncService } from '../../../src/modules/payments/core/attempt-sync.service';
 import { DisputeSyncService } from '../../../src/modules/payments/core/dispute-sync.service';
 import { PaymentLedgerCheckService } from '../../../src/modules/payments/core/ledger-check.service';
 import { testPaymentState } from '../../../src/modules/payments/core/pay-readiness.service';
@@ -19,7 +20,7 @@ import { Client, closeCatalogue } from '../../support/catalogue';
 import { connect, ledgerOf, txError } from '../../support/ledger';
 import { pricedWorld } from '../../support/pricing';
 import { TestGateway, simulatorGateway } from '../../support/payment-gateways';
-import { PayingCustomer, approvedBooking, cleanPayments, deliver, ensureTerms, onlyAccount, payingCustomer, paymentsStaff, sim } from '../../support/payments';
+import { PayingCustomer, approvedBooking, cleanPayments, deliver, ensureTerms, gatewayEnds, onlyAccount, payingCustomer, paymentsStaff, sim } from '../../support/payments';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -58,6 +59,9 @@ const movementsOf = async (a: Attempt) => (await t.prisma.paymentMismatchMovemen
 const clearing = async (bookingId: string) => (await ledgerOf(t, bookingId)).reduce((s, x) => s + ((x.entries as Record<string, bigint>).clearing ?? 0n), 0n);
 const timeRunsOut = (bookingId: string) => t.prisma.$executeRawUnsafe(`UPDATE bookings SET "approvalExpiresAt" = clock_timestamp() - interval '1 minute' WHERE id = $1::uuid`, bookingId);
 const pending = async (bookingId: string) => (await t.app.get(PaymentPendingService).collections(today(), 10, { bookingIds: [bookingId] })).items.map((i) => i.amountDueMinor);
+
+/** What is left to pay an approval whose time has just started. */
+const timeLeft = (b: { approvalExpiresAt: Date | null }) => b.approvalExpiresAt!.getTime() - Date.now();
 
 async function attempt() {
   const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
@@ -200,11 +204,17 @@ describe('the approval does not run out with money on hold (22.2 B)', () => {
       expect([b.status, b.approvalExpiresAt!.getTime() > Date.now()]).toEqual(['approved', true]);
       expect((await c.plan(a.reference)).body).toMatchObject({ payable: true, nextPayable: { amountMinor: due } });
     }
-    // Only the time of a booking that was stopped by it: one still in time keeps its own.
-    const inTime = await collectedFor(more);
-    const { approvalExpiresAt } = await bookingRow(inTime.bookingId);
-    expect((await refund(inTime)).status).toBe(201);
-    expect((await bookingRow(inTime.bookingId)).approvalExpiresAt).toEqual(approvalExpiresAt);
+    // One minute left is not time to pay either: a hold that ends always leaves the usual time, never less than there was.
+    const window = timeLeft(await bookingRow(back.bookingId));
+    for (const left of ['1 minute', '30 days']) {
+      const a = await collectedFor(more);
+      await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "approvalExpiresAt" = clock_timestamp() + $2::interval WHERE id = $1::uuid`, a.bookingId, left);
+      const before = (await bookingRow(a.bookingId)).approvalExpiresAt!;
+      expect((await refund(a)).status).toBe(201);
+      const after = (await bookingRow(a.bookingId)).approvalExpiresAt!;
+      if (left === '30 days') expect(after).toEqual(before);
+      else expect(after.getTime() - Date.now()).toBeGreaterThan(window - 5 * 60_000);
+    }
   });
 
   it('cancelled_meanwhile: only a refund is offered, accepting is refused, and the refund goes through', async () => {
@@ -344,6 +354,117 @@ describe('money on hold in the booking\'s own currency, taken by the bank (22.2 
     expect(await taskOf(a)).not.toBeNull();
     expect(await mismatch(a)).toMatchObject({ heldMinor: (a.p.amountMinor + 1n).toString(), action: 'accept_or_refund' });
     expect((await c.pay(a.reference, { method: 'card' })).body.code).toBe('payment_being_checked');
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+  });
+});
+
+describe('the bank keeps part of the money on hold (22.2 B)', () => {
+  /** 1,000.01 on hold, and a dispute of 400.00 that we lose: 600.01 is left. */
+  async function partLost() {
+    const a = await collectedFor(more);
+    expect(a.p.amountMinor).toBe(100000n);
+    const d = sim.openDispute(g.acc.id, a.p.providerPaymentRef!, { withdrawn: true, amountMinor: 40000n });
+    const tell = async () => (await deliver(t, g.acc, sim.disputeEvent(g.acc.secret, g.acc.id, d.ref))).outcome;
+    expect(await tell()).toBe('processed');
+    // While it is open nobody knows how it ends: neither way out yet.
+    expect((await accept(a)).body.code).toBe('mismatch_payment_blocked');
+    expect((await refund(a)).body.code).toBe('refund_of_disputed_payment_rejected');
+    sim.moveDispute(g.acc.id, d.ref, { status: 'lost' });
+    expect(await tell()).toBe('processed');
+    expect(await mismatch(a)).toMatchObject({ state: 'held', heldMinor: '60001', action: 'accept_or_refund' });
+    return a;
+  }
+  const keys = async (a: Attempt) => (await ledgerOf(t, a.bookingId)).map((x) => x.idempotencyKey);
+
+  it('what_is_left_is_refunded: 600.01, once, and the row ends', async () => {
+    const a = await partLost();
+    const r = await refund(a);
+    expect([r.status, r.body.code, r.body.status, r.body.amountMinor]).toEqual([201, undefined, 'succeeded', '60001']);
+    expect((await keys(a)).filter((k) => k.startsWith('refund:'))).toHaveLength(1);
+    expect((await rowOf(a.p.id)).state).toBe('charged_back');
+    expect(await mismatch(a)).toMatchObject({ heldMinor: '0', action: null });
+    expect(await taskOf(a)).toBeNull();
+    expect(await clearing(a.bookingId)).toBe(0n);
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+    expect((await refund(a)).status).toBe(409);
+  });
+
+  it('what_is_left_is_accepted: 600.01 counts towards the plan, once, and the row ends', async () => {
+    const a = await partLost();
+    expect((await accept(a)).status).toBe(200);
+    expect((await accept(a)).status).toBe(200);
+    expect((await keys(a)).filter((k) => k.endsWith(':mismatch_accepted'))).toHaveLength(1);
+    expect((await rowOf(a.p.id)).state).toBe('accepted');
+    expect((await c.plan(a.reference)).body.collectedMinor).toBe('60001');
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+  });
+
+  it('all_of_it_given_back_or_taken: the row ends too, and is on hold again if it comes back', async () => {
+    const a = await collectedFor(more);
+    expect((await refund(a)).status).toBe(201);
+    const made = await t.prisma.refund.findFirstOrThrow({ where: { bookingId: a.bookingId } });
+    expect(await rowOf(a.p.id)).toMatchObject({ state: 'returned', returnedRef: made.providerRefundRef });
+    sim.settleRefund(g.acc.id, made.providerRefundRef!, 'failed');
+    expect(await g.notifyRefund(made.providerRefundRef!)).toBe('processed');
+    expect(await rowOf(a.p.id)).toMatchObject({ state: 'held', returnedRef: null });
+    expect((await accept(a)).status).toBe(200);
+  });
+});
+
+describe('another payment is open when money goes on hold (22.2 B)', () => {
+  /** The first attempt ended here, and its object was charged 1,000.01 later, with a second one open. */
+  async function twoOpen(to: (x: bigint) => { amountMinor?: bigint; currency?: string } = more) {
+    const a = await attempt();
+    await gatewayEnds(t, g.acc, a.p.id, 'failed');
+    expect((await c.pay(a.reference, { method: 'card' })).status).toBe(201);
+    const second = await t.prisma.payment.findFirstOrThrow({ where: { liveBookingId: a.bookingId } });
+    expect(second.id).not.toBe(a.p.id);
+    g.reprice(a.p.providerPaymentRef!, to(a.p.amountMinor));
+    g.collect(a.p.providerPaymentRef!);
+    expect((await g.notify(a.p.id)).outcome).toBe('processed');
+    return { a, second };
+  }
+  const jobs = async (id: string) => (await t.prisma.$queryRaw<Array<{ action: string }>>`SELECT data->>'action' AS action FROM pgboss.job WHERE name = 'payments.attempts' AND data->>'paymentId' = ${id}`).map((j) => j.action);
+
+  it('it_is_cancelled_at_the_gateway, whatever the currency of the money on hold', async () => {
+    for (const to of [more, inNzd]) {
+      const { second } = await twoOpen(to);
+      expect(await jobs(second.id)).toContain('cancel');
+      expect(await t.app.get(PaymentAttemptSyncService).run(second.id, 'cancel')).toBe('applied');
+      expect(sim.find(g.acc.id, { ref: second.providerPaymentRef! })!.status).toBe('cancelled');
+      expect((await t.prisma.payment.findUniqueOrThrow({ where: { id: second.id } })).status).toBe('cancelled');
+    }
+  });
+
+  it('charged_before_it_could_be_cancelled: 1,000.00 more goes on hold too, never to the plan, and each has its way out', async () => {
+    const { a, second } = await twoOpen();
+    g.collect(second.providerPaymentRef!);
+    expect(await t.app.get(PaymentAttemptSyncService).run(second.id, 'cancel')).toBe('applied');
+    const b: Attempt = { ...a, p: second };
+    expect(await rowOf(second.id)).toMatchObject({ state: 'held', extra: true, expectedMinor: 100000n, reportedMinor: 100000n });
+    expect(await rowOf(a.p.id)).toMatchObject({ state: 'held', extra: false, reportedMinor: 100001n });
+    expect((await c.plan(a.reference)).body).toMatchObject({ collectedMinor: '0', payable: false, notPayableReason: 'payment_being_checked' });
+    expect((await bookingRow(a.bookingId)).status).toBe('approved');
+    expect((await taskOf(b))!.description).toContain('another payment of this booking was on hold');
+    expect(await clearing(a.bookingId)).toBe(200001n);
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+    const rowFor = async (id: string) => (await moneyView(a.bookingId)).mismatches.find((m) => m.paymentId === id)!;
+    expect((await admin.post(`/admin/payments/payments/${second.id}/mismatch/accept`, { version: (await rowFor(second.id)).version })).status).toBe(200);
+    // The other one still waits, so nothing else is asked for.
+    expect((await c.plan(a.reference)).body.notPayableReason).toBe('payment_being_checked');
+    expect((await refund(a)).body.amountMinor).toBe('100001');
+    expect((await c.plan(a.reference)).body.collectedMinor).toBe('100000');
+    expect(await clearing(a.bookingId)).toBe(100000n);
+    expect(await checkLedger(a.bookingId)).toEqual([]);
+  });
+
+  it('told_by_its_own_event: held as well', async () => {
+    const { a, second } = await twoOpen(inNzd);
+    g.collect(second.providerPaymentRef!);
+    expect((await g.notify(second.id)).outcome).toBe('processed');
+    expect((await g.notify(second.id)).outcome).toBe('processed');
+    expect(await rowOf(second.id)).toMatchObject({ state: 'held', extra: true });
+    expect((await c.plan(a.reference)).body.collectedMinor).toBe('0');
     expect(await checkLedger(a.bookingId)).toEqual([]);
   });
 });

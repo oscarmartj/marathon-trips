@@ -63,6 +63,11 @@ export class PaymentReconciliationAdminController {
     return this.webhooks.processAgain(id, actorOf(req));
   }
 
+  @Post('webhook-events/:id/dismiss') @HttpCode(200) @RequirePermission(P.webhookEventProcess)
+  dismissEvent(@Param('id', uuid()) id: string, @Req() req: ApiRequest) {
+    return this.webhooks.dismiss(id, actorOf(req));
+  }
+
   @Get('reports/client-money') @RequirePermission(P.clientMoneyReport)
   async report() {
     return jsonSafe(await this.clientMoney.report());

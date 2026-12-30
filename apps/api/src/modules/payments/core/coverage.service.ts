@@ -108,10 +108,10 @@ export class PaymentCoverageService {
 
   /**
    * Task 22.2: staff decided on money that was on hold, or it went back. While it was, the customer could not pay and the
-   * approval did not expire; if its time ran out meanwhile it starts again, or the sweep would expire the booking at once.
+   * approval did not expire; its time to pay starts again, or the booking would expire at once or almost.
    */
   async holdEnded(tx: Tx, bookingId: string, actor: AuditActor): Promise<void> {
-    if (!(await moneyOnHold(tx, bookingId))) await this.coverage.restartLapsedApproval(tx, bookingId, actor);
+    if (!(await moneyOnHold(tx, bookingId))) await this.coverage.restartApproval(tx, bookingId, actor);
   }
 
   async applyById(tx: Tx, bookingId: string, actor: AuditActor): Promise<void> {

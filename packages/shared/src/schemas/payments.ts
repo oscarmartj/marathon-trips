@@ -394,13 +394,15 @@ export type GatewayRefundReference = z.infer<typeof gatewayRefundReferenceSchema
  */
 export interface PaymentMismatchView {
   paymentId: string;
-  /** `returned` and `charged_back`: money in another currency of which none is left (`charged_back`: the bank took some). */
+  /** `returned` and `charged_back`: none is left on hold (`charged_back`: the bank took some of it). */
   state: 'no_money' | 'held' | 'accepted' | 'returned' | 'charged_back';
   version: number;
   expectedMinor: string;
   expectedCurrency: string;
   reportedMinor: string;
   reportedCurrency: string;
+  /** The gateway collected what we asked, while other money of the booking was on hold. */
+  extra: boolean;
   heldMinor: string;
   returnedRef: string | null;
   /** Money in another currency: each part that left or came back, oldest first, with the gateway's reference. */
@@ -415,6 +417,8 @@ export interface FailedWebhookEventView {
   type: string;
   attempts: number;
   errorCode: string | null;
+  /** The gateway says it does not know what the event is about: it can only be put away. */
+  dismissible: boolean;
   receivedAt: string;
   lastTriedAt: string;
   accountName: string;

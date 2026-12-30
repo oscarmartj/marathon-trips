@@ -368,7 +368,7 @@ describe('amount mismatch: failure paths (22.2 B)', () => {
     // Both in one transaction, so at the same time: compared without an order.
     const refund = await t.prisma.refund.findFirstOrThrow({ where: { bookingId: a.bookingId } });
     expect((await keysOf(a.bookingId)).sort()).toEqual([`payment:${a.p.id}:succeeded`, `refund:${refund.id}:succeeded`]);
-    expect((await moneyView(a.bookingId)).mismatches[0]).toMatchObject({ state: 'held', heldMinor: '0', action: null });
+    expect((await moneyView(a.bookingId)).mismatches[0]).toMatchObject({ state: 'returned', heldMinor: '0', action: null });
     expect(await checkLedger(a.bookingId)).toEqual([]);
   });
 
@@ -446,8 +446,8 @@ describe('amount mismatch: failure paths (22.2 B)', () => {
     expect((await deliver(t, g.acc, sim.disputeEvent(g.acc.secret, g.acc.id, d.ref))).outcome).toBe('processed');
     expect(await checkLedger(a.bookingId)).toEqual([]);
     const m = (await moneyView(a.bookingId)).mismatches[0]!;
-    expect([m.state, m.heldMinor]).toEqual(['held', '0']);
-    expect((await accept(a.p.id, m.version)).body.code).toBe('mismatch_payment_blocked');
+    expect([m.state, m.heldMinor]).toEqual(['charged_back', '0']);
+    expect((await accept(a.p.id, m.version)).body.code).toBe('mismatch_being_refunded');
     expect((await c.plan(a.reference)).body.collectedMinor).toBe('0');
   });
 

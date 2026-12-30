@@ -325,9 +325,9 @@ enum PaymentMismatchState {
   held
   /// staff applied it to the booking
   accepted
-  /// money in another currency that went back to the customer, all of it
+  /// all of it went back to the customer
   returned
-  /// money in another currency of which none is left, and the customer's bank took some of it
+  /// none is left, and the customer's bank took some of it
   charged_back
 }
 
@@ -359,7 +359,9 @@ model PaymentMismatch {
   reportedCurrency    String               @db.Char(3)
   /// @nopii
   state               PaymentMismatchState
-  /// @nopii the gateway's reference of the refund that gave back the last of the money in another currency
+  /// @nopii the gateway collected what we asked, while other money of the booking was on hold
+  extra               Boolean              @default(false)
+  /// @nopii the gateway's reference of the refund that gave back the last of the money
   returnedRef         String?
   /// staff who resolved it (null when the gateway's own event did); the audit log names them too
   resolvedById        String?              @db.Uuid

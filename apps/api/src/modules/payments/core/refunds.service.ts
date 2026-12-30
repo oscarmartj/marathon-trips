@@ -223,8 +223,9 @@ export class PaymentRefundStateMachine {
       await this.coverage.apply(tx, booking, actor);
     }
     if (to === 'reversed') {
-      await this.ledger.postRefundReversed(tx, booking, r);
+      // On hold again first: the posting puts the money where it is held, never in the plan.
       await this.heldMoved(tx, booking, r.paymentId, 'came_back');
+      await this.ledger.postRefundReversed(tx, booking, r);
       // Money back in: the coverage rule may move the booking forward again (it never moves it back).
       await this.coverage.apply(tx, booking, actor);
     }
@@ -232,33 +233,36 @@ export class PaymentRefundStateMachine {
   }
 
   /**
-   * Task 22.2: money left, or came back to, a payment of another amount that is on hold (a refund, a chargeback): its task
-   * is closed when nothing is left to decide, and open again when there is. Returns whether it just stopped holding any.
+   * Task 22.2: money left, or came back to, a payment that is on hold in the booking's currency (a refund, a chargeback).
+   * When nothing is left its row ends and its task closes; when some comes back it is on hold again, with its task. Returns
+   * whether it just stopped holding any. Money in another currency has its own movements (PaymentMismatchService).
    */
   async heldMoved(tx: Tx, booking: LockedBooking, paymentId: string, what: 'refunded' | 'taken' | 'came_back'): Promise<boolean> {
-    const left = await this.heldLeft(tx, paymentId);
-    if (left === null) return false;
-    if (left === 0n) {
+    const [row] = await tx.$queryRaw<Array<{ id: string; state: string; version: number; left: bigint; byBank: boolean; ref: string | null }>>`
+      SELECT m.id::text AS id, m.state::text AS state, m.version, public.mt_mismatch_left(m.id) AS left,
+             EXISTS (SELECT 1 FROM disputes d WHERE d."paymentId" = m."paymentId" AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL) AS "byBank",
+             (SELECT r."providerRefundRef" FROM refunds r WHERE r."paymentId" = m."paymentId" AND r.status = 'succeeded' ORDER BY r."succeededAt" DESC, r.id DESC LIMIT 1) AS ref
+      FROM payment_mismatches m WHERE m."paymentId" = ${paymentId}::uuid AND m."reportedCurrency" = m."expectedCurrency" AND m.state IN ('held', 'returned', 'charged_back') FOR UPDATE OF m`;
+    if (!row) return false;
+    const state = row.left > 0n ? 'held' as const : row.byBank ? 'charged_back' as const : 'returned' as const;
+    if (state !== row.state) {
+      await tx.paymentMismatch.update({
+        where: { id: row.id },
+        data: { state, version: { increment: 1 }, resolvedById: null, resolvedAt: state === 'held' ? null : new Date(), returnedRef: state === 'returned' ? row.ref : null },
+      });
+    }
+    if (state !== 'held') {
       await this.tasks.closeSystemIn(tx, mismatchTaskRef(paymentId));
       return true;
     }
     if (what === 'came_back') {
       await this.tasks.createSystemIn(tx, {
         title: `Payment amount mismatch on booking ${booking.reference}`,
-        description: 'Money of a payment on hold came back to us (a refund that did not go through, or a dispute we won): the payment gateway had collected another amount than we asked. In the booking\'s payments, refund it or accept it as part of what the booking owes.',
+        description: 'Money of a payment on hold came back to us (a refund that did not go through, or a dispute we won). In the booking\'s payments, refund it or accept it as part of what the booking owes.',
         entityType: 'Payment', entityId: paymentId, sourceRef: mismatchTaskRef(paymentId),
       });
     }
     return false;
-  }
-
-  /** What a payment of another amount still holds for staff (task 22.2): null when it holds nothing of the kind. */
-  private async heldLeft(tx: Tx, paymentId: string): Promise<bigint | null> {
-    const [row] = await tx.$queryRaw<Array<{ left: bigint }>>`
-      SELECT (p."amountMinor" - COALESCE((SELECT sum(r."amountMinor") FROM refunds r WHERE r."paymentId" = p.id AND r.status = 'succeeded'), 0)
-              - COALESCE((SELECT sum(d."amountMinor") FROM disputes d WHERE d."paymentId" = p.id AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL), 0))::bigint AS left
-      FROM payments p JOIN payment_mismatches m ON m."paymentId" = p.id WHERE p.id = ${paymentId}::uuid AND m.state = 'held' AND p.status = 'succeeded'`;
-    return row ? (row.left > 0n ? row.left : 0n) : null;
   }
 
   /**

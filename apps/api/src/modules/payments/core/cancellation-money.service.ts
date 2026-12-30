@@ -37,7 +37,7 @@ export class PaymentCancellationService implements CancellationMoneyPort {
       SELECT
         COALESCE((SELECT sum(d."amountMinor") FROM disputes d WHERE d."bookingId" = ${bookingId}::uuid AND d.mode = ${mode}::"PaymentMode"
                    AND d.status IN ('open', 'evidence_submitted') AND (d."fundsWithdrawnAt" IS NULL OR d."fundsReinstatedAt" IS NOT NULL)
-                   AND NOT EXISTS (SELECT 1 FROM payment_mismatches m WHERE m."paymentId" = d."paymentId" AND m.state = 'held')), 0)::bigint AS disputed,
+                   AND NOT EXISTS (SELECT 1 FROM payment_mismatches m WHERE m."paymentId" = d."paymentId" AND m.state IN ('held', 'returned', 'charged_back'))), 0)::bigint AS disputed,
         EXISTS (SELECT 1 FROM payments p WHERE p."liveBookingId" = ${bookingId}::uuid AND p.status = 'pending') AS "pendingDebit",
         EXISTS (SELECT 1 FROM refunds r WHERE r."bookingId" = ${bookingId}::uuid AND r.mode = ${mode}::"PaymentMode"
                  AND ((r.origin = 'app' AND r.status IN ('requested', 'pending')) OR (r.origin = 'external' AND r.status = 'pending')

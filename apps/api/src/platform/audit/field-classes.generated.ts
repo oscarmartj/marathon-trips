@@ -1004,6 +1004,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     reportedMinor: 'nopii',
     reportedCurrency: 'nopii',
     state: 'nopii',
+    extra: 'nopii',
     returnedRef: 'nopii',
     resolvedById: 'nopii',
     resolvedAt: 'nopii',

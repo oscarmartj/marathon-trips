@@ -836,7 +836,7 @@ export class PaymentAttemptsService {
         });
         return false;
       }
-      await this.machine.apply(tx, b, p, remote.status, { source, failureCode: remote.failureCode });
+      await this.mismatch.applyAsAsked(tx, b, p, remote, source);
       const [{ at }] = await tx.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at` as [{ at: Date }];
       const stillPayable = !b.paymentsClosed && ((PAYABLE_STATES.includes(b.status) && !(b.status === 'approved' && (!b.approvalExpiresAt || b.approvalExpiresAt <= at))) || (b.status === 'requested' && p.instantRequest));
       // No redirect to the hosted page of an account that no longer takes charges (review M3).

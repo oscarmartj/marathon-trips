@@ -69,9 +69,9 @@ export function coverageEvents(status: BookingStatus, facts: CoverageFacts, auto
 export class BookingCoverage {
   constructor(@Inject(BookingStateMachine) private readonly machine: BookingStateMachine) {}
 
-  /** Task 22.2: see BookingStateMachine.restartLapsedApproval. Called by payments when money on hold has been settled. */
-  restartLapsedApproval(tx: Tx, bookingId: string, actor: AuditActor): Promise<boolean> {
-    return this.machine.restartLapsedApproval(tx, bookingId, actor);
+  /** Task 22.2: see BookingStateMachine.restartApproval. Called by payments when money on hold has been settled. */
+  restartApproval(tx: Tx, bookingId: string, actor: AuditActor): Promise<boolean> {
+    return this.machine.restartApproval(tx, bookingId, actor);
   }
 
   async apply(tx: Tx, booking: LockedBooking, facts: CoverageFacts, actor: AuditActor): Promise<BookingStatus> {

@@ -214,10 +214,11 @@ export class PaymentDisputesService {
       await tx.$executeRaw`UPDATE disputes SET "fundsReinstatedAt" = clock_timestamp(), version = version + 1, "updatedAt" = clock_timestamp() WHERE id = ${d.id}::uuid AND "fundsReinstatedAt" IS NULL`;
       d.fundsReinstatedAt = new Date();
       d.version += 1;
+      // As a refund that comes back: on hold again before it is posted (task 22.2).
+      await this.refunds.heldMoved(tx, b, p.id, 'came_back');
       await this.ledger.postChargebackReinstated(tx, b, d);
       await this.audit.record(tx, { actor: SYSTEM_ACTOR, action: 'payments.chargeback.reinstated', entityType: 'Dispute', entityId: d.id, context: { bookingId: b.id, paymentId: p.id } });
       await this.outbox.publish(tx, { type: PAYMENT_EVENTS.chargebackReinstated, aggregateType: 'Dispute', aggregateId: d.id, aggregateVersion: d.version, payload: { disputeId: d.id, bookingId: b.id }, actorType: 'system' });
-      await this.refunds.heldMoved(tx, b, p.id, 'came_back');
       await this.coverage.apply(tx, b, SYSTEM_ACTOR);
     }
   }

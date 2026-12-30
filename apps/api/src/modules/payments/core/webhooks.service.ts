@@ -10,7 +10,7 @@ import { APP_CONFIG, PrismaService } from '../../../platform/database/prisma.ser
 import { runTransaction } from '../../../platform/database/transaction';
 import { hmacHex, sha256Hex } from '../../../platform/crypto/hmac';
 import { AppError } from '../../../platform/errors/safe-error';
-import { ApiError, notFound } from '../../../platform/http/api-error';
+import { ApiError, conflict, notFound } from '../../../platform/http/api-error';
 import { JobsService } from '../../../platform/jobs/jobs.service';
 import { QUEUES } from '../../../platform/jobs/queues';
 import { readBookingForPayments } from '../../bookings';
@@ -43,6 +43,10 @@ export const webhookPathTokenHash = (key: string, token: string): string => hmac
 export const STALE_EVENT_MINUTES = 5;
 /** How many times a refund event is started again because the refund changed while the gateway was asked (task 22.2). */
 const REFUND_EVENT_ROUNDS = 3;
+
+/** The failures that say the gateway does not know what an event is about: staff may dismiss it (task 22.2). */
+const UNKNOWN_AT_GATEWAY: ReadonlySet<string> = new Set(['payment_not_confirmed_by_gateway', 'refund_not_confirmed_by_gateway', 'dispute_not_confirmed_by_gateway']);
+const DISMISSED = 'dismissed_by_staff';
 
 export type ProcessOutcome = 'processed' | 'ignored' | 'skipped';
 
@@ -175,7 +179,7 @@ export class PaymentWebhooksService {
       select: { id: true, type: true, status: true, attempts: true, errorCode: true, receivedAt: true, updatedAt: true, bookingId: true, booking: { select: { reference: true } }, providerAccount: { select: { displayName: true } } },
     });
     return rows.map((r) => ({
-      id: r.id, type: r.type, attempts: r.attempts, errorCode: r.errorCode, receivedAt: r.receivedAt.toISOString(), lastTriedAt: r.updatedAt.toISOString(),
+      id: r.id, type: r.type, attempts: r.attempts, errorCode: r.errorCode, dismissible: UNKNOWN_AT_GATEWAY.has(r.errorCode ?? ''), receivedAt: r.receivedAt.toISOString(), lastTriedAt: r.updatedAt.toISOString(),
       accountName: r.providerAccount.displayName, bookingId: r.bookingId, bookingReference: r.booking?.reference ?? null,
     }));
   }
@@ -196,6 +200,24 @@ export class PaymentWebhooksService {
       }
     }
     return this.prisma.webhookEvent.findUniqueOrThrow({ where: { id }, select: { status: true, errorCode: true } });
+  }
+
+  /**
+   * Staff put away an event whose object the gateway says it does not know: it can never be processed. Only that failure
+   * (its last attempt's), so an event that failed for a reason of ours is never lost this way. Its body stays, its task
+   * closes and nothing else changes; asked again it only answers.
+   */
+  async dismiss(id: string, actor: AuditActor): Promise<{ status: string; errorCode: string | null }> {
+    const known = await this.prisma.webhookEvent.count({ where: { id, providerAccount: { mode: this.gateway.mode } } });
+    if (known === 0) throw notFound('webhook_event_not_found', 'Payment gateway event not found');
+    return this.prisma.$transaction(async (tx) => {
+      const [ev] = await tx.$queryRaw<Array<{ status: string; errorCode: string | null }>>`SELECT status::text AS status, "errorCode" FROM webhook_events WHERE id = ${id}::uuid FOR UPDATE`;
+      if (ev!.status === 'ignored' && ev!.errorCode === DISMISSED) return ev!;
+      if (ev!.status !== 'failed' || !UNKNOWN_AT_GATEWAY.has(ev!.errorCode ?? '')) throw conflict('event_not_dismissible', 'Only an event that the payment gateway says it does not know can be dismissed. Process it again first.');
+      await this.ignoreIn(tx, id, DISMISSED);
+      await this.audit.record(tx, { actor, action: 'payments.webhook_event.dismissed', entityType: 'WebhookEvent', entityId: id, context: { errorCode: ev!.errorCode } });
+      return { status: 'ignored', errorCode: DISMISSED };
+    });
   }
 
   private async processOnce(webhookEventId: string): Promise<ProcessOutcome> {
@@ -263,7 +285,7 @@ export class PaymentWebhooksService {
         const outcome = await this.mismatch.settle(tx, b, p, remote, 'webhook');
         if (outcome === 'waiting' || outcome === 'already_recorded') return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
       } else {
-        await this.machine.apply(tx, b, p, remote.status, { source: 'webhook', failureCode: remote.failureCode });
+        await this.mismatch.applyAsAsked(tx, b, p, remote, 'webhook');
       }
       return this.doneIn(tx, ev.id);
     }, PAYMENT_TX_OPTIONS);
@@ -287,7 +309,7 @@ export class PaymentWebhooksService {
       return 'reference_mismatch';
     }
     await this.machine.setReference(tx, p, remotePayment.ref);
-    if (!amountDiffers(p, remotePayment)) await this.machine.apply(tx, b, p, 'succeeded', { source: 'webhook' });
+    if (!amountDiffers(p, remotePayment)) await this.mismatch.applyAsAsked(tx, b, p, remotePayment, 'webhook');
     else if ((await this.mismatch.settle(tx, b, p, remotePayment, 'webhook')) === 'other_currency') return 'other_currency';
     return null;
   }

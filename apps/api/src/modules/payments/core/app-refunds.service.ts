@@ -545,7 +545,8 @@ export class AppRefundsService {
     const mode = this.gateway.mode;
     const [x] = await db.$queryRaw<Array<{ risk: boolean }>>`
       SELECT (EXISTS (SELECT 1 FROM disputes d WHERE d."bookingId" = ${row.bookingId}::uuid AND d.mode = ${mode}::"PaymentMode"
-                        AND (d.status IN ('open', 'evidence_submitted') OR (d.status = 'lost' AND d."paymentId" = ${row.paymentId}::uuid)))
+                        AND (d.status IN ('open', 'evidence_submitted') OR (d.status = 'lost' AND d."paymentId" = ${row.paymentId}::uuid
+                             AND NOT EXISTS (SELECT 1 FROM payment_mismatches m WHERE m."paymentId" = d."paymentId" AND m.state = 'held'))))
            OR EXISTS (SELECT 1 FROM refunds r WHERE r."bookingId" = ${row.bookingId}::uuid AND r.mode = ${mode}::"PaymentMode" AND r.origin = 'external' AND r."createdAt" >= ${row.createdAt}
                         AND r.status IN ('pending', 'succeeded'))) AS risk`;
     return x?.risk === true;

@@ -146,7 +146,7 @@ describe('a gateway event whose job gave up (22.2 A)', () => {
     const list = (await admin.get('/admin/payments/webhook-events/failed')).body.events as FailedWebhookEventView[];
     const row = list.find((x) => x.id === e.eventId)!;
     expect(row).toMatchObject({ type: 'payment.updated', attempts: 6 });
-    expect(Object.keys(row).sort()).toEqual(['accountName', 'attempts', 'bookingId', 'bookingReference', 'errorCode', 'id', 'lastTriedAt', 'receivedAt', 'type']);
+    expect(Object.keys(row).sort()).toEqual(['accountName', 'attempts', 'bookingId', 'bookingReference', 'dismissible', 'errorCode', 'id', 'lastTriedAt', 'receivedAt', 'type']);
     // Two people at once, and the job behind them.
     const both = await Promise.all([again(e.eventId), again(e.eventId), webhooks().process(e.eventId).catch(() => 'lost the race')]);
     expect(both.slice(0, 2).map((r) => (r as { status: number }).status)).toEqual([200, 200]);
@@ -317,6 +317,37 @@ describe('a gateway event whose job gave up (22.2 A)', () => {
       expect((await deliver(t, acc, await eventFor(t, acc, p.id, { status }))).outcome).toBe('processed');
       expect(await paymentStatus(p.id)).toBe(status);
     }
+  });
+
+  it('dismissed_by_staff: only an event the gateway says it does not know, once, audited, and nothing else changes', async () => {
+    const dismiss = (id: string, who: Client = admin) => who.post(`/admin/payments/webhook-events/${id}/dismiss`, {});
+    const r = await refunding();
+    const w = sim.refundEvent(acc.secret, acc.id, r.ref, { status: 'succeeded' });
+    expect((await sendWebhook(t, acc, w)).status).toBe(200);
+    const { id } = await t.prisma.webhookEvent.findUniqueOrThrow({ where: { providerAccountId_providerEventId: { providerAccountId: acc.id, providerEventId: w.eventId } } });
+    expect((await dismiss(id)).body.code).toBe('event_not_dismissible');
+    sim.failNextRefundRetrieve(acc.id, 'unavailable');
+    await webhooks().process(id).catch(() => undefined);
+    expect((await dismiss(id)).body.code).toBe('event_not_dismissible');
+    sim.failNextRefundRetrieve(acc.id, 'not_found');
+    await webhooks().process(id).catch(() => undefined);
+    await sweep(31 * MIN);
+    expect((await tasksOf(id)).map((x) => x.status)).toEqual(['open']);
+    const listed = async () => ((await admin.get('/admin/payments/webhook-events/failed')).body.events as FailedWebhookEventView[]).find((x) => x.id === id);
+    expect((await listed())!.dismissible).toBe(true);
+    const stale = await staffClient(t, ALL_PAYMENT_PERMISSIONS);
+    await t.prisma.session.updateMany({ where: { userId: stale.staff.id }, data: { mfaVerifiedAt: new Date(Date.now() - 6 * MIN) } });
+    expect((await dismiss(id, stale)).body.code).toBe('step_up_required');
+    expect((await dismiss(id, await staffClient(t, [...CATALOGUE_AND_PRICING, 'payments.reconciliation.read']))).status).toBe(403);
+    const [before, ledger] = [await refundNow(r.refund.id), await ledgerOf(t, r.bookingId)];
+    expect((await dismiss(id)).body).toEqual({ status: 'ignored', errorCode: 'dismissed_by_staff' });
+    expect((await dismiss(id)).body).toEqual({ status: 'ignored', errorCode: 'dismissed_by_staff' });
+    expect(await listed()).toBeUndefined();
+    expect((await tasksOf(id)).map((x) => x.status)).toEqual(['done']);
+    expect([await refundNow(r.refund.id), await ledgerOf(t, r.bookingId)]).toEqual([before, ledger]);
+    expect((await eventRow(id)).rawBody).not.toBeNull();
+    expect(await t.prisma.auditLog.count({ where: { entityId: id, action: 'payments.webhook_event.dismissed' } })).toBe(1);
+    expect((await sweep(2 * HOUR)).requeued).not.toContain(id);
   });
 
   it('process_again_permission_and_step_up', async () => {

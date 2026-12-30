@@ -16,7 +16,10 @@ export interface PaymentMoney {
   reservedMinor: bigint;
   /** Chargebacks withdrawn and not reinstated. */
   withdrawnMinor: bigint;
-  /** A dispute open, with evidence submitted, or lost. */
+  /**
+   * A dispute open, with evidence submitted, or lost. For money on hold (task 22.2) a lost one does not count: what the bank
+   * took is known and taken off, and what is left still has to be accepted or given back.
+   */
   disputed: boolean;
   /**
    * Review of the code, H2: a refund made on the gateway's dashboard is still in progress somewhere on the booking.
@@ -75,7 +78,8 @@ export async function loadRefundable(tx: Pick<Tx, '$queryRaw' | 'paymentSchedule
       COALESCE((SELECT sum(r."amountMinor") FROM refunds r WHERE r."paymentId" = p.id AND r.status = 'succeeded'), 0)::bigint AS refunded,
       COALESCE((SELECT sum(r."amountMinor") FROM refunds r WHERE r."paymentId" = p.id AND r.origin = 'app' AND r.status IN ('requested', 'pending')), 0)::bigint AS reserved,
       COALESCE((SELECT sum(d."amountMinor") FROM disputes d WHERE d."paymentId" = p.id AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL), 0)::bigint AS withdrawn,
-      EXISTS (SELECT 1 FROM disputes d WHERE d."paymentId" = p.id AND d.status IN ('open', 'evidence_submitted', 'lost')) AS disputed,
+      EXISTS (SELECT 1 FROM disputes d WHERE d."paymentId" = p.id AND (d.status IN ('open', 'evidence_submitted')
+        OR (d.status = 'lost' AND NOT EXISTS (SELECT 1 FROM payment_mismatches m WHERE m."paymentId" = p.id AND m.state = 'held')))) AS disputed,
       EXISTS (SELECT 1 FROM disputes d WHERE d."bookingId" = p."bookingId" AND d.mode = ${mode}::"PaymentMode" AND d.status IN ('open', 'evidence_submitted')) AS "bookingDisputeOpen",
       EXISTS (SELECT 1 FROM refunds r WHERE r."bookingId" = p."bookingId" AND r.mode = ${mode}::"PaymentMode" AND r.origin = 'external' AND r.status = 'pending') AS "externalPending",
       EXISTS (SELECT 1 FROM refunds r WHERE r."bookingId" = p."bookingId" AND r.mode = ${mode}::"PaymentMode" AND r.origin = 'app' AND r.status = 'failed' AND r."failureCode" = 'late_pending_at_gateway') AS "latePending",
