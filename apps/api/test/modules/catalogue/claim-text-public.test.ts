@@ -87,16 +87,16 @@ describe('turning a claim off', () => {
     expect((await raceNow()).summary['en-AU']).toBe('Official partner of the race');
   });
 
-  it('shows the customer of an existing request a neutral package name', async () => {
+  // Review round 1: the rule protects what is advertised; it does not rename what a customer has bought.
+  it('keeps showing the customer the name they asked for', async () => {
     const view = await ok(customer.get(reference).set(STATE_HEADERS), 'view');
-    expect(view.package.name['en-AU']).toBe('Travel package');
-    expect(claiming(view)).toEqual([]);
+    expect(view.package.name['en-AU']).toBe('Guaranteed entry weekend');
   });
 
   it('opens a staff task for each claim, listing the texts', async () => {
     const race = await raceNow();
     const tasks = await t.prisma.task.findMany({ where: { entityType: 'Race', entityId: w.race.id }, orderBy: { createdAt: 'asc' } });
-    expect(tasks.map((x) => x.title)).toEqual(KINDS.map(() => `Claim switched off: correct the texts of race ${race.slug}`));
+    expect(tasks.map((x) => x.title)).toEqual(KINDS.map(() => `Claim no longer holds: correct the texts of race ${race.slug}`));
     const last = tasks.at(-1)!.description;
     for (const field of ['Race.summary', 'Race.knowBeforeYouGo', 'Package.name', 'Package.includes']) expect(last).toContain(field);
   });

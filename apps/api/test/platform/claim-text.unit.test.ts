@@ -19,6 +19,18 @@ describe('claim words', () => {
     'Race weekend in Brisbane', 'Visit our office', 'La oficina abre a las nueve', 'Pay with a Visa-credit card', 'A great off-road course', 'Credit is applied to the balance',
   ])('leaves %j alone', (text) => expect(findClaimWord(text, NO_CLAIMS)).toBeNull());
 
+  // Review round 1: words staff would really type.
+  it.each([
+    ['assured entry', 'assured'], ['Your place is secured', 'secured'], ['confirmed entry', 'confirmed'], ['Entry confirmed', 'confirmed'], ['Entrada asegurada', 'asegurado'], ['dorsal confirmado', 'confirmado'],
+    ['Authorised tour operator', 'authorised'], ['authorized agent', 'authorised'], ['Approved travel partner', 'approved'], ['certified race agency', 'certified'], ['Operador autorizado', 'autorizado'], ['agencia homologada', 'homologado'],
+    ['Endorsed by the race', 'endorsed'], ['an endorsed partner', 'endorsed'], ['We cannot guarantee entry', 'guaranteed'], ['Official results', 'official'], ['Resultados oficiales', 'oficial'],
+  ])('also finds the claim in %j', (text, word) => expect(findClaimWord(text, NO_CLAIMS)).toBe(word));
+
+  it.each([
+    'Race officials will check your bib', 'Ask the officials', 'Your booking is confirmed', 'We will confirm your entry by email', 'A secured car park', 'Rest assured, we are here to help',
+    'Seguro de viaje y equipaje asegurado', 'A certified course', 'Approved by your doctor', 'Partner hotel',
+  ])('leaves the everyday %j alone', (text) => expect(findClaimWord(text, NO_CLAIMS)).toBeNull());
+
   it('allows a word once its claim is on, and only that word', () => {
     expect(findClaimWord('Official partner', new Set(['official_partner']))).toBeNull();
     expect(findClaimWord('Official and accredited', new Set(['official_partner']))).toBe('accredited');

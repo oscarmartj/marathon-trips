@@ -145,6 +145,11 @@ const codeOf = (field: string): string =>
     : /^(RaceMediaItem|ImageAsset)\./.test(field) ? 'media_claim_text'
       : /^RaceCollection\./.test(field) ? 'collection_claim_text' : 'claim_text';
 
+/** Review round 1: a text the customer accepts is never refused. */
+const NEVER_REFUSED = ['CancellationPolicy.description'];
+/** The claim that would allow the word in that field, or none when no flag can (review round 1, point 4). */
+const offered = (field: string, kind: string): string | undefined => (scopeOf(field) === 'package' || (scopeOf(field) === 'race' && kind !== 'guaranteed_entry') ? kind : undefined);
+
 /** A package's copy of an extra's name and description is written through the race's catalogue entry. */
 const namedIn = (field: string): string => field.replace(/^Extra\.(name|description)$/, 'RaceExtra.$1');
 
@@ -168,6 +173,7 @@ afterAll(async () => closeCatalogue(t));
 
 /** The filter spreads an error's details into the body. */
 const told = (res: { body: { field?: string; word?: string } }) => ({ field: res.body.field, word: res.body.word });
+const offeredBy = (res: { body: { claim?: string } }) => res.body.claim;
 
 describe('claim words are refused on write', () => {
   it('has a writer for every registered public text field', () => {
@@ -177,7 +183,9 @@ describe('claim words are refused on write', () => {
   it.each(FIELDS.flatMap((field) => WORDS.map((x) => [field, x.word, x.text] as const)))('claims off: %s refuses "%s"', async (field, word, text) => {
     guideClaims = [];
     const res = await sent[field]!(text);
+    if (NEVER_REFUSED.includes(field)) return expect(res.status).toBeLessThan(300);
     expect({ status: res.status, code: res.body.code, details: told(res) }).toEqual({ status: 422, code: codeOf(field), details: { field: namedIn(field), word } });
+    expect(offeredBy(res)).toBe(offered(field, CLAIMS[WORDS.findIndex((x) => x.word === word)]!));
   });
 
   it.each(FIELDS)('every claim on and entries confirmed: %s accepts what its scope allows', async (field) => {
@@ -186,7 +194,7 @@ describe('claim words are refused on write', () => {
     guideClaims = ['official_partner', 'accredited_agent'];
     for (const x of WORDS) {
       const scope = scopeOf(field);
-      const allowed = scope === 'package' || (scope === 'race' && x.claim !== 'guaranteed_entry');
+      const allowed = NEVER_REFUSED.includes(field) || scope === 'package' || (scope === 'race' && x.claim !== 'guaranteed_entry');
       const res = await sent[field]!(x.text);
       if (allowed) expect({ field, word: x.word, status: res.status, code: res.body.code }).toMatchObject({ status: expect.toSatisfy((s: number) => s < 300) });
       else expect({ status: res.status, details: told(res) }).toEqual({ status: 422, details: { field: namedIn(field), word: x.word } });
