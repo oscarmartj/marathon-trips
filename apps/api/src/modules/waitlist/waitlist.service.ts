@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { BOUGHT_NAMES, boughtNames } from '../../platform/claims';
 import { brand } from '@mt/shared';
 import type { z } from 'zod';
 import type { listWaitlistQuerySchema } from '@mt/shared';
@@ -245,13 +246,13 @@ export class WaitlistService {
       where: { id: entryId },
       select: {
         id: true, status: true, reason: true, travellers: true, createdAt: true, offerExpiresAt: true, configuration: true,
-        booking: { select: { reference: true } },
+        booking: { select: { reference: true, snapshots: BOUGHT_NAMES } },
         package: { select: { id: true, slug: true, name: true, edition: { select: { year: true, race: { select: { slug: true, name: true } } } } } },
       },
     });
     if (!e) return null;
     // Task 22.5: an entry that became a booking keeps the names it was bought under.
-    const names = e.booking ? { packageName: e.package.name, raceName: e.package.edition.race.name } : await publicTripNames(this.prisma, e.package.id);
+    const names = e.booking ? boughtNames(e.booking.snapshots, e.package.edition.race.name, e.package.name) : await publicTripNames(this.prisma, e.package.id);
     return {
       id: e.id, status: e.status, reason: e.reason, joinedAt: iso(e.createdAt), travellers: e.travellers,
       offerExpiresAt: e.status === 'offered' ? iso(e.offerExpiresAt) : null, bookingReference: e.booking?.reference ?? null,

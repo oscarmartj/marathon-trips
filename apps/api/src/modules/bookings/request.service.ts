@@ -10,7 +10,7 @@ import { runTransaction } from '../../platform/database/transaction';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { ApiError, conflict, notFound, unprocessable } from '../../platform/http/api-error';
-import { InventoryService, assertEditionTakesSales, lockForSale } from '../catalogue';
+import { InventoryService, assertEditionTakesSales, lockForSale, publicTripNames } from '../catalogue';
 import { CancellationPolicyService, PromoRedemptionService, QuoteService, REDEEM_TX_OPTIONS, publicRedemptionError } from '../pricing';
 import { WaitlistService } from '../waitlist';
 import type { PriceBreakdown } from '../pricing';
@@ -220,8 +220,10 @@ export class BookingRequestService {
     // Ids, slots, codes, dates and amounts only: checked before it reaches an immutable row.
     const configuration = snapshotConfigurationSchema.parse(jsonOf(b.configuration));
     const priceBreakdown = snapshotBreakdownSchema.parse(jsonOf(b));
+    const shownNames = { ...(await publicTripNames(tx, configuration.packageId)) };
     await tx.bookingSnapshot.create({
       data: {
+        shownNames,
         bookingId, version: 1, kind: 'original', configuration, priceBreakdown: priceBreakdown as unknown as Prisma.InputJsonObject,
         totalMinor: b.totalMinor, depositMinor: b.depositMinor!, currency: b.currency, priceVersionId: b.priceVersionId, engineVersion: b.engineVersion,
         cancellationPolicyId,

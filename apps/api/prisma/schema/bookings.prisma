@@ -244,6 +244,8 @@ model BookingSnapshot {
   /// The cancellation policy the booking was sold under (task 6.4): set at the request, copied by every amendment
   cancellationPolicyId String?          @db.Uuid
   cancellationPolicy   CancellationPolicy? @relation(fields: [cancellationPolicyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// @nopii race and package names as the customer was shown them (task 22.5); original snapshot only, catalogue text
+  shownNames           Json?
   /// @nopii timestamp
   createdAt      DateTime            @default(now()) @db.Timestamptz(3)
 

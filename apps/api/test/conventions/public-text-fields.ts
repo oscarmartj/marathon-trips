@@ -25,7 +25,7 @@ export const NOT_PUBLIC_TEXT: Listed = {
   AutomationRun: because(PLATFORM, 'triggerEventType entityType facts reasonCode steps'),
   Customer: { ...because(PEOPLE, 'email givenName familyName phone'), ...because(CODE, 'preferredLocale'), ...because(STAFF, 'customFields') },
   Booking: { ...because(CODE, 'reference'), ...because(STAFF, 'statusReason customFields') },
-  BookingSnapshot: { ...because(COPY, 'configuration priceBreakdown'), ...because(CODE, 'engineVersion') },
+  BookingSnapshot: { ...because(COPY, 'configuration priceBreakdown shownNames'), ...because(CODE, 'engineVersion') },
   Cancellation: because(COPY, 'policySnapshot'),
   CancellationRequest: because(CODE, 'blockedReason'),
   Race: { ...because(CODE, 'timeZone externalSource externalId accent'), ...because(ADDRESS, 'websiteUrl') },

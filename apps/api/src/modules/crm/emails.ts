@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { BOUGHT_NAMES, boughtNames } from '../../platform/claims';
 import { brand } from '@mt/shared';
 import type { AppConfig } from '../../platform/config/config';
 import { APP_CONFIG } from '../../platform/database/prisma.service';
@@ -73,10 +74,12 @@ export class CrmEmails {
         reference: true, currency: true, totalMinor: true, departureDate: true, approvedAt: true,
         customer: { select: { givenName: true, anonymisedAt: true } },
         package: { select: { name: true, edition: { select: { year: true, race: { select: { name: true } } } } } },
+        snapshots: BOUGHT_NAMES,
       },
     });
     if (!b || b.customer.anonymisedAt) throw new AppError(MAIL_NOT_SENDABLE, 'The booking or its customer is no longer available');
-    const trip = `${en(b.package.edition.race.name)} ${b.package.edition.year}: ${en(b.package.name)}`;
+    const names = boughtNames(b.snapshots, b.package.edition.race.name, b.package.name);
+    const trip = `${en(names.raceName)} ${b.package.edition.year}: ${en(names.packageName)}`;
     const link = this.url(`/trips/requests/${b.reference}`);
     const total = formatMinor(b.totalMinor, b.currency);
     // Wording staff have put into use in the panel (task 5.4) wins over the built-in wording below.

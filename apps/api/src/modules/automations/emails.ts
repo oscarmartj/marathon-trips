@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { boughtNames } from '../../platform/claims';
 import { AUTOMATION_EMAIL_TEMPLATES, automationTemplateKey, isCustomerTemplate } from '@mt/shared';
 import type { AppConfig } from '../../platform/config/config';
 import { APP_CONFIG } from '../../platform/database/prisma.service';
@@ -87,7 +88,9 @@ export class AutomationEmails {
     const rec = entity?.entityType === 'Booking' ? entity.booking : entity?.entityType === 'Quote' ? entity.quote : null;
     if (!rec || rec.customer.unavailable) throw new AppError(MAIL_NOT_SENDABLE, 'The record or its customer is no longer available');
     // Task 22.5: a booking keeps the names it was bought under; a quote is still an offer.
-    const names = type === 'Booking' ? rec.trip : await publicTripNames(ctx.tx, rec.packageId);
+    const names = type === 'Booking'
+      ? boughtNames(await ctx.tx.bookingSnapshot.findMany({ where: { bookingId: id, version: 1 }, select: { shownNames: true } }), rec.trip.raceName, rec.trip.packageName)
+      : await publicTripNames(ctx.tx, rec.packageId);
     const trip = `${en(names.raceName)} ${rec.trip.year}: ${en(names.packageName)}`;
     const link = this.url(type === 'Booking' ? `/trips/requests/${rec.reference}` : `/quotes/${rec.reference}`);
     return { givenName: rec.customer.givenName, reference: rec.reference, trip, link };

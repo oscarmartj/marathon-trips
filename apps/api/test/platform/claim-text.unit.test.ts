@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { boughtNames } from '../../src/platform/claims';
 import { NO_CLAIMS, findClaimWord } from '../../src/platform/claims';
 
 // Task 22.5: how claim words are matched. The words are refused outright; no sentence is interpreted.
@@ -43,5 +44,13 @@ describe('claim words', () => {
     expect(findClaimWord('Your entry is guaranteed.', NO_CLAIMS, legal)).toBe('guaranteed');
     expect(findClaimWord('We offer guaranteed race entries.', NO_CLAIMS, legal)).toBe('guaranteed');
     expect(findClaimWord('We are an official operator.', NO_CLAIMS, legal)).toBe('official');
+  });
+});
+
+describe('the names a booking was bought under', () => {
+  const current = ['New race name', 'New package name'] as const;
+  it('reads the stored names, and the current ones for a booking made before they were stored', () => {
+    expect(boughtNames([{ shownNames: { raceName: 'Race then', packageName: 'Package then' } }], ...current)).toEqual({ raceName: 'Race then', packageName: 'Package then' });
+    expect(boughtNames([{ shownNames: null }], ...current)).toEqual({ raceName: 'New race name', packageName: 'New package name' });
   });
 });

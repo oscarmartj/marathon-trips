@@ -1,3 +1,4 @@
+import { boughtNames } from '../../platform/claims';
 import { publicPromoStatus } from '../pricing';
 import type { SnapshotBreakdown } from './snapshot-schema';
 import { Tx, jsonOf } from './support';
@@ -15,17 +16,18 @@ export async function customerView(db: Db, where: { id: string } | { reference: 
       reference: true, status: true, requestedAt: true, requestExpiresAt: true, departureDate: true, returnDate: true, balanceDueDate: true,
       currency: true, totalMinor: true, depositMinor: true, currentSnapshotVersion: true,
       package: { select: { id: true, slug: true, name: true, edition: { select: { year: true, race: { select: { slug: true, name: true } } } } } },
-      snapshots: { select: { version: true, priceBreakdown: true } },
+      snapshots: { select: { version: true, priceBreakdown: true, shownNames: true } },
     },
   });
   if (!b) return null;
   const snapshot = b.snapshots.find((s) => s.version === b.currentSnapshotVersion)!;
+  const names = boughtNames(b.snapshots, b.package.edition.race.name, b.package.name);
   const { trace: _trace, ...price } = snapshot.priceBreakdown as unknown as SnapshotBreakdown;
   return jsonOf({
     reference: b.reference, status: b.status, isRequest: b.status === 'requested',
     requestedAt: b.requestedAt, requestExpiresAt: b.requestExpiresAt, departureDate: b.departureDate, returnDate: b.returnDate, balanceDueDate: b.balanceDueDate,
     currency: b.currency, totalMinor: b.totalMinor, depositMinor: b.depositMinor, currentSnapshotVersion: b.currentSnapshotVersion,
-    package: { id: b.package.id, slug: b.package.slug, name: b.package.name, editionYear: b.package.edition.year, race: b.package.edition.race },
+    package: { id: b.package.id, slug: b.package.slug, name: names.packageName, editionYear: b.package.edition.year, race: { ...b.package.edition.race, name: names.raceName } },
     price: { ...price, promo: { status: publicPromoStatus(price.promo.status) } },
   });
 }

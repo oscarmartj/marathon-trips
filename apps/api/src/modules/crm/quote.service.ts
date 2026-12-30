@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { BOUGHT_NAMES, boughtNames } from '../../platform/claims';
 import type { z } from 'zod';
 import type { CreateQuote, listQuotesQuerySchema } from '@mt/shared';
 import { Prisma } from '../../generated/prisma/client';
@@ -197,7 +198,7 @@ export class QuoteService {
       select: {
         reference: true, status: true, currency: true, totalMinor: true, depositMinor: true, departureDate: true, returnDate: true, balanceDueDate: true, expiresAt: true,
         priceBreakdown: true, packageId: true, package: { select: { slug: true, name: true, edition: { select: { year: true, ...EDITION_SALE_SELECT, race: { select: { slug: true, name: true } } } } } },
-        booking: { select: { reference: true } },
+        booking: { select: { reference: true, snapshots: BOUGHT_NAMES } },
       },
     });
     if (!q || q.status === 'draft') throw notFound('not_found', 'Not found');
@@ -209,7 +210,7 @@ export class QuoteService {
     // Task 6.4 (plan section 13, M2): the cancellation policy accepting would bind the customer to; sent back on accept.
     const { policy } = await this.policies.publicForPackage(q.packageId);
     // Task 22.5: once accepted it is the record of a sale and keeps its names; until then it is an offer.
-    const names = q.booking ? { packageName: q.package.name, raceName: q.package.edition.race.name } : await publicTripNames(this.prisma, q.packageId);
+    const names = q.booking ? boughtNames(q.booking.snapshots, q.package.edition.race.name, q.package.name) : await publicTripNames(this.prisma, q.packageId);
     return jsonOf({
       cancellationPolicy: policy,
       reference: q.reference, status: q.status, acceptable, ...(closed ? { editionClosed: true } : {}), expiresAt: q.expiresAt, departureDate: q.departureDate, returnDate: q.returnDate, balanceDueDate: q.balanceDueDate,
