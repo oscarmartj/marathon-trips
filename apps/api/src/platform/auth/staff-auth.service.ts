@@ -13,10 +13,12 @@ import { Gate } from './gate';
 import { guessablePassword, hashPassword, verifyPassword } from './passwords';
 import type { RequestMeta } from './request-meta';
 import { SessionService } from './session.service';
-import { attemptKeys, claimPasswordAttempt, clearSourceDelay, forgetAttempts, refundPasswordAttempt } from './sign-in-attempts';
+import type { AttemptKeys } from './sign-in-attempts';
+import { attemptKeys, claimPasswordAttempt, clearSourceDelay, forgetAttempts, refundPasswordAttempt, sourceKeyOf } from './sign-in-attempts';
 import { SECRET_BOX, SecondFactorVerifier, totpAad } from './second-factor';
 import { looksLikeToken, newRecoveryCode, newToken, recoveryCodeHash, tokenHash } from './tokens';
 import { newTotpSecret, totpUri, verifyTotp } from './totp';
+import { countUnwritten } from './unwritten-attempts';
 import { revokeOwnerApiKeys } from '../integrations/revoke-owner-keys';
 
 export { SECRET_BOX } from './second-factor';
@@ -32,6 +34,11 @@ export const RECOVERY_CODE_COUNT = 10;
 export const WITHHELD_FAILURE_MS = 250;
 /** Audit rows an hour about one account for attempts without a verdict: enough to see an attack, too few to fill the disk. */
 export const WITHHELD_AUDITS_PER_HOUR = 20;
+/**
+ * Task 22.8: of those, "the password was right and the code was not" is the only trace of a leaked password, so it has
+ * rows of its own, this many an hour about one account, which a flood of wrong passwords cannot use up.
+ */
+export const RIGHT_PASSWORD_AUDITS_PER_HOUR = 10;
 /** Of the pool's ten connections, how many each part of the sign-in, which anyone can ask for, may use at once. */
 const SIGN_IN_CONCURRENCY = 2;
 /** A sign-in that has succeeded waits for a connection rather than fail (the default is 2 s). */
@@ -53,6 +60,7 @@ export class StaffAuthService {
   private readonly checking = new Gate(SIGN_IN_CONCURRENCY);
   private readonly codes = new Gate(SIGN_IN_CONCURRENCY);
   private readonly withheldAudits = new WindowLimiter(WITHHELD_AUDITS_PER_HOUR, 3600_000);
+  private readonly rightPasswordAudits = new WindowLimiter(RIGHT_PASSWORD_AUDITS_PER_HOUR, 3600_000);
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -99,7 +107,7 @@ export class StaffAuthService {
       const accepted = !!user && passwordOk && user.status === 'active' && !!user.totpEnabledAt;
       if (!answered) {
         // The same statements on every side, and nothing kept that says which it was but the user of the step.
-        await this.auditWithheld(keys.accountKey, user?.id ?? null, 'auth.staff.signInUnconfirmed', requestId);
+        await this.auditWithheld(keys, user?.id ?? null, 'auth.staff.signInUnconfirmed', false, requestId);
         return this.openStep(keys.accountKey, accepted ? user.id : null, true);
       }
       if (!accepted) {
@@ -120,9 +128,16 @@ export class StaffAuthService {
     return { mfaToken: token, maxAgeSeconds: MFA_STEP_MS / 1000 };
   }
 
-  /** Whether there is room is decided by the account key alone, so it is the same for a right and a wrong password. */
-  private async auditWithheld(accountKey: string, userId: string | null, action: string, requestId?: string): Promise<void> {
-    if (this.withheldAudits.allow(accountKey)) await this.auditFailure(userId, action, 'verdict_withheld', requestId);
+  /**
+   * Written while there is room, and counted for the hourly summary once there is none (task 22.8). In the first step room
+   * depends on the account key alone, so it is the same for a right and a wrong password. In the second, a real step has
+   * room of its own; either way the database gets one statement with the same text.
+   */
+  private async auditWithheld(keys: AttemptKeys, userId: string | null, action: string, rightPassword: boolean, requestId?: string): Promise<void> {
+    const write = (rightPassword && this.rightPasswordAudits.allow(keys.accountKey)) || this.withheldAudits.allow(keys.accountKey);
+    await this.audit.recordOr(this.prisma, {
+      actor: { type: 'system', id: null, requestId: requestId ?? null }, action, entityType: 'User', entityId: userId ?? NIL_UUID, context: { reason: 'verdict_withheld' },
+    }, write, countUnwritten(keys, write));
   }
 
   private async countStepAttempt(stepId: string, now: Date): Promise<void> {
@@ -143,7 +158,7 @@ export class StaffAuthService {
     if (!step || step.purpose !== 'staff_mfa' || step.consumedAt || step.expiresAt <= now) throw mfaExpired();
     const method = input.code ? 'totp' : 'recovery_code';
     if (step.verdictWithheld) {
-      await this.checkWithheldStep(step, input, now, requestId);
+      await this.checkWithheldStep(step, input, now, client, requestId);
     } else {
       if (!step.userId) throw mfaExpired();
       await claimAccountAttempt(this.prisma, step.userId, now);
@@ -181,13 +196,14 @@ export class StaffAuthService {
    * account whose second factor is being delayed. That delay is not shown as a 429, which a decoy would never have.
    * Every refusal is the same `invalid_code`, no sooner than WITHHELD_FAILURE_MS.
    */
-  private async checkWithheldStep(step: { id: string; email: string; userId: string | null }, input: { code?: string; recoveryCode?: string }, now: Date, requestId?: string): Promise<void> {
+  private async checkWithheldStep(step: { id: string; email: string; userId: string | null }, input: { code?: string; recoveryCode?: string }, now: Date, client: string, requestId?: string): Promise<void> {
     const started = performance.now();
     const ok = await this.codes.run(async () => {
       const { counted, allowed } = await claimWithheldStep(this.prisma, { id: step.id, userId: step.userId ?? NIL_UUID, maxAttempts: MAX_CODE_ATTEMPTS }, now);
       if (!counted) throw mfaExpired();
       if (await this.factors.accept(allowed && step.userId ? step.userId : NIL_UUID, input, now)) return true;
-      await this.auditWithheld(step.email, step.userId, 'auth.staff.secondFactorFailed', requestId);
+      // The step of a withheld verdict keeps the account key in place of the address.
+      await this.auditWithheld({ accountKey: step.email, sourceKey: sourceKeyOf(this.config.AUTH_HMAC_KEY, client) }, step.userId, 'auth.staff.secondFactorFailed', step.userId !== null, requestId);
       return false;
     });
     if (ok) return;

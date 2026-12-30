@@ -19,9 +19,8 @@ export interface AttemptKeys {
 }
 
 /** `client` comes from rateLimitKey(req.ip): an IPv4 address or an IPv6 /64, as the trusted proxy reported it. */
-export const attemptKeys = (key: string, email: string, client: string): AttemptKeys => ({
-  accountKey: emailHash(key, email), sourceKey: hmacHex(key, `sign-in-source:${client}`),
-});
+export const attemptKeys = (key: string, email: string, client: string): AttemptKeys => ({ accountKey: emailHash(key, email), sourceKey: sourceKeyOf(key, client) });
+export const sourceKeyOf = (key: string, client: string): string => hmacHex(key, `sign-in-source:${client}`);
 
 /**
  * Counts a password attempt before the password is checked (G2, M2), for addresses with and without an account alike.
