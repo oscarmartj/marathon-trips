@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { checkDeployConfig, checkDockerignore, checkStagingConfig, inBuildContext } from './check-deploy-config.mjs';
+import { checkApiEntrypoint, checkDeployConfig, checkDockerignore, checkStagingConfig, inBuildContext } from './check-deploy-config.mjs';
 
 const compose = readFileSync(new URL('../deploy/docker-compose.prod.yml', import.meta.url), 'utf8');
 const caddy = readFileSync(new URL('../deploy/Caddyfile', import.meta.url), 'utf8');
@@ -385,4 +385,51 @@ test('staging must pass JOBS_WORKERS, on unless the env file says otherwise', ()
   assert.ok(stagingCompose.includes(WORKERS_LINE));
   assert.match(stagingProblems(stagingCompose.replace(WORKERS_LINE, '')), /JOBS_WORKERS/);
   assert.match(stagingProblems(stagingCompose.replace(WORKERS_LINE, '      JOBS_WORKERS: "off"\n')), /JOBS_WORKERS/);
+});
+
+// Task 24.3: migrations run in a one-shot service; the API has no owner credentials and waits for it.
+const entrypoint = readFileSync(new URL('./api-entrypoint.sh', import.meta.url), 'utf8');
+const devCompose = readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8');
+const migrateService = /\n {2}migrate:\n[\s\S]*?(?=\n {2}api:\n)/;
+
+test('task 24.3: the migrate service exists, runs once, and holds the owner address and nothing else', () => {
+  assert.ok(migrateService.test(compose));
+  assert.match(problems(compose.replace(migrateService, '')), /service "migrate" is missing/);
+  assert.match(problems(changed('restart: "no"', 'restart: unless-stopped', compose)), /migrate restart must be "no"/);
+  assert.match(problems(changed('    restart: "no"\n', '', compose)), /migrate restart must be "no"/);
+  assert.match(problems(changed('["pnpm", "exec", "prisma", "migrate", "deploy"]', '["pnpm", "exec", "prisma", "migrate", "dev"]', compose)), /migrate command/);
+  assert.match(problems(changed('      MIGRATION_DATABASE_URL: postgresql://mt_owner:', '      OTHER_URL: postgresql://mt_owner:', compose)), /migrate environment/);
+  assert.match(problems(changed('    working_dir: /app/apps/api\n', '    working_dir: /app/apps/api\n    env_file: production.env\n', compose)), /migrate must not use env_file/);
+  assert.match(problems(changed('    working_dir: /app/apps/api\n', '    working_dir: /app/apps/api\n    profiles: ["tools"]\n', compose)), /migrate must not use profiles/);
+  assert.match(problems(changed('      MIGRATION_DATABASE_URL: postgresql://mt_owner:', '      AUTH_HMAC_KEY: x\n      MIGRATION_DATABASE_URL: postgresql://mt_owner:', compose)), /migrate environment/);
+});
+
+test('task 24.3: the API and the web app never get owner or administrator credentials', () => {
+  for (const line of ['MIGRATION_DATABASE_URL: x', 'PGUSER: mt_owner', 'OWNER: ${MT_OWNER_PASSWORD:?}', 'ADMIN: ${POSTGRES_ADMIN_PASSWORD:?}']) {
+    assert.match(problems(changed('      API_PORT: "4000"\n', `      API_PORT: "4000"\n      ${line}\n`, compose)), /api must not have owner/, line);
+    assert.match(problems(changed('      API_BASE_URL: http://api:4000\n', `      API_BASE_URL: http://api:4000\n      ${line}\n`, compose)), /web must not have owner/, line);
+    assert.match(stagingProblems(changed('      MAIL_MODE: catch\n', `      MAIL_MODE: catch\n      ${line}\n`, stagingCompose)), /staging api must not have owner/, line);
+  }
+  assert.match(problems(changed('      API_PORT: "4000"\n', '      API_PORT: "4000"\n    env_file: production.env\n', compose)), /api must not use env_file/);
+});
+
+test('task 24.3: the API waits for the migrate step to succeed, and staging cannot change either', () => {
+  const wait = '      migrate: { condition: service_completed_successfully }\n';
+  assert.match(problems(changed(wait, '', compose)), /api must depend on migrate/);
+  assert.match(problems(changed(wait, '      migrate: { condition: service_started }\n', compose)), /api must depend on migrate/);
+  assert.match(stagingProblems(changed('  api:\n', '  api:\n    depends_on: !reset []\n', stagingCompose)), /staging api must not use depends_on/);
+  assert.match(stagingProblems(changed('  api:\n', '  api:\n    command: ["x"]\n', stagingCompose)), /staging api must not use command/);
+  assert.match(stagingProblems(`${stagingCompose}  migrate:\n    restart: always\n`), /must not change service "migrate"/);
+});
+
+test('task 24.3: the API container does not migrate, and checks the schema before the seed', () => {
+  assert.deepEqual(checkApiEntrypoint(entrypoint), []);
+  assert.match(checkApiEntrypoint(changed('set -euo pipefail\n', 'set -euo pipefail\npnpm exec prisma migrate deploy\n', entrypoint)).join(), /must not migrate/);
+  assert.match(checkApiEntrypoint(changed('node dist/platform/database/check-schema.js\n', '', entrypoint)).join(), /check the schema/);
+});
+
+test('task 24.3: the development compose has the same one-shot step', () => {
+  assert.match(devCompose, /\n {2}migrate:\n[\s\S]*?restart: "no"[\s\S]*?MIGRATION_DATABASE_URL:/);
+  assert.match(devCompose, /migrate: \{ condition: service_completed_successfully \}/);
+  assert.equal(devCompose.match(/MIGRATION_DATABASE_URL/g).length, 1);
 });
