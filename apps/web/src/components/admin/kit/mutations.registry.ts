@@ -167,6 +167,7 @@ export const MUTATIONS: readonly Mutation[] = [
   { key: 'POST /admin/payments/refunds/:id/mark-refunded', kind: 'safe', note: 'records a refund the gateway made: a form with its reference, which the gateway has to confirm; nothing is sent' },
   { key: 'POST /admin/payments/refunds/:id/resolve', kind: 'safe', note: 'asks the gateway what happened to a pending refund and records its answer' },
   { key: 'POST /admin/payments/routing-rules {enabled=:value}', kind: 'safe', note: 'creates a routing rule' },
+  { key: 'POST /admin/payments/webhook-events/:id/dismiss', kind: 'confirmed', what: 'Dismiss a gateway event the gateway does not know' },
   { key: 'POST /admin/payments/webhook-events/:id/process', kind: 'safe', note: 'processes a gateway event that had failed, as its job does; asking twice records nothing twice' },
   { key: 'POST /admin/payments/routing-rules/:id/delete', kind: 'confirmed', what: 'Delete a payment routing rule' },
   { key: 'POST /admin/pricing/cancellation-policies', kind: 'safe', note: 'creates a cancellation policy (a draft)' },

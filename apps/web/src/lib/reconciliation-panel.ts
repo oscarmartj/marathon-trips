@@ -69,6 +69,7 @@ export const unreadText = (u: UnreadRow): string =>
 export function processedMessage(status: number, body: { status?: string; errorCode?: string | null; code?: string } | null): { text: string; tone: 'info' | 'error' } {
   const K = 'admin.reconciliation.events';
   if (status === 200 && body?.status === 'processed') return { text: t(`${K}.processed`), tone: 'info' };
+  if (status === 200 && body?.status === 'ignored' && body.errorCode === 'dismissed_by_staff') return { text: t(`${K}.dismissed`), tone: 'info' };
   if (status === 200 && body?.status === 'ignored') return { text: t(`${K}.ignored`, { code: body.errorCode ?? '-' }), tone: 'info' };
   if (status === 403) return { text: t(body?.code === 'step_up_required' ? `${K}.stepUpCancelled` : `${K}.forbidden`), tone: 'error' };
   return { text: t(`${K}.failed`, { code: body?.errorCode ?? body?.code ?? String(status) }), tone: 'error' };

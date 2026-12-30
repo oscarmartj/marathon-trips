@@ -4427,6 +4427,7 @@
         "mismatchHeading": "Money for another amount or currency",
         "mismatchIntro": "The gateway did not collect what we asked for. Money on hold does not count towards the booking until you decide. Meanwhile the customer is told that we are checking a payment and cannot pay again, and the booking does not expire.",
         "mismatchRow": "Asked for {expected}, the gateway says {reported}: {state}",
+        "mismatchExtraRow": "{reported} collected as we asked, while other money of this booking was on hold, so the customer may have paid twice: {state}",
         "mismatchStates": {
           "no_money": "no money was collected and the payment is closed",
           "held": "collected and on hold",
@@ -5376,6 +5377,9 @@
         "row": "{account}: {type}, received {when}, tried {attempts} times, last on {last} ({code})",
         "process": "Process again",
         "processLabel": "Process again: {type}, received {when}",
+        "dismiss": "Dismiss",
+        "dismissConfirm": "The gateway says it does not know what this event is about ({type}, received {when}). Dismissing it takes it off this list and closes its task. Nothing else changes, and it will not be processed.",
+        "dismissed": "The event was dismissed. Nothing else changed.",
         "processed": "The event was processed.",
         "ignored": "The event was read and there was nothing to record from it ({code}).",
         "failed": "It failed again ({code}). Check the gateway and the booking, then try later.",

@@ -10,6 +10,7 @@ import { accountsOf, differenceLabel, differenceRecord, entityLabel, processedMe
 import type { DifferenceRow, RunRecords, RunRow, UnreadRow } from '@/lib/reconciliation-panel';
 import { formatMoment } from './crm/crm-kit';
 import { Section, useLoad } from './catalogue/kit';
+import { ConfirmButton } from './kit';
 import { useStepUp } from './step-up';
 
 type Message = { text: string; tone: 'error' | 'info' } | null;
@@ -99,11 +100,11 @@ export function FailedEventsPanel({ canOpenBookings = false }: { canOpenBookings
   const stepUp = useStepUp();
   if (!data) return null;
 
-  async function processAgain(id: string) {
+  async function act(id: string, action: 'process' | 'dismiss') {
     if (busy) return;
     setBusy(true);
     try {
-      const r = await stepUp.run(() => api(`/admin/payments/webhook-events/${id}/process`, { method: 'POST' }));
+      const r = await stepUp.run(() => (action === 'process' ? api(`/admin/payments/webhook-events/${id}/process`, { method: 'POST' }) : api(`/admin/payments/webhook-events/${id}/dismiss`, { method: 'POST' })));
       setMessage(processedMessage(r.status, r.body as Parameters<typeof processedMessage>[1]));
       await reload();
     } finally {
@@ -121,7 +122,8 @@ export function FailedEventsPanel({ canOpenBookings = false }: { canOpenBookings
               {t('admin.reconciliation.events.row', { account: e.accountName, type: e.type, when: formatMoment(e.receivedAt), attempts: String(e.attempts), last: formatMoment(e.lastTriedAt), code: e.errorCode ?? '-' })}
               {e.bookingReference ? <> · {canOpenBookings && e.bookingId ? <Link href={`/admin/bookings/${e.bookingId}`}>{t('admin.reconciliation.booking', { reference: e.bookingReference })}</Link> : t('admin.reconciliation.booking', { reference: e.bookingReference })}</> : null}
               {' '}
-              <button className="link-button" type="button" disabled={busy} aria-label={t('admin.reconciliation.events.processLabel', { type: e.type, when: formatMoment(e.receivedAt) })} onClick={() => void processAgain(e.id)}>{t('admin.reconciliation.events.process')}</button>
+              <button className="link-button" type="button" disabled={busy} aria-label={t('admin.reconciliation.events.processLabel', { type: e.type, when: formatMoment(e.receivedAt) })} onClick={() => void act(e.id, 'process')}>{t('admin.reconciliation.events.process')}</button>
+              {e.dismissible ? <> <ConfirmButton className="link-button" text={t('admin.reconciliation.events.dismiss')} body={t('admin.reconciliation.events.dismissConfirm', { type: e.type, when: formatMoment(e.receivedAt) })} disabled={busy} onConfirm={() => act(e.id, 'dismiss')} /></> : null}
             </li>
           ))}
         </ul>

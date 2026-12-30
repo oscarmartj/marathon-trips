@@ -9,6 +9,8 @@ vi.mock('./catalogue/kit', async (original) => ({ ...(await original<object>()),
 const { RefundsPanel } = await import('./crm/refunds');
 const { FailedEventsPanel, ReconciliationPanel } = await import('./reconciliation-panel');
 
+const { processedMessage } = await import('@/lib/reconciliation-panel');
+
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 const refunds = (over: object) => {
   answers['/admin/payments/bookings/b-1/refunds'] = { refundable: [], refunds: [], disputes: [], mismatches: [], depositReversed: false, ...over };
@@ -58,6 +60,15 @@ describe('money for another amount or currency (task 22.2)', () => {
   });
 });
 
+describe('a second charge while money is on hold (task 22.2)', () => {
+  it('says that it was charged as asked, and why it waits', () => {
+    const second = refunds({ mismatches: [mismatch({ extra: true, reportedMinor: '50000', heldMinor: '50000' })] });
+    expect(second).toContain('collected as we asked, while other money of this booking was on hold');
+    expect(second).not.toContain('Asked for');
+    expect(second).toContain('Accept this money');
+  });
+});
+
 describe('payment checks (task 22.2)', () => {
   it('lists the gateway events that failed, each with "Process again" and its booking', () => {
     answers['/admin/payments/webhook-events/failed'] = { events: [{ id: 'e-1', type: 'payment.updated', attempts: 6, errorCode: 'provider_unavailable', receivedAt: '2026-12-30T00:00:00Z', lastTriedAt: '2026-12-30T01:00:00Z', accountName: 'Card gateway', bookingId: 'b-1', bookingReference: 'MT-ABC123' }] };
@@ -67,6 +78,15 @@ describe('payment checks (task 22.2)', () => {
     expect(renderToStaticMarkup(<FailedEventsPanel />)).not.toContain('href=');
     answers['/admin/payments/webhook-events/failed'] = { events: [] };
     expect(words(renderToStaticMarkup(<FailedEventsPanel />))).toContain('Every gateway event has been processed.');
+  });
+
+  it('an event the gateway does not know can be dismissed, and only that one', () => {
+    const event = { id: 'e-1', type: 'refund.updated', attempts: 6, errorCode: 'refund_not_confirmed_by_gateway', dismissible: true, receivedAt: '2026-12-30T00:00:00Z', lastTriedAt: '2026-12-30T01:00:00Z', accountName: 'Card gateway', bookingId: null, bookingReference: null };
+    answers['/admin/payments/webhook-events/failed'] = { events: [event] };
+    expect(words(renderToStaticMarkup(<FailedEventsPanel />))).toMatch(/Process again.*Dismiss/);
+    answers['/admin/payments/webhook-events/failed'] = { events: [{ ...event, errorCode: 'provider_unavailable', dismissible: false }] };
+    expect(words(renderToStaticMarkup(<FailedEventsPanel />))).not.toContain('Dismiss');
+    expect(processedMessage(200, { status: 'ignored', errorCode: 'dismissed_by_staff' })).toEqual({ text: 'The event was dismissed. Nothing else changed.', tone: 'info' });
   });
 
   it('a run says how many items it could not read', () => {

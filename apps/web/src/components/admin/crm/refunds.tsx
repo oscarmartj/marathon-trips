@@ -157,7 +157,7 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
           <ul>
             {data.mismatches.map((m) => (
               <li key={m.paymentId}>
-                {t('admin.crm.refunds.mismatchRow', { expected: amountOf(m.expectedMinor, m.expectedCurrency), reported: amountOf(m.reportedMinor, m.reportedCurrency), state: t(`admin.crm.refunds.mismatchStates.${m.state}`) })}
+                {t(m.extra ? 'admin.crm.refunds.mismatchExtraRow' : 'admin.crm.refunds.mismatchRow', { expected: amountOf(m.expectedMinor, m.expectedCurrency), reported: amountOf(m.reportedMinor, m.reportedCurrency), state: t(`admin.crm.refunds.mismatchStates.${m.state}`) })}
                 {m.state === 'held' ? <> {m.heldMinor === '0' ? t('admin.crm.refunds.mismatchDone') : t('admin.crm.refunds.mismatchLeft', { amount: amountOf(m.heldMinor, m.reportedCurrency) })}</> : null}
                 {m.movements.length > 0 ? (
                   <ul>
