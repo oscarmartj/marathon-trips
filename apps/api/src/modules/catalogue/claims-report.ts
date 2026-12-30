@@ -1,5 +1,5 @@
 import type { Prisma } from '../../generated/prisma/client';
-import { NO_CLAIMS, claimsIn, type AllowedClaims, type ClaimModel, type ClaimOptions } from '../../platform/claims';
+import { NO_CLAIMS, claimsIn, isLegalAddress, type AllowedClaims, type ClaimModel, type ClaimOptions } from '../../platform/claims';
 import { packageClaimsAllowed, raceClaimsAllowed } from './claims';
 
 export interface ClaimRow { model: ClaimModel; id: string; field: string; word: string; kind: string }
@@ -54,8 +54,8 @@ export async function claimsReport(db: Prisma.TransactionClient, opts: { raceId?
   add('Hotel', await db.hotel.findMany({ where: { deletedAt: null } }));
   add('RaceCollection', await db.raceCollection.findMany());
   const pages = await db.contentPage.findMany();
-  add('ContentPage', pages.filter((p) => p.kind !== 'legal'));
-  add('ContentPage', pages.filter((p) => p.kind === 'legal'), NO_CLAIMS, { legal: true });
+  add('ContentPage', pages.filter((p) => !isLegalAddress(p.slug)));
+  add('ContentPage', pages.filter((p) => isLegalAddress(p.slug)), NO_CLAIMS, { legal: true });
   add('ContentFaq', await db.contentFaq.findMany());
   add('ContentBanner', await db.contentBanner.findMany());
   add('ContentMenuItem', await db.contentMenuItem.findMany());

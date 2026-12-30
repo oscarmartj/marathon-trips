@@ -1,3 +1,4 @@
+import { LEGAL_PAGE_SLUGS } from '@mt/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ClaimsSweepService } from '../../../src/modules/catalogue';
 import { CrmEmails } from '../../../src/modules/crm/emails';
@@ -58,13 +59,33 @@ describe('texts a customer accepts are never refused, changed or left out', () =
     expect(JSON.stringify(shown.policy.description)).toBe(JSON.stringify(stored.description));
   });
 
-  it('accepts a legal page whatever it says and serves it as written', async () => {
+  it.each(LEGAL_PAGE_SLUGS)('accepts a page at the legal address %s whatever it says and serves it as written', async (address) => {
     const content = await contentAdmin(t);
-    const address = slug('terms');
-    const body = `${GUARANTEES}. We are not an official or accredited seller and no entry is guaranteed.`;
-    const page = await ok(content.post('/admin/content/pages', { slug: address, kind: 'legal', title: 'Terms', body }), 'page');
+    const locale = 'de-DE'; // Not a language of the site: nothing else uses these rows.
+    const body = `${GUARANTEES}.\n\nWe are not an official or accredited seller and no entry is guaranteed.`;
+    await t.prisma.contentPage.deleteMany({ where: { slug: address, locale } });
+    const page = await ok(content.post('/admin/content/pages', { slug: address, locale, kind: 'legal', title: 'Terms', body }), 'page');
     await ok(content.post(`/admin/content/pages/${page.id}/status`, { status: 'published', version: page.version }), 'publish');
-    expect((await ok(t.http().get(`/content/pages/${address}`), 'served')).body).toBe(body);
+    expect((await ok(t.http().get(`/content/pages/${address}?locale=${locale}`), 'served')).body).toBe(body);
+    await t.prisma.contentPage.delete({ where: { id: page.id } });
+  });
+
+  it.each([slug('terms'), 'about'])('gives a page marked legal at %s the normal rule', async (address) => {
+    const content = await contentAdmin(t);
+    const locale = 'de-DE';
+    await t.prisma.contentPage.deleteMany({ where: { slug: address, locale } });
+    const body = 'We are the official operator with guaranteed entry.';
+    const res = await content.post('/admin/content/pages', { slug: address, locale, kind: 'legal', title: 'About', body });
+    expect([res.status, res.body.code, res.body.field]).toEqual([422, 'claim_text', 'ContentPage.body']);
+  });
+
+  it('checks every text of a legal page that moves to an ordinary address', async () => {
+    const content = await contentAdmin(t);
+    const locale = 'de-DE';
+    await t.prisma.contentPage.deleteMany({ where: { slug: 'complaints', locale } });
+    const page = await ok(content.post('/admin/content/pages', { slug: 'complaints', locale, kind: 'legal', title: 'Complaints', body: 'We are not an official seller.' }), 'page');
+    const res = await content.patch(`/admin/content/pages/${page.id}`, { slug: slug('moved'), version: page.version });
+    expect([res.status, res.body.code, res.body.field]).toEqual([422, 'claim_text', 'ContentPage.body']);
     await t.prisma.contentPage.delete({ where: { id: page.id } });
   });
 });

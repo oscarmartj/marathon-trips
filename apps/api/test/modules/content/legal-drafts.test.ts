@@ -11,7 +11,7 @@ import { LEGAL_DRAFT_REASON } from '../../../src/modules/content/legal-drafts/cr
 import { TermsService } from '../../../src/modules/payments/core/terms.service';
 import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
 import { cleanBookingEvents } from '../../support/bookings';
-import { closeCatalogue, slug } from '../../support/catalogue';
+import { closeCatalogue } from '../../support/catalogue';
 import { contentAdmin, must } from '../../support/content';
 import { pricedWorld } from '../../support/pricing';
 import { approvedBooking, cleanPayments, payingCustomer, paymentsStaff } from '../../support/payments';
@@ -37,14 +37,20 @@ afterAll(async () => {
 });
 
 const content = () => t.app.get(ContentService);
-/** The real texts under unique addresses, so no other test's pages are touched. */
-const uniqueDrafts = (): LegalDraft[] => legalDrafts('3 December 2026').map((d) => ({ ...d, slug: slug(`legal-${d.slug}`) as LegalDraft['slug'] }));
+/**
+ * The real texts at their own addresses (task 22.5: only a legal address may hold them), with the en-AU rows cleared first;
+ * this file already owns those three rows and restores them at the end.
+ */
+const freshDrafts = async (): Promise<LegalDraft[]> => {
+  await t.prisma.contentPage.deleteMany({ where: { locale: 'en-AU', slug: { in: [...REAL] } } });
+  return legalDrafts('3 December 2026').map((d) => ({ ...d }));
+};
 const rowsOf = (slugs: string[]) => t.prisma.contentPage.findMany({ where: { locale: 'en-AU', slug: { in: slugs } }, orderBy: { slug: 'asc' } });
 const auditCount = (ids: string[]) => t.prisma.auditLog.count({ where: { action: 'content.page.created', entityId: { in: ids } } });
 
 describe('createLegalDrafts', () => {
   it('creates each page as a draft legal page pending legal review, audited as the system', async () => {
-    const drafts = uniqueDrafts();
+    const drafts = await freshDrafts();
     const out = await createLegalDrafts(t.prisma, content(), drafts);
     expect(out.map((o) => o.result)).toEqual(['created', 'created', 'created']);
     for (const d of drafts) {
@@ -59,7 +65,7 @@ describe('createLegalDrafts', () => {
   });
 
   it('still reports the contact marker (and still sets legalReviewPending) when the business has no email', async () => {
-    const [terms] = uniqueDrafts().map((d) => ({ ...d }));
+    const [terms] = (await freshDrafts()).map((d) => ({ ...d }));
     const lacking = { ...termsDraft({ ...business, contactEmail: null }, '3 December 2026'), slug: terms!.slug };
     const out = await createLegalDrafts(t.prisma, content(), [lacking]);
     expect(out).toEqual([expect.objectContaining({ slug: lacking.slug, result: 'created', markers: [MARKERS.contact] })]);
@@ -68,7 +74,7 @@ describe('createLegalDrafts', () => {
   });
 
   it('is idempotent: a second run leaves the three pages and writes nothing', async () => {
-    const drafts = uniqueDrafts();
+    const drafts = await freshDrafts();
     await createLegalDrafts(t.prisma, content(), drafts);
     const before = await rowsOf(drafts.map((d) => d.slug));
     const audits = await auditCount(before.map((r) => r.id));
@@ -79,7 +85,7 @@ describe('createLegalDrafts', () => {
   });
 
   it('never overwrites: a published page with other words and no review flag stays exactly as it was', async () => {
-    const drafts = uniqueDrafts();
+    const drafts = await freshDrafts();
     const theirs = await t.prisma.contentPage.create({
       data: { locale: 'en-AU', slug: drafts[1]!.slug, kind: 'legal', title: 'Their privacy policy', body: 'Their words.', status: 'published', publishedAt: new Date(), legalReviewPending: false },
     });
@@ -91,10 +97,10 @@ describe('createLegalDrafts', () => {
   });
 
   it('a page created by someone else between the read and the write is left, not overwritten', async () => {
-    const [d] = uniqueDrafts();
+    const [d] = await freshDrafts();
     const racing = {
       create: async () => {
-        await t.prisma.contentPage.create({ data: { locale: 'en-AU', slug: d!.slug, kind: 'general', title: 'Racing', body: 'Theirs.' } });
+        await t.prisma.contentPage.create({ data: { locale: 'en-AU', slug: d!.slug, kind: 'legal', title: 'Racing', body: 'Theirs.' } });
         return content().create(SYSTEM_ACTOR as never, 'pages', { locale: 'en-AU', kind: 'legal', slug: d!.slug, title: d!.title, intro: '', body: d!.body, seoTitle: '', seoDescription: '', heroMediaId: null, reason: LEGAL_DRAFT_REASON });
       },
     };
@@ -103,7 +109,7 @@ describe('createLegalDrafts', () => {
   });
 
   it('an unexpected failure is not swallowed', async () => {
-    const [d] = uniqueDrafts();
+    const [d] = await freshDrafts();
     const failing = { create: async () => { throw new ApiError(500, 'boom', 'Boom'); } };
     await expect(createLegalDrafts(t.prisma, failing, [d!])).rejects.toMatchObject({ slug: d!.slug, code: 'boom' });
     expect(await t.prisma.contentPage.count({ where: { slug: d!.slug } })).toBe(0);
@@ -111,7 +117,7 @@ describe('createLegalDrafts', () => {
 
   it('checks every draft before creating any: an invalid later draft leaves the earlier ones uncreated', async () => {
     const { runLegalDrafts } = await import('../../../src/modules/content/legal-drafts/run');
-    const [a, b, c] = uniqueDrafts();
+    const [a, b, c] = await freshDrafts();
     const lines: string[] = [];
     expect(await runLegalDrafts((l) => lines.push(l), [a!, b!, { ...c!, body: 'x'.repeat(50_001) }])).toBe(1);
     expect(lines).toEqual([`Failed on ${c!.slug}: legal_draft_invalid. Nothing was written.`]);
@@ -122,7 +128,7 @@ describe('createLegalDrafts', () => {
 describe('pnpm api:cli content:legal-drafts', () => {
   it('prints the remaining contact marker for a draft that lacks an email, and nothing for the confirmed texts', async () => {
     const { runLegalDrafts } = await import('../../../src/modules/content/legal-drafts/run');
-    const [ok, , c] = uniqueDrafts();
+    const [ok, , c] = await freshDrafts();
     const lacking = { ...complaintsDraft({ ...business, contactPhone: null }, '3 December 2026'), slug: c!.slug };
     const lines: string[] = [];
     expect(await runLegalDrafts((l) => lines.push(l), [ok!, lacking])).toBe(0);
@@ -131,7 +137,7 @@ describe('pnpm api:cli content:legal-drafts', () => {
 
   it('exits 1 naming the page when a draft breaks the content rules, and writes nothing for it', async () => {
     const { runLegalDrafts } = await import('../../../src/modules/content/legal-drafts/run');
-    const [d] = uniqueDrafts();
+    const [d] = await freshDrafts();
     const lines: string[] = [];
     expect(await runLegalDrafts((l) => lines.push(l), [{ ...d!, title: '' }])).toBe(1);
     expect(lines).toEqual([`Failed on ${d!.slug}: legal_draft_invalid. Nothing was written.`]);
@@ -140,7 +146,7 @@ describe('pnpm api:cli content:legal-drafts', () => {
 
   it('checks every draft before creating any: an invalid later draft leaves the earlier ones uncreated', async () => {
     const { runLegalDrafts } = await import('../../../src/modules/content/legal-drafts/run');
-    const [a, b, c] = uniqueDrafts();
+    const [a, b, c] = await freshDrafts();
     const lines: string[] = [];
     expect(await runLegalDrafts((l) => lines.push(l), [a!, b!, { ...c!, body: 'x'.repeat(50_001) }])).toBe(1);
     expect(lines).toEqual([`Failed on ${c!.slug}: legal_draft_invalid. Nothing was written.`]);

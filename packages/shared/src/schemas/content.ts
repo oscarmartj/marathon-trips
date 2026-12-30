@@ -8,6 +8,11 @@ import { DEFAULT_LOCALE, LOCALE_PATTERN, slugSchema, versionSchema } from './cat
 
 export const CONTENT_STATUSES = ['draft', 'published'] as const;
 export const PAGE_KINDS = ['general', 'legal'] as const;
+/**
+ * Addresses whose page is always a legal one (task 22.3): the site and the checkout find them by address, so an ordinary
+ * page there would be read as the terms without the care a legal page gets. The CHECK content_pages_legal_slug has the same list.
+ */
+export const LEGAL_PAGE_SLUGS = ['terms', 'privacy', 'complaints', 'cancellation', 'cancellation-policy'] as const;
 export const BANNER_TONES = ['info', 'notice', 'warning'] as const;
 export const MENU_LOCATIONS = ['header', 'footer_company', 'footer_legal'] as const;
 export const REDIRECT_CODES = [301, 302, 307, 308] as const;

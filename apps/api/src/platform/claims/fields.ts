@@ -1,3 +1,4 @@
+import { LEGAL_PAGE_SLUGS } from '@mt/shared';
 /**
  * Every free-text column that reaches a public page or a customer email (task 22.5). The write check, the publish check and
  * the report read this list; test/conventions/public-text-fields.test.ts fails for a text column that is neither here nor
@@ -42,3 +43,6 @@ export function claimOffered(field: string, kind: string): string | undefined {
   if (PACKAGE_SCOPE.has(field) || PACKAGE_SCOPE.has(model)) return kind;
   return RACE_SCOPE.has(model) && kind !== 'guaranteed_entry' ? kind : undefined;
 }
+
+/** A content page is legal by its address, decided here: the `kind` its writer chose is not enough. */
+export const isLegalAddress = (slug: unknown): boolean => (LEGAL_PAGE_SLUGS as readonly unknown[]).includes(slug);

@@ -3,7 +3,7 @@ import { PrismaService } from '../../platform/database/prisma.service';
 import { notFound } from '../../platform/http/api-error';
 import { view } from './support';
 import { PUBLIC_RACE, withNotApplied } from './redirect-rules';
-import { NO_CLAIMS, claimsIn, makesUnapprovedClaim, publicString, type ClaimModel } from '../../platform/claims';
+import { NO_CLAIMS, claimsIn, isLegalAddress, makesUnapprovedClaim, publicString, type ClaimModel } from '../../platform/claims';
 import { raceClaimsAllowed } from '../catalogue';
 
 /** Task 22.5: a global entry that uses a claim word is not served; the image's words are emptied instead. */
@@ -24,7 +24,7 @@ export class PublicContentService {
     if (!p) throw notFound('not_found', 'Not found');
     return view({
       slug: p.slug, locale: p.locale, kind: p.kind, title: p.title, intro: p.intro, body: p.body, seoTitle: p.seoTitle, seoDescription: p.seoDescription,
-      legalReviewPending: p.kind === 'legal' && p.legalReviewPending, publishedAt: p.publishedAt, updatedAt: p.updatedAt, heroMedia: p.kind === 'legal' ? p.heroMedia : cleanMedia(p.heroMedia),
+      legalReviewPending: p.kind === 'legal' && p.legalReviewPending, publishedAt: p.publishedAt, updatedAt: p.updatedAt, heroMedia: isLegalAddress(p.slug) ? p.heroMedia : cleanMedia(p.heroMedia),
     });
   }
 
