@@ -10,8 +10,8 @@ export interface GatedPackage {
   currency: string;
 }
 
-/** A reason a package may not open yet; the message is fixed text. */
-export type OpenGateResult = { code: string; message: string } | null;
+/** A reason a package may not open yet, or a change may not be made; the message is fixed text, `details` numbers and codes. */
+export type OpenGateResult = { code: string; message: string; details?: Record<string, unknown> } | null;
 export type OpenGate = (tx: Tx, pkg: GatedPackage) => Promise<OpenGateResult>;
 
 /**
@@ -78,6 +78,37 @@ export class EditionStatusHooks {
   }
 }
 
+export interface EditionDatesChange {
+  editionId: string;
+  from: { startDate: string | null; endDate: string | null };
+  to: { startDate: string | null; endDate: string | null };
+}
+/** The live bookings of an edition whose race day changed, by package. */
+export interface EditionBookings {
+  bookings: number;
+  packages: Array<{ packageId: string; bookings: number }>;
+}
+export type EditionDatesHook = (tx: Tx, change: EditionDatesChange) => Promise<EditionBookings>;
+
+/**
+ * Task 22.1: who keeps bookings answers how many are live when the race day of an edition changes, and tells staff. The
+ * change is never refused: the day of a race is the organiser's. Runs in its transaction, with the new dates written; it
+ * takes no lock that a sale takes (as EditionStatusHooks).
+ */
+@Injectable()
+export class EditionDatesHooks {
+  private hook: EditionDatesHook | null = null;
+
+  register(hook: EditionDatesHook): void {
+    if (this.hook) throw new AppError('edition_dates_hook_duplicate', 'The hook for the dates of an edition is already registered');
+    this.hook = hook;
+  }
+
+  async run(tx: Tx, change: EditionDatesChange): Promise<EditionBookings> {
+    return this.hook ? this.hook(tx, change) : { bookings: 0, packages: [] };
+  }
+}
+
 /** Something about to be removed or changed in the catalogue; ids and flags only. */
 export type ChangeTarget =
   | { kind: 'room'; roomOptionId: string; packageId: string }
@@ -89,7 +120,11 @@ export type ChangeTarget =
    * Task 16.1a: a race catalogue entry whose price meaning changes for every package offering it (pricing unit, or who
    * a mandatory offer charges). Refused once any offer was ever priced in a published version or booked.
    */
-  | { kind: 'race_extra_terms'; raceExtraId: string; pricingUnitChanged: boolean; audienceChanged: boolean; anyMandatory: boolean };
+  | { kind: 'race_extra_terms'; raceExtraId: string; pricingUnitChanged: boolean; audienceChanged: boolean; anyMandatory: boolean }
+  /** Task 22.1: dates of a package that its bookings copied when they were sold; the package is locked FOR UPDATE. */
+  | { kind: 'package_dates'; packageId: string; fields: PackageDateField[] };
+/** The dates of a package that a booking copies. */
+export type PackageDateField = 'checkInDate' | 'checkOutDate' | 'balanceDueDate';
 export type ChangeGuard = (tx: Tx, target: ChangeTarget) => Promise<OpenGateResult>;
 
 /**

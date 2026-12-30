@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { BANNER_TONES, MENU_LOCATIONS, PAGE_KINDS, REDIRECT_CODES } from '@mt/shared';
 import { api } from '@/lib/api-client';
-import { type AdminKind, CREATE_ONLY, type Row, canOpen, contentBody, contentInitial, loadAllPages, racePagePath, rowForForm } from '@/lib/content-admin';
+import { type AdminKind, CREATE_ONLY, type Row, asRead, canOpen, contentBody, contentInitial, loadAllPages, racePagePath, rowForForm } from '@/lib/content-admin';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
 import { useStepUp } from '../step-up';
@@ -179,7 +179,7 @@ export function ContentManager({ kind }: { kind: AdminKind }) {
         <Section id="content-edit" title={t(suggesting ? 'admin.content.suggestTitle' : 'admin.content.editTitle', { name: summaryOf(kind, row) })}>
           {suggesting ? <p className="notice" role="note">{t('admin.content.suggestNote')}</p> : null}
           <EntityForm
-            key={`${row.id}:${row.version}:${row.pendingChange?.version ?? ''}`}
+            key={`${row.id}:${row.version}:${row.pendingChange?.digest ?? ''}`}
             id={`edit-${kind}`}
             fields={editFields}
             initial={contentInitial(kind, rowForForm(row))}
@@ -187,7 +187,7 @@ export function ContentManager({ kind }: { kind: AdminKind }) {
             onSubmit={async (v) => {
               const changes = contentBody(kind, v, 'update');
               const out = suggesting
-                ? await outcome(() => api(`/admin/content/${kind}/${row.id}/pending`, { method: 'PUT', body: { changes, version: row.version, pendingVersion: row.pendingChange?.version ?? null } }), t('admin.content.suggested'))
+                ? await outcome(() => api(`/admin/content/${kind}/${row.id}/pending`, { method: 'PUT', body: { changes, version: row.version, replaces: row.pendingChange ? asRead(row.pendingChange) : null } }), t('admin.content.suggested'))
                 : await outcome(() => stepUp.run(() => api(`/admin/content/${kind}/${row.id}`, { method: 'PATCH', body: { ...changes, version: row.version } })), t('admin.content.saved'));
               if (out.ok) reload();
               return out;

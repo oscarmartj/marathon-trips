@@ -3,7 +3,7 @@
 import type { ContentAllowed } from '@mt/shared';
 import { api } from '@/lib/api-client';
 import { formatMoment } from '@/lib/business-time';
-import { type AdminKind, HAS_STATUS, type PendingChange, type Row, canOpen, publicPath } from '@/lib/content-admin';
+import { type AdminKind, HAS_STATUS, type PendingChange, type Row, asRead, canOpen, publicPath, reloadOnConflict } from '@/lib/content-admin';
 import { t } from '@/lib/i18n-admin';
 import { ActionButton, type FieldDef, label } from '../catalogue/kit';
 import type { useStepUp } from '../step-up';
@@ -42,6 +42,9 @@ export function PendingChangeCard({ kind, row, name, fields, allowed, pending, r
               <p className="preview-text">{valueText(fieldOf(fields, key), row[key])}</p>
               <p className="field__hint">{t('admin.content.pending.next')}</p>
               <p className="preview-text">{valueText(fieldOf(fields, key), next)}</p>
+              {key === 'heroMediaId' && pending.image ? (
+                <p className="field__hint">{t('admin.content.pending.image', { src: pending.image.src, alt: pending.image.decorative ? t('admin.content.pending.decorative') : pending.image.altText })}</p>
+              ) : null}
             </dd>
           </div>
         ))}
@@ -50,12 +53,12 @@ export function PendingChangeCard({ kind, row, name, fields, allowed, pending, r
         {allowed.publish && live && !pending.outdated ? (
           <ActionButton
             text={t('admin.content.pending.publish', { name })}
-            run={() => run(() => api(`/admin/content/${kind}/${row.id}/pending/publish`, { method: 'POST', body: { version: row.version, pendingVersion: pending.version } }))}
+            run={() => reloadOnConflict(run(() => api(`/admin/content/${kind}/${row.id}/pending/publish`, { method: 'POST', body: { version: row.version, change: asRead(pending) } })), onDone)}
             onDone={onDone}
           />
         ) : null}
         {allowed.edit || allowed.proposeChange ? (
-          <ActionButton danger text={t('admin.content.pending.discard', { name })} run={() => api(`/admin/content/${kind}/${row.id}/pending`, { method: 'DELETE' })} onDone={onDone} />
+          <ActionButton danger text={t('admin.content.pending.discard', { name })} run={() => reloadOnConflict(api(`/admin/content/${kind}/${row.id}/pending?id=${pending.id}&digest=${pending.digest}`, { method: 'DELETE' }), onDone)} onDone={onDone} />
         ) : null}
       </span>
     </div>
@@ -87,7 +90,7 @@ export function ContentRow({ kind, row, name, fields, open, onToggle, run, onDon
         {allowed?.publish ? (
           <ActionButton
             text={row.status === 'published' ? t('admin.content.unpublishItem', { name }) : t('admin.content.publishItem', { name })}
-            run={() => run(() => api(`/admin/content/${kind}/${row.id}/status`, { method: 'POST', body: { status: row.status === 'published' ? 'draft' : 'published', version: row.version } }))}
+            run={() => reloadOnConflict(run(() => api(`/admin/content/${kind}/${row.id}/status`, { method: 'POST', body: { status: row.status === 'published' ? 'draft' : 'published', version: row.version } })), () => onDone())}
             onDone={() => onDone()}
           />
         ) : null}

@@ -1,13 +1,13 @@
 import type { ContentAllowed } from '@mt/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { type Row, canOpen, rowForForm } from '@/lib/content-admin';
+import { type Row, asRead, canOpen, reloadOnConflict, rowForForm } from '@/lib/content-admin';
 import { ContentRow } from './content-row';
 
 // Task 22.3: the panel offers only what the API says the person can do with each row.
 
 const NONE: ContentAllowed = { edit: false, proposeChange: false, publish: false, remove: false, legalReview: false };
-const waiting = { changes: { title: 'New title', heroMediaId: null }, version: 3, updatedAt: '2026-12-30T01:00:00.000Z', outdated: false };
+const waiting = { id: 'c1', digest: 'd'.repeat(64), image: null, changes: { title: 'New title', heroMediaId: null }, updatedAt: '2026-12-30T01:00:00.000Z', outdated: false };
 const row = (allowed: Partial<ContentAllowed> | undefined, over: Partial<Row> = {}): Row => ({
   id: 'p1', version: 2, slug: 'terms', locale: 'en-AU', kind: 'legal', status: 'published', title: 'Old title', heroMediaId: 'm1', legalReviewPending: false, pendingChange: null,
   ...(allowed ? { allowed: { ...NONE, ...allowed } } : {}), ...over,
@@ -37,6 +37,27 @@ describe('the buttons of a content row', () => {
     expect(html).not.toContain('m1');
     expect(html).not.toContain('Save the change again');
     expect(draw(row({ publish: true }, { pendingChange: { ...waiting, outdated: true } }))).toContain('Save the change again');
+  });
+});
+
+describe('a waiting change names what is on screen', () => {
+  it('shows the image it would put up as it is now, and is sent back by its id and digest', () => {
+    const image = { src: '/placeholders/start.svg', altText: 'Runners at the start', decorative: false };
+    const withImage = { ...waiting, changes: { heroMediaId: 'm1' }, image };
+    expect(draw(row({ publish: true }, { pendingChange: withImage }))).toContain('/placeholders/start.svg (Runners at the start)');
+    expect(draw(row({ publish: true }, { pendingChange: { ...withImage, image: { ...image, altText: '', decorative: true } } }))).toContain('decorative, no description');
+    expect(asRead(withImage)).toEqual({ id: 'c1', digest: 'd'.repeat(64) });
+  });
+});
+
+describe('after a conflict', () => {
+  it('loads the row again so that what is there now can be read, and only then', async () => {
+    let loads = 0;
+    const answer = (status: number) => reloadOnConflict(Promise.resolve({ status, body: {} }), () => { loads += 1; });
+    expect((await answer(409)).status).toBe(409);
+    expect(loads).toBe(1);
+    for (const status of [200, 204, 403, 422]) await answer(status);
+    expect(loads).toBe(1);
   });
 });
 

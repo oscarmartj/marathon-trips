@@ -56,12 +56,22 @@ test('a suggested change to a legal page waits until someone who can publish con
   const waiting = row(publisher).getByRole('group', { name: /^Change waiting on/ });
   await expect(waiting).toContainText('The reviewed words.');
   await expect(waiting).toContainText('The suggested words.');
+  // Meanwhile the writer changes the suggestion: what the publisher has on screen is not published, and the new one is shown.
+  await writer.reload();
+  await row(writer).getByRole('button', { name: 'Suggest a change' }).click();
+  await form.getByLabel(/^Text/).fill('Words nobody has read.');
+  await form.getByRole('button', { name: 'Save suggestion' }).click();
+  await expect(row(writer).getByRole('group', { name: /^Change waiting on/ })).toContainText('Words nobody has read.');
   await waiting.getByRole('button', { name: /^Publish the change/ }).click();
   await expect(publisher.getByRole('heading', { name: "Confirm it's you" })).toBeVisible();
   expect((await seen()).body).toBe('The reviewed words.');
   await publisher.getByLabel('Authenticator code').fill(code(staff(2231).secret));
   await publisher.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(waiting).toContainText('This change is not the one you were reading.');
+  await expect(waiting).toContainText('Words nobody has read.');
+  expect((await seen()).body).toBe('The reviewed words.');
+  await waiting.getByRole('button', { name: /^Publish the change/ }).click();
   await expect(waiting).toHaveCount(0);
   await expect(row(publisher)).toContainText('Pending legal review');
-  expect(await seen()).toMatchObject({ body: 'The suggested words.', legalReviewPending: true });
+  expect(await seen()).toMatchObject({ body: 'Words nobody has read.', legalReviewPending: true });
 });

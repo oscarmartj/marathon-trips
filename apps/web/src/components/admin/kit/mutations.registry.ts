@@ -82,6 +82,7 @@ export const MUTATIONS: readonly Mutation[] = [
   { key: 'POST /admin/bookings/:id/approve', kind: 'confirmed', what: 'Approve a booking request (emails the customer what to pay and by when)' },
   { key: 'POST /admin/bookings/:id/cancel', kind: 'confirmed', what: 'Cancel a booking (final for the panel)' },
   { key: 'POST /admin/bookings/:id/decline', kind: 'confirmed', what: 'Decline a booking request (final)' },
+  { key: 'POST /admin/bookings/packages/:id/move-dates {...}', kind: 'exception', what: 'Move the dates of a package and all its bookings', why: 'Saving new dates only opens a form that shows the old and new dates, how many bookings move and what follows (links sent before may stop working); its submit needs a written reason, then the authenticator code where the API asks for it. No customer is emailed.', via: ['components/admin/catalogue/move-dates.tsx <form onSubmit> #package-move-dates'] },
   { key: 'POST /admin/catalogue/collections', kind: 'safe', note: 'creates a collection' },
   { key: 'POST /admin/catalogue/editions/:editionId/pools', kind: 'safe', note: 'creates a stock pool' },
   { key: 'POST /admin/catalogue/editions/:editionId/packages', kind: 'safe', note: 'creates a package (a draft, nothing on sale) from the New trip assistant (task 19.9); a name already used in the edition is shown first, never taken over' },

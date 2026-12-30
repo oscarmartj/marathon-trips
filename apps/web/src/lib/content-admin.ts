@@ -1,4 +1,5 @@
-import type { ContentAllowed, ContentKind } from '@mt/shared';
+import type { ContentAllowed, ContentKind, PendingChangeRead } from '@mt/shared';
+import type { ApiResult } from './api-client';
 
 /**
  * The content manager's forms, as plain functions: which form values become which API body, and which row values fill a
@@ -7,7 +8,13 @@ import type { ContentAllowed, ContentKind } from '@mt/shared';
 export type AdminKind = ContentKind | 'redirects';
 export type Values = Record<string, string | boolean>;
 /** A change to something published that waits for someone who may publish it (task 22.3). */
-export interface PendingChange { changes: Record<string, unknown>; version: number; updatedAt: string; outdated: boolean }
+export interface PendingChange {
+  id: string; digest: string; changes: Record<string, unknown>; updatedAt: string; outdated: boolean;
+  /** The image it would put up, as it is now. */
+  image: { src: string; altText: string; decorative: boolean } | null;
+}
+/** The waiting change as the person has it on screen: the API publishes, replaces or discards that one and no other. */
+export const asRead = (p: PendingChange): PendingChangeRead => ({ id: p.id, digest: p.digest });
 export type Row = Record<string, unknown> & { id: string; version: number; allowed?: ContentAllowed; pendingChange?: PendingChange | null };
 
 /** Whether the row's form is offered: to change it, or to suggest a change to what is published. */
@@ -138,4 +145,11 @@ export async function loadAllPages<T>(
     if (got.length === 0 || items.length >= (r.body.total ?? 0)) break;
   }
   return { items };
+}
+
+/** After a conflict the row is loaded again, so the person sees what is there now before trying again. */
+export async function reloadOnConflict(result: Promise<ApiResult>, reload: () => void): Promise<ApiResult> {
+  const r = await result;
+  if (r.status === 409) reload();
+  return r;
 }

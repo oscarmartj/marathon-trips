@@ -79,7 +79,7 @@ const worldEditions: string[] = [];
  * the small, full pools these tests make on purpose. Call in afterAll.
  */
 export async function retireAmendWorlds(t: TestApp): Promise<void> {
-  if (worldEditions.length > 0) await t.prisma.$executeRawUnsafe(`UPDATE race_editions SET status = 'completed' WHERE id = ANY($1::uuid[])`, worldEditions.splice(0));
+  if (worldEditions.length > 0) await t.prisma.$executeRawUnsafe(`UPDATE race_editions SET status = 'completed', "cancelledAt" = NULL WHERE id = ANY($1::uuid[])`, worldEditions.splice(0));
 }
 
 export async function amendWorld(admin: Client, opts: { quadCapacity?: number; doubleCapacity?: number; autoConfirm?: boolean; balanceDueDate?: string } = {}): Promise<AmendWorld> {

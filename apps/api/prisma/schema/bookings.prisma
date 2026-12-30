@@ -58,6 +58,8 @@ enum BookingAmendmentChange {
   travellers_removed
   participation
   extras
+  /// Task 22.1: the package moved, and this booking with it (`packageDateMoveId`)
+  dates
 }
 
 enum InventoryClaimStatus {
@@ -396,11 +398,49 @@ model BookingAmendment {
   requestBodyHash     String                    @db.Char(64)
   /// @nopii timestamp
   createdAt           DateTime                  @default(now()) @db.Timestamptz(3)
+  /// the move of the package that wrote this change (task 22.1); null for a change of the booking itself
+  packageDateMoveId   String?                   @db.Uuid
+  packageDateMove     PackageDateMove?          @relation(fields: [packageDateMoveId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([bookingId, toVersion])
   @@unique([bookingId, requestKeyHash])
   @@index([basisPriceVersionId])
+  @@index([packageDateMoveId])
   @@map("booking_amendments")
+}
+
+/// The dates of a package moved together with every live booking of it (task 22.1; plan
+/// docs/plans/22.1-move-package-dates.md). Append-only, no personal data and no free text (the reason is in the audit log).
+model PackageDateMove {
+  id                 String             @id @default(uuid(7)) @db.Uuid
+  packageId          String             @db.Uuid
+  package            Package            @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// @nopii calendar date
+  fromCheckInDate    DateTime           @db.Date
+  /// @nopii calendar date
+  fromCheckOutDate   DateTime           @db.Date
+  /// @nopii calendar date
+  fromBalanceDueDate DateTime           @db.Date
+  /// @nopii calendar date
+  toCheckInDate      DateTime           @db.Date
+  /// @nopii calendar date
+  toCheckOutDate     DateTime           @db.Date
+  /// @nopii calendar date
+  toBalanceDueDate   DateTime           @db.Date
+  /// @nopii how many bookings moved with it
+  bookings           Int
+  /// the member of staff who moved it
+  actorUserId        String             @db.Uuid
+  /// @secret SHA-256 of the user id and the client's Idempotency-Key: one move per key
+  requestKeyHash     String             @unique @db.Char(64)
+  /// @secret SHA-256 of the request (no personal data)
+  requestBodyHash    String             @db.Char(64)
+  /// @nopii timestamp
+  createdAt          DateTime           @default(now()) @db.Timestamptz(3)
+  amendments         BookingAmendment[]
+
+  @@index([packageId])
+  @@map("package_date_moves")
 }
 
 // ---- Cancellations (task 6.4, plan docs/plans/6.4-cancellation-policies.md, sections 2, 5, 6 and 13) ----

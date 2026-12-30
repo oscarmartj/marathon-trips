@@ -10,7 +10,7 @@ import { FeaturedRacesService } from './featured.service';
 import { InventoryService } from './inventory.service';
 import { VIDEO_EMBEDS_FLAG, catalogueManifest } from './manifest';
 import { CataloguePanelService } from './panel.service';
-import { CatalogueChangeGuards, EditionStatusHooks, PackageCopyHooks, PackageOpenGates, PublicPackagePrices } from './open-gates';
+import { CatalogueChangeGuards, EditionDatesHooks, EditionStatusHooks, PackageCopyHooks, PackageOpenGates, PublicPackagePrices } from './open-gates';
 import { PackageService } from './package.service';
 import { PackageReadiness } from './readiness';
 import { EditionGoLiveReader } from './go-live-read';
@@ -28,8 +28,8 @@ import { RaceMediaService } from './race-media.service';
 @Module({
   imports: [CommonModule],
   controllers: [CatalogueAdminController, CataloguePublicController, RaceMediaController],
-  providers: [RacePageRateLimitGuard, RaceService, RaceStoryService, RaceCollectionsService, RaceExtrasService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, PackageCopyHooks, PublicPackagePrices, PackageReadiness, CatalogueChangeGuards, EditionStatusHooks, PackagePricingReader, CataloguePanelService, CatalogueCsvService, EditionGoLiveReader],
-  exports: [EditionGoLiveReader, InventoryService, PublicCatalogueService, PackageOpenGates, PublicPackagePrices, PackageCopyHooks, CatalogueChangeGuards, EditionStatusHooks, PackagePricingReader],
+  providers: [RacePageRateLimitGuard, RaceService, RaceStoryService, RaceCollectionsService, RaceExtrasService, RaceMediaService, MediaUploadGuard, FeaturedRacesService, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, PackageCopyHooks, PublicPackagePrices, PackageReadiness, CatalogueChangeGuards, EditionDatesHooks, EditionStatusHooks, PackagePricingReader, CataloguePanelService, CatalogueCsvService, EditionGoLiveReader],
+  exports: [EditionGoLiveReader, PackageService, InventoryService, PublicCatalogueService, PackageOpenGates, PublicPackagePrices, PackageCopyHooks, CatalogueChangeGuards, EditionDatesHooks, EditionStatusHooks, PackagePricingReader],
 })
 export class CatalogueModule implements OnModuleInit, NestModule {
   constructor(
