@@ -1,7 +1,9 @@
-import { Body, Controller, Get, HttpCode, Inject, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Post, Req } from '@nestjs/common';
 import { alertConfirmSchema, alertSubscribeSchema, alertUnsubscribeSchema } from '@mt/shared';
 import type { z } from 'zod';
 import { Public, RequirePermission } from '../../platform/access/access.decorators';
+import { mailSourceKey } from '../../platform/http/client-ip-watch';
+import type { ApiRequest } from '../../platform/http/request-context';
 import { ZodPipe } from '../../platform/http/zod.pipe';
 import { AuthRateLimit } from '../../platform/http/rate-limit.guard';
 import { AlertsService } from './alerts.service';
@@ -16,8 +18,8 @@ export class AlertsController {
 
   @Post('alerts/subscriptions') @HttpCode(202) @AuthRateLimit()
   @Public('an email address and a published race; the answer is the same whatever the state of the address')
-  async subscribe(@Body(new ZodPipe(alertSubscribeSchema)) b: In<typeof alertSubscribeSchema>) {
-    await this.alerts.subscribe(b);
+  async subscribe(@Body(new ZodPipe(alertSubscribeSchema)) b: In<typeof alertSubscribeSchema>, @Req() req: ApiRequest) {
+    await this.alerts.subscribe(b, Date.now(), mailSourceKey(req.ip));
     return { accepted: true };
   }
 

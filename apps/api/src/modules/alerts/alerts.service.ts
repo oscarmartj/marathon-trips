@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { brand } from '@mt/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import type { AppConfig } from '../../platform/config/config';
+import { WindowLimiter } from '../../platform/auth/attempt-limiter';
 import { newToken, tokenHash, looksLikeToken } from '../../platform/auth/tokens';
 import { safeEqualHex } from '../../platform/crypto/hmac';
 import { APP_CONFIG, PrismaService } from '../../platform/database/prisma.service';
@@ -22,11 +23,16 @@ const OPEN_EDITION = { status: { in: ['announced', 'active'] } } satisfies Prism
 const linkInvalid = () => new ApiError(400, 'link_invalid', 'This link has expired or has already been used. Subscribe again to get a new one.');
 /** Confirmation emails per address and 15 minutes; past it the request is accepted and nothing is sent. */
 export const CONFIRMATIONS_PER_ADDRESS = 5;
+/** Task 22.4: how many of those one source may cause, so one third party always leaves one for the person. */
+export const CONFIRMATIONS_PER_SOURCE = 4;
+const CONFIRMATION_WINDOW_MS = 15 * 60_000;
 const hourBucket = (now: number) => Math.floor(now / 3_600_000);
 
 /** Opening alerts: double opt-in subscriptions, one-click unsubscribe and the notice sent when a package opens. */
 @Injectable()
 export class AlertsService {
+  private readonly perSource = new WindowLimiter(CONFIRMATIONS_PER_SOURCE, CONFIRMATION_WINDOW_MS);
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -47,8 +53,9 @@ export class AlertsService {
   /**
    * Accepts a request to be alerted. The answer is the same for a new address, a pending one and a confirmed one, so the
    * form cannot be used to find out who is subscribed. Only a published race (or an announced edition of it) is accepted.
+   * `source` is who asks (mailSourceKey).
    */
-  async subscribe(input: { email: string; raceSlug: string; year?: number }, now: number = Date.now()): Promise<void> {
+  async subscribe(input: { email: string; raceSlug: string; year?: number }, now: number = Date.now(), source?: string): Promise<void> {
     const race = await this.prisma.race.findFirst({ where: { slug: input.raceSlug, ...PUBLIC_RACE }, select: { id: true } });
     if (!race) throw notFound('race_not_found', 'We could not find that race');
     let editionId: string | null = null;
@@ -60,7 +67,9 @@ export class AlertsService {
     const scope = editionId ? `edition:${editionId}` : 'race';
     await this.prisma.$transaction(async (tx) => {
       // Task 8.5 (S-07): the cap is counted in the database (a restart or a flood of other addresses cannot reset it).
-      if (!(await this.mail.withinAddressCap(tx, { to: input.email, templateKey: 'alerts.confirm', max: CONFIRMATIONS_PER_ADDRESS, windowMs: 15 * 60_000 }))) return;
+      if (!(await this.mail.withinAddressCap(tx, { to: input.email, templateKey: 'alerts.confirm', max: CONFIRMATIONS_PER_ADDRESS, windowMs: CONFIRMATION_WINDOW_MS }))) return;
+      const share = `${input.email.toLowerCase()} ${source}`;
+      if (source !== undefined && !this.perSource.wouldAllow(share)) return;
       // The unique key makes two simultaneous requests land on one row.
       const row = (await tx.$queryRaw<Array<{ id: string; status: string }>>`
         INSERT INTO alert_subscriptions (id, email, "raceId", "editionId", scope, "updatedAt")
@@ -72,10 +81,11 @@ export class AlertsService {
         // Coming back needs a fresh confirmation.
         await tx.alertSubscription.updateMany({ where: { id: row.id, status: 'unsubscribed' }, data: { status: 'pending', unsubscribedAt: null, confirmedAt: null } });
       }
-      await this.mail.enqueue({
+      const mail = await this.mail.enqueue({
         to: input.email, templateKey: 'alerts.confirm', templateVersion: 1, locale: 'en-AU',
         dedupeKey: `alerts:confirm:${row.id}:${hourBucket(now)}`, relatedEntityType: 'AlertSubscription', relatedEntityId: row.id,
       }, tx);
+      if (mail.created && source !== undefined) this.perSource.allow(share);
     });
   }
 
