@@ -48,6 +48,10 @@ test('admin_wrong_totp_rejected', async ({ page }) => {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.locator('p[role="alert"]')).toHaveText('That code is not right.');
   await expect(page).toHaveURL(/\/admin\/sign-in$/);
+  // Task 22.4: the way back to the password, for when that was the mistake.
+  await page.getByRole('button', { name: 'Codes not working? Start again and check your password' }).click();
+  await expect(page.getByLabel('Password')).toBeVisible();
+  await expect(page.locator('p[role="alert"]')).toHaveCount(0);
   await page.goto('/admin');
   await expect(page).toHaveURL(/\/admin\/sign-in$/);
 });

@@ -175,6 +175,14 @@ Registro de la prueba hecha en la tarea 8.6 (en este repositorio, con PostgreSQL
 - **Claves de API:** nunca pueden usar una acción con paso reforzado.
 - **Auditoría:** toda acción autorizada por el código de entrada del owner en lugar de un código reciente lleva `_context.stepUp: session_mfa` en su entrada del registro, tanto si el paso reforzado lo pide la ruta como si lo comprueba el servicio por dentro (por ejemplo, cambiar un ajuste financiero, publicar un campo personalizado o una automatización que hace algo con paso reforzado). Sin esa marca, la acción se confirmó con un código de los últimos 5 minutos o no necesitaba paso reforzado.
 
+## Si alguien del personal no puede entrar (tarea 22.4)
+
+- **Alguien de fuera no puede bloquear una cuenta.** Los fallos de contraseña hacen esperar solo a la dirección que falla (una IPv4 o un /64 de IPv6), nunca a la cuenta. Esto depende de que la API vea la IP real: si todo el sitio llega con la misma (sección "Obligatorio: IP real del cliente"), los fallos de otro vuelven a hacer esperar a todos.
+- **"Demasiados intentos".** Han fallado varias veces desde tu misma dirección (tú, o alguien de tu oficina o tu wifi). Espera 15 minutos o entra desde otra conexión, por ejemplo con los datos del móvil.
+- **El código no vale aunque esté bien.** Si una cuenta recibe muchos fallos en un día, el panel deja de avisar de que la contraseña es mala y solo dice que el código no es correcto. Pulsa "Start again and check your password" y vuelve a escribir las dos cosas.
+- **Salida que no depende de que el ataque pare:** `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml exec api pnpm api:cli staff:reset --email <correo>`. Imprime un enlace de alta de un solo uso (24 horas). Cierra sus sesiones, borra su contraseña, su autenticador y todos sus intentos contados; la persona elige contraseña nueva y entra. También lo hace otro owner desde Team → "Reset sign-in". Úsalo además si sospechas que alguien sabe la contraseña.
+- **Ver si hay un ataque:** en el registro de auditoría, muchas entradas `auth.staff.signInFailed` o `auth.staff.signInUnconfirmed` sobre la misma cuenta.
+
 ## Integraciones: claves de API y webhooks salientes (tarea 8.4)
 
 - **Apagadas por defecto.** En producción no funcionan hasta que enciendes el flag `module.integrations` en el panel (Flags). Apagarlo es el interruptor de emergencia: ninguna clave autentica, no sale ningún webhook y los envíos pendientes se cancelan. Al volver a encenderlo, las claves que no se revocaron vuelven a funcionar.
