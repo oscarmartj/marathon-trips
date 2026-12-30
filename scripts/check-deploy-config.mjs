@@ -198,6 +198,9 @@ export function checkDockerignore(dockerignore) {
   return errors;
 }
 
+/** Task 23.1: the env file can switch the background work off (after a restore); left alone, it is on. */
+const WORKERS_SWITCH = '${JOBS_WORKERS:-on}';
+
 /** Returns a list of problems (empty when the configuration is acceptable). */
 export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   const errors = [];
@@ -226,6 +229,7 @@ export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   if (!/backups:\/backups:ro\b/.test(s.api)) errors.push('api must mount the backups volume read-only');
   if (/filedata:\/data\/files:ro/.test(s.api)) errors.push('api must be able to write uploaded files');
   if (value(s.api, 'APP_ENV') !== 'production') errors.push('api APP_ENV must be production');
+  if (value(s.api, 'JOBS_WORKERS') !== WORKERS_SWITCH) errors.push(`api JOBS_WORKERS must be passed as ${WORKERS_SWITCH}`);
   // Task 21.2: no capture mailbox in production (it would hold customers' sign-in links), and the SMTP settings come from
   // the env file. An unset host stays empty, so that the API can refuse live mail without one.
   const liveLines = uncommented(compose);
@@ -296,6 +300,7 @@ export function checkStagingConfig(stagingCompose, stagingCaddyfile) {
   if (PORTS_KEY.test(live)) errors.push('staging override must not publish ports (only the production compose publishes 80 and 443, through caddy)');
   const appEnv = value(s.api, 'APP_ENV');
   if (appEnv !== 'staging') errors.push('staging api APP_ENV must be exactly "staging" (never development, test, ci or production)');
+  if (value(s.api, 'JOBS_WORKERS') !== WORKERS_SWITCH) errors.push(`staging api JOBS_WORKERS must be passed as ${WORKERS_SWITCH}`);
   if (value(s.api, 'MAIL_MODE') !== 'catch') errors.push('staging api MAIL_MODE must be the literal "catch" (not taken from the env file)');
   // Task 21.2: staging mail goes to the internal mailbox and nowhere else, so nothing here comes from the env file.
   for (const [key, expected] of [['SMTP_HOST', 'mail'], ['SMTP_PORT', '1025'], ['SMTP_TLS', 'none'], ['SMTP_USER', ''], ['SMTP_PASSWORD', '']]) {

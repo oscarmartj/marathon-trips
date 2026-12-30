@@ -370,3 +370,19 @@ test('21.1: no tracked file of the repository is left out of the context', () =>
   assert.ok(tracked.includes('docker/Dockerfile'));
   assert.deepEqual(tracked.filter((path) => !inBuildContext(ignore, path)), []);
 });
+
+// Task 23.1: the switch for the background work (after restoring a backup) must reach the API, and stay on by default.
+const WORKERS_LINE = '      JOBS_WORKERS: ${JOBS_WORKERS:-on}\n';
+
+test('production must pass JOBS_WORKERS, on unless the env file says otherwise', () => {
+  assert.ok(compose.includes(WORKERS_LINE));
+  assert.match(problems(compose.replace(WORKERS_LINE, '')), /JOBS_WORKERS/);
+  assert.match(problems(compose.replace(WORKERS_LINE, '      JOBS_WORKERS: "off"\n')), /JOBS_WORKERS/);
+  assert.match(problems(compose.replace(WORKERS_LINE, '      JOBS_WORKERS: ${JOBS_WORKERS:-off}\n')), /JOBS_WORKERS/);
+});
+
+test('staging must pass JOBS_WORKERS, on unless the env file says otherwise', () => {
+  assert.ok(stagingCompose.includes(WORKERS_LINE));
+  assert.match(stagingProblems(stagingCompose.replace(WORKERS_LINE, '')), /JOBS_WORKERS/);
+  assert.match(stagingProblems(stagingCompose.replace(WORKERS_LINE, '      JOBS_WORKERS: "off"\n')), /JOBS_WORKERS/);
+});
