@@ -8,6 +8,7 @@ import type { MailTemplate, RenderContext, RenderedMail } from '../../platform/m
 import { CustomTemplatesService, TemplatesService } from '../templates';
 import type { CustomAudience } from '../templates';
 import { loadEntity } from './facts';
+import { publicTripNames } from '../catalogue';
 
 const en = (v: unknown): string => {
   const o = (v ?? {}) as Record<string, string>;
@@ -85,7 +86,8 @@ export class AutomationEmails {
     const entity = await loadEntity(ctx.tx, type, id);
     const rec = entity?.entityType === 'Booking' ? entity.booking : entity?.entityType === 'Quote' ? entity.quote : null;
     if (!rec || rec.customer.unavailable) throw new AppError(MAIL_NOT_SENDABLE, 'The record or its customer is no longer available');
-    const trip = `${en(rec.trip.raceName)} ${rec.trip.year}: ${en(rec.trip.packageName)}`;
+    const names = await publicTripNames(ctx.tx, rec.packageId);
+    const trip = `${en(names.raceName)} ${rec.trip.year}: ${en(names.packageName)}`;
     const link = this.url(type === 'Booking' ? `/trips/requests/${rec.reference}` : `/quotes/${rec.reference}`);
     return { givenName: rec.customer.givenName, reference: rec.reference, trip, link };
   }

@@ -20,6 +20,7 @@ import { buildPdf } from '../../templates';
 import { PAYMENT_EVENTS } from './attempt-state';
 import { LEDGER_ACCOUNTS } from './ledger';
 import { PAYMENT_TX_OPTIONS } from './payable-states';
+import { publicTripNames } from '../../catalogue';
 
 type Tx = Prisma.TransactionClient;
 type Mode = 'test' | 'live';
@@ -217,9 +218,10 @@ export class ReceiptsService implements OnApplicationBootstrap {
   private async tripOf(tx: Tx, bookingId: string): Promise<{ reference: string; trip: string }> {
     const b = await tx.booking.findUniqueOrThrow({
       where: { id: bookingId },
-      select: { reference: true, package: { select: { name: true, edition: { select: { year: true, race: { select: { name: true } } } } } } },
+      select: { reference: true, package: { select: { id: true, edition: { select: { year: true } } } } },
     });
-    return { reference: b.reference, trip: `${en(b.package.edition.race.name)} ${b.package.edition.year}: ${en(b.package.name)}` };
+    const names = await publicTripNames(tx, b.package.id);
+    return { reference: b.reference, trip: `${en(names.raceName)} ${b.package.edition.year}: ${en(names.packageName)}` };
   }
 
   private async insertReceipt(tx: Tx, key: string, paymentId: string, funds: bigint): Promise<string> {

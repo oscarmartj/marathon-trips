@@ -20,6 +20,7 @@ import { payable, netCollectedSource } from './payable';
 import { PAYMENT_TX_OPTIONS } from './payable-states';
 import { bookingUnderPaymentReview } from './refunds.service';
 import { PAYMENT_SETTINGS } from './settings';
+import { publicTripNames } from '../../catalogue';
 
 export const PAYMENT_REMINDER_TEMPLATE = { key: 'payments.balance_reminder', version: 1 } as const;
 
@@ -208,9 +209,10 @@ export class PaymentRemindersService implements OnApplicationBootstrap {
     if (!due) throw new AppError(MAIL_NOT_SENDABLE, 'There is nothing left to pay on this item');
     const b = await ctx.tx.booking.findUniqueOrThrow({
       where: { id: minted.bookingId },
-      select: { reference: true, customer: { select: { givenName: true } }, package: { select: { name: true, edition: { select: { year: true, race: { select: { name: true } } } } } } },
+      select: { reference: true, customer: { select: { givenName: true } }, package: { select: { id: true, edition: { select: { year: true } } } } },
     });
-    const trip = `${en(b.package.edition.race.name)} ${b.package.edition.year}: ${en(b.package.name)}`;
+    const names = await publicTripNames(ctx.tx, b.package.id);
+    const trip = `${en(names.raceName)} ${b.package.edition.year}: ${en(names.packageName)}`;
     const link = `${new URL(this.config.WEB_ORIGIN).origin}/pay#token=${minted.token}`;
     const values = {
       givenName: b.customer.givenName, reference: b.reference, trip, amountDue: formatMinor(due.amountMinor, item.currency),

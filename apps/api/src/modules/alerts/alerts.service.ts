@@ -12,6 +12,7 @@ import { ApiError, notFound } from '../../platform/http/api-error';
 import { MailService } from '../../platform/mail/mail.service';
 import type { RenderContext, RenderedMail } from '../../platform/mail/templates';
 import { CONFIRM_TOKEN_MS, unsubscribeTokenFor } from './tokens';
+import { publicRaceName, publicTripNames } from '../catalogue';
 
 type Tx = Prisma.TransactionClient;
 
@@ -89,8 +90,8 @@ export class AlertsService {
       data: { confirmTokenHash: tokenHash(token), confirmTokenExpiresAt: new Date(Date.now() + CONFIRM_TOKEN_MS) },
     });
     if (minted.count !== 1) throw new AppError('alert_confirm_not_pending', 'The subscription is no longer waiting for confirmation');
-    const sub = await ctx.tx.alertSubscription.findUniqueOrThrow({ where: { id }, select: { race: { select: { name: true } }, edition: { select: { year: true } } } });
-    const what = this.describe(sub.race.name, sub.edition?.year ?? null);
+    const sub = await ctx.tx.alertSubscription.findUniqueOrThrow({ where: { id }, select: { raceId: true, edition: { select: { year: true } } } });
+    const what = this.describe(await publicRaceName(ctx.tx, sub.raceId), sub.edition?.year ?? null);
     const name = brand.name;
     return {
       subject: `Confirm your ${name} alert for ${what}`,
@@ -111,17 +112,18 @@ export class AlertsService {
     const mailRow = await ctx.tx.outboundEmail.findUniqueOrThrow({ where: { id: ctx.email.id }, select: { dedupeKey: true } });
     const packageId = /^alerts:open:([0-9a-f-]{36}):/.exec(mailRow.dedupeKey)?.[1];
     if (!id || !packageId) throw new AppError('alert_open_missing_reference', 'The email is not linked to a subscription and a package');
-    const sub = await ctx.tx.alertSubscription.findUnique({ where: { id }, select: { status: true, race: { select: { slug: true, name: true } } } });
+    const sub = await ctx.tx.alertSubscription.findUnique({ where: { id }, select: { status: true, race: { select: { slug: true } } } });
     if (!sub || sub.status !== 'confirmed') throw new AppError('alert_no_longer_confirmed', 'The subscription is no longer confirmed');
-    const pkg = await ctx.tx.package.findUniqueOrThrow({ where: { id: packageId }, select: { name: true, slug: true, edition: { select: { year: true } } } });
-    const raceName = this.localised(sub.race.name);
+    const pkg = await ctx.tx.package.findUniqueOrThrow({ where: { id: packageId }, select: { edition: { select: { year: true } } } });
+    const names = await publicTripNames(ctx.tx, packageId);
+    const raceName = this.localised(names.raceName);
     const url = this.webUrl(`/races/${sub.race.slug}`);
     const name = brand.name;
     return {
-      subject: `${raceName} ${pkg.edition.year}: ${this.localised(pkg.name)} is now open`,
+      subject: `${raceName} ${pkg.edition.year}: ${this.localised(names.packageName)} is now open`,
       text: [
         'Hi,', '',
-        `A travel package for ${raceName} ${pkg.edition.year} is now open: ${this.localised(pkg.name)}.`, '',
+        `A travel package for ${raceName} ${pkg.edition.year} is now open: ${this.localised(names.packageName)}.`, '',
         `See it here: ${url}`, '',
         `You are getting this because you asked for an alert. Unsubscribe in one click: ${this.unsubscribeUrl(id)}`, '',
         name,

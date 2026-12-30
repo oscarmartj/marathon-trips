@@ -1,8 +1,9 @@
 import { publicPromoStatus } from '../pricing';
 import type { SnapshotBreakdown } from './snapshot-schema';
 import { Tx, jsonOf } from './support';
+import { publicTripNames } from '../catalogue';
 
-type Db = Pick<Tx, 'booking'>;
+type Db = Pick<Tx, 'booking' | 'package'>;
 
 /**
  * What the customer sees of a request (plan 2.4, section 4): its reference, status and dates, and the price from its
@@ -21,11 +22,13 @@ export async function customerView(db: Db, where: { id: string } | { reference: 
   if (!b) return null;
   const snapshot = b.snapshots.find((s) => s.version === b.currentSnapshotVersion)!;
   const { trace: _trace, ...price } = snapshot.priceBreakdown as unknown as SnapshotBreakdown;
+  // Task 22.5: a customer is only shown names that claim nothing the race or package may not.
+  const names = await publicTripNames(db, b.package.id);
   return jsonOf({
     reference: b.reference, status: b.status, isRequest: b.status === 'requested',
     requestedAt: b.requestedAt, requestExpiresAt: b.requestExpiresAt, departureDate: b.departureDate, returnDate: b.returnDate, balanceDueDate: b.balanceDueDate,
     currency: b.currency, totalMinor: b.totalMinor, depositMinor: b.depositMinor, currentSnapshotVersion: b.currentSnapshotVersion,
-    package: { id: b.package.id, slug: b.package.slug, name: b.package.name, editionYear: b.package.edition.year, race: b.package.edition.race },
+    package: { id: b.package.id, slug: b.package.slug, name: names.packageName, editionYear: b.package.edition.year, race: { ...b.package.edition.race, name: names.raceName } },
     price: { ...price, promo: { status: publicPromoStatus(price.promo.status) } },
   });
 }
