@@ -71,6 +71,8 @@ export const NOT_PUBLIC_TEXT: Listed = {
   CardRefundIntent: because(PROVIDER, 'idempotencyKey chargeRef status refundRef lastAnswer'),
   User: { ...because(PEOPLE, 'email'), ...because(SECRET, 'passwordHash totpSecretCiphertext') },
   RecoveryCode: because(SECRET, 'codeHash'),
+  StaffSignInSource: because(SECRET, 'accountKey sourceKey'),
+  StaffSignInAccount: because(SECRET, 'accountKey'),
   Session: { ...because(SECRET, 'tokenHash'), ...because(PLATFORM, 'userAgent ipPrefix revokeReason') },
   LoginToken: { ...because(PEOPLE, 'email'), ...because(SECRET, 'tokenHash') },
   Role: because(STAFF, 'key name description'),
