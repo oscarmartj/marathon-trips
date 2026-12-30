@@ -176,4 +176,6 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_2260 = create();
   // The "New race" card while the list of races loads (race-form-geo.spec.ts, task 22.9): an owner.
   process.env.E2E_STAFF_2290 = create();
+  // The switches a live site needs (live-site-switches.spec.ts, task 23.7): an owner.
+  process.env.E2E_STAFF_2370 = create();
 }

@@ -32,6 +32,18 @@ export const PLATFORM_FLAGS: readonly FlagDef[] = [
   { key: FLAGS.publicApiDocs, description: PUBLIC_API_DOCS_DESCRIPTION, seedEnabled: true },
 ];
 
+/**
+ * Task 23.7: the switches the site cannot do its job without once it is live. A short, closed list; `reason` is shown to
+ * staff while the switch is off. Listing a flag here never turns it on and never changes its default. A switch that only
+ * adds something optional does not belong here.
+ */
+export const LIVE_SITE_FLAGS: ReadonlyArray<{ key: string; reason: string }> = [
+  {
+    key: FLAGS.customerSignIn,
+    reason: 'Without it, customers cannot sign in, so they cannot send a booking request, see their booking, pay a balance from their account or download their documents.',
+  },
+];
+
 /** Flags declared in code; only these can be changed through the admin API (M12). */
 @Injectable()
 export class FlagRegistry {
