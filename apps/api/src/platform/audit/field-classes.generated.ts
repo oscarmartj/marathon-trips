@@ -851,6 +851,8 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     error: 'pii',
     failureReason: 'nopii',
     resentAt: 'nopii',
+    claimedUntil: 'nopii',
+    ownAttempts: 'nopii',
     sentAt: 'nopii',
     createdAt: 'nopii',
     updatedAt: 'nopii'

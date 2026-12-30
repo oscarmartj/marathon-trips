@@ -205,6 +205,10 @@ model OutboundEmail {
   failureReason     String?
   /// @nopii when staff or the console last asked to send it again
   resentAt          DateTime?           @db.Timestamptz(3)
+  /// @nopii until when the worker that is sending it has it; null otherwise
+  claimedUntil      DateTime?           @db.Timestamptz(3)
+  /// @nopii how many of the attempts failed on an error of ours
+  ownAttempts       Int                 @default(0)
   /// @nopii
   sentAt            DateTime?           @db.Timestamptz(3)
   /// @nopii

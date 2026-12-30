@@ -1,14 +1,18 @@
 // Task 24.2: an outage of the mail provider must not lose emails. Real API flows, the real mail service and the real SMTP
 // sender, against a fake SMTP server that can be told to fail. Workers are off: the send step is run by hand.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { reminderDelivery } from '../../src/modules/payments/mail-delivery';
 import { runCli } from '../../src/cli';
+import { tokenHash } from '../../src/platform/auth/tokens';
+import { TasksService } from '../../src/platform/common/tasks/tasks.service';
 import { EventsService } from '../../src/platform/events/events.service';
+import type { MailMessage } from '../../src/platform/mail/mail-sender';
 import { MailService } from '../../src/platform/mail/mail.service';
 import { SmtpMailSender } from '../../src/platform/mail/smtp-mail-sender';
 import { MailTemplateRegistry } from '../../src/platform/mail/templates';
 import { STATE_HEADERS, TestApp, makeApp, uniqueEmail } from '../support/auth';
 import { cleanBookingEvents, customerClient, requestBody } from '../support/bookings';
-import { closeCatalogue, staffClient } from '../support/catalogue';
+import { buildWorld, closeCatalogue, staffClient } from '../support/catalogue';
 import { crmStaff, linkedCustomer, makeQuote, sendQuote } from '../support/crm';
 import { FakeSmtp, startFakeSmtp } from '../support/fake-smtp';
 import { approvedBooking, cleanPayments, ensureTerms, onlyAccount, payingCustomer, paymentsStaff, simulatorAccount } from '../support/payments';
@@ -20,6 +24,11 @@ vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 const PERMISSION = 'platform.mail.resend';
 let smtp: FakeSmtp;
 let sender: SmtpMailSender;
+/** Gives up on a silent server after two seconds, for a server that accepts too late. */
+let impatient: SmtpMailSender;
+let live: SmtpMailSender;
+/** Every message handed to the SMTP sender, whatever came of it. */
+const attempted: MailMessage[] = [];
 let t: TestApp;
 let admin: Awaited<ReturnType<typeof crmStaff>>;
 let mailStaff: Awaited<ReturnType<typeof staffClient>>;
@@ -27,11 +36,14 @@ let mailStaff: Awaited<ReturnType<typeof staffClient>>;
 beforeAll(async () => {
   smtp = await startFakeSmtp();
   sender = new SmtpMailSender('127.0.0.1', smtp.port);
+  impatient = new SmtpMailSender('127.0.0.1', smtp.port, { tls: 'none', timeoutMs: 2000 });
+  live = sender;
   // The sign-in helpers read the captured messages, so what the SMTP server took is kept there too.
   t = await makeApp({}, {
     sender: {
       send: async (m) => {
-        const taken = await sender.send(m);
+        attempted.push(m);
+        const taken = await live.send(m);
         t.mail.sent.push(m);
         return taken;
       },
@@ -46,12 +58,15 @@ afterAll(async () => {
   await closeCatalogue(t);
   await t.close();
   sender.close();
+  impatient.close();
   await smtp.close();
 });
 beforeEach(() => {
   smtp.behaviour.down = false;
   delete smtp.behaviour.refuse;
   delete smtp.behaviour.acceptDelayMs;
+  delete smtp.behaviour.finalReply;
+  live = sender;
 });
 
 /** Runs `what` with the clock past every deadline (the stored deadlines themselves cannot be edited). */
@@ -290,13 +305,14 @@ describe('send again', () => {
   });
 });
 
+const run = async (args: string[]) => {
+  const lines: string[] = [];
+  const code = await runCli(['mail:retry-failed', ...args], (l) => lines.push(l));
+  return { code, out: lines.join('\n') };
+};
+const since = () => new Date(Date.now() - 3_600_000).toISOString();
+
 describe('mail:retry-failed', () => {
-  const run = async (args: string[]) => {
-    const lines: string[] = [];
-    const code = await runCli(['mail:retry-failed', ...args], (l) => lines.push(l));
-    return { code, out: lines.join('\n') };
-  };
-  const since = () => new Date(Date.now() - 3_600_000).toISOString();
 
   it('a dry run changes nothing; the real run queues what still may go, audited as system', async () => {
     await t.prisma.outboundEmail.deleteMany({ where: { status: 'failed' } });
@@ -329,6 +345,307 @@ describe('mail:retry-failed', () => {
   it('refuses without a usable date', async () => {
     expect((await run([])).code).toBe(2);
     expect((await run(['--since', 'yesterday'])).code).toBe(2);
+  });
+});
+
+/** The server takes the message and answers only after the sender has stopped waiting. */
+async function acceptedTooLate<T>(what: () => Promise<T>): Promise<T> {
+  live = impatient;
+  smtp.behaviour.acceptDelayMs = 5000;
+  try {
+    return await what();
+  } finally {
+    live = sender;
+    delete smtp.behaviour.acceptDelayMs;
+  }
+}
+const tokenOf = (text: string) => /#token=([A-Za-z0-9_-]{43})/.exec(text)![1]!;
+const lastAttempted = (to: string) => attempted.filter((m) => m.to === to).at(-1)!;
+/** A payment link sent by staff; returns its queued email. */
+async function paymentLinkEmail() {
+  const payAdmin = await paymentsStaff(t);
+  await onlyAccount(t, (await simulatorAccount(t)).id);
+  const c = await payingCustomer(t);
+  await ensureTerms(t);
+  const b = await approvedBooking(t, payAdmin, await pricedWorld(payAdmin), c);
+  const link = await payAdmin.post(`/admin/payments/bookings/${b.bookingId}/payment-links`, {});
+  const email = await t.prisma.outboundEmail.findUniqueOrThrow({ where: { dedupeKey: `payment-link:${link.body.id}` } });
+  return { id: email.id, linkId: link.body.id as string, bookingId: b.bookingId as string, to: c.email };
+}
+/** An automation notice about a booking, in wording staff have put into use. */
+async function automationNotice() {
+  const key = 'automations.customer_notice_1';
+  if (!(await t.prisma.messageTemplate.findFirst({ where: { channel: 'email', key, status: 'active' } }))) {
+    await t.prisma.messageTemplate.create({ data: { channel: 'email', key, locale: 'en-AU', revision: 9001, status: 'active', subject: 'News', body: 'Hi {{givenName}}, about {{reference}}.' } });
+  }
+  const b = await requested();
+  const booking = await t.prisma.booking.findUniqueOrThrow({ where: { reference: b.reference }, select: { id: true, customerId: true } });
+  const { id } = await mail().enqueue({
+    to: b.to, templateKey: key, templateVersion: 1, locale: 'en-AU', dedupeKey: `test:24.2:${booking.id}`,
+    customerId: booking.customerId, relatedEntityType: 'Booking', relatedEntityId: booking.id,
+  });
+  return { id, to: b.to };
+}
+
+describe('a server that accepts after the sender stopped waiting', () => {
+  it('is not sent a second copy, and the sign-in link in the first one works', async () => {
+    const { id, to } = await signInLink();
+    await dropJobs(id);
+    expect(await acceptedTooLate(() => attempt(id))).toBe('failed');
+    expect(await row(id)).toMatchObject({ status: 'failed', attempts: 1, failureReason: 'smtp_unconfirmed' });
+    expect(await jobsOf(id)).toHaveLength(0);
+    expect(receivedBy(to)).toHaveLength(1);
+    const token = await t.prisma.loginToken.findUniqueOrThrow({ where: { id: (await row(id)).relatedEntityId! } });
+    expect(token.tokenHash).toBe(tokenHash(tokenOf(lastAttempted(to).text)));
+  });
+
+  it('keeps the payment link usable, and "send again" says a new link is needed', async () => {
+    const p = await paymentLinkEmail();
+    expect(await acceptedTooLate(() => attempt(p.id))).toBe('failed');
+    const link = await t.prisma.paymentLink.findUniqueOrThrow({ where: { id: p.linkId } });
+    expect(link.tokenHash).toBe(tokenHash(tokenOf(lastAttempted(p.to).text)));
+    const res = await mailStaff.post(`/admin/mail/${p.id}/resend`, {});
+    expect(res.body.result).toBe('link_issued');
+    expect((await row(p.id)).status).toBe('failed');
+  });
+
+  it('is left alone by the console order', async () => {
+    await t.prisma.outboundEmail.deleteMany({ where: { status: 'failed' } });
+    const { id } = await signInLink();
+    await acceptedTooLate(() => attempt(id));
+    const res = await run(['--since', since()]);
+    expect(res.out).toContain('auth.magic_link smtp_unconfirmed skipped_unconfirmed: 1');
+    expect((await row(id)).status).toBe('failed');
+  });
+});
+
+describe('a kind nobody can classify', () => {
+  it('keeps the quick retries it had, and no hours-long schedule', async () => {
+    const { id, to } = await automationNotice();
+    smtp.behaviour.refuse = { command: 'RCPT TO', reply: '451 4.3.0 later' };
+    const waits: number[] = [];
+    let outcome: string = 'threw';
+    for (let i = 0; i < 20 && outcome === 'threw'; i += 1) {
+      await dropJobs(id);
+      outcome = await attempt(id);
+      const [next] = await jobsOf(id);
+      if (next) waits.push((next.startAfter.getTime() - Date.now()) / 1000);
+    }
+    expect(outcome).toBe('failed');
+    expect(await row(id)).toMatchObject({ status: 'failed', attempts: 5, failureReason: 'smtp_temporary' });
+    expect(waits).toHaveLength(4);
+    expect(waits.reduce((a, s) => a + s, 0)).toBeLessThan(600);
+    expect(receivedBy(to).filter((m) => m.data.includes('News'))).toHaveLength(0);
+  });
+
+  it('is left to staff by the console order unless its kind is named', async () => {
+    await t.prisma.outboundEmail.deleteMany({ where: { status: 'failed' } });
+    const { id } = await automationNotice();
+    await t.prisma.outboundEmail.update({ where: { id }, data: { status: 'failed', failureReason: 'smtp_unreachable' } });
+    const dry = await run(['--since', since(), '--dry-run']);
+    expect(dry.out).toContain('automations.customer_notice_1 smtp_unreachable skipped_staff_decides: 1');
+    expect(dry.out).toContain('--kind');
+    await run(['--since', since()]);
+    expect((await row(id)).status).toBe('failed');
+    const named = await run(['--since', since(), '--kind', 'crm.booking_requested', '--kind', 'automations.customer_notice_1']);
+    expect(named.out).toContain('automations.customer_notice_1 smtp_unreachable queued: 1');
+    expect((await row(id)).status).toBe('queued');
+  });
+});
+
+describe('a refusal of our account', () => {
+  it('at MAIL FROM is a set-up failure: retried, and included by the console order', async () => {
+    const b = await requested();
+    const { id } = await bookingEmail(b.reference, 'crm.booking_requested');
+    await dropJobs(id);
+    smtp.behaviour.refuse = { command: 'MAIL FROM', reply: '550 5.7.1 sender domain not verified' };
+    await attempt(id);
+    expect(await row(id)).toMatchObject({ status: 'queued', failureReason: 'smtp_setup' });
+    expect(await jobsOf(id)).toHaveLength(1);
+    await t.prisma.outboundEmail.update({ where: { id }, data: { status: 'failed' } });
+    expect((await run(['--since', since(), '--dry-run'])).out).toContain('crm.booking_requested smtp_setup would_queue');
+  });
+
+  it.each([['the DATA command', { refuse: { command: 'DATA' as const, reply: '554 5.6.0 no' } }], ['the end of the message', { finalReply: '554 5.6.0 no' }]])(
+    'while a 5xx on %s refuses that message only', async (_name, behaviour) => {
+      const b = await requested();
+      const { id } = await bookingEmail(b.reference, 'crm.booking_requested');
+      Object.assign(smtp.behaviour, behaviour);
+      expect(await attempt(id)).toBe('failed');
+      expect(await row(id)).toMatchObject({ status: 'failed', attempts: 1, failureReason: 'smtp_refused' });
+    });
+
+  it('the staff list can be narrowed to one reason and paged', async () => {
+    await t.prisma.outboundEmail.deleteMany({ where: { status: { in: ['failed', 'expired'] } } });
+    await t.prisma.outboundEmail.createMany({
+      data: Array.from({ length: 52 }, (_, i) => ({
+        to: uniqueEmail('list'), templateKey: 'crm.booking_requested', templateVersion: 1, locale: 'en-AU', dedupeKey: `test:24.2:list:${Date.now()}:${i}`,
+        status: 'failed' as const, failureReason: i === 0 ? 'smtp_refused' : 'smtp_setup',
+      })),
+    });
+    const all = await mailStaff.get('/admin/mail/failed');
+    expect([all.body.total, all.body.items.length, all.body.pageSize]).toEqual([52, 50, 50]);
+    const second = await mailStaff.get('/admin/mail/failed?page=2');
+    expect([second.body.page, second.body.items.length]).toEqual([2, 2]);
+    const one = await mailStaff.get('/admin/mail/failed?reason=smtp_refused');
+    expect([one.body.total, one.body.items[0].reason]).toEqual([1, 'smtp_refused']);
+    expect((await mailStaff.get('/admin/mail/failed?reason=anything')).status).toBe(422);
+  });
+});
+
+describe('while the mail server is being talked to', () => {
+  it('nobody waits for the booking, and the email is not sent twice', async () => {
+    const p = await paymentLinkEmail();
+    smtp.behaviour.acceptDelayMs = 4000;
+    const sending = attempt(p.id);
+    await vi.waitFor(() => expect(receivedBy(p.to).some((m) => m.data.includes('pay'))).toBe(true), { timeout: 15_000, interval: 50 });
+    await t.prisma.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe(`SELECT id FROM bookings WHERE id = $1::uuid FOR UPDATE NOWAIT`, p.bookingId);
+      await tx.$queryRawUnsafe(`SELECT id FROM payment_links WHERE id = $1::uuid FOR UPDATE NOWAIT`, p.linkId);
+      await tx.$queryRawUnsafe(`SELECT id FROM outbound_emails WHERE id = $1::uuid FOR UPDATE NOWAIT`, p.id);
+    });
+    // A second run of the same job meanwhile sends nothing.
+    const had = receivedBy(p.to).length;
+    expect(await attempt(p.id)).toBe('noop');
+    expect(await sending).toBe('sent');
+    expect(receivedBy(p.to)).toHaveLength(had);
+    expect((await t.prisma.paymentLink.findUniqueOrThrow({ where: { id: p.linkId } })).tokenHash).toBe(tokenHash(tokenOf(lastAttempted(p.to).text)));
+  });
+
+  it('an email whose worker died while sending is taken up again once its claim has lapsed', async () => {
+    const { id } = await signInLink();
+    await dropJobs(id);
+    await t.prisma.outboundEmail.update({ where: { id }, data: { claimedUntil: new Date(Date.now() + 60_000) } });
+    expect(await attempt(id)).toBe('noop');
+    expect(await jobsOf(id)).toHaveLength(1);
+    await t.prisma.outboundEmail.update({ where: { id }, data: { claimedUntil: new Date(Date.now() - 1000) } });
+    expect(await attempt(id)).toBe('sent');
+  });
+});
+
+describe('after a late email has gone', () => {
+  it('a failure to create the staff task does not send it again', async () => {
+    const b = await requested();
+    const before = await t.prisma.booking.findUniqueOrThrow({ where: { reference: b.reference } });
+    await admin.post(`/admin/bookings/${before.id}/approve`, { version: before.version });
+    const { id } = await bookingEmail(b.reference, 'crm.booking_approved');
+    await t.prisma.$executeRawUnsafe(`UPDATE outbound_emails SET "createdAt" = "createdAt" - interval '2 hours' WHERE id = $1::uuid`, id);
+    const broken = vi.spyOn(t.app.get(TasksService), 'createSystemIn').mockRejectedValue(new Error('boom'));
+    try {
+      const had = receivedBy(b.to).length;
+      expect(await attempt(id)).toBe('sent');
+      expect((await row(id)).status).toBe('sent');
+      expect(await attempt(id)).toBe('noop');
+      expect(receivedBy(b.to)).toHaveLength(had + 1);
+    } finally {
+      broken.mockRestore();
+    }
+  });
+
+  it('an error of our own does not share the count of the mail server failures', async () => {
+    const { id } = await signInLink();
+    smtp.behaviour.down = true;
+    for (let i = 0; i < 4; i += 1) await attempt(id);
+    smtp.behaviour.down = false;
+    const registry = t.app.get(MailTemplateRegistry);
+    const template = registry.get('auth.magic_link', 1)!;
+    const broken = vi.spyOn(template, 'render').mockRejectedValueOnce(new Error('boom'));
+    try {
+      await attempt(id);
+      expect(await row(id)).toMatchObject({ status: 'queued', attempts: 5, failureReason: 'send_error' });
+      expect(await attempt(id)).toBe('sent');
+    } finally {
+      broken.mockRestore();
+    }
+  });
+});
+
+describe('each rule of what is too late', () => {
+  /** One failed try (so the next one is late), with the server back up afterwards. */
+  async function oneOutage(id: string) {
+    smtp.behaviour.down = true;
+    await attempt(id);
+    smtp.behaviour.down = false;
+  }
+
+  it('an approval past its deadline does not go out, even before the sweep', async () => {
+    const b = await requested();
+    const before = await t.prisma.booking.findUniqueOrThrow({ where: { reference: b.reference } });
+    await admin.post(`/admin/bookings/${before.id}/approve`, { version: before.version });
+    const { id } = await bookingEmail(b.reference, 'crm.booking_approved');
+    const had = receivedBy(b.to).length;
+    expect(await monthsLater(() => attempt(id))).toBe('expired');
+    expect(receivedBy(b.to)).toHaveLength(had);
+  });
+
+  it('news of a booking that has moved on is dropped', async () => {
+    const b = await requested();
+    const before = await t.prisma.booking.findUniqueOrThrow({ where: { reference: b.reference } });
+    const { id } = await bookingEmail(b.reference, 'crm.booking_requested');
+    await oneOutage(id);
+    await admin.post(`/admin/bookings/${before.id}/approve`, { version: before.version });
+    expect(await attempt(id)).toBe('expired');
+  });
+
+  it('a late balance reminder is dropped once its due day has passed', async () => {
+    const ago = new Date(Date.now() - 3 * 86_400_000);
+    const tx = { paymentLink: { findUnique: async () => ({ expiresAt: new Date(Date.now() + 86_400_000), bookingId: 'b', targetScheduleItem: { dueDate: ago } }) } };
+    const email = { id: 'e', templateKey: 'payments.balance_reminder', relatedEntityType: 'PaymentLink', relatedEntityId: 'l', createdAt: ago };
+    const ask = (late: boolean) => reminderDelivery.isStale({ tx: tx as never, email, now: new Date(), late });
+    expect([await ask(true), await ask(false)]).toEqual([true, false]);
+  });
+
+  it('an opening alert for a package that is not open is dropped', async () => {
+    const w = await buildWorld(admin);
+    const to = uniqueEmail('alert');
+    const { id } = await mail().enqueue({ to, templateKey: 'alerts.package_open', templateVersion: 1, locale: 'en-AU', category: 'marketing', dedupeKey: `alerts:open:${w.pkg.id}:${to}` });
+    expect(await attempt(id)).toBe('expired');
+  });
+
+  it('a late notice of a scheduled second-factor removal goes only while it still will happen', async () => {
+    const queue = async () => {
+      const c = await customerClient(t);
+      const user = await t.prisma.user.findUniqueOrThrow({ where: { kind_email: { kind: 'customer', email: c.email } }, select: { id: true } });
+      const { id } = await mail().enqueue({ to: c.email, templateKey: 'auth.customer_two_factor_reset_scheduled', templateVersion: 1, locale: 'en-AU', dedupeKey: `test:24.2:2fa:${user.id}`, relatedEntityType: 'User', relatedEntityId: user.id });
+      await oneOutage(id);
+      return { id, userId: user.id };
+    };
+    const gone = await queue();
+    expect(await attempt(gone.id)).toBe('expired');
+    const due = await queue();
+    await t.prisma.user.update({ where: { id: due.userId }, data: { totpEnabledAt: new Date(), totpResetDueAt: new Date(Date.now() + 86_400_000) } });
+    expect(await attempt(due.id)).toBe('sent');
+  });
+
+  describe.each(['an automatic retry', 'send again'] as const)('before %s', (path) => {
+    /** A queued acknowledgement that has failed once, or for good; then `change`; then the path under test. */
+    async function after(change: (bookingId: string) => Promise<unknown>) {
+      const b = await requested();
+      const { customerId } = await t.prisma.booking.findUniqueOrThrow({ where: { reference: b.reference }, select: { customerId: true } });
+      const { id } = await bookingEmail(b.reference, 'crm.booking_requested');
+      await oneOutage(id);
+      if (path === 'send again') await t.prisma.outboundEmail.update({ where: { id }, data: { status: 'failed' } });
+      const had = receivedBy(b.to).length;
+      await change(customerId);
+      const result = path === 'send again' ? (await mailStaff.post(`/admin/mail/${id}/resend`, {})).body.result : await attempt(id);
+      expect(receivedBy(b.to)).toHaveLength(had);
+      return { result, stored: await row(id) };
+    }
+
+    it('an erased customer is not written to', async () => {
+      const { result, stored } = await after((id) => t.prisma.customer.update({ where: { id }, data: { anonymisedAt: new Date() } }));
+      expect([result, stored.status, stored.error]).toEqual(['suppressed', 'suppressed', 'recipient_erased']);
+    });
+
+    it('a change of mail mode is honoured', async () => {
+      const allowed = t.config.MAIL_DEV_ALLOWLIST;
+      try {
+        const { result, stored } = await after(async () => { t.config.MAIL_DEV_ALLOWLIST = 'nobody.invalid'; });
+        expect([result, stored.status, stored.error]).toEqual(['suppressed', 'suppressed', 'recipient_not_on_dev_allowlist']);
+      } finally {
+        t.config.MAIL_DEV_ALLOWLIST = allowed;
+      }
+    });
   });
 });
 

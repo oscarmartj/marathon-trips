@@ -14,7 +14,7 @@ export interface MailMessage {
  * Task 24.2: why the mail server did not take a message. `smtp_refused` is about this message and is final; the others
  * (no answer, a temporary reply, our account refused) pass and are retried.
  */
-export type SmtpFailureReason = 'smtp_unreachable' | 'smtp_temporary' | 'smtp_setup' | 'smtp_refused';
+export type SmtpFailureReason = 'smtp_unreachable' | 'smtp_temporary' | 'smtp_setup' | 'smtp_refused' | 'smtp_unconfirmed';
 
 /** Keeps the code callers and logs already know; the reason says whether trying again can help. */
 export class MailDeliveryError extends AppError {

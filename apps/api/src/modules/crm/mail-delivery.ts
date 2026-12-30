@@ -23,10 +23,12 @@ const bookingReference = async (tx: Prisma.TransactionClient, email: QueuedMail)
 export function bookingDelivery(state: BookingMailState, tasks: TasksService): MailDelivery {
   return {
     reference: bookingReference,
-    isStale: async ({ tx, email, late }) => {
-      if (!late || !email.relatedEntityId) return false;
-      const b = await tx.booking.findUnique({ where: { id: email.relatedEntityId }, select: { status: true } });
-      return !b || !STILL_TRUE[state].includes(b.status);
+    isStale: async ({ tx, email, now, late }) => {
+      if (!email.relatedEntityId || (!late && state !== 'approved')) return false;
+      const b = await tx.booking.findUnique({ where: { id: email.relatedEntityId }, select: { status: true, approvalExpiresAt: true } });
+      // An approval past its deadline says nothing true, however soon after queueing: the sweep may not have run yet.
+      if (state === 'approved' && b?.approvalExpiresAt && b.approvalExpiresAt <= now) return true;
+      return late && (!b || !STILL_TRUE[state].includes(b.status));
     },
     ...(state === 'approved'
       ? {

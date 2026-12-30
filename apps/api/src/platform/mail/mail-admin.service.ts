@@ -6,7 +6,7 @@ import { notFound } from '../http/api-error';
 import { MailService, ResendResult } from './mail.service';
 import { MailTemplateRegistry } from './templates';
 
-const LIST_LIMIT = 200;
+const PAGE_SIZE = 50;
 
 /** Task 24.2: what staff see of the emails that did not go out, and sending one again. Never an address, subject or body. */
 export interface FailedEmail {
@@ -20,8 +20,11 @@ export interface FailedEmail {
   failedAt: string;
 }
 
-/** `smtp_refused` is left for one-at-a-time: the mail server said no to that very message. */
-export type BulkOutcome = 'queued' | 'would_queue' | 'expired' | 'suppressed' | 'not_failed' | 'skipped_refused' | 'error';
+/**
+ * What the console order leaves to one-at-a-time: the mail server said no to that very message (`refused`); it may have
+ * arrived (`unconfirmed`); or nobody can tell whether it is still worth sending (`staff_decides`, unless named).
+ */
+export type BulkOutcome = 'queued' | 'would_queue' | 'expired' | 'suppressed' | 'link_issued' | 'not_failed' | 'skipped_refused' | 'skipped_unconfirmed' | 'skipped_staff_decides' | 'error';
 export interface BulkCount { templateKey: string; reason: string; outcome: BulkOutcome; count: number }
 
 @Injectable()
@@ -33,11 +36,11 @@ export class MailAdminService {
     @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
-  /** The newest first; `total` says when there are more than the page holds. */
-  async failed(): Promise<{ items: FailedEmail[]; total: number }> {
-    const where = { status: { in: ['failed', 'expired'] as Array<'failed' | 'expired'> } };
+  /** The newest first, a page at a time; `reason` narrows it, so that an outage can be worked through. */
+  async failed(query: { reason?: string; page: number }): Promise<{ items: FailedEmail[]; total: number; page: number; pageSize: number }> {
+    const where = { status: { in: ['failed', 'expired'] as Array<'failed' | 'expired'> }, ...(query.reason ? { failureReason: query.reason } : {}) };
     const [rows, total] = await Promise.all([
-      this.prisma.outboundEmail.findMany({ where, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: LIST_LIMIT }),
+      this.prisma.outboundEmail.findMany({ where, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
       this.prisma.outboundEmail.count({ where }),
     ]);
     const items: FailedEmail[] = [];
@@ -50,7 +53,7 @@ export class MailAdminService {
         });
       }
     }, { timeout: 30_000 });
-    return { items, total };
+    return { items, total, page: query.page, pageSize: PAGE_SIZE };
   }
 
   async resend(actor: AuditActor, id: string): Promise<{ result: Exclude<ResendResult, 'not_found'> }> {
@@ -60,15 +63,17 @@ export class MailAdminService {
   }
 
   /** The same checks as "send again", for every email that failed since `since`. Each one commits by itself. */
-  async retryFailed(actor: AuditActor, since: Date, dryRun: boolean): Promise<BulkCount[]> {
+  async retryFailed(actor: AuditActor, since: Date, dryRun: boolean, kinds: readonly string[] = []): Promise<BulkCount[]> {
     const rows = await this.prisma.outboundEmail.findMany({
-      where: { status: 'failed', updatedAt: { gte: since } }, orderBy: { createdAt: 'asc' }, select: { id: true, templateKey: true, failureReason: true },
+      where: { status: 'failed', updatedAt: { gte: since } }, orderBy: { createdAt: 'asc' }, select: { id: true, templateKey: true, templateVersion: true, failureReason: true },
     });
     const counts = new Map<string, BulkCount>();
     for (const row of rows) {
       const reason = row.failureReason ?? 'unknown';
       let outcome: BulkOutcome;
       if (reason === 'smtp_refused') outcome = 'skipped_refused';
+      else if (reason === 'smtp_unconfirmed') outcome = 'skipped_unconfirmed';
+      else if (this.templates.get(row.templateKey, row.templateVersion)?.delivery?.staffDecides && !kinds.includes(row.templateKey)) outcome = 'skipped_staff_decides';
       else {
         try {
           const result = await this.prisma.$transaction((tx) => (dryRun ? this.mail.resend(tx, row.id, { dryRun }) : this.resendAndAudit(tx, actor, row.id)));

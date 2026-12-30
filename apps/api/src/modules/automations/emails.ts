@@ -32,8 +32,8 @@ export class AutomationEmails {
   ) {}
 
   mailTemplates(): MailTemplate[] {
-    // Task 24.2: staff can reword these, so how urgent one is cannot be known: staff decide whether to send it again.
-    const delivery: MailDelivery = { autoRetry: false, isStale: async () => false };
+    // Task 24.2: staff can reword these, so how urgent one is cannot be known: quick retries only, then staff decide.
+    const delivery: MailDelivery = { staffDecides: true, isStale: async () => false };
     // Customer notices are checked for an `all` suppression again at send time (task 7.fix-2): a bounce or complaint after
     // queueing stops a retry. Those queued as marketing (no service acknowledgement) are checked for any suppression.
     return AUTOMATION_EMAIL_TEMPLATES.map((t) => {
@@ -50,8 +50,8 @@ export class AutomationEmails {
   customMailTemplate(): MailTemplate {
     return {
       key: 'custom.*', version: 1, suppressedBy: 'all',
-      // Task 24.2: as for the built-in notices above: never retried automatically.
-      delivery: { autoRetry: false, isStale: async () => false },
+      // Task 24.2: as for the built-in notices above.
+      delivery: { staffDecides: true, isStale: async () => false },
       render: async (ctx: RenderContext) => {
         const row = await this.custom.resolve(ctx.tx, ctx.email.templateKey);
         if (!row || row.status !== 'active') throw new AppError(MAIL_NOT_SENDABLE, 'This template is archived or unknown');

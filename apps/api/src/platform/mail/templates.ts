@@ -3,7 +3,7 @@ import type { Prisma } from '../../generated/prisma/client';
 import { AppError } from '../errors/safe-error';
 
 export interface RenderContext {
-  /** The send step's transaction. Mint one-time tokens here: the token and its hash commit (or roll back) with the send. */
+  /** A short transaction before the send. What is written here is rolled back; see `MailDelivery.minted`. */
   tx: Prisma.TransactionClient;
   email: {
     /** Task 12.2: the key the email was queued with (a template registered for a prefix renders several keys). */
@@ -43,11 +43,22 @@ export interface DeliveryContext {
 
 /** Task 24.2: what may happen to this kind of email when it cannot go out at once. */
 export interface MailDelivery {
-  /** false: a temporary failure ends it as `failed`; only staff send it again. */
-  autoRetry?: false;
+  /**
+   * Nobody can tell how urgent it is (its wording is staff's): a temporary failure gets the quick retries only, not the
+   * hours-long ones, and the console order leaves it to staff unless its kind is named.
+   */
+  staffDecides?: true;
+  /**
+   * For a template whose `render` writes something, such as the hash of a one-time token. Rendering happens in a part of
+   * the transaction that is rolled back; this is asked right after it, and returns the write to make once the message is
+   * with the mail server (or may be). A template that writes and does not declare it loses the write.
+   */
+  minted?(ctx: DeliveryContext): Promise<(tx: Prisma.TransactionClient) => Promise<unknown>>;
+  /** true: what a new send would need is already used up (a payment link that has its token). */
+  cannotResend?(ctx: DeliveryContext): Promise<boolean>;
   /** Asked before every send and resend. true: too late to be of use; marked `expired` and never sent. */
   isStale(ctx: DeliveryContext): Promise<boolean>;
-  /** In the send transaction, after a late email has been handed to the mail server. */
+  /** After a late email has been handed to the mail server, in a transaction of its own. A failure is only logged. */
   afterLateSend?(ctx: DeliveryContext): Promise<void>;
   /** A reference staff know the email's subject by, such as a booking reference. Never an address or a name. */
   reference?(tx: Prisma.TransactionClient, email: QueuedMail): Promise<string | null>;

@@ -45,7 +45,7 @@ export interface FakeSmtp {
   commands: Array<{ line: string; encrypted: boolean }>;
   close(): Promise<void>;
   /** Change at any time. `down`: connections are dropped. `refuse`: that command is answered with `reply`. `acceptDelayMs`: a slow server. */
-  behaviour: { down?: boolean; refuse?: { command: 'MAIL FROM' | 'RCPT TO'; reply: string }; acceptDelayMs?: number };
+  behaviour: { down?: boolean; refuse?: { command: 'MAIL FROM' | 'RCPT TO' | 'DATA'; reply: string }; finalReply?: string; acceptDelayMs?: number };
 }
 
 /**
@@ -85,8 +85,9 @@ export async function startFakeSmtp(options: FakeSmtpOptions = {}): Promise<Fake
           inData = false;
           received.push(current);
           current = blank();
-          if (behaviour.acceptDelayMs) setTimeout(() => socket.write('250 OK queued as fake-id\r\n'), behaviour.acceptDelayMs);
-          else socket.write('250 OK queued as fake-id\r\n');
+          const reply = `${behaviour.finalReply ?? '250 OK queued as fake-id'}\r\n`;
+          if (behaviour.acceptDelayMs) setTimeout(() => socket.write(reply), behaviour.acceptDelayMs);
+          else socket.write(reply);
           continue;
         }
         const nl = buffer.indexOf('\r\n');

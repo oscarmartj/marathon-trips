@@ -2,13 +2,23 @@ import { Inject, Module, OnModuleInit } from '@nestjs/common';
 import { PermissionRegistry } from '../../platform/access/permissions';
 import { EntityRegistry } from '../../platform/entities/entity-registry';
 import { ConsumerRegistry } from '../../platform/events/consumers';
-import { MailTemplateRegistry, staleAfter } from '../../platform/mail/templates';
+import { MailDelivery, MailTemplateRegistry, staleAfter } from '../../platform/mail/templates';
 import { packageIsOpen } from '../catalogue';
 import { AlertsController } from './alerts.controller';
 import { AlertsService } from './alerts.service';
 import { alertsManifest } from './manifest';
 import { CONFIRM_TEMPLATE, OPEN_TEMPLATE } from './tokens';
 import { PrismaService } from '../../platform/database/prisma.service';
+
+/** Task 24.2: the confirmation link's hash is stored once the message has gone. */
+const confirmDelivery: MailDelivery = {
+  isStale: staleAfter(24),
+  minted: async ({ tx, email }) => {
+    const id = email.relatedEntityId!;
+    const data = await tx.alertSubscription.findUniqueOrThrow({ where: { id }, select: { confirmTokenHash: true, confirmTokenExpiresAt: true } });
+    return (later) => later.alertSubscription.updateMany({ where: { id, status: 'pending' }, data });
+  },
+};
 
 @Module({
   controllers: [AlertsController],
@@ -28,7 +38,7 @@ export class AlertsModule implements OnModuleInit {
   /** Runs before AccessService syncs the permission table (onApplicationBootstrap). */
   onModuleInit(): void {
     this.permissions.register(alertsManifest.permissions);
-    this.templates.register({ ...CONFIRM_TEMPLATE, render: (ctx) => this.alerts.renderConfirm(ctx), delivery: { isStale: staleAfter(24) } });
+    this.templates.register({ ...CONFIRM_TEMPLATE, render: (ctx) => this.alerts.renderConfirm(ctx), delivery: confirmDelivery });
     this.templates.register({ ...OPEN_TEMPLATE, render: (ctx) => this.alerts.renderOpen(ctx),
       // Task 24.2: "now open" is only news for a day, and only while the package still is.
       delivery: {

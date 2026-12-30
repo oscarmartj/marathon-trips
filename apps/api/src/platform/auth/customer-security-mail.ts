@@ -33,6 +33,12 @@ export const singleUseDelivery: MailDelivery = {
     const token = email.relatedEntityId ? await tx.loginToken.findUnique({ where: { id: email.relatedEntityId }, select: { consumedAt: true, expiresAt: true } }) : null;
     return !token || token.consumedAt !== null || token.expiresAt <= now;
   },
+  // The link or code works only once its hash is stored, which is after the message has gone.
+  minted: async ({ tx, email }) => {
+    const id = email.relatedEntityId!;
+    const { tokenHash, expiresAt } = await tx.loginToken.findUniqueOrThrow({ where: { id }, select: { tokenHash: true, expiresAt: true } });
+    return (later) => later.loginToken.updateMany({ where: { id, consumedAt: null }, data: { tokenHash, expiresAt } });
+  },
 };
 /** Task 24.2: a notice about the account is a fact and goes out however late. */
 const noticeDelivery: MailDelivery = { isStale: async () => false };
