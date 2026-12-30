@@ -1,5 +1,6 @@
 import type { BookingStatus } from '@mt/shared';
 import { editionTakesPayment, lockEditionTakesPayment } from '../catalogue';
+import { balanceDueOn } from '../pricing';
 import type { Tx } from './support';
 
 /** What the payments module reads about a booking (task 3.1): status, the current snapshot's amounts and the dates. */
@@ -12,6 +13,7 @@ export interface BookingForPayments {
   /** From the current snapshot (the booking mirrors it, checked at commit). */
   totalMinor: bigint;
   depositMinor: bigint;
+  /** When its balance is really due: the date it was sold with, never after it leaves (task 22.8). */
   balanceDueDate: Date;
   departureDate: Date;
   residenceCountry: string;
@@ -28,6 +30,8 @@ export interface BookingForPayments {
    */
   paymentsClosed: boolean;
 }
+
+const day = (d: Date): string => d.toISOString().slice(0, 10);
 
 /** Booking states in which the deposit is in: the trip was sold. */
 const SOLD: readonly BookingStatus[] = ['deposit_paid', 'confirmed', 'balance_paid', 'completed'];
@@ -65,7 +69,8 @@ export async function readBookingForPayments(tx: Tx, where: { id: string } | { r
   );
   if (!rows[0]) return null;
   const { editionStatus, editionCancelledAt, ...b } = rows[0];
-  return { ...b, paymentsClosed: !editionTakesPayment({ status: editionStatus, cancelledAt: editionCancelledAt }, SOLD.includes(b.status)) };
+  const balanceDueDate = new Date(`${balanceDueOn(day(b.balanceDueDate), day(b.departureDate))}T00:00:00.000Z`);
+  return { ...b, balanceDueDate, paymentsClosed: !editionTakesPayment({ status: editionStatus, cancelledAt: editionCancelledAt }, SOLD.includes(b.status)) };
 }
 
 /**
@@ -117,11 +122,19 @@ export interface BalancesDueForCalendar {
 
 /** A plain read, no lock. Bookings with a deposit paid or confirmed still owe their balance; the others do not. */
 export async function readBalancesDueForCalendar(tx: Tx, from: string, to: string, editionId?: string): Promise<BalancesDueForCalendar[]> {
+  // Task 22.8: a balance is due by the day the booking leaves, which extra nights may put before the package's date.
+  const range = { gte: new Date(`${from}T00:00:00.000Z`), lte: new Date(`${to}T00:00:00.000Z`) };
   const rows = await tx.booking.groupBy({
-    by: ['editionId', 'balanceDueDate'],
-    where: { status: { in: ['deposit_paid', 'confirmed'] }, balanceDueDate: { gte: new Date(`${from}T00:00:00.000Z`), lte: new Date(`${to}T00:00:00.000Z`) }, ...(editionId ? { editionId } : {}) },
+    by: ['editionId', 'balanceDueDate', 'departureDate'],
+    where: { status: { in: ['deposit_paid', 'confirmed'] }, OR: [{ balanceDueDate: range }, { departureDate: range }], ...(editionId ? { editionId } : {}) },
     _count: { _all: true },
-    orderBy: [{ balanceDueDate: 'asc' }, { editionId: 'asc' }],
   });
-  return rows.map((r) => ({ editionId: r.editionId, dueDate: r.balanceDueDate.toISOString().slice(0, 10), bookings: r._count._all }));
+  const due = new Map<string, BalancesDueForCalendar>();
+  for (const r of rows) {
+    const dueDate = balanceDueOn(day(r.balanceDueDate), day(r.departureDate));
+    if (dueDate < from || dueDate > to) continue;
+    const key = `${dueDate}:${r.editionId}`;
+    due.set(key, { editionId: r.editionId, dueDate, bookings: (due.get(key)?.bookings ?? 0) + r._count._all });
+  }
+  return [...due.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, d]) => d);
 }

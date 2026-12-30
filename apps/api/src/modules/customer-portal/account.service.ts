@@ -6,7 +6,7 @@ import { EDITION_SALE_SELECT, editionCalledOff, editionTakesSales } from '../cat
 import { BOUGHT_NAMES, boughtNames } from '../../platform/claims';
 import { AMENDABLE_STATES, AMENDMENT_SETTINGS, BookingCancellationService, CANCELLATION_SETTINGS, customerView } from '../bookings';
 import { SettingsService } from '../../platform/flags/flags.service';
-import { PaymentAttemptsService, ReceiptsService } from '../payments';
+import { PaymentAttemptsService, PaymentPlanReader, ReceiptsService } from '../payments';
 import { TemplatesService } from '../templates';
 import { documentsFor, formatMinor, longDate } from './documents';
 
@@ -27,6 +27,7 @@ export class CustomerAccountService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(PaymentAttemptsService) private readonly payments: PaymentAttemptsService,
+    @Inject(PaymentPlanReader) private readonly plans: PaymentPlanReader,
     @Inject(TemplatesService) private readonly templates: TemplatesService,
     @Inject(SettingsService) private readonly settings: SettingsService,
     @Inject(BookingCancellationService) private readonly cancellations: BookingCancellationService,
@@ -79,7 +80,7 @@ export class CustomerAccountService {
   async detail(reference: string) {
     const booking = await customerView(this.prisma, { reference });
     if (!booking) throw notFound();
-    const plan = await this.payments.planView(reference);
+    const plan = await this.plans.planView(reference);
     const payments = await this.payments.paymentRecords(reference);
     return { booking, plan, payments, documents: documentsFor((booking as { status: BookingStatus }).status), changes: await this.changes(reference), cancellation: await this.cancellation(reference) };
   }

@@ -69,6 +69,7 @@ import { DisputeSyncService } from './core/dispute-sync.service';
 import { RECEIPT_EVENTS, ReceiptsService } from './core/receipts.service';
 import { ReconciliationService } from './core/reconciliation.service';
 import { SettlementsService } from './core/settlements.service';
+import { PaymentPlanReader } from './plan-reader';
 import { ConsumerRegistry } from '../../platform/events/consumers';
 
 @Module({
@@ -88,10 +89,10 @@ import { ConsumerRegistry } from '../../platform/events/consumers';
     PaymentWebhooksService, PaymentsMaintenanceService, ProviderAccountsService, PaymentAdminService, PaymentAttemptRateLimitGuard, CheckoutRateLimitGuard, PaymentLinkRateLimitGuard, PaymentLinkStartRateLimitGuard, PaymentCoverageService, TermsService, PaymentLinksService, PaymentRemindersService, PaymentPendingService, PaymentAmendmentService, PaymentCancellationService,
     SimulatorCheckoutService, SimulatorEmbeddedService, ManualMethodsService, ManualTransfersService, InboundPaymentHooks, LedgerService, PaymentRefundStateMachine, PaymentRefundSyncService, PaymentLedgerCheckService,
     CollectionCoverageGuard, PayReadinessService, ProviderAccountsAdminService, AccountSetupService, ProviderAccountsBootCheck, ProviderAccountRateLimitGuard, RoutingRulesAdminService,
-    AppRefundsService, PaymentDisputesService,
+    AppRefundsService, PaymentDisputesService, PaymentPlanReader,
     SettlementsService, DisputeSyncService, ReconciliationService, ReceiptsService, ClientMoneyService, CardSessionsService, SupplierLedger, TripResultService, CashForecastService, AccountantExportService, AccountantExportRateLimitGuard,
   ],
-  exports: [SupplierLedger, ReceiptsService, ProviderAccountsService, ProviderAccountsAdminService, InboundPaymentHooks, PaymentAttemptsService, PaymentAttemptSyncService, PaymentPendingService, TermsService, CollectionCoverageGuard, PayReadinessService],
+  exports: [PaymentPlanReader, SupplierLedger, ReceiptsService, ProviderAccountsService, ProviderAccountsAdminService, InboundPaymentHooks, PaymentAttemptsService, PaymentAttemptSyncService, PaymentPendingService, TermsService, CollectionCoverageGuard, PayReadinessService],
 })
 export class PaymentsModule implements OnModuleInit {
   constructor(

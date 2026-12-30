@@ -19,6 +19,7 @@ import { PaymentAttemptsService } from './core/attempts.service';
 import { TermsService } from './core/terms.service';
 import { PaymentWebhooksService } from './core/webhooks.service';
 import { PAYMENTS_PERMISSIONS as P } from './manifest';
+import { PaymentPlanReader } from './plan-reader';
 import { CheckoutRateLimitGuard, EmbeddedPaymentRateLimitGuard, PaymentAttemptRateLimitGuard, PaymentLinkRateLimitGuard, PaymentLinkStartRateLimitGuard, ProviderAccountRateLimitGuard } from './rate-limit.guard';
 import { PaymentLinksService } from './core/payment-links.service';
 import { ManualMethodsService } from './core/manual-methods.service';
@@ -48,6 +49,7 @@ export class NoStoreGuard implements CanActivate {
 export class PaymentCustomerController {
   constructor(
     @Inject(PaymentAttemptsService) private readonly attempts: PaymentAttemptsService,
+    @Inject(PaymentPlanReader) private readonly plans: PaymentPlanReader,
     @Inject(PaymentAttemptSyncService) private readonly sync: PaymentAttemptSyncService,
     @Inject(TermsService) private readonly terms: TermsService,
   ) {}
@@ -55,7 +57,7 @@ export class PaymentCustomerController {
   @Get('payment-plan')
   @OwnedBy({ kind: 'customer', resource: 'booking', fixture: 'booking-payment-plan', owns: (ctx) => ownsBookingReference(ctx) })
   plan(@Param('reference') reference: string) {
-    return this.attempts.planView(reference);
+    return this.plans.planView(reference);
   }
 
   /** The booking terms as they stand now, and whether this customer accepted exactly this text (task 3.5). */

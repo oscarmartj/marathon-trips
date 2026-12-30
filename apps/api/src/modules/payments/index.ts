@@ -3,6 +3,7 @@ export { PaymentsModule } from './payments.module';
 export { paymentsManifest, PAYMENTS_PERMISSIONS } from './manifest';
 export { ProviderAccountsService } from './core/accounts.service';
 export { PaymentAttemptsService, PAYABLE_STATES } from './core/attempts.service';
+export { PaymentPlanReader } from './plan-reader';
 export { TermsService } from './core/terms.service';
 // Task 19.5: the go-live checklist reads whether customers have a way to pay, from the same rule as the gateway warnings.
 export { CollectionCoverageGuard } from './core/coverage-guard';

@@ -12,7 +12,7 @@ import { SettingsService } from '../../platform/flags/flags.service';
 import { conflict, notFound, unauthorised, unprocessable } from '../../platform/http/api-error';
 import { PackageService, assertEditionTakesSales, lockPackage } from '../catalogue';
 import type { ChangeGuard } from '../catalogue';
-import { CancellationPolicyService, PricingError, quoteCancellation } from '../pricing';
+import { CancellationPolicyService, PricingError, balanceDueOn, latestDeadlines, quoteCancellation } from '../pricing';
 import { BookingAmendmentHooks } from './amendment-hooks';
 import { amendmentBasisOf } from './amendment.service';
 import { BookingCancellationHooks } from './cancellation-hooks';
@@ -293,13 +293,13 @@ export class PackageMoveService {
     const moved = await this.machine.moveToSnapshot(tx, m.id, from, {
       totalMinor: current.totalMinor, depositMinor: current.depositMinor, departureDate: toDate(m.after.departureDate), returnDate: toDate(m.after.returnDate), balanceDueDate: toDate(m.after.balanceDueDate), at,
       ...(m.status === 'requested' ? { requestExpiresBy: startOfDayInBrisbane(m.after.departureDate) } : {}),
-      // The last instant of the day before: the deposit is due the day its approval expires.
-      ...(m.status === 'approved' ? { approvalExpiresBy: new Date(startOfDayInBrisbane(m.after.departureDate).getTime() - 1) } : {}),
+      // As for a sale: the deposit is due the day its approval expires.
+      ...(m.status === 'approved' ? { approvalExpiresBy: latestDeadlines(m.after.departureDate).approvalEnds } : {}),
     });
     if (moved !== 1) throw conflict('version_conflict', 'Someone else changed one of these bookings. Reload and try again.');
 
     const booking = (await readBookingForPayments(tx, { id: m.id }, true))!;
-    const money = await this.hooks.money.moveDates(tx, booking, { actor, toVersion: to, balanceDueDate: m.after.balanceDueDate, departureDate: m.after.departureDate });
+    const money = await this.hooks.money.moveDates(tx, booking, { actor, toVersion: to, balanceDueDate: balanceDueOn(m.after.balanceDueDate, m.after.departureDate), departureDate: m.after.departureDate });
     const basis = await amendmentBasisOf(tx, m.id, b.snapshots.find((s) => s.version === 1)!, current.depositMinor);
     const row = await tx.bookingAmendment.create({
       data: {
