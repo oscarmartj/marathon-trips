@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { trip } from '../../api/test/support/trip';
 
 // Task 16.2: stock is easy and safe. The kind stays as chosen after an add, unused stock can change kind or be deleted (used stock
 // says why it cannot), and a room or a distance's entries default to their own stock or offer to create it in the same step.
@@ -37,13 +38,13 @@ const call = async (page: Page, method: 'post' | 'put' | 'get', path: string, da
 async function world(page: Page) {
   const run = Date.now().toString(36);
   const race = await call(page, 'post', '/admin/catalogue/races', { slug: `stock-${run}`, name: text(`Stock Run ${run}`), countryCode: 'AU', city: 'Cairns', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A warm one.') });
-  const edition = await call(page, 'post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' });
+  const edition = await call(page, 'post', `/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' });
   const marathon = await call(page, 'post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') });
   await call(page, 'post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'half', distanceMetres: 21097, name: text('Half marathon') });
   const pool = async (kind: string, label: string, capacity = 10) => (await call(page, 'post', `/admin/catalogue/editions/${edition.id}/pools`, { kind, label, capacity })).id as string;
   const otherRooms = await pool('room', 'Rooms - Another hotel');
   const marathonEntries = await pool('entry', 'Marathon entries');
-  const pkg = await call(page, 'post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: `weekend-${run}`, name: text('Race weekend'), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4 });
+  const pkg = await call(page, 'post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: `weekend-${run}`, name: text('Race weekend'), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4 });
   const hotel = await call(page, 'post', '/admin/catalogue/hotels', { name: `Old Camp ${run}`, address: '1 Main Street', city: 'Cairns', countryCode: 'AU', starRating: 4 });
   await call(page, 'post', `/admin/catalogue/packages/${pkg.id}/hotels`, { hotelId: hotel.id });
   return { run, race, edition, marathon, pkg, hotelName: hotel.name as string, otherRooms, marathonEntries, pool };

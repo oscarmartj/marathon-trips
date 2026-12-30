@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { openNewRace } from './new-race';
+import { daysFromToday, yearOf } from '../../api/test/support/trip';
 
 // Task 14.2: the create race form links country, city and time zone, and the race date creates the first edition.
 interface Staff {
@@ -20,6 +21,9 @@ async function signIn(page: Page, s: Staff) {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/admin$/);
 }
+
+// A race over New Year's Eve, in a year that is still ahead: the edition belongs to the year it starts in.
+const eve = yearOf(daysFromToday(366));
 
 test('race_form_links_country_city_zone_and_creates_the_first_edition', async ({ page }) => {
   test.setTimeout(120_000);
@@ -75,10 +79,10 @@ test('race_form_links_country_city_zone_and_creates_the_first_edition', async ({
   await expect(page).toHaveURL(/\/admin\/races$/);
 
   // The date: Usual month follows it and cannot be edited by hand meanwhile.
-  await form.getByLabel('Race date').fill('2027-12-31');
+  await form.getByLabel('Race date').fill(`${eve}-12-31`);
   await expect(form.getByLabel('Usual month')).toHaveValue('12');
   await expect(form.getByLabel('Usual month')).toBeDisabled();
-  await form.getByLabel('End date').fill('2028-01-01');
+  await form.getByLabel('End date').fill(`${eve + 1}-01-01`);
   await form.getByRole('button', { name: 'Add race', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/races\/[0-9a-f-]{36}$/);
 
@@ -87,9 +91,9 @@ test('race_form_links_country_city_zone_and_creates_the_first_edition', async ({
   const race = await (await page.request.get(`/api/admin/catalogue/races/${id}`)).json();
   expect(race).toMatchObject({ countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', typicalMonth: 12, status: 'draft' });
   expect(race.editions).toHaveLength(1);
-  expect(race.editions[0]).toMatchObject({ year: 2027, dateStatus: 'confirmed', status: 'draft' });
-  expect(String(race.editions[0].startDate).slice(0, 10)).toBe('2027-12-31');
-  expect(String(race.editions[0].endDate).slice(0, 10)).toBe('2028-01-01');
+  expect(race.editions[0]).toMatchObject({ year: eve, dateStatus: 'confirmed', status: 'draft' });
+  expect(String(race.editions[0].startDate).slice(0, 10)).toBe(`${eve}-12-31`);
+  expect(String(race.editions[0].endDate).slice(0, 10)).toBe(`${eve + 1}-01-01`);
 });
 
 // Task 22.9: whether "New race" starts open is decided once, by the first list. The list is answered here by the test, so it

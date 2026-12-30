@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Response } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditKeyboard, auditPage, auditReflow, type Finding } from './a11y-audit';
+import { trip } from '../../api/test/support/trip';
 
 interface Staff {
   email: string;
@@ -56,11 +57,11 @@ test.beforeAll(async ({ browser }) => {
   raceSlug = `quality-${run}`;
   packageSlug = `weekend-${run}`;
   const race = await call('post', '/admin/catalogue/races', { slug: raceSlug, name: text(`Quality Run ${run}`), countryCode: 'AU', city: 'Perth', timeZone: 'Australia/Perth', raceType: 'road', summary: text('A flat, fast marathon by the sea.') });
-  const edition = await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' });
+  const edition = await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' });
   const distance = await call('post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') });
   const pool = async (kind: string) => (await call('post', `/admin/catalogue/editions/${edition.id}/pools`, { kind, label: `${kind} pool`, capacity: 10, lowStockThreshold: 2 })).id as string;
   const [entryPool, roomPool] = [await pool('entry'), await pool('room')];
-  const pkg = await call('post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: packageSlug, name: text(`Race weekend ${run}`), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' } });
+  const pkg = await call('post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: packageSlug, name: text(`Race weekend ${run}`), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' } });
   await call('post', `/admin/catalogue/packages/${pkg.id}/entry-options`, { raceDistanceId: distance.id, entryPoolId: entryPool });
   const hotel = await call('post', '/admin/catalogue/hotels', { name: 'Harbour Hotel', address: '1 Main Street', city: 'Perth', countryCode: 'AU', starRating: 4 });
   const linked = await call('post', `/admin/catalogue/packages/${pkg.id}/hotels`, { hotelId: hotel.id });
@@ -94,7 +95,7 @@ function publicPages(): Array<{ name: string; path: string; lang?: string }> {
     { name: 'home', path: '/' },
     { name: 'race finder', path: '/races' },
     { name: 'race', path: `/races/${raceSlug}` },
-    { name: 'package builder', path: `/races/${raceSlug}/build?edition=2027&package=${packageSlug}` },
+    { name: 'package builder', path: `/races/${raceSlug}/build?edition=${trip.year}&package=${packageSlug}` },
     { name: 'content page', path: `/pages/${pageSlug}` },
     { name: 'about', path: '/about' },
     { name: 'faq', path: '/faq' },
@@ -141,7 +142,7 @@ test('public_pages_meet_wcag_22_aa_checks', async ({ page }) => {
 test('public_pages_are_usable_with_forced_colours_and_reduced_motion', async ({ browser }) => {
   const context = await browser.newContext({ baseURL: 'http://localhost:3000', forcedColors: 'active', reducedMotion: 'reduce' });
   const page = await context.newPage();
-  for (const path of ['/', `/races/${raceSlug}`, `/races/${raceSlug}/build?edition=2027&package=${packageSlug}`, '/faq']) {
+  for (const path of ['/', `/races/${raceSlug}`, `/races/${raceSlug}/build?edition=${trip.year}&package=${packageSlug}`, '/faq']) {
     await open(page, path);
     // Buttons, links and fields keep a border or outline when the system replaces the colours (1.4.11 in forced colours).
     const bare = await page.evaluate(() =>
@@ -162,7 +163,7 @@ test('public_pages_take_200_percent_text_without_losing_content', async ({ brows
   // 320px-wide check in the audit above.
   const context = await browser.newContext({ baseURL: 'http://localhost:3000', viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
-  for (const path of ['/', `/races/${raceSlug}`, `/races/${raceSlug}/build?edition=2027&package=${packageSlug}`, '/faq']) {
+  for (const path of ['/', `/races/${raceSlug}`, `/races/${raceSlug}/build?edition=${trip.year}&package=${packageSlug}`, '/faq']) {
     await open(page, path);
     await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
     const o = await page.evaluate(() => {

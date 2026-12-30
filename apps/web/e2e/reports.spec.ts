@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { goThroughMenu } from './admin-menu';
 import { Secret, TOTP } from 'otpauth';
+import { daysFromToday } from '../../api/test/support/trip';
 
 interface Staff {
   email: string;
@@ -44,7 +45,7 @@ test('funnel_and_report_builder', async ({ page }) => {
   const csrf = { 'X-MT-CSRF': '1', Origin: 'http://localhost:3000' };
   const race = await page.request.post('/api/admin/catalogue/races', {
     headers: csrf,
-    data: { slug: `rp-${run}`, name: { 'en-AU': raceName }, countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: { 'en-AU': 'A race for the reports test.' }, firstEdition: { startDate: '2027-06-20' } },
+    data: { slug: `rp-${run}`, name: { 'en-AU': raceName }, countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: { 'en-AU': 'A race for the reports test.' }, firstEdition: { startDate: daysFromToday(172) } },
   });
   expect(race.status()).toBe(201);
   const { id: raceId, version } = (await race.json()) as { id: string; version: number };

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { daysFromToday } from '../../api/test/support/trip';
 
 // Task 17.2: staff write the race story (accent, challenge figures, "Know before you go") on the race page and the day-by-day
 // itinerary on the edition page. The public race API carries both. One owner per test (a sign-in code works once).
@@ -36,7 +37,7 @@ const call = async (page: Page, method: 'post' | 'put' | 'get', path: string, da
 /** A published race with an announced edition, so the public race API lists it. */
 async function publishedRace(page: Page) {
   const run = Date.now().toString(36);
-  const race = await call(page, 'post', '/admin/catalogue/races', { slug: `story-${run}`, name: text(`Story Run ${run}`), countryCode: 'AU', city: 'Cairns', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A warm one.'), firstEdition: { startDate: '2027-10-30' } });
+  const race = await call(page, 'post', '/admin/catalogue/races', { slug: `story-${run}`, name: text(`Story Run ${run}`), countryCode: 'AU', city: 'Cairns', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A warm one.'), firstEdition: { startDate: daysFromToday(304) } });
   const detail = await call(page, 'get', `/admin/catalogue/races/${race.id}`);
   const editionId = detail.editions[0].id as string;
   await call(page, 'post', `/admin/catalogue/races/${race.id}/status`, { status: 'published', version: detail.version });
@@ -96,28 +97,28 @@ test('owner_writes_the_edition_itinerary_marks_race_days_and_sees_it_in_the_publ
   await page.goto(`/admin/editions/${race.editionId}`);
   const section = page.locator('section', { has: page.getByRole('heading', { name: 'Itinerary' }) });
   await section.getByRole('button', { name: 'Add a day' }).click();
-  await section.getByLabel('Date', { exact: true }).fill('2027-10-30');
+  await section.getByLabel('Date', { exact: true }).fill(daysFromToday(304));
   await section.getByLabel('Title').fill('Marathon');
   await section.getByLabel('Short text (optional)').fill('42.2 km from the ice cap to town.');
   await section.getByLabel('Race day').check();
   await section.getByRole('button', { name: 'Add a day' }).click();
-  await section.getByLabel('Date', { exact: true }).nth(1).fill('2027-10-29');
+  await section.getByLabel('Date', { exact: true }).nth(1).fill(daysFromToday(303));
   await section.getByLabel('Title').nth(1).fill('Walk the ice');
 
   // The same date twice is caught before the request; the preview shows the days in date order with the race day marked.
   await expect(section.getByTestId('itinerary-preview').locator('h4')).toHaveText(['Walk the ice', 'Marathon']);
   await expect(section.getByTestId('itinerary-preview').locator('[data-race-day="true"]')).toHaveCount(1);
-  await section.getByLabel('Date', { exact: true }).nth(1).fill('2027-10-30');
+  await section.getByLabel('Date', { exact: true }).nth(1).fill(daysFromToday(304));
   await section.getByRole('button', { name: 'Save' }).click();
   await expect(section.getByText('Two days have the same date or day number.')).toBeVisible();
-  await section.getByLabel('Date', { exact: true }).nth(1).fill('2027-10-29');
+  await section.getByLabel('Date', { exact: true }).nth(1).fill(daysFromToday(303));
   await section.getByRole('button', { name: 'Save' }).click();
   await expect(section.getByText(/Saved\./)).toBeVisible();
 
   const pub = await call(page, 'get', `/catalogue/races/${race.slug}`);
   expect(pub.editions[0].itinerary).toEqual([
-    { dayNumber: null, date: '2027-10-29', title: text('Walk the ice'), text: {}, raceDay: false },
-    { dayNumber: null, date: '2027-10-30', title: text('Marathon'), text: text('42.2 km from the ice cap to town.'), raceDay: true },
+    { dayNumber: null, date: daysFromToday(303), title: text('Walk the ice'), text: {}, raceDay: false },
+    { dayNumber: null, date: daysFromToday(304), title: text('Marathon'), text: text('42.2 km from the ice cap to town.'), raceDay: true },
   ]);
   await axe(page);
 });

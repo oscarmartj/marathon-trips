@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { daysFromToday } from '../../api/test/support/trip';
 
 // Task 17.5: the new home page. The hero turns with CSS (no script): the first slide shows at once, choosing a slide with the
 // keyboard stops the rotation, reduced motion keeps the first slide, and the page has no horizontal scroll at 320 px. The panel
@@ -34,7 +35,7 @@ const call = async (page: Page, method: 'post' | 'put' | 'get', path: string, da
 };
 
 async function publishedRace(page: Page, name: string, slug: string) {
-  const race = await call(page, 'post', '/admin/catalogue/races', { slug, name: text(name), countryCode: 'AU', city: 'Cairns', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A warm one.'), firstEdition: { startDate: '2027-10-30' } });
+  const race = await call(page, 'post', '/admin/catalogue/races', { slug, name: text(name), countryCode: 'AU', city: 'Cairns', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A warm one.'), firstEdition: { startDate: daysFromToday(304) } });
   const detail = await call(page, 'get', `/admin/catalogue/races/${race.id}`);
   await call(page, 'post', `/admin/catalogue/races/${race.id}/status`, { status: 'published', version: detail.version });
   const edition = await call(page, 'get', `/admin/catalogue/editions/${detail.editions[0].id}`);

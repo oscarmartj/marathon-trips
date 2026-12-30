@@ -30,3 +30,9 @@ export const raceDayIn = (year: number): string => `${year}-${trip.raceDay.slice
 
 /** A date as the product writes it for people, e.g. "18 June 2027". */
 export const longDate = (date: string): string => new Intl.DateTimeFormat('en-AU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+
+/** A date in the short form the panel and the account pages show, e.g. "18 Apr 2027". */
+export const mediumDate = (date: string): string => new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+
+/** The year of a calendar date. */
+export const yearOf = (date: string): number => Number(date.slice(0, 4));

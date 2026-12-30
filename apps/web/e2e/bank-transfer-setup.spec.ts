@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { trip } from '../../api/test/support/trip';
 
 // Task 19.4 (plan docs/plans/19.4.md): the dead end of the admin audit (B-flows F3 and F5) closed from the panel. A booking
 // cannot take a bank transfer and says so with a link; the link opens the bank transfer setup; the owner adds the account,
@@ -64,12 +65,12 @@ test('the owner sets up bank transfers from the booking and records a transfer o
 
   // A race on sale with one priced package (as checkout.spec.ts builds it, through the panel's API).
   const race = await call('post', '/admin/catalogue/races', { slug: `bank-run-${run}`, name: text(raceName), countryCode: 'AU', city: 'Perth', timeZone: 'Australia/Perth', raceType: 'road', summary: text('A flat, fast marathon.') });
-  const edition = await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' });
+  const edition = await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' });
   const distance = await call('post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') });
   const pool = async (kind: string) => (await call('post', `/admin/catalogue/editions/${edition.id}/pools`, { kind, label: `${kind} pool`, capacity: 10, lowStockThreshold: 2 })).id as string;
   const [entryPool, roomPool] = [await pool('entry'), await pool('room')];
   const pkg = await call('post', `/admin/catalogue/editions/${edition.id}/packages`, {
-    slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' },
+    slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' },
   });
   await call('post', `/admin/catalogue/packages/${pkg.id}/entry-options`, { raceDistanceId: distance.id, entryPoolId: entryPool });
   const hotel = await call('post', '/admin/catalogue/hotels', { name: 'Harbour Hotel', address: '1 Main Street', city: 'Perth', countryCode: 'AU', starRating: 4 });

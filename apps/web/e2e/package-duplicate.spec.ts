@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { trip } from '../../api/test/support/trip';
 
 // Task 16.4: "Duplicate package" copies a package as a draft into its own edition, with every part and its prices as a new draft.
 interface Staff {
@@ -35,12 +36,12 @@ test('duplicate_package_in_the_same_edition_shows_a_draft_with_every_part', asyn
     return body;
   };
   const race = await call('post', '/admin/catalogue/races', { slug: `dup-${run}`, name: text(`Duplicate Run ${run}`), countryCode: 'AU', city: 'Cairns', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A warm one.') });
-  const edition = await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' });
+  const edition = await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' });
   const marathon = await call('post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') });
   const pool = async (kind: string, label: string) => (await call('post', `/admin/catalogue/editions/${edition.id}/pools`, { kind, label, capacity: 10 })).id as string;
   const [entries, rooms, extraStock] = [await pool('entry', 'Marathon entries'), await pool('room', 'Rooms'), await pool('extra', 'Tour seats')];
   const pkg = await call('post', `/admin/catalogue/editions/${edition.id}/packages`, {
-    slug: `weekend-${run}`, name: text('Race weekend'), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' },
+    slug: `weekend-${run}`, name: text('Race weekend'), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' },
   });
   await call('post', `/admin/catalogue/packages/${pkg.id}/entry-options`, { raceDistanceId: marathon.id, entryPoolId: entries });
   const hotel = await call('post', '/admin/catalogue/hotels', { name: `Old Camp ${run}`, address: '1 Main Street', city: 'Cairns', countryCode: 'AU', starRating: 4 });

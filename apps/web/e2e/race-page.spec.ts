@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { daysFromToday, yearOf } from '../../api/test/support/trip';
 
 // Task 17.6: the new race page with data made through the API (race story, itinerary, a priced open package with a deposit,
 // an extra) and a race with nothing open. Axe, no sideways scroll at 320 px, targets of at least 24 px, the accent colour on
@@ -40,7 +41,7 @@ const call = async (page: Page, method: 'post' | 'put' | 'get', path: string, da
 /** A published race with its story and itinerary and an announced edition; `open` also makes one priced package, with an extra, and opens it. */
 async function makeRace(page: Page, open: boolean) {
   const run = Date.now().toString(36);
-  const race = await call(page, 'post', '/admin/catalogue/races', { slug: `page-${run}`, name: text(`Page Run ${run}`), countryCode: 'AU', city: 'Cairns', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A warm one by the reef.'), firstEdition: { startDate: '2027-10-30' } });
+  const race = await call(page, 'post', '/admin/catalogue/races', { slug: `page-${run}`, name: text(`Page Run ${run}`), countryCode: 'AU', city: 'Cairns', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A warm one by the reef.'), firstEdition: { startDate: daysFromToday(304) } });
   const first = await call(page, 'get', `/admin/catalogue/races/${race.id}`);
   const editionId = first.editions[0].id as string;
   await call(page, 'put', `/admin/catalogue/races/${race.id}/story`, {
@@ -52,8 +53,8 @@ async function makeRace(page: Page, open: boolean) {
   await call(page, 'put', `/admin/catalogue/editions/${editionId}/itinerary`, {
     version: edition0.version,
     days: [
-      { date: '2027-10-29', title: text('Walk the esplanade'), text: text('A gentle look at the course.'), raceDay: false },
-      { date: '2027-10-30', title: text('Marathon'), text: {}, raceDay: true },
+      { date: daysFromToday(303), title: text('Walk the esplanade'), text: text('A gentle look at the course.'), raceDay: false },
+      { date: daysFromToday(304), title: text('Marathon'), text: {}, raceDay: true },
     ],
   });
   let packageId: string | null = null;
@@ -63,7 +64,7 @@ async function makeRace(page: Page, open: boolean) {
     const pool = async (kind: string) => (await call(page, 'post', `/admin/catalogue/editions/${editionId}/pools`, { kind, label: `${kind} pool`, capacity: 10, lowStockThreshold: 2 })).id as string;
     const [entryPool, roomPool] = [await pool('entry'), await pool('room')];
     const pkg = await call(page, 'post', `/admin/catalogue/editions/${editionId}/packages`, {
-      slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: '2027-10-28', checkOutDate: '2027-10-31', balanceDueDate: '2027-08-30', maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' },
+      slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: daysFromToday(302), checkOutDate: daysFromToday(305), balanceDueDate: daysFromToday(243), maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' },
     });
     packageId = pkg.id as string;
     await call(page, 'post', `/admin/catalogue/packages/${pkg.id}/entry-options`, { raceDistanceId: distance.id, entryPoolId: entryPool });
@@ -128,7 +129,7 @@ test('race_page_with_an_open_package_shows_story_days_from_price_deposit_and_ext
   await expect(card.getByText(/^From \$[\d,]+\.\d{2} per person$/)).toBeVisible();
   await expect(card.getByText(/Based on .*, staying at Esplanade Hotel\./)).toBeVisible();
   await expect(card.getByText('Deposit $500.00 per person')).toBeVisible();
-  await expect(card.getByRole('link', { name: /Build this package/ })).toHaveAttribute('href', new RegExp(`/races/${race.slug}/build\\?edition=2027&package=weekend-`));
+  await expect(card.getByRole('link', { name: /Build this package/ })).toHaveAttribute('href', new RegExp(`/races/${race.slug}/build\\?edition=${yearOf(daysFromToday(304))}&package=weekend-`));
   // Extras of the race catalogue: name and description, no price.
   const extras = page.locator('.extra');
   await expect(extras).toHaveCount(1);
