@@ -22,7 +22,15 @@ describe('the switches notice in the panel (task 23.7)', () => {
   });
 
   it('is not there when every needed switch is on', () => {
-    expect(renderToStaticMarkup(<LiveSiteNoticeView off={[]} />)).toBe('');
+    expect(renderToStaticMarkup(<LiveSiteNoticeView off={[]} />)).toBe('<div role="status"></div>');
+  });
+
+  it('arrives inside a polite status region that is there beforehand, not an alert', () => {
+    for (const list of [off, null]) {
+      const html = renderToStaticMarkup(<LiveSiteNoticeView off={list} />);
+      expect(html).toMatch(/^<div role="status"><section /);
+      expect(html).not.toMatch(/role="alert"|aria-live="assertive"/);
+    }
   });
 
   it('says so when it could not check, rather than staying silent', () => {

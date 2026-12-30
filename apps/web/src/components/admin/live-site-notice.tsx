@@ -6,9 +6,15 @@ import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { liveSiteSwitches } from '@/lib/live-site';
 
-/** Nothing when every needed switch is on; `null` says the check failed, so silence never means "all on" by mistake. */
+/**
+ * Nothing to read when every needed switch is on; `null` says the check failed, so silence never means "all on" by
+ * mistake. The status region is always there, so a screen reader hears the notice when it arrives (politely).
+ */
 export function LiveSiteNoticeView({ off }: { off: readonly LiveSiteSwitch[] | null }) {
-  if (off && off.length === 0) return null;
+  return <div role="status">{off && off.length === 0 ? null : <Notice off={off} />}</div>;
+}
+
+function Notice({ off }: { off: readonly LiveSiteSwitch[] | null }) {
   return (
     <section className="notice live-site" aria-labelledby="live-site-title">
       <h2 id="live-site-title">{t('admin.liveSite.title')}</h2>

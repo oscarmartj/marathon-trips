@@ -40,7 +40,7 @@ export const PLATFORM_FLAGS: readonly FlagDef[] = [
 export const LIVE_SITE_FLAGS: ReadonlyArray<{ key: string; reason: string }> = [
   {
     key: FLAGS.customerSignIn,
-    reason: 'Without it, customers cannot sign in, so they cannot send a booking request, see their booking, pay a balance or download their documents.',
+    reason: 'Without it, customers cannot sign in, so they cannot send a booking request, see their booking, pay a balance from their account or download their documents.',
   },
 ];
 

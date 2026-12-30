@@ -39,9 +39,8 @@ test('the panel says a live site needs customer sign-in until it is switched on'
 
     await open(page, '/admin');
     await expect(notice).toContainText(KEY);
-    // Only the notice's own findings: the rest of the start page has its own checks.
-    const own = (await auditPage(page)).filter((f) => /Open the switches|Switches a live site|live-site/.test(f.detail));
-    expect(own).toEqual([]);
+    // The notice's own subtree only: the rest of the start page has its own checks.
+    expect(await auditPage(page, 'en-AU', '.live-site')).toEqual([]);
     await notice.getByRole('link', { name: 'Open the switches' }).click();
     await expect(page).toHaveURL(/\/admin\/flags$/);
 

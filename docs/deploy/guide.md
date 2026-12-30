@@ -89,7 +89,7 @@ Lo contratas tú; el repositorio no crea cuentas ni incluye claves. Con los dato
 | `MAIL_FROM` | Remitente, de un dominio que el proveedor acepte |
 | `MAIL_MODE` | `live` para enviar de verdad (solo cuenta con `APP_ENV=production`) |
 
-Con `MAIL_MODE=live`, la API no arranca si falta host, usuario o contraseña, si `SMTP_TLS` es `none` o si `MAIL_FROM` está vacío o usa un dominio reservado (`example.test`, `example.com`...); el registro dice qué variable, nunca su valor. El certificado del servidor se verifica siempre. Si un envío falla, la fila del correo guarda `smtp_send_failed` y el monitor lo cuenta. Comprueba el envío pidiendo un enlace de entrada a una dirección tuya.
+Con `MAIL_MODE=live`, la API no arranca si falta host, usuario o contraseña, si `SMTP_TLS` es `none` o si `MAIL_FROM` está vacío o usa un dominio reservado (`example.test`, `example.com`...); el registro dice qué variable, nunca su valor. El certificado del servidor se verifica siempre. Si un envío falla, la fila del correo guarda `smtp_send_failed` y el monitor lo cuenta. Comprueba el envío pidiendo un enlace de entrada a una dirección tuya, con `auth.customer_sign_in` encendido (ver "Primer arranque: interruptores").
 
 ## Obligatorio: IP real del cliente y puerto 4000 (de `docs/done/0.3.md`)
 
@@ -108,13 +108,20 @@ El primer acceso se crea por la línea de comandos de la tarea 0.3 (alta de pers
 
 ## Primer arranque: interruptores (tarea 23.7)
 
-En una base nueva **todos los interruptores están apagados** y nada se enciende solo. Entra en el panel como owner, abre **Feature switches** (`https://<dominio>/admin/flags`) y enciende, antes de que lleguen clientes:
+En una base nueva **los interruptores que necesita una web abierta están apagados** y ninguno de ellos se enciende solo. La única excepción entre todos: fuera de producción (`APP_ENV` distinto de `production`, por ejemplo staging) la API crea `docs.public_api` encendido al arrancar. Antes de que lleguen clientes, entra en el panel como owner, abre **Feature switches** (`https://<dominio>/admin/flags`) y enciende:
 
 | Interruptor | Sin él |
 |---|---|
-| `auth.customer_sign_in` | Los clientes no pueden entrar: no pueden enviar una solicitud de reserva, ver su reserva, pagar el saldo ni descargar sus documentos. La web solo les enseña un mensaje genérico. |
+| `auth.customer_sign_in` | Los clientes no pueden entrar: no pueden enviar una solicitud de reserva, ver su reserva, pagar el saldo desde su cuenta ni descargar sus documentos. La web solo les enseña un mensaje genérico. |
 
-Mientras falte alguno, el panel lo avisa en la página de inicio y en la de interruptores. Antes comprueba que el correo funciona (sección "Correo"): los enlaces de entrada llegan por correo.
+Los enlaces de entrada llegan por correo, y no se pueden pedir con el interruptor apagado. Orden:
+
+1. Configura el correo (sección "Correo"; en staging ya va al buzón interno, ver "Leer el correo de staging").
+2. Enciende `auth.customer_sign_in`.
+3. En la web, pide un enlace de entrada a una dirección tuya (en staging, una `@example.test`) y comprueba que llega.
+4. Si no llega, apaga el interruptor, corrige el correo y repite.
+
+Mientras falte algún interruptor necesario, el panel lo avisa en la página de inicio y en la de interruptores.
 
 Los demás no hacen falta para vender y se encienden solo si quieres esa función: verificación en dos pasos de clientes, documentación pública de la API, vídeos en las páginas de carreras (primero la política de privacidad debe nombrar a los proveedores) y los módulos (`module.*`). `platform.maintenance` debe estar apagado.
 

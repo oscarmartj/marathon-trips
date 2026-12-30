@@ -7,7 +7,6 @@ import { STATE_HEADERS, TestApp, createStaff, makeApp, signInStaff } from '../su
 // site needs. "Fresh" here means the rows are absent, as on a new database that never ran the demo seed. makeApp turns the
 // switch on for other tests, so each fresh case removes the row first.
 let t: TestApp;
-let before: { enabled: boolean } | null;
 let reader: string;
 let manager: string;
 
@@ -18,12 +17,12 @@ const set = (enabled: boolean) => t.http().put(`/admin/flags/${FLAGS.customerSig
 
 beforeAll(async () => {
   t = await makeApp();
-  before = await t.prisma.featureFlag.findUnique({ where: { key: FLAGS.customerSignIn }, select: { enabled: true } });
   reader = await signInStaff(t, await createStaff(t, { permissions: [PERMISSIONS.flagRead] }));
   manager = await signInStaff(t, await createStaff(t, { permissions: [PERMISSIONS.flagRead, PERMISSIONS.flagManage] }));
 }, 60_000);
 afterAll(async () => {
-  await t.prisma.featureFlag.updateMany({ where: { key: FLAGS.customerSignIn }, data: { enabled: before?.enabled ?? true } });
+  // The cases delete the row: put it back on, as makeApp leaves it for every test file.
+  await t.prisma.featureFlag.upsert({ where: { key: FLAGS.customerSignIn }, create: { key: FLAGS.customerSignIn, enabled: true }, update: { enabled: true } });
   await t.close();
 }, 60_000);
 
