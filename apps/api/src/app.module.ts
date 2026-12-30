@@ -12,6 +12,8 @@ import { CsrfGuard } from './platform/http/csrf.guard';
 import { ApiDocsModule } from './platform/api-docs/api-docs.module';
 import { AuthRateLimitGuard } from './platform/http/rate-limit.guard';
 import { MaintenanceGuard } from './platform/http/maintenance.guard';
+import { MailAdminController } from './platform/mail/mail.controller';
+import { MailAdminService } from './platform/mail/mail-admin.service';
 import { SystemController } from './platform/monitor/system.controller';
 import { PublicMediaController } from './platform/media/public-media.controller';
 import { PlatformModule } from './platform/platform.module';
@@ -22,7 +24,7 @@ import { PlatformModule } from './platform/platform.module';
 // limit, then access marks (sessions, permissions, step-up).
 @Module({
   imports: [PlatformModule, AuthModule, CommonModule, IntegrationsModule, ApiDocsModule, ...MODULES],
-  controllers: [HealthController, SystemController, PublicMediaController],
+  controllers: [HealthController, SystemController, MailAdminController, PublicMediaController],
   providers: [
     { provide: APP_GUARD, useExisting: MaintenanceGuard },
     { provide: APP_GUARD, useExisting: RequiresModuleGuard },
@@ -30,6 +32,7 @@ import { PlatformModule } from './platform/platform.module';
     { provide: APP_GUARD, useExisting: CsrfGuard },
     { provide: APP_GUARD, useExisting: AuthRateLimitGuard },
     { provide: APP_GUARD, useExisting: AccessGuard },
+    MailAdminService,
   ],
 })
 export class AppModule {}

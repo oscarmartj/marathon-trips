@@ -81,6 +81,7 @@ export const adminRoutes: readonly RouteDef[] = [
   { path: '/admin/quotes', file: 'admin/(panel)/quotes/page.tsx', labelKey: 'admin.nav.quotes', nav: true },
   { path: '/admin/quotes/[id]', file: 'admin/(panel)/quotes/[id]/page.tsx', labelKey: 'admin.nav.quote' },
   { path: '/admin/templates', file: 'admin/(panel)/templates/page.tsx', labelKey: 'admin.nav.templates', nav: true },
+  { path: '/admin/failed-emails', file: 'admin/(panel)/failed-emails/page.tsx', labelKey: 'admin.nav.failedEmails', nav: true },
   { path: '/admin/complaints', file: 'admin/(panel)/complaints/page.tsx', labelKey: 'admin.nav.complaints', nav: true },
   { path: '/admin/complaints/[id]', file: 'admin/(panel)/complaints/[id]/page.tsx', labelKey: 'admin.nav.complaint' },
   { path: '/admin/key-dates', file: 'admin/(panel)/key-dates/page.tsx', labelKey: 'admin.nav.keydates', nav: true },

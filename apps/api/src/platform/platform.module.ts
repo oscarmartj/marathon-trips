@@ -56,7 +56,7 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
     await this.jobs.start(); // throws, and the API does not start, when pgboss or a declared queue is missing
     if (this.config.JOBS_WORKERS !== 'on') return;
     await this.jobs.work<{ deliveryId: string }>(QUEUES.eventsDeliver, async (d) => void (await this.events.processDelivery(d.deliveryId)));
-    await this.jobs.work<{ outboundEmailId: string }>(QUEUES.mailSend, async (d) => void (await this.mail.processSend(d.outboundEmailId)));
+    await this.jobs.work<{ outboundEmailId: string }>(QUEUES.mailSend, async (d) => this.mail.runJob(d.outboundEmailId));
     await this.jobs.work(QUEUES.eventsMaintenance, async () => this.events.maintenance());
     await this.jobs.schedule(QUEUES.eventsMaintenance, '*/5 * * * *');
     // Task 15.2a: due media purges, stuck uploads and the orphan sweep, every 15 minutes.

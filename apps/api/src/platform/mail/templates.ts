@@ -24,7 +24,42 @@ export interface RenderedMail {
   revision?: number;
 }
 
+/** Task 24.2: the email a delivery rule is asked about. */
+export interface QueuedMail {
+  id: string;
+  templateKey: string;
+  relatedEntityType: string | null;
+  relatedEntityId: string | null;
+  createdAt: Date;
+}
+
+export interface DeliveryContext {
+  tx: Prisma.TransactionClient;
+  email: QueuedMail;
+  now: Date;
+  /** A retry, a resend, or long after it was queued: what the email says may no longer be true. */
+  late: boolean;
+}
+
+/** Task 24.2: what may happen to this kind of email when it cannot go out at once. */
+export interface MailDelivery {
+  /** false: a temporary failure ends it as `failed`; only staff send it again. */
+  autoRetry?: false;
+  /** Asked before every send and resend. true: too late to be of use; marked `expired` and never sent. */
+  isStale(ctx: DeliveryContext): Promise<boolean>;
+  /** In the send transaction, after a late email has been handed to the mail server. */
+  afterLateSend?(ctx: DeliveryContext): Promise<void>;
+  /** A reference staff know the email's subject by, such as a booking reference. Never an address or a name. */
+  reference?(tx: Prisma.TransactionClient, email: QueuedMail): Promise<string | null>;
+}
+
+const HOUR_MS = 3_600_000;
+export const staleAfter = (hours: number) => async ({ email, now }: DeliveryContext): Promise<boolean> => now.getTime() - email.createdAt.getTime() > hours * HOUR_MS;
+/** For a template that declares nothing: conservative. Every registered template declares its own (a test checks). */
+export const DEFAULT_DELIVERY: MailDelivery = { isStale: staleAfter(24) };
+
 export interface MailTemplate {
+  delivery?: MailDelivery;
   key: string;
   version: number;
   /** Builds the message from ids at send time. The result is never stored; only its SHA-256 is. */
@@ -57,6 +92,11 @@ export class MailTemplateRegistry {
     if ([...this.prefixes.keys()].some((p) => p.startsWith(prefix) || prefix.startsWith(p))) throw new AppError('mail_template_duplicate', `Prefix ${prefix} overlaps a registered prefix`);
     if ([...this.templates.values()].some((x) => x.key.startsWith(prefix))) throw new AppError('mail_template_overlap', `A registered template falls under ${prefix}`);
     this.prefixes.set(prefix, t);
+  }
+
+  /** Every registered template, the prefix ones included. */
+  all(): MailTemplate[] {
+    return [...this.templates.values(), ...this.prefixes.values()];
   }
 
   get(key: string, version: number): MailTemplate | undefined {

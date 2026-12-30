@@ -2,7 +2,7 @@ import { Inject, Module, OnModuleInit } from '@nestjs/common';
 import { PermissionRegistry } from '../../platform/access/permissions';
 import { EntityRegistry } from '../../platform/entities/entity-registry';
 import { ConsumerRegistry } from '../../platform/events/consumers';
-import { MailTemplateRegistry } from '../../platform/mail/templates';
+import { MailTemplateRegistry, staleAfter } from '../../platform/mail/templates';
 import { AlertsController } from './alerts.controller';
 import { AlertsService } from './alerts.service';
 import { alertsManifest } from './manifest';
@@ -27,8 +27,20 @@ export class AlertsModule implements OnModuleInit {
   /** Runs before AccessService syncs the permission table (onApplicationBootstrap). */
   onModuleInit(): void {
     this.permissions.register(alertsManifest.permissions);
-    this.templates.register({ ...CONFIRM_TEMPLATE, render: (ctx) => this.alerts.renderConfirm(ctx) });
-    this.templates.register({ ...OPEN_TEMPLATE, render: (ctx) => this.alerts.renderOpen(ctx) });
+    this.templates.register({ ...CONFIRM_TEMPLATE, render: (ctx) => this.alerts.renderConfirm(ctx), delivery: { isStale: staleAfter(24) } });
+    this.templates.register({ ...OPEN_TEMPLATE, render: (ctx) => this.alerts.renderOpen(ctx),
+      // Task 24.2: "now open" is only news for a day, and only while the package still is.
+      delivery: {
+        isStale: async (ctx) => {
+          const row = await ctx.tx.outboundEmail.findUniqueOrThrow({ where: { id: ctx.email.id }, select: { dedupeKey: true } });
+          const packageId = /^alerts:open:([0-9a-f-]{36}):/.exec(row.dedupeKey)?.[1];
+          if (await staleAfter(24)(ctx)) return true;
+          if (!packageId) return false;
+          const pkg = await ctx.tx.package.findUnique({ where: { id: packageId }, select: { saleStatus: true } });
+          return pkg?.saleStatus !== 'open';
+        },
+      },
+    });
     this.consumers.register({
       name: 'alerts.notify_open', module: 'alerts', events: ['catalogue.package.sale_status_changed'], whenDisabled: 'skip', notifyOnly: true,
       handle: async (event, { tx }) => void (await this.alerts.notifyOpen(event, tx)),

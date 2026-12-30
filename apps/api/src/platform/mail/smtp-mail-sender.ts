@@ -1,7 +1,6 @@
 import { createTransport, Transporter } from 'nodemailer';
 import type { AppConfig } from '../config/config';
-import { AppError } from '../errors/safe-error';
-import { MailMessage, MailSender } from './mail-sender';
+import { MailDeliveryError, MailMessage, MailSender, SmtpFailureReason } from './mail-sender';
 
 export interface SmtpSecurity {
   /** `implicit`: TLS from the first byte (port 465). `starttls`: the upgrade is required. `none`: plain text. */
@@ -10,6 +9,21 @@ export interface SmtpSecurity {
   password?: string;
   /** An extra trusted certificate authority. For tests only: no environment variable reaches it. */
   ca?: string;
+}
+
+/** Replies about signing in: they say nothing about the message, whichever command they answer. */
+const SIGN_IN_REPLIES = new Set([530, 534, 535, 538]);
+/** The commands whose 5xx reply refuses this message. A refused greeting or sign-in refuses us, and can be put right. */
+const MESSAGE_COMMANDS = new Set(['MAIL FROM', 'RCPT TO', 'DATA']);
+
+export function classifySmtpError(err: unknown): SmtpFailureReason {
+  const e = (err ?? {}) as { code?: string; responseCode?: number; command?: string };
+  const reply = e.responseCode ?? 0;
+  if (e.code === 'EAUTH' || e.code === 'ENOAUTH' || SIGN_IN_REPLIES.has(reply)) return 'smtp_setup';
+  if (reply >= 400 && reply < 500) return 'smtp_temporary';
+  if (reply >= 500) return MESSAGE_COMMANDS.has(e.command ?? '') ? 'smtp_refused' : 'smtp_setup';
+  // No reply at all. An envelope nodemailer will not even offer (no usable recipient) is final.
+  return e.code === 'EENVELOPE' ? 'smtp_refused' : 'smtp_unreachable';
 }
 
 /** SMTP through nodemailer. Locally it talks to Mailpit (docker compose service "mail"), in plain text. */
@@ -37,9 +51,9 @@ export class SmtpMailSender implements MailSender {
         from: message.from, to: message.to, subject: message.subject, text: message.text, html: message.html, headers: message.headers,
       });
       return { providerMessageId: String(info.messageId) };
-    } catch {
+    } catch (err) {
       // The original error can quote the recipient; keep only a fixed code.
-      throw new AppError('smtp_send_failed', 'The mail server could not accept the message');
+      throw new MailDeliveryError(classifySmtpError(err));
     }
   }
 

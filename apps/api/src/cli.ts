@@ -15,7 +15,8 @@ import { ProviderAccountsService } from './modules/payments';
 import { CardSessionsService } from './modules/payments/core/card-sessions/card-sessions.service';
 import { TEST_ADAPTER_ENVS } from './modules/payments/core/gateway';
 import { STRIPE_TEST_KEY, STRIPE_WEBHOOK_SECRET } from './modules/payments/core/accounts.service';
-import { AppError } from './platform/errors/safe-error';
+import { AppError, safeError } from './platform/errors/safe-error';
+import { MailAdminService } from './platform/mail/mail-admin.service';
 
 /**
  * Console commands for the people who run the server (plan 4.2): the first owner is created here, and an owner who lost
@@ -36,6 +37,7 @@ import { AppError } from './platform/errors/safe-error';
  *   pnpm api:cli media:retirements-reapply media-retirements.json
  *   pnpm api:cli media:takedown --image <image id> --reason "<complaint>"
  *   pnpm api:cli claims:report
+ *   pnpm api:cli mail:retry-failed --since <date or date and time> [--dry-run]
  *
  * The media commands (task 15.2a) belong to a restore (docs/deploy/guide.md): the public image area is derived data, so
  * after a restore run media:retirements-reapply with the list kept beside the server files, then media:rebuild.
@@ -46,6 +48,9 @@ import { AppError } from './platform/errors/safe-error';
  *
  * claims:report (task 22.5) only reads: it lists the stored texts that say "official", "accredited" or "guaranteed" where
  * that claim is not switched on, so that staff can correct them. The website already leaves them out.
+ *
+ * mail:retry-failed (task 24.2) sends again what failed since then, after a mail outage, with the same checks as the panel's
+ * "send again". It prints counts by kind and reason, never an address, and is audited as "system".
  *
  * The maintenance commands exist for the moment nobody can sign in to the panel (task 8.6); they are audited as "system".
  */
@@ -69,9 +74,10 @@ export async function runCli(argv: string[], print: (line: string) => void = con
   if (command === 'media:retirements-reapply') return runMediaRetirementsReapply(rest[0], print);
   if (command === 'media:takedown') return runMediaTakedown(value('image'), value('reason'), print);
   if (command === 'claims:report') return runClaimsReport(print);
+  if (command === 'mail:retry-failed') return runMailRetryFailed(value('since'), flag('dry-run'), print);
   if (command === 'content:legal-drafts') return (await import('./modules/content/legal-drafts/run')).runLegalDrafts(print);
   if (command !== 'staff:create' && command !== 'staff:reset') {
-    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report');
+    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report | mail:retry-failed --since <date> [--dry-run]');
     return 2;
   }
   const email = emailSchema.safeParse(value('email'));
@@ -111,6 +117,28 @@ export async function runCli(argv: string[], print: (line: string) => void = con
     return 0;
   } catch (e) {
     print(e instanceof Error ? e.message : 'Failed');
+    return 1;
+  } finally {
+    await app.close();
+  }
+}
+
+async function runMailRetryFailed(since: string | undefined, dryRun: boolean, print: (line: string) => void): Promise<number> {
+  const from = since && /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/.test(since) ? new Date(since) : null;
+  if (!from || Number.isNaN(from.getTime())) {
+    print('Usage: mail:retry-failed --since <YYYY-MM-DD or ISO date and time with offset> [--dry-run]');
+    return 2;
+  }
+  process.env.JOBS_WORKERS = 'off';
+  loadConfig();
+  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
+  try {
+    const counts = await app.get(MailAdminService).retryFailed(SYSTEM_ACTOR, from, dryRun);
+    print(`${dryRun ? 'Dry run, nothing changed. ' : ''}Emails failed since ${from.toISOString()}: ${counts.reduce((n, c) => n + c.count, 0)}`);
+    for (const c of counts) print(`${c.templateKey} ${c.reason} ${c.outcome}: ${c.count}`);
+    return counts.some((c) => c.outcome === 'error') ? 1 : 0;
+  } catch (e) {
+    print(safeError(e).code);
     return 1;
   } finally {
     await app.close();

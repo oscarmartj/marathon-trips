@@ -199,6 +199,7 @@ export const MODULE_TAGS: Readonly<Record<string, string>> = {
 export const CONTROLLER_TAGS: Readonly<Record<string, string>> = {
   HealthController: 'platform',
   SystemController: 'platform',
+  MailAdminController: 'platform',
   PublicMediaController: 'media',
   AdminController: 'access',
 };

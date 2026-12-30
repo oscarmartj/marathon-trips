@@ -32,6 +32,7 @@ enum OutboundEmailStatus {
   sent
   failed
   suppressed
+  expired
 }
 
 enum MailCategory {
@@ -200,6 +201,10 @@ model OutboundEmail {
   relatedEntityId   String?             @db.Uuid
   /// @pii a bounce can quote the address; only error codes are written
   error             String?
+  /// @nopii closed reason code of the last failure (task 24.2), never the mail server's text
+  failureReason     String?
+  /// @nopii when staff or the console last asked to send it again
+  resentAt          DateTime?           @db.Timestamptz(3)
   /// @nopii
   sentAt            DateTime?           @db.Timestamptz(3)
   /// @nopii

@@ -17,6 +17,7 @@
       "signOut": "Sign out",
       "signOutFailed": "We could not sign you out. Try again.",
       "tasks": "To do",
+      "failedEmails": "Failed emails",
       "hotels": "Hotels",
       "race": "Race",
       "edition": "Edition",
@@ -4551,13 +4552,66 @@
         "queued": "Waiting to send",
         "sent": "Sent",
         "failed": "Not delivered",
-        "suppressed": "Not sent (unsubscribed or blocked)"
+        "suppressed": "Not sent (unsubscribed or blocked)",
+        "expired": "Not sent (too late to be of use)"
       },
       "emailColumns": {
         "subject": "Subject",
         "status": "Status",
         "when": "When",
         "noSubject": "No subject yet"
+      }
+    },
+    "failedEmails": {
+      "title": "Failed emails",
+      "intro": "Emails that could not be sent. Send one again once the problem is fixed, for example after a mail provider outage.",
+      "loading": "Loading the failed emails…",
+      "empty": "Every email has gone out or is still being tried.",
+      "more": "Showing the newest {shown} of {total}.",
+      "columns": {
+        "kind": "Email",
+        "about": "About",
+        "reason": "What happened",
+        "when": "When",
+        "action": "Send again"
+      },
+      "customer": "Customer",
+      "noReference": "No booking or customer",
+      "send": "Send again",
+      "sendName": "Send again: {kind}, {about}",
+      "confirmTitle": "Send this email again?",
+      "confirmBody": "It is checked again first: nothing goes to a blocked address, and nothing goes out after its deadline.",
+      "tooLate": "Too late to send",
+      "results": {
+        "queued": "The email is waiting to be sent.",
+        "expired": "Not sent: it is too late for this email to be of use.",
+        "suppressed": "Not sent: this address cannot be emailed.",
+        "not_failed": "This email had already been dealt with."
+      },
+      "reasons": {
+        "smtp_unreachable": "The mail server did not answer",
+        "smtp_temporary": "The mail server said to try later, for too long",
+        "smtp_setup": "The mail server refused our account",
+        "smtp_refused": "The mail server refused this message",
+        "mail_not_sendable": "It can no longer be sent as it is",
+        "send_error": "It could not be prepared",
+        "stale": "Its deadline passed",
+        "unknown": "Not recorded"
+      },
+      "kinds": {
+        "auth_magic_link": "Sign-in link",
+        "auth_customer_step_up_code": "Security code",
+        "crm_booking_requested": "Booking request received",
+        "crm_booking_approved": "Booking approved",
+        "crm_booking_declined": "Booking declined",
+        "crm_booking_cancelled": "Booking cancelled",
+        "crm_booking_expired": "Booking expired",
+        "crm_quote_sent": "Quote",
+        "waitlist_offer": "Waiting list offer",
+        "payments_payment_link": "Payment link",
+        "payments_balance_reminder": "Payment reminder",
+        "alerts_confirm": "Alert confirmation",
+        "alerts_package_open": "Package now open"
       }
     },
     "templates": {
