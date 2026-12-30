@@ -765,6 +765,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     expiresAt: 'nopii',
     consumedAt: 'nopii',
     attempts: 'nopii',
+    verdictWithheld: 'nopii',
     sessionId: 'nopii',
     createdAt: 'nopii'
   },
@@ -1573,6 +1574,19 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     disputeId: 'nopii',
     bookingId: 'nopii',
     matchedAt: 'nopii'
+  },
+  StaffSignInAccount: {
+    accountKey: 'secret',
+    answeredAt: 'nopii',
+    lastAnswerAt: 'nopii'
+  },
+  StaffSignInSource: {
+    accountKey: 'secret',
+    sourceKey: 'secret',
+    failures: 'nopii',
+    nextAllowedAt: 'nopii',
+    answeredAt: 'nopii',
+    lastAttemptAt: 'nopii'
   },
   StoredFile: {
     id: 'nopii',

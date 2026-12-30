@@ -48,7 +48,7 @@ export class AuthController {
 
   @Post('staff/sign-in')
   @HttpCode(200)
-  @Public('password check; on success only a short-lived second-factor step cookie, never a session')
+  @Public('password check; answers with a short-lived second-factor step cookie, never a session')
   @AuthRateLimit()
   async staffSignIn(@Body(new ZodPipe(staffSignInSchema)) body: { email: string; password: string }, @Req() req: ApiRequest, @Res({ passthrough: true }) res: Response) {
     const step = await this.staff.signIn(body.email, body.password, req.requestId, rateLimitKey(req.ip));
@@ -61,7 +61,7 @@ export class AuthController {
   @Public('second-factor check for the holder of the step cookie; creates the staff session')
   @AuthRateLimit()
   async staffSecondFactor(@Body(new ZodPipe(staffMfaSchema)) body: { code?: string; recoveryCode?: string }, @Req() req: ApiRequest, @Res({ passthrough: true }) res: Response) {
-    const session = await this.staff.verifySecondFactor(readCookie(req, 'staff_mfa', this.secure), body, requestMeta(req), req.requestId);
+    const session = await this.staff.verifySecondFactor(readCookie(req, 'staff_mfa', this.secure), body, requestMeta(req), req.requestId, rateLimitKey(req.ip));
     clearCookie(res, 'staff_mfa', this.secure);
     setCookie(res, 'staff', this.secure, session.token, session.maxAgeSeconds);
     return { signedIn: true };

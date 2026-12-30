@@ -4,10 +4,10 @@ import { tooManyRequests } from '../http/api-error';
 
 type Db = Prisma.TransactionClient | PrismaService;
 
-/** Progressive delay (M2): after the n-th failure, n >= 3, wait min(2^(n-3), 900) seconds. Never a permanent lock-out. */
 /** Counts of failures start again after this long without an attempt, for known and unknown addresses alike. */
 export const COUNT_WINDOW_SECONDS = 3600;
 
+/** Progressive delay (M2): after the n-th failure, n >= 3, wait min(2^(n-3), 900) seconds. Never a permanent lock-out. */
 export function delaySeconds(failures: number): number {
   return failures >= 3 ? Math.min(2 ** (Math.min(failures, 20) - 3), 900) : 0;
 }
@@ -76,9 +76,12 @@ export class Lru<V> {
 }
 
 /**
- * Every password, sign-in code and step-up code is counted as a failure *before* it is checked, atomically, and only
+ * Task 22.4: only what needs the password, a mailbox or a session first is counted here (second factor and step-up, staff
+ * and customers). Staff passwords, which anyone can try, are counted per source in sign-in-attempts.ts.
+ *
+ * Every sign-in code and step-up code is counted as a failure *before* it is checked, atomically, and only
  * when the account's delay has passed (G2, M2). Parallel guesses therefore queue behind the delay instead of all being
- * checked at once. A correct password or step-up code gives its own count back; a new session resets the count to 0.
+ * checked at once. A correct step-up code gives its own count back; a new session resets the count to 0.
  */
 export async function claimAccountAttempt(db: Db, userId: string, now: Date = new Date()): Promise<void> {
   // An hour without attempts starts the count again, exactly like the in-memory counter for unknown addresses (T2).
@@ -101,7 +104,7 @@ export async function claimAccountAttempt(db: Db, userId: string, now: Date = ne
 }
 
 /**
- * Gives back the count claimed for an attempt that succeeded but does not create a session (password step, step-up),
+ * Gives back the count claimed for an attempt that succeeded but does not create a session (step-up),
  * and lifts the delay that claim set: the claim only succeeded because the previous delay had passed. Earlier failures
  * stay counted, so the next wrong code is delayed as before.
  */
@@ -109,6 +112,36 @@ export async function refundAccountAttempt(db: Db, userId: string): Promise<void
   await db.$executeRaw`
     UPDATE users SET "failedLoginCount" = GREATEST("failedLoginCount" - 1, 0), "nextLoginAllowedAt" = NULL
     WHERE id = ${userId}::uuid`;
+}
+
+/**
+ * Task 22.4: one statement, so one round trip and one commit, for a staff step that withholds the password's verdict. It
+ * counts the attempt on the step and, if the account's second-factor delay allows, on the account. A decoy passes the nil id:
+ * the same statement finds no account. A row someone else holds counts as not allowed instead of waiting, because only a
+ * real step could ever wait.
+ */
+export async function claimWithheldStep(db: Db, step: { id: string; userId: string; maxAttempts: number }, now: Date): Promise<{ counted: boolean; allowed: boolean }> {
+  const [r] = await db.$queryRaw<Array<{ counted: boolean; allowed: boolean }>>`
+    WITH step AS (
+      UPDATE login_tokens SET attempts = attempts + 1
+      WHERE id = ${step.id}::uuid AND attempts < ${step.maxAttempts} AND "consumedAt" IS NULL AND "expiresAt" > ${now}::timestamptz
+      RETURNING id
+    ), c AS (
+      SELECT u.id, CASE WHEN u."lastFailedLoginAt" IS NULL OR u."lastFailedLoginAt" <= ${now}::timestamptz - ${COUNT_WINDOW_SECONDS} * interval '1 second'
+        THEN 1 ELSE u."failedLoginCount" + 1 END AS n
+      FROM users u WHERE u.id = ${step.userId}::uuid AND EXISTS (SELECT 1 FROM step)
+        AND (u."nextLoginAllowedAt" IS NULL OR u."nextLoginAllowedAt" <= ${now}::timestamptz)
+      FOR NO KEY UPDATE SKIP LOCKED
+    ), account AS (
+      UPDATE users u SET "failedLoginCount" = c.n, "lastFailedLoginAt" = ${now}::timestamptz,
+        "nextLoginAllowedAt" = CASE WHEN c.n >= 3
+          THEN ${now}::timestamptz + make_interval(secs => LEAST(power(2, LEAST(c.n, 20) - 3), 900))
+          ELSE NULL END
+      FROM c WHERE u.id = c.id
+      RETURNING u.id
+    )
+    SELECT EXISTS (SELECT 1 FROM step) AS counted, EXISTS (SELECT 1 FROM account) AS allowed`;
+  return r ?? { counted: false, allowed: false };
 }
 
 /** Retry-After for an address refused because the table is full or its client added too many new addresses (S-06). */
@@ -155,8 +188,9 @@ class ClosedWindowCounter {
 type Slot = { failures: number; nextAllowedAt: number; lastFailedAt: number };
 
 /**
- * The same schedule for addresses with no account, kept in memory so the two cases look alike (T2), in a bounded table
- * that never evicts a live count (task 8.5, S-06).
+ * A place in memory for every address tried, in a bounded table that never evicts a live count (task 8.5, S-06). Since
+ * task 22.4 the sign-in only reserves places here (`reserve`: limits per client and per site); failures of addresses with
+ * and without an account are both counted by sign-in-attempts.ts, so `claim` is no longer part of the sign-in.
  *
  * Every address takes a place in the table *before* anything is looked up, known accounts too (their place holds no
  * count: the database counts them), and every attempt renews the place, for both kinds alike (round 3), so a place is
