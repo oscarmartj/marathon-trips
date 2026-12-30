@@ -13,6 +13,7 @@ import { Status } from '../../auth/field';
 import { problemMessage, useCustomFieldForm } from '../custom-fields/custom-field-inputs';
 import { ActionButton, type ApiCall, EntityForm, type Outcome, Section, catalogueError, outcome, useLoad } from './kit';
 import { InstantBookingSection } from './instant-booking-section';
+import { MoveDatesPanel, type RefusedDates, alignText, outOfStepText, refusedDates, refusedText } from './move-dates';
 import { GoLiveChecklist, saleStatusHelp, useGoLive } from './go-live-checklist';
 import { SaleStatusStep, SetupChecklist, stepSectionId, usePackagePrices } from './package-setup';
 import { PriceGrid, focusPriceCell, usePriceGrid } from './price-grid';
@@ -91,6 +92,8 @@ export function PackageDetail({ id }: { id: string }) {
   const poolsSettled = pools !== null || poolsError !== null;
   const hotelsSettled = hotels !== null || hotelsError !== null;
   const { data: readiness, reload: reloadReadiness } = useLoad<PackageReadinessView>(`/admin/catalogue/packages/${id}/readiness`);
+  // Task 22.1: bookings that are not on the package's dates (sold before a move took them along). Nothing without the bookings permission.
+  const { data: bookingDates, reload: reloadBookingDates } = useLoad<{ liveBookings: number; outOfStep: number }>(`/admin/bookings/packages/${id}/dates`);
   const prices = usePackagePrices(id, pkg, reloadReadiness);
   const grid = usePriceGrid(prices, pkg);
   // Task 19.5: what is left before this package is on sale, and what the website really shows (19.6: this package always).
@@ -127,6 +130,9 @@ export function PackageDetail({ id }: { id: string }) {
   }, [pkg, prices.access, prices.list, prices.sessionRead, focusPrice]);
   const [showAllHotels, setShowAllHotels] = useState(false);
   const [showDuplicate, setShowDuplicate] = useState(false);
+  // Task 22.1: dates the API refused because bookings were sold with the old ones, and the outcome of moving them together.
+  const [refused, setRefused] = useState<RefusedDates | null>(null);
+  const [movedMessage, setMovedMessage] = useState<string | null>(null);
   const cf = useCustomFieldForm('Package', pkg?.customFields, false, 'package-cf');
   useEffect(() => {
     if (!showDuplicate) return;
@@ -150,6 +156,7 @@ export function PackageDetail({ id }: { id: string }) {
     void reloadReadiness();
     void prices.reload();
     void goLive.reload();
+    void reloadBookingDates();
   };
   /**
    * The stock id for a room or entry option. "Create new stock" makes the pool first (or reuses one with that name that now
@@ -195,6 +202,12 @@ export function PackageDetail({ id }: { id: string }) {
 
       <Section id={stepSectionId('details')} title={t('admin.catalogue.packages.setup.stepTitles.details')}>
         <h3>{t('admin.catalogue.packages.detailsTitle')}</h3>
+        {bookingDates && bookingDates.outOfStep > 0 && !refused ? (
+          <div className="notice stack" role="note">
+            <p>{outOfStepText(bookingDates.outOfStep)}</p>
+            <p><button className="btn" type="button" onClick={() => { setMovedMessage(null); setRefused({ bookings: bookingDates.outOfStep, dates: { checkInDate: pkg.checkInDate, checkOutDate: pkg.checkOutDate, balanceDueDate: pkg.balanceDueDate }, align: true }); }}>{alignText(bookingDates.outOfStep)}</button></p>
+          </div>
+        ) : null}
         <EntityForm
           key={pkg.version}
           id="package"
@@ -213,18 +226,38 @@ export function PackageDetail({ id }: { id: string }) {
           onSubmit={async (v) => {
             const custom = cf.body();
             if (custom.problem) return { ok: false, message: problemMessage(custom.problem) };
-            return save(() =>
-              api(base, {
+            const dates = { checkInDate: String(v.checkInDate), checkOutDate: String(v.checkOutDate), balanceDueDate: String(v.balanceDueDate) };
+            setMovedMessage(null);
+            setRefused(null);
+            let answer: RefusedDates | null = null;
+            const saved = await save(async () => {
+              const r = await api(base, {
                 method: 'PATCH',
                 body: {
                   ...custom.body,
                   name: withEnAU(pkg.name, String(v.name)), slug: String(v.slug).trim(), checkInDate: v.checkInDate, checkOutDate: v.checkOutDate, balanceDueDate: v.balanceDueDate,
                   includes: withOptionalEnAU(pkg.includes, String(v.includes)), excludes: withOptionalEnAU(pkg.excludes, String(v.excludes)), version: pkg.version,
                 },
-              }),
-            );
+              });
+              answer = refusedDates(r, dates);
+              return r;
+            });
+            if (!answer) return saved;
+            setRefused(answer);
+            return { ok: false, message: refusedText(answer) };
           }}
         />
+        {refused ? (
+          <MoveDatesPanel
+            packageId={id} version={pkg.version} from={pkg} refused={refused} onClose={() => setRefused(null)}
+            onMoved={(message) => {
+              setRefused(null);
+              setMovedMessage(message);
+              done();
+            }}
+          />
+        ) : null}
+        <Status message={movedMessage} tone="info" />
         <h3 id="package-participation-title">{t('admin.catalogue.packages.participationTitle')}</h3>
         <EntityForm
           key={[...participation].sort().join(',')}

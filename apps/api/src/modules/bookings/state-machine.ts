@@ -61,6 +61,12 @@ export const BOOKING_EVENT_TABLE: Readonly<Record<BookingEvent, Partial<Record<B
   money_returned: { refunded: 'cancelled' },
 };
 
+/**
+ * Task 22.1: the bookings a package still has to serve, from the request to the balance paid: the states that can still be
+ * cancelled. Declined, expired, cancelled, refunded and completed bookings are history.
+ */
+export const LIVE_STATES = Object.keys(BOOKING_EVENT_TABLE.cancel) as readonly BookingStatus[];
+
 /** Events that are "no change" instead of a 409 when they do not apply (the expiry sweeps). */
 const SWEEP_EVENTS: ReadonlySet<BookingEvent> = new Set(['expire_request', 'expire_approval']);
 /**
@@ -218,12 +224,16 @@ export class BookingStateMachine {
   /**
    * Moves a booking to its next snapshot (task 6.3), compare-and-set on the version read under the caller's lock: the
    * totals and dates mirror the new snapshot (checked at commit by 0014's trigger). It never touches the status, which
-   * only `transition` changes; returns the rows moved (0 means someone else moved it first).
+   * only `transition` changes; returns the rows moved (0 means someone else moved it first). Task 22.1: a request that
+   * nobody reviewed never expires after `requestExpiresBy`, the start of its new departure day, and an approval never after
+   * `approvalExpiresBy`.
    */
-  async moveToSnapshot(tx: Tx, bookingId: string, fromVersion: number, to: { totalMinor: bigint; depositMinor: bigint; departureDate: Date; returnDate: Date; balanceDueDate: Date; at: Date }): Promise<number> {
+  async moveToSnapshot(tx: Tx, bookingId: string, fromVersion: number, to: { totalMinor: bigint; depositMinor: bigint; departureDate: Date; returnDate: Date; balanceDueDate: Date; at: Date; requestExpiresBy?: Date; approvalExpiresBy?: Date }): Promise<number> {
     return tx.$executeRaw`
       UPDATE bookings SET "currentSnapshotVersion" = ${fromVersion + 1}, "totalMinor" = ${to.totalMinor}, "depositMinor" = ${to.depositMinor},
-        "departureDate" = ${to.departureDate}, "returnDate" = ${to.returnDate}, "balanceDueDate" = ${to.balanceDueDate}, version = version + 1, "updatedAt" = ${to.at}
+        "departureDate" = ${to.departureDate}, "returnDate" = ${to.returnDate}, "balanceDueDate" = ${to.balanceDueDate},
+        "requestExpiresAt" = LEAST("requestExpiresAt", ${to.requestExpiresBy ?? null}::timestamptz),
+        "approvalExpiresAt" = LEAST("approvalExpiresAt", ${to.approvalExpiresBy ?? null}::timestamptz), version = version + 1, "updatedAt" = ${to.at}
       WHERE id = ${bookingId}::uuid AND "currentSnapshotVersion" = ${fromVersion}`;
   }
 

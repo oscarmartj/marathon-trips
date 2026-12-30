@@ -203,7 +203,7 @@ export class BookingCancellationService {
   private async recordRequest(tx: Tx, where: { id: string } | { reference: string }, by: CancelledBy, blocked: MoneyBlocked, actor: AuditActor): Promise<void> {
     const b = await this.load(tx, where, true);
     if (!b || !['requested', 'approved', 'deposit_paid', 'confirmed', 'balance_paid'].includes(b.status)) return;
-    const active = await this.activeRequest(tx, b.id, blocked.businessDate);
+    const active = await activeCancellationRequest(tx, b.id, blocked.businessDate);
     let date = active?.date ?? blocked.businessDate;
     if (!active) {
       const [row] = await tx.$queryRaw<Array<{ id: string }>>`
@@ -226,19 +226,11 @@ export class BookingCancellationService {
     });
   }
 
-  /** The latest blocked request of a booking whose date still holds on `today` (within the window), or none. */
-  private async activeRequest(tx: Tx, bookingId: string, today: string): Promise<{ id: string; date: string } | null> {
-    const req = await tx.cancellationRequest.findFirst({ where: { bookingId }, orderBy: { businessDate: 'desc' }, select: { id: true, businessDate: true } });
-    if (!req) return null;
-    const date = req.businessDate.toISOString().slice(0, 10);
-    return daysBetween(date, today) <= CANCELLATION_REQUEST_HOLD_DAYS ? { id: req.id, date } : null;
-  }
-
   private async compute(tx: Tx, b: Loaded, by: CancelledBy, operatorCancelled: boolean, customerEnabled: boolean): Promise<Computed> {
     const policy = await this.policies.frozen(tx, b.cancellationPolicyId);
     const facts = await this.hooks.money.facts(tx, b.id);
     const today = todayInBrisbane(await dbNow(tx));
-    const req = await this.activeRequest(tx, b.id, today);
+    const req = await activeCancellationRequest(tx, b.id, today);
     const effectiveDate = req ? req.date : today;
     const heldMinor = facts.collectedMinor - facts.disputedMinor;
     // Places of the current snapshot: its configuration's travellers (runners and supporters alike, decision 12).
@@ -315,6 +307,14 @@ export class BookingCancellationService {
   private customerEnabled(): Promise<boolean> {
     return this.settings.get(CANCELLATION_SETTINGS.customerEnabled.key, CANCELLATION_SETTINGS.customerEnabled.fallback);
   }
+}
+
+/** The latest blocked request of a booking whose date still holds on `today` (within the window), or none. */
+export async function activeCancellationRequest(tx: Tx, bookingId: string, today: string): Promise<{ id: string; date: string } | null> {
+  const req = await tx.cancellationRequest.findFirst({ where: { bookingId }, orderBy: { businessDate: 'desc' }, select: { id: true, businessDate: true } });
+  if (!req) return null;
+  const date = req.businessDate.toISOString().slice(0, 10);
+  return daysBetween(date, today) <= CANCELLATION_REQUEST_HOLD_DAYS ? { id: req.id, date } : null;
 }
 
 /** The policy as applied: ids, thresholds, modes and amounts only (no free text reaches the immutable row). */
