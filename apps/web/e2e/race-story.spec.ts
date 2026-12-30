@@ -67,7 +67,7 @@ test('owner_writes_the_race_story_sees_it_in_the_preview_and_the_public_api_and_
   await section.getByRole('button', { name: 'Add a point' }).click();
   await section.getByLabel('Point 2', { exact: true }).fill('Entry is guaranteed.');
   await section.getByRole('button', { name: 'Save' }).click();
-  await expect(section.getByText(/cannot claim a partnership, accreditation or guaranteed entry/)).toBeVisible();
+  await expect(section.getByText(/uses the word “guaranteed”.*Guaranteed entry/)).toBeVisible();
   expect((await call(page, 'get', `/catalogue/races/${race.slug}`)).knowBeforeYouGo).toEqual([]);
 
   await section.getByRole('button', { name: 'Remove point 2' }).click();
