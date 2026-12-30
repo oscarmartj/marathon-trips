@@ -1,6 +1,7 @@
 // Erasing a customer (task 5.5, plan docs/plans/5.5-privacy-export-erase.md, sections 2, 3, 5 and 10): who may, when it
 // is refused, that nothing changes on a refusal or a failure, idempotency, concurrency forced with barriers, and the
 // database's own guards. Failure paths first.
+import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { BOOKING_STATUSES } from '@mt/shared';
@@ -408,19 +409,26 @@ describe('erasing a customer whose booking was changed', () => {
   }
 
   it('after two changes nothing of the customer is left, and the export shows only rows without personal data', async () => {
-    const needles = [c.email, 'Zyxgiven', 'Zyxfamily', 'Zyxguest', 'Zyxsurname'];
+    const marker = `zz${Array.from(randomBytes(8), (x) => String.fromCharCode(97 + (x % 26))).join('')}`;
+    const [given, family, guest, surname] = ['given', 'family', 'guest', 'surname'].map((part) => `${marker}${part}`) as [string, string, string, string];
+    const needles = [c.email, marker];
     const booked = await requestIn(t, c.cookie, amend, {
-      contact: { givenName: 'Zyxgiven', familyName: 'Zyxfamily', phone: '+61 400 987 123', countryOfResidence: 'AU' },
+      contact: { givenName: given, familyName: family, phone: '+61 400 987 123', countryOfResidence: 'AU' },
       rooms: [{ roomOptionId: amend.doubleId, travellers: [runner(amend), supporter] }],
     });
     await payDeposit(t, admin, acc, c, booked);
-    const saved = await t.http().put(`/account/bookings/${booked.reference}/travellers/2`).set(STATE_HEADERS).set('Cookie', c.cookie).send({ givenName: 'Zyxguest', familyName: 'Zyxsurname' });
+    const saved = await t.http().put(`/account/bookings/${booked.reference}/travellers/2`).set(STATE_HEADERS).set('Cookie', c.cookie).send({ givenName: guest, familyName: surname });
     expect(saved.status).toBe(200);
     const room = (second: unknown) => [{ roomOptionId: amend.doubleId, travellers: [{ keepSlot: 1 }, second] }];
     await staffAmend(t, admin, booked.bookingId, { rooms: room({ keepSlot: 2 }), extraNightsAfter: 1 });
     await staffAmend(t, admin, booked.bookingId, { rooms: room({ ...runner(amend), replacesSlot: 2 }), extraNightsAfter: 1 });
+    // Staff notes on rows a change has since removed: erasure has to reach those rows too.
+    const removed = { where: { bookingId: booked.bookingId, removedInVersion: { not: null } } };
+    for (const [entityType, row] of [['BookingRoom', await t.prisma.bookingRoom.findFirstOrThrow(removed)], ['BookingTraveller', await t.prisma.bookingTraveller.findFirstOrThrow(removed)]] as const) {
+      await t.prisma.note.create({ data: { entityType, entityId: row.id, body: `${marker} about a removed row`, authorId: owner.staff.id } });
+    }
     // The search does find them before the erasure.
-    expect((await tablesMentioning(needles)).length).toBeGreaterThan(0);
+    expect(await tablesMentioning(needles)).toContain('notes');
 
     const { walkTo: walk } = await import('../../support/customer-portal');
     await walk(t, booked.bookingId, 'completed', 'confirmed');
