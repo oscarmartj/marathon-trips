@@ -141,10 +141,18 @@ Registro de la prueba hecha en la tarea 8.6 (en este repositorio, con PostgreSQL
 
 1. Pon la web en modo mantenimiento si la API todavía responde (sección siguiente) y para el tráfico: `docker compose ... stop web api`.
 2. Restaura **en una base nueva**, sin tocar la actual: igual que el paso 2 anterior pero con `restore.sh <paquete> --database marathon_trips_restored --files-dir /restore/files`. Termina con `restore ok ... row counts match`.
-3. Cuando lo comprobado te convenza: renombra bases (`ALTER DATABASE marathon_trips RENAME TO marathon_trips_old; ALTER DATABASE marathon_trips_restored RENAME TO marathon_trips;` como `postgres`, con la API parada), copia `/restore/files` dentro del volumen `filedata` y `docker compose ... up -d`.
+3. **Deja las tareas en segundo plano apagadas** (apartado siguiente): escribe `JOBS_WORKERS=off` en `deploy/production.env` antes de arrancar. Después, cuando lo comprobado te convenza: renombra bases (`ALTER DATABASE marathon_trips RENAME TO marathon_trips_old; ALTER DATABASE marathon_trips_restored RENAME TO marathon_trips;` como `postgres`, con la API parada), copia `/restore/files` dentro del volumen `filedata` y `docker compose ... up -d`.
 4. Si la base destino es la viva, el script exige además `--replace --i-know-this-replaces-live-data`: úsalo solo si has comprobado el paquete en otra base antes.
 5. Cambia las claves o contraseñas que pudieran haberse filtrado si el motivo del desastre fue una intrusión, y anota lo ocurrido.
 6. **Cierra todas las sesiones** (tarea 10.3): la copia trae de vuelta sesiones que ya se habían cerrado, también las que un cliente o un empleado cerró desde su lista de sesiones o al cambiar su verificación en dos pasos. Con la API parada, como `mt_owner`: `UPDATE sessions SET "revokedAt" = now(), "revokeReason" = 'restore' WHERE "revokedAt" IS NULL; UPDATE login_tokens SET "consumedAt" = now() WHERE "consumedAt" IS NULL;`. Todos vuelven a entrar. Un cliente que quitó su verificación en dos pasos después de la copia la tendrá otra vez: puede quitarla de nuevo desde su página de seguridad o pedir `customer:2fa-reset`.
+
+#### Arrancar sin tareas en segundo plano (después de restaurar)
+
+Una copia trae la base como estaba: correos en cola, eventos de las pasarelas sin procesar y plazos que entretanto han vencido. Con las tareas encendidas, la API los ejecuta en cuanto arranca: envía esos correos (algunos quizá ya salieron después de la copia), caduca solicitudes y avisa a sistemas externos.
+
+- **Apagar:** añade `JOBS_WORKERS=off` a `deploy/production.env` (en staging, a `deploy/staging.env`) y arranca con `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml up -d` (en staging, con su `.env` y añadiendo `-f deploy/docker-compose.staging.yml`). Escríbelo en el archivo, no solo delante de la orden: el siguiente `up` las encendería.
+- **Mientras está apagado:** la web y el panel responden, pero no se envía ningún correo (tampoco los enlaces de acceso de los clientes), los eventos de las pasarelas se guardan sin procesar, no caduca nada y no corre ninguna programación. Lo pendiente espera en la base. Deja puesto el modo mantenimiento (`pnpm api:cli maintenance:on`, sección del monitor).
+- **Encender:** solo cuando hayas cerrado las sesiones (paso 6), repetido los borrados de datos personales y las retiradas de imágenes (abajo), comprobado los datos y mirado qué hay pendiente (`GET /admin/system/status`: colas y correos en cola). Borra la línea (o pon `JOBS_WORKERS=on`), ejecuta otra vez `up -d` y apaga el modo mantenimiento. Lo que estaba en cola se ejecuta entonces, correos incluidos.
 
 **Borrados de datos personales (tarea 5.5).** Una copia anterior trae de vuelta a los clientes borrados después de hacerla. Por eso:
 
