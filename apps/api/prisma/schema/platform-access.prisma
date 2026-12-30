@@ -53,7 +53,7 @@ model User {
   totpSetUpAt      DateTime?      @db.Timestamptz(3)
   /// @nopii task 10.3: a customer's second factor is removed at this instant unless they sign in with it first (console)
   totpResetDueAt       DateTime?      @db.Timestamptz(3)
-  /// @nopii consecutive failed password, TOTP or step-up attempts
+  /// @nopii consecutive failed second-factor or step-up attempts (staff passwords: StaffSignInAttempt, task 22.4)
   failedLoginCount     Int            @default(0)
   /// @nopii last counted attempt; the count starts again after an hour without attempts (same as unknown addresses)
   lastFailedLoginAt    DateTime?      @db.Timestamptz(3)
@@ -158,6 +158,8 @@ model LoginToken {
   consumedAt DateTime?         @db.Timestamptz(3)
   /// @nopii wrong codes entered against this token (staff_mfa, staff_enrolment, customer_mfa, customer_step_up); five at most
   attempts   Int               @default(0)
+  /// @nopii task 22.4: a staff_mfa step that never says whether the password was right; without a user it is a decoy (CHECK)
+  verdictWithheld Boolean      @default(false)
   /// task 10.3: the session a customer_step_up code was asked for (CHECK: set exactly for that purpose)
   sessionId  String?           @db.Uuid
   /// @fkException step-up-code-dies-with-its-session: ended customer sessions are deleted daily, their codes with them
@@ -169,6 +171,27 @@ model LoginToken {
   @@index([expiresAt])
   @@index([sessionId])
   @@map("login_tokens")
+}
+
+/// Task 22.4: one row per password tried on the staff sign-in, for addresses with and without an account; kept 24 hours.
+model StaffSignInAttempt {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  /// @secret HMAC of the address typed, with AUTH_HMAC_KEY; the address itself is never kept
+  accountKey    String
+  /// @secret HMAC of the client address (IPv4, or IPv6 /64), with AUTH_HMAC_KEY; the address itself is never kept
+  sourceKey     String
+  /// @nopii failures in a row from this source, this one included; 0 once the source signed in
+  failures      Int
+  /// @nopii this source may not try this account again before this instant
+  nextAllowedAt DateTime? @db.Timestamptz(3)
+  /// @nopii whether the answer said if the password was right (it counts against the daily limits)
+  answered      Boolean
+  /// @nopii
+  createdAt     DateTime  @db.Timestamptz(3)
+
+  @@index([accountKey, createdAt])
+  @@index([createdAt])
+  @@map("staff_sign_in_attempts")
 }
 
 model Role {

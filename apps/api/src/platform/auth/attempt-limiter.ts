@@ -4,10 +4,10 @@ import { tooManyRequests } from '../http/api-error';
 
 type Db = Prisma.TransactionClient | PrismaService;
 
-/** Progressive delay (M2): after the n-th failure, n >= 3, wait min(2^(n-3), 900) seconds. Never a permanent lock-out. */
 /** Counts of failures start again after this long without an attempt, for known and unknown addresses alike. */
 export const COUNT_WINDOW_SECONDS = 3600;
 
+/** Progressive delay (M2): after the n-th failure, n >= 3, wait min(2^(n-3), 900) seconds. Never a permanent lock-out. */
 export function delaySeconds(failures: number): number {
   return failures >= 3 ? Math.min(2 ** (Math.min(failures, 20) - 3), 900) : 0;
 }
@@ -76,9 +76,12 @@ export class Lru<V> {
 }
 
 /**
- * Every password, sign-in code and step-up code is counted as a failure *before* it is checked, atomically, and only
+ * Task 22.4: only what needs the password, a mailbox or a session first is counted here (second factor and step-up, staff
+ * and customers). Staff passwords, which anyone can try, are counted per source in sign-in-attempts.ts.
+ *
+ * Every sign-in code and step-up code is counted as a failure *before* it is checked, atomically, and only
  * when the account's delay has passed (G2, M2). Parallel guesses therefore queue behind the delay instead of all being
- * checked at once. A correct password or step-up code gives its own count back; a new session resets the count to 0.
+ * checked at once. A correct step-up code gives its own count back; a new session resets the count to 0.
  */
 export async function claimAccountAttempt(db: Db, userId: string, now: Date = new Date()): Promise<void> {
   // An hour without attempts starts the count again, exactly like the in-memory counter for unknown addresses (T2).
@@ -101,7 +104,7 @@ export async function claimAccountAttempt(db: Db, userId: string, now: Date = ne
 }
 
 /**
- * Gives back the count claimed for an attempt that succeeded but does not create a session (password step, step-up),
+ * Gives back the count claimed for an attempt that succeeded but does not create a session (step-up),
  * and lifts the delay that claim set: the claim only succeeded because the previous delay had passed. Earlier failures
  * stay counted, so the next wrong code is delayed as before.
  */
@@ -155,8 +158,9 @@ class ClosedWindowCounter {
 type Slot = { failures: number; nextAllowedAt: number; lastFailedAt: number };
 
 /**
- * The same schedule for addresses with no account, kept in memory so the two cases look alike (T2), in a bounded table
- * that never evicts a live count (task 8.5, S-06).
+ * A place in memory for every address tried, in a bounded table that never evicts a live count (task 8.5, S-06). Since
+ * task 22.4 the sign-in only reserves places here (`reserve`: limits per client and per site); failures of addresses with
+ * and without an account are both counted by sign-in-attempts.ts, so `claim` is no longer part of the sign-in.
  *
  * Every address takes a place in the table *before* anything is looked up, known accounts too (their place holds no
  * count: the database counts them), and every attempt renews the place, for both kinds alike (round 3), so a place is

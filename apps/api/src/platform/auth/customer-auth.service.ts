@@ -1,5 +1,6 @@
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { brand } from '@mt/shared';
+import type { Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AppConfig } from '../config/config';
 import { APP_CONFIG, PrismaService } from '../database/prisma.service';
@@ -9,6 +10,7 @@ import { ApiError } from '../http/api-error';
 import { MailService } from '../mail/mail.service';
 import { MailTemplateRegistry, RenderContext } from '../mail/templates';
 import type { RequestMeta } from './request-meta';
+import { WindowLimiter } from './attempt-limiter';
 import { SessionService } from './session.service';
 import { looksLikeToken, newToken, tokenHash } from './tokens';
 
@@ -19,6 +21,8 @@ export const MAGIC_LINK_TEMPLATE = { key: 'auth.magic_link', version: 1 } as con
 /** Emails per address in 15 minutes; past it the request is accepted and nothing is sent (the answer never changes). */
 export const MAGIC_LINKS_PER_ADDRESS = 3;
 export const MAGIC_LINK_CAP_WINDOW_MS = 15 * 60_000;
+/** Task 22.4: how many of those one source may cause, so a third party always leaves one for the person. */
+export const MAGIC_LINKS_PER_SOURCE = 2;
 
 const linkInvalid = () => new ApiError(400, 'link_invalid', 'This sign-in link has expired or has already been used. Ask for a new one.');
 
@@ -28,6 +32,8 @@ const linkInvalid = () => new ApiError(400, 'link_invalid', 'This sign-in link h
  */
 @Injectable()
 export class CustomerAuthService implements OnModuleInit {
+  private readonly perSource = new WindowLimiter(MAGIC_LINKS_PER_SOURCE, MAGIC_LINK_CAP_WINDOW_MS);
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -43,11 +49,17 @@ export class CustomerAuthService implements OnModuleInit {
     this.templates.register({ ...MAGIC_LINK_TEMPLATE, render: (ctx) => this.renderMagicLink(ctx) });
   }
 
-  /** Same work and same answer whether or not the address has an account (T2). */
-  async requestLink(email: string, requestId?: string): Promise<void> {
+  /**
+   * Same work and same answer whether or not the address has an account (T2). `source` is who asks (mailSourceKey).
+   * Task 22.4: a request that sends nothing because the address, or this source, has had its emails keeps the newest link
+   * already sent usable instead, so whoever used the emails up, the person has a working link in their inbox.
+   */
+  async requestLink(email: string, requestId?: string, source?: string): Promise<void> {
+    const sourceHasRoom = source === undefined || this.perSource.allow(`${email.toLowerCase()} ${source}`);
     await this.prisma.$transaction(async (tx) => {
       // Task 8.5 (S-07): counted in the database, so neither a restart nor a flood of other addresses resets the cap.
-      if (!(await this.mail.withinAddressCap(tx, { to: email, templateKey: MAGIC_LINK_TEMPLATE.key, max: MAGIC_LINKS_PER_ADDRESS, windowMs: MAGIC_LINK_CAP_WINDOW_MS }))) return;
+      const addressHasRoom = await this.mail.withinAddressCap(tx, { to: email, templateKey: MAGIC_LINK_TEMPLATE.key, max: MAGIC_LINKS_PER_ADDRESS, windowMs: MAGIC_LINK_CAP_WINDOW_MS });
+      if (!addressHasRoom || !sourceHasRoom) return this.renewNewestLink(tx, email);
       const user = await tx.user.findUnique({ where: { kind_email: { kind: 'customer', email } }, select: { id: true } });
       const token = await tx.loginToken.create({
         data: { purpose: 'magic_link', email, userId: user?.id ?? null, tokenHash: null, expiresAt: new Date(Date.now() + MAGIC_LINK_MS) },
@@ -63,6 +75,18 @@ export class CustomerAuthService implements OnModuleInit {
         context: { purpose: 'magic_link', knownAccount: !!user },
       });
     });
+  }
+
+  /**
+   * Gives the newest unused link of the last 15 minutes another 15. Only links that recent are renewed, so none lives more
+   * than 30 minutes, however often anyone asks. A used link stays used.
+   */
+  private async renewNewestLink(tx: Prisma.TransactionClient, email: string): Promise<void> {
+    const now = Date.now();
+    const newest = await tx.loginToken.findFirst({
+      where: { purpose: 'magic_link', email, consumedAt: null, createdAt: { gt: new Date(now - MAGIC_LINK_CAP_WINDOW_MS) } }, orderBy: { createdAt: 'desc' }, select: { id: true },
+    });
+    if (newest) await tx.loginToken.updateMany({ where: { id: newest.id, consumedAt: null }, data: { expiresAt: new Date(now + MAGIC_LINK_MS) } });
   }
 
   /** Runs in the send step's transaction: a retry mints a new token and the previous one stops working. */

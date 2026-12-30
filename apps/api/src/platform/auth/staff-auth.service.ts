@@ -1,10 +1,10 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable } from '@nestjs/common';
 import { brand } from '@mt/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { AuditActor, AuditService, NIL_UUID } from '../audit/audit.service';
 import type { AppConfig } from '../config/config';
 import { SecretBox } from '../crypto/secret-box';
-import { emailHash } from '../crypto/hmac';
 import { APP_CONFIG, PrismaService } from '../database/prisma.service';
 import { OutboxService } from '../events/outbox.service';
 import { ApiError, unauthorised, unprocessable } from '../http/api-error';
@@ -12,6 +12,7 @@ import { UnknownAccountDelay, claimAccountAttempt, refundAccountAttempt } from '
 import { guessablePassword, hashPassword, verifyPassword } from './passwords';
 import type { RequestMeta } from './request-meta';
 import { SessionService } from './session.service';
+import { attemptKeys, claimPasswordAttempt, clearSourceDelay, forgetAttempts, refundPasswordAttempt } from './sign-in-attempts';
 import { SECRET_BOX, SecondFactorVerifier, totpAad } from './second-factor';
 import { looksLikeToken, newRecoveryCode, newToken, recoveryCodeHash, tokenHash } from './tokens';
 import { newTotpSecret, totpUri, verifyTotp } from './totp';
@@ -23,6 +24,11 @@ export const ENROLMENT_MS = 24 * 3600_000;
 export const MAX_CODE_ATTEMPTS = 5;
 export const MAX_STEP_UP_FAILURES = 5;
 export const RECOVERY_CODE_COUNT = 10;
+/**
+ * Task 22.4: a refused step that withholds the password's verdict takes at least this long. A real one does a few
+ * database round trips more than a decoy; this is well above them, so the time says nothing.
+ */
+export const WITHHELD_FAILURE_MS = 250;
 
 const invalidCredentials = () => unauthorised('invalid_credentials', 'The email or password is not right');
 const invalidCode = () => unauthorised('invalid_code', 'That code is not right');
@@ -59,50 +65,75 @@ export class StaffAuthService {
     );
   }
 
-  /** Step 1. Always one argon2 verification; unknown and incomplete accounts answer exactly like a wrong password. */
-  async signIn(email: string, password: string, requestId?: string, client = 'unknown'): Promise<{ mfaToken: string; maxAgeSeconds: number }> {
+  /**
+   * Step 1. Always one argon2 verification; unknown and incomplete accounts answer exactly like a wrong password.
+   *
+   * Task 22.4: attempts are counted per account and source, so nobody else's failures delay the person. Past the daily
+   * limit of answers the password is still checked, but the answer is the same whether it was right or not: a second-factor
+   * step. If it was wrong the step is a decoy without a user, which no code opens.
+   */
+  async signIn(email: string, password: string, requestId?: string, client = 'unknown', now: Date = new Date()): Promise<{ mfaToken: string; maxAgeSeconds: number }> {
     // S-06: every address takes its place in the in-memory table first, known or not, before any await (review round 2).
-    const key = emailHash(this.config.AUTH_HMAC_KEY, email);
-    this.unknown.reserve(key, client);
+    const keys = attemptKeys(this.config.AUTH_HMAC_KEY, email, client);
+    this.unknown.reserve(keys.accountKey, client, now.getTime());
     const user = await this.prisma.user.findUnique({
       where: { kind_email: { kind: 'staff', email } },
       select: { id: true, status: true, passwordHash: true, totpEnabledAt: true },
     });
-    if (user) await claimAccountAttempt(this.prisma, user.id);
-    else this.unknown.claim(key);
+    const attempt = await claimPasswordAttempt(this.prisma, keys, now);
     const passwordOk = await verifyPassword(user?.passwordHash ?? null, password);
-    if (!user || !passwordOk || user.status !== 'active' || !user.totpEnabledAt) {
+    const accepted = !!user && passwordOk && user.status === 'active' && !!user.totpEnabledAt;
+    if (!attempt.answered) {
+      // The same writes on both sides. The audit row says only that no verdict was given.
+      await this.auditFailure(user?.id ?? null, 'auth.staff.signInUnconfirmed', 'verdict_withheld', requestId);
+      return this.openStep(email, accepted ? user.id : null, true);
+    }
+    if (!accepted) {
       await this.auditFailure(user?.id ?? null, 'auth.staff.signInFailed', user ? 'bad_password_or_inactive' : 'unknown_account', requestId);
       throw invalidCredentials();
     }
-    await refundAccountAttempt(this.prisma, user.id);
+    await refundPasswordAttempt(this.prisma, attempt.id);
+    return this.openStep(email, user.id, false);
+  }
+
+  private async openStep(email: string, userId: string | null, verdictWithheld: boolean): Promise<{ mfaToken: string; maxAgeSeconds: number }> {
     const token = newToken();
     await this.prisma.loginToken.create({
-      data: { purpose: 'staff_mfa', email, userId: user.id, tokenHash: tokenHash(token), expiresAt: new Date(Date.now() + MFA_STEP_MS) },
+      data: { purpose: 'staff_mfa', email, userId, verdictWithheld, tokenHash: tokenHash(token), expiresAt: new Date(Date.now() + MFA_STEP_MS) },
     });
     return { mfaToken: token, maxAgeSeconds: MFA_STEP_MS / 1000 };
   }
 
-  /** Step 2 (G2). Counts the attempt on the account and on the step token before checking the code. */
-  async verifySecondFactor(mfaToken: string | undefined, input: { code?: string; recoveryCode?: string }, meta: RequestMeta, requestId?: string) {
-    if (!looksLikeToken(mfaToken)) throw mfaExpired();
-    const now = new Date();
-    const step = await this.prisma.loginToken.findUnique({ where: { tokenHash: tokenHash(mfaToken) }, select: { id: true, purpose: true, userId: true, consumedAt: true, expiresAt: true } });
-    if (!step || step.purpose !== 'staff_mfa' || !step.userId || step.consumedAt || step.expiresAt <= now) throw mfaExpired();
-    const userId = step.userId;
-    await claimAccountAttempt(this.prisma, userId, now);
+  private async countStepAttempt(stepId: string, now: Date): Promise<void> {
     const counted = await this.prisma.$queryRaw<Array<{ id: string }>>`
       UPDATE login_tokens SET attempts = attempts + 1
-      WHERE id = ${step.id}::uuid AND attempts < ${MAX_CODE_ATTEMPTS} AND "consumedAt" IS NULL AND "expiresAt" > ${now}::timestamptz
+      WHERE id = ${stepId}::uuid AND attempts < ${MAX_CODE_ATTEMPTS} AND "consumedAt" IS NULL AND "expiresAt" > ${now}::timestamptz
       RETURNING id`;
     if (counted.length === 0) throw mfaExpired();
+  }
 
+  /** Step 2 (G2). Counts the attempt on the account and on the step token before checking the code. */
+  async verifySecondFactor(mfaToken: string | undefined, input: { code?: string; recoveryCode?: string }, meta: RequestMeta, requestId?: string, client = 'unknown') {
+    if (!looksLikeToken(mfaToken)) throw mfaExpired();
+    const now = new Date();
+    const step = await this.prisma.loginToken.findUnique({
+      where: { tokenHash: tokenHash(mfaToken) }, select: { id: true, purpose: true, email: true, userId: true, verdictWithheld: true, consumedAt: true, expiresAt: true },
+    });
+    if (!step || step.purpose !== 'staff_mfa' || step.consumedAt || step.expiresAt <= now) throw mfaExpired();
     const method = input.code ? 'totp' : 'recovery_code';
-    const ok = await this.factors.accept(userId, input, now);
-    if (!ok) {
-      await this.auditFailure(userId, 'auth.staff.secondFactorFailed', method, requestId);
-      throw invalidCode();
+    if (step.verdictWithheld) {
+      await this.checkWithheldStep(step, input, now, requestId);
+    } else {
+      if (!step.userId) throw mfaExpired();
+      await claimAccountAttempt(this.prisma, step.userId, now);
+      await this.countStepAttempt(step.id, now);
+      if (!(await this.factors.accept(step.userId, input, now))) {
+        await this.auditFailure(step.userId, 'auth.staff.secondFactorFailed', method, requestId);
+        throw invalidCode();
+      }
     }
+    const userId = step.userId;
+    if (!userId) throw mfaExpired(); // a decoy never gets here: checkWithheldStep refuses it
 
     return this.prisma.$transaction(async (tx) => {
       const consumed = await tx.loginToken.updateMany({ where: { id: step.id, consumedAt: null }, data: { consumedAt: now } });
@@ -111,6 +142,7 @@ export class StaffAuthService {
       const user = await tx.user.findUnique({ where: { id: userId }, select: { status: true, totpEnabledAt: true } });
       if (!user || user.status !== 'active' || !user.totpEnabledAt) throw mfaExpired();
       await tx.user.update({ where: { id: userId }, data: { failedLoginCount: 0, nextLoginAllowedAt: null, lastLoginAt: now } });
+      await clearSourceDelay(tx, attemptKeys(this.config.AUTH_HMAC_KEY, step.email, client));
       // A recovery code signs in but never counts as a fresh TOTP check: step-up stays closed until a real code. Nor does
       // it ever give an owner the session-long exemption: only a TOTP sign-in sets signInTotpAt, and nothing changes it later.
       const totp = method === 'totp' ? now : null;
@@ -120,6 +152,30 @@ export class StaffAuthService {
       await this.outbox.publish(tx, { type: 'auth.user.logged_in', aggregateType: 'User', aggregateId: userId, actorType: 'staff', actorId: userId, payload: { userId, sessionId: session.sessionId } });
       return session;
     });
+  }
+
+  /**
+   * Task 22.4: the code of a step that withheld the password's verdict. Every refusal is the same `invalid_code` after the
+   * same time, for a wrong code, a wrong password (a decoy) and an account whose second factor is being delayed: that delay
+   * is not shown as a 429 here, because a decoy would never have it and the difference would confirm the password.
+   */
+  private async checkWithheldStep(step: { id: string; userId: string | null }, input: { code?: string; recoveryCode?: string }, now: Date, requestId?: string): Promise<void> {
+    const started = performance.now();
+    await this.countStepAttempt(step.id, now);
+    if (step.userId && (await this.factorBudgetLeft(step.userId, now)) && (await this.factors.accept(step.userId, input, now))) return;
+    await this.auditFailure(step.userId, 'auth.staff.secondFactorFailed', 'verdict_withheld', requestId);
+    await sleep(Math.max(0, WITHHELD_FAILURE_MS - (performance.now() - started)));
+    throw invalidCode();
+  }
+
+  private async factorBudgetLeft(userId: string, now: Date): Promise<boolean> {
+    try {
+      await claimAccountAttempt(this.prisma, userId, now);
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 429) return false;
+      throw e;
+    }
   }
 
   /** Step-up (G3): account delay first, same anti-reuse, no recovery codes, five failures revoke the session. */
@@ -185,6 +241,7 @@ export class StaffAuthService {
       where: { id: userId },
       data: { passwordHash: null, totpSecretCiphertext: null, totpKeyVersion: null, totpEnabledAt: null, totpLastUsedStep: null, failedLoginCount: 0, nextLoginAllowedAt: null, version: { increment: 1 } },
     });
+    await forgetAttempts(tx, this.config.AUTH_HMAC_KEY, before.email);
     await this.audit.record(tx, {
       actor, action: 'access.user.credentialsReset', entityType: 'User', entityId: userId, reason,
       before: { passwordHash: before.passwordHash, totpSecretCiphertext: before.totpSecretCiphertext },
@@ -241,6 +298,7 @@ export class StaffAuthService {
         data: { passwordHash, totpEnabledAt: now, totpLastUsedStep: BigInt(step), emailVerifiedAt: now, failedLoginCount: 0, nextLoginAllowedAt: null, version: { increment: 1 } },
       });
       if (updated.count !== 1) throw enrolmentInvalid();
+      await forgetAttempts(tx, this.config.AUTH_HMAC_KEY, user.email);
       await tx.recoveryCode.deleteMany({ where: { userId: user.id } });
       await tx.recoveryCode.createMany({ data: codes.map((c) => ({ userId: user.id, codeHash: recoveryCodeHash(this.config.AUTH_HMAC_KEY, c) })) });
       await this.audit.record(tx, {
