@@ -38,7 +38,7 @@ let written: string[] = [];
 const output = () => written.join('');
 /** The JSON part of the lines that start with a label. */
 const entries = (label: string): Array<Record<string, unknown>> =>
-  output().split('\n').filter((l) => l.includes(`${label} {`)).map((l) => JSON.parse(l.slice(l.indexOf('{')).replace(/\u001b\[[0-9;]*m/g, '')) as Record<string, unknown>);
+  output().split('\n').filter((l) => l.includes(`${label} {`)).map((l) => JSON.parse(l.slice(l.indexOf('{'), l.lastIndexOf('}') + 1)) as Record<string, unknown>);
 
 function expectNoValue(text: string): void {
   for (const [kind, value] of Object.entries(PLANTED)) expect(text, kind).not.toContain(value);
