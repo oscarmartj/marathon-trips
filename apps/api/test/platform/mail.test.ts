@@ -71,6 +71,11 @@ describe('mail service', () => {
         tokenRows.push(hashKey);
         return { subject: 'Welcome', text: `Hello, your link is https://example.test/t/SECRET-PLAINTEXT-${email.id} ${unsubscribeToken}` };
       },
+      // Task 24.2: what render writes is rolled back before the send; the template says what to write once it has gone.
+      delivery: {
+        isStale: async () => false,
+        minted: async ({ email }) => (later) => later.setting.upsert({ where: { key: `test-token-hash-${email.id}` }, create: { key: `test-token-hash-${email.id}`, value: {} }, update: {} }),
+      },
     });
     mail = new MailService(p.prisma, { ...p.config, ...overrides } as typeof p.config, p.jobs, sender, templates);
   };
@@ -131,13 +136,13 @@ describe('mail service', () => {
     expect(dump).not.toContain('SECRET-PLAINTEXT');
   });
 
-  it('marks the email failed after five attempts and keeps only a code (no address)', async () => {
+  it('marks the email failed after the last retry and keeps only a code (no address)', async () => {
     const { id } = await mail.enqueue(input());
     sender.failures = 99;
-    for (let i = 0; i < 4; i += 1) await expect(mail.processSend(id)).rejects.toThrow();
+    for (let i = 0; i < 13; i += 1) await expect(mail.processSend(id)).rejects.toThrow();
     expect(await mail.processSend(id)).toBe('failed');
     const row = await p.prisma.outboundEmail.findUniqueOrThrow({ where: { id } });
-    expect(row).toMatchObject({ status: 'failed', attempts: 5 });
+    expect(row).toMatchObject({ status: 'failed', attempts: 14, failureReason: 'smtp_unreachable' });
     expect(row.error).not.toContain('guest@');
   });
 

@@ -7,6 +7,7 @@ import { FeatureFlagService } from '../../platform/flags/flags.service';
 import { AccessService } from '../../platform/access/access.service';
 import { AppError } from '../../platform/errors/safe-error';
 import { MAIL_NOT_SENDABLE, MAIL_SKIPPED } from '../../platform/mail/mail.service';
+import { staleAfter } from '../../platform/mail/templates';
 import type { MailTemplate, RenderContext, RenderedMail } from '../../platform/mail/templates';
 import { ReportEngine } from './engine';
 import { REPORTS_MODULE, REPORTS_PERMISSIONS as P, REPORT_EMAIL_TEMPLATE } from './manifest';
@@ -48,7 +49,7 @@ export class ReportEmails {
   ) {}
 
   mailTemplates(): MailTemplate[] {
-    return [{ key: REPORT_EMAIL_TEMPLATE, version: 1, render: (ctx) => this.render(ctx) }];
+    return [{ key: REPORT_EMAIL_TEMPLATE, version: 1, render: (ctx) => this.render(ctx), delivery: { isStale: staleAfter(48) } }];
   }
 
   private async render(ctx: RenderContext): Promise<RenderedMail> {

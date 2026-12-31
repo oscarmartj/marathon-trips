@@ -16,7 +16,7 @@ const MENU_ROUTES_OF_THE_AUDIT = [
   '/admin/trip-results', '/admin/staff', '/admin/account', '/admin/roles',
 ];
 // Pages added to the menu after the audit, each with its task. Every audit page must still be there as well.
-const MENU_ROUTES_ADDED = ['/admin/new-trip' /* 19.9 */];
+const MENU_ROUTES_ADDED = ['/admin/new-trip' /* 19.9 */, '/admin/failed-emails' /* 24.2 */];
 const LINK_ONLY_ROUTES_OF_THE_AUDIT = [
   '/admin/races/[id]', '/admin/editions/[id]', '/admin/packages/[id]', '/admin/packages/[id]/preview', '/admin/packages/[id]/prices',
   '/admin/packages/[id]/prices/[versionId]', '/admin/cancellation-policies/[id]', '/admin/suppliers/[id]', '/admin/content/[kind]',

@@ -5,6 +5,7 @@ import { COMPLAINTS_PERMISSIONS, ComplaintService } from '../../src/modules/comp
 import { traces } from '../../src/platform/errors/error-trace';
 import { AppError } from '../../src/platform/errors/safe-error';
 import { notFound } from '../../src/platform/http/api-error';
+import { MailService } from '../../src/platform/mail/mail.service';
 import { JobsService } from '../../src/platform/jobs/jobs.service';
 import { QUEUES } from '../../src/platform/jobs/queues';
 import { StoredFileService } from '../../src/platform/storage/stored-file.service';
@@ -126,6 +127,21 @@ describe('a console command', () => {
     expect(lines()).toHaveLength(1);
     expectNoValue(output());
   });
+
+  it('an email that mail:retry-failed could not check is counted, and leaves its line', async () => {
+    const email = await t.prisma.outboundEmail.create({ data: { to: uniqueEmail('retry'), templateKey: 'test.retry_line', templateVersion: 1, locale: 'en-AU', dedupeKey: `module-errors:${newId()}`, status: 'failed' } });
+    try {
+      vi.spyOn(MailService.prototype, 'resend').mockImplementation(async () => { throw new AppError('guard_code', ALL); });
+      written = [];
+      const { code, printed } = await run(['mail:retry-failed', '--since', new Date(Date.now() - 60_000).toISOString()]);
+      expect(code).toBe(1);
+      expect(printed.join('\n')).toContain('test.retry_line unknown error: 1');
+      expect(entries('command failed')).toContainEqual({ command: 'mail:retry-failed', error: 'AppError', code: 'guard_code', stack: expect.any(Array) });
+      expectNoValue(output());
+    } finally {
+      await t.prisma.outboundEmail.deleteMany({ where: { id: email.id } });
+    }
+  }, 60_000);
 
   it('a start that fails at the database shows neither the user nor the password of the connection string', async () => {
     const real = process.env.DATABASE_URL!;

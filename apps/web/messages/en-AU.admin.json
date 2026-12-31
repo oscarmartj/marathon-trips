@@ -17,6 +17,7 @@
       "signOut": "Sign out",
       "signOutFailed": "We could not sign you out. Try again.",
       "tasks": "To do",
+      "failedEmails": "Failed emails",
       "hotels": "Hotels",
       "race": "Race",
       "edition": "Edition",
@@ -604,7 +605,7 @@
         "hotel_has_rooms": "Remove the rooms first.",
         "hotel_already_linked": "This hotel is already part of the package.",
         "entry_option_exists": "This package already has entries for that distance.",
-        "step_up_required": "Confirm with your authenticator code to continue.",
+        "step_up_required": "This change needs your authenticator code. It was not confirmed, so nothing changed.",
         "guaranteed_entry_needs_entries": "Add entries to a package before switching on guaranteed entry.",
         "bad_amount": "Enter an amount greater than zero, with at most two decimals, such as 500 or 500.50.",
         "bad_percent": "Enter a percentage between 0.01 and 100, with at most two decimals.",
@@ -651,7 +652,6 @@
         "redirect_path_reserved": "That old address belongs to the site itself (such as the account, payment and staff pages, the list of races, and files), so it cannot be redirected.",
         "redirect_race_exists": "A race has that address now, so it cannot be redirected. Change the web address of the race first.",
         "redirect_target_not_allowed": "The new address must be a path on this site such as /faq, or an https address without a user name or password.",
-        "step_up_required": "This change needs your authenticator code. It was not confirmed, so nothing changed.",
         "content_status_unchanged": "It is already in that state. Reload and try again.",
         "content_not_found": "That item no longer exists.",
         "custom_field_invalid": "A custom field value is not valid. Check the custom fields on this form.",
@@ -4568,6 +4568,7 @@
         "sent": "Sent",
         "failed": "Not delivered",
         "suppressed": "Not sent (unsubscribed or blocked)",
+        "expired": "Not sent (too late to be of use)",
         "discarded": "Not sent (discarded after a restore)"
       },
       "emailColumns": {
@@ -4576,6 +4577,64 @@
         "when": "When",
         "noSubject": "No subject yet"
       }
+    },
+    "failedEmails": {
+      "title": "Failed emails",
+      "intro": "Emails that could not be sent. Send one again once the problem is fixed, for example after a mail provider outage.",
+      "loading": "Loading the failed emails…",
+      "empty": "Every email has gone out or is still being tried.",
+      "columns": {
+        "kind": "Email",
+        "about": "About",
+        "reason": "What happened",
+        "when": "When",
+        "action": "Send again"
+      },
+      "customer": "Customer",
+      "noReference": "No booking or customer",
+      "send": "Send again",
+      "sendName": "Send again: {kind}, {about}",
+      "confirmTitle": "Send this email again?",
+      "confirmBody": "It is checked again first: nothing goes to a blocked address, and nothing goes out after its deadline.",
+      "tooLate": "Too late to send",
+      "results": {
+        "queued": "The email is waiting to be sent.",
+        "expired": "Not sent: it is too late for this email to be of use.",
+        "suppressed": "Not sent: this address cannot be emailed.",
+        "not_failed": "This email had already been dealt with.",
+        "link_issued": "Not sent: the link in the first message may be in use. Send a new payment link from the booking."
+      },
+      "reasons": {
+        "smtp_unreachable": "The mail server did not answer",
+        "smtp_temporary": "The mail server said to try later, for too long",
+        "smtp_setup": "The mail server refused our account",
+        "smtp_refused": "The mail server refused this message",
+        "mail_not_sendable": "It can no longer be sent as it is",
+        "send_error": "It could not be prepared",
+        "stale": "Its deadline passed",
+        "unknown": "Not recorded",
+        "smtp_unconfirmed": "It may have arrived: the mail server never confirmed it"
+      },
+      "kinds": {
+        "auth_magic_link": "Sign-in link",
+        "auth_customer_step_up_code": "Security code",
+        "crm_booking_requested": "Booking request received",
+        "crm_booking_approved": "Booking approved",
+        "crm_booking_declined": "Booking declined",
+        "crm_booking_cancelled": "Booking cancelled",
+        "crm_booking_expired": "Booking expired",
+        "crm_quote_sent": "Quote",
+        "waitlist_offer": "Waiting list offer",
+        "payments_payment_link": "Payment link",
+        "payments_balance_reminder": "Payment reminder",
+        "alerts_confirm": "Alert confirmation",
+        "alerts_package_open": "Package now open"
+      },
+      "anyReason": "Any reason",
+      "previous": "Previous",
+      "next": "Next",
+      "pageOf": "Page {page} of {pages} ({total} in all)",
+      "confirmBodyUnconfirmed": "The customer may already have it: the mail server stopped answering after it was handed over. It is checked again first."
     },
     "templates": {
       "title": "Emails and documents",

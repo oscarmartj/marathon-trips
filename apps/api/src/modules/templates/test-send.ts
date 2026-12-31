@@ -6,6 +6,7 @@ import { PrismaService } from '../../platform/database/prisma.service';
 import { AppError } from '../../platform/errors/safe-error';
 import { notFound, tooManyRequests, unprocessable } from '../../platform/http/api-error';
 import { MAIL_NOT_SENDABLE, MailService } from '../../platform/mail/mail.service';
+import { staleAfter } from '../../platform/mail/templates';
 import type { MailTemplate, RenderContext, RenderedMail } from '../../platform/mail/templates';
 import type { Tx } from './support';
 import { TemplatesService } from './templates.service';
@@ -81,7 +82,7 @@ export class TemplateTestSendService {
   }
 
   mailTemplate(): MailTemplate {
-    return { key: TEST_SEND_TEMPLATE_KEY, version: 1, suppressedBy: 'all', render: (ctx) => this.render(ctx) };
+    return { key: TEST_SEND_TEMPLATE_KEY, version: 1, suppressedBy: 'all', render: (ctx) => this.render(ctx), delivery: { isStale: staleAfter(1) } };
   }
 
   /** Rendered at send time from the revision, with sample values only; refused unless it goes to an active staff address that is nobody else's we know of. */

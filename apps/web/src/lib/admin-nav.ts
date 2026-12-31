@@ -66,6 +66,7 @@ export const adminNavGroups: readonly NavGroup[] = [
     key: 'website', labelKey: 'admin.nav.groups.website', items: [
       item('/admin/content', 'admin.nav.content', ['content.content.read']),
       item('/admin/templates', 'admin.nav.templates', ['templates.template.read']),
+      item('/admin/failed-emails', 'admin.nav.failedEmails', ['platform.mail.resend']),
       item('/admin/reports', 'admin.nav.reports', ['reports.report.read', 'reports.funnel.read'], 'reports'),
     ],
   },

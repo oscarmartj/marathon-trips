@@ -90,7 +90,7 @@ export const NOT_PUBLIC_TEXT: Listed = {
   IdempotencyRecord: because(PLATFORM, 'scope actorType actorId key requestHash errorCode resourceType'),
   StoredFile: because(PLATFORM, 'storageKey contentType checksumSha256 originalName purpose'),
   // The wording of an email comes from checked templates or built-in text; the subject is kept as it was sent.
-  OutboundEmail: { ...because(PEOPLE, 'to'), ...because(CODE, 'templateKey locale relatedEntityType'), ...because(COPY, 'subject'), ...because(SECRET, 'bodySha256'), ...because(PLATFORM, 'dedupeKey providerMessageId error') },
+  OutboundEmail: { ...because(PEOPLE, 'to'), ...because(CODE, 'templateKey locale relatedEntityType failureReason'), ...because(COPY, 'subject'), ...because(SECRET, 'bodySha256'), ...because(PLATFORM, 'dedupeKey providerMessageId error') },
   EmailSuppression: because(SECRET, 'emailHash'),
   NumberSequence: because(CODE, 'key prefix'),
   ApiKey: { ...because(STAFF, 'name scopes revokeReason'), ...because(SECRET, 'prefix secretHash') },
