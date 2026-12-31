@@ -14,6 +14,9 @@ import { JobsService } from '../../src/platform/jobs/jobs.service';
 import { QUEUES } from '../../src/platform/jobs/queues';
 import { restoreReport } from '../../src/restore/report';
 import { PERMISSIONS } from '../../src/platform/access/permissions';
+import { AppError } from '../../src/platform/errors/safe-error';
+import { MAIL_NOT_SENDABLE, MailService } from '../../src/platform/mail/mail.service';
+import { MailTemplateRegistry } from '../../src/platform/mail/templates';
 import { STATE_HEADERS, TestApp, createStaff, makeApp, signInStaff, uniqueEmail } from '../support/auth';
 import { PayingCustomer, SimAccount, approvedBooking, deliver, ensureTerms, eventFor, payingCustomer, paymentsStaff, simulatorAccount } from '../support/payments';
 import { privacyCustomer, privacyStaff } from '../support/privacy';
@@ -247,6 +250,19 @@ describe('back up, erase and take down, back up again, restore the older copy', 
   let imageId: string;
   let older: string;
   let lists: string;
+  let failedInBackup: string;
+  /** An email that the send step gave up on: it can no longer be sent as it is, which "send again" may put right. */
+  async function failedEmail(target: TestApp, name: string): Promise<string> {
+    const { id } = await target.app.get(MailService).enqueue({ to: uniqueEmail(name), templateKey: 'auth.customer_two_factor_enabled', templateVersion: 1, locale: 'en-AU', dedupeKey: `test:24.13:${name}:${randomUUID()}` });
+    const template = target.app.get(MailTemplateRegistry).get('auth.customer_two_factor_enabled', 1)!;
+    const gone = vi.spyOn(template, 'render').mockRejectedValueOnce(new AppError(MAIL_NOT_SENDABLE, 'gone'));
+    try {
+      expect(await target.app.get(MailService).processSend(id)).toBe('failed');
+    } finally {
+      gone.mockRestore();
+    }
+    return id;
+  }
   const backup = () => sh('bash', [join(scripts, 'backup.sh')], { PGDATABASE: database, BACKUP_DIR: backups, FILES_DIR: files, BACKUP_REMOTE_KIND: 'dir', BACKUP_REMOTE_TARGET: remote, BACKUP_PASSPHRASE_FILE: passFile });
   const newest = (prefix: string) => readdirSync(remote).filter((f) => f.startsWith(prefix) && f.endsWith('.enc')).sort().at(-1)!;
   const listArgs = () => ['--erasures', join(lists, 'erasures.json'), '--retirements', join(lists, 'media-retirements.json')];
@@ -259,6 +275,7 @@ describe('back up, erase and take down, back up again, restore the older copy', 
     const email = uniqueEmail('later-customer');
     const user = await t.prisma.user.create({ data: { kind: 'customer', email }, select: { id: true } });
     accountOnly = { userId: user.id, customerId: '', email };
+    failedInBackup = await failedEmail(t, 'before');
     backup();
     older = join(tmp, 'older.tar.enc');
     sh('cp', [join(remote, newest('mt-backup-')), older]);
@@ -398,6 +415,35 @@ describe('back up, erase and take down, back up again, restore the older copy', 
       expect(audit).not.toContain('@');
     });
 
+    it('ends with its own exit code when it had to leave mail that a send claimed (task 24.13)', async () => {
+      const status = () => restored(`SELECT status FROM outbound_emails WHERE "dedupeKey" = 'after-restore:claimed'`);
+      insert('after-restore:claimed');
+      restored(`UPDATE outbound_emails SET "createdAt" = current_setting('mt.restored_at')::timestamptz - interval '1 minute', "claimedUntil" = now() + interval '4 minutes' WHERE "dedupeKey" = 'after-restore:claimed'`);
+      // As the guide runs it, a process of its own: its exit code is what a script sees.
+      const script = (...args: string[]) => spawnSync('pnpm', ['--silent', 'cli', 'mail:discard-queued', ...args], { cwd: join(root, 'apps/api'), encoding: 'utf8' });
+      const run = script('--before', restoredAt(), '--apply');
+      expect(run.stdout, run.stderr).toContain('NOT all discarded: 1 email(s) left queued');
+      expect(run.status).toBe(3);
+      expect(script().status).toBe(2);
+      const dry = await cli('mail:discard-queued', '--before', restoredAt());
+      expect(dry.code, dry.text).toBe(0);
+      for (let i = 0; i < 2; i += 1) {
+        const r = await cli('mail:discard-queued', '--before', restoredAt(), '--apply');
+        expect(r.code, r.text).toBe(3);
+        expect(r.text).toContain('NOT all discarded: 1 email(s) left queued');
+        expect(status()).toBe('queued');
+      }
+      restored(`UPDATE outbound_emails SET "claimedUntil" = now() - interval '1 second' WHERE "dedupeKey" = 'after-restore:claimed'`);
+      const done = await cli('mail:discard-queued', '--before', restoredAt(), '--apply');
+      expect(done.code, done.text).toBe(0);
+      expect(status()).toBe('suppressed');
+    });
+
+    it('refuses an impossible date as the cut-off (task 24.13)', async () => {
+      const r = await cli('mail:discard-queued', '--before', `${new Date().getFullYear() - 1}-02-30T00:00:00Z`);
+      expect(r.code, r.text).toBe(2);
+    });
+
     it('refuses a database with no record of a restore unless the time is given', async () => {
       process.env.DATABASE_URL = onDatabase(before.DATABASE_URL);
       const was = psql(database, `SELECT count(*) FROM outbound_emails WHERE status = 'queued'`);
@@ -421,6 +467,49 @@ describe('back up, erase and take down, back up again, restore the older copy', 
       const confirmed = await cli('mail:discard-queued', ...args, '--i-have-checked-the-time', '--apply');
       expect(confirmed.code, confirmed.text).toBe(0);
       expect(Number(count())).toBe(Number(withMail) - 1);
+    });
+  });
+
+  describe('failed mail that the backup brought back (task 24.13)', () => {
+    let rt: TestApp;
+    let afterwards: string;
+    const status = (id: string) => restored(`SELECT status FROM outbound_emails WHERE id = '${id}'`);
+    const retry = (...args: string[]) => cli('mail:retry-failed', '--since', new Date(Date.now() - 86_400_000).toISOString(), ...args);
+    beforeAll(async () => {
+      process.env.DATABASE_URL = onDatabase(before.DATABASE_URL, restoredDatabase);
+      process.env.MIGRATION_DATABASE_URL = onDatabase(before.MIGRATION_DATABASE_URL, restoredDatabase);
+      rt = await app();
+      afterwards = await failedEmail(rt, 'after');
+    });
+    afterAll(async () => {
+      await rt?.app.close();
+      process.env.DATABASE_URL = onDatabase(before.DATABASE_URL);
+      process.env.MIGRATION_DATABASE_URL = onDatabase(before.MIGRATION_DATABASE_URL);
+    });
+
+    it('"send again" asks for a confirmation first', async () => {
+      const cookie = await signInStaff(rt, await createStaff(rt, { permissions: [PERMISSIONS.mailResend] }));
+      const listed = await rt.http().get('/admin/mail/failed').set('Cookie', cookie);
+      const flags = Object.fromEntries((listed.body.items as Array<{ id: string; beforeRestore: boolean }>).map((i) => [i.id, i.beforeRestore]));
+      expect([flags[failedInBackup], flags[afterwards]]).toEqual([true, false]);
+      const send = (body: object) => rt.http().post(`/admin/mail/${failedInBackup}/resend`).set('Cookie', cookie).set(STATE_HEADERS).send(body);
+      expect((await send({})).body.result).toBe('before_restore');
+      expect((await send({ confirmBeforeRestore: false })).body.result).toBe('before_restore');
+      expect(status(failedInBackup)).toBe('failed');
+      expect(restored(`SELECT count(*) FROM audit_logs WHERE action = 'platform.mail.resent' AND "entityId" = '${failedInBackup}'`)).toBe('0');
+    });
+
+    it('the bulk order leaves it, unless it is told to include it', async () => {
+      const dry = await retry('--dry-run');
+      expect(dry.text).toContain('mail_not_sendable skipped_before_restore: 1');
+      expect(dry.text).toContain('mail_not_sendable would_queue: 1');
+      expect(dry.text).toContain('--include-before-restore');
+      const real = await retry();
+      expect(real.code, real.text).toBe(0);
+      expect([status(failedInBackup), status(afterwards)]).toEqual(['failed', 'queued']);
+      const all = await retry('--include-before-restore');
+      expect(all.text).toContain('mail_not_sendable queued: 1');
+      expect(status(failedInBackup)).toBe('queued');
     });
   });
 });

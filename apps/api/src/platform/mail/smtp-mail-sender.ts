@@ -23,9 +23,34 @@ const MESSAGE_COMMANDS = new Set(['RCPT TO', 'DATA']);
 
 /**
  * Enhanced status codes that, on a recipient or message reply, are still about us: policy and authentication (5.7.x),
- * a bad sender address (5.1.7, 5.1.8) and quotas (5.2.2, 5.4.5, 5.5.3). Any other 5xx there is about this message.
+ * a bad sender address (5.1.7, 5.1.8) and our quotas (5.4.5, 5.5.3). 5.7.1 is among them whatever its text says: servers
+ * word a refusal of our host, sign-in or limits in too many ways to tell it from a policy of the recipient.
  */
-const ABOUT_US = /^5\.(7\.\d+|1\.[78]|2\.2|4\.5|5\.3)$/;
+const ABOUT_US = /^5\.(7\.\d+|1\.[78]|4\.5|5\.3)$/;
+
+/**
+ * Task 24.13: a full mailbox (5.2.2) is the recipient's only when the reply shows it: the whole reply is a known
+ * full-mailbox sentence, and no word of it can be about our own account. With any addition it is ours.
+ */
+const MAY_BE_OURS = /\byou\b|\byours?\b|send|daily|weekly|monthly|hourly|per (day|hour|minute)|\bmessages?\b|submission|outbound|relay|\brate\b|\bplan\b|account|credit|trial|subscription/i;
+const THEIR_FULL_MAILBOX = /^(?:(?:the )?(?:recipient(?:'s)? )?(?:mailbox|inbox)(?: is| has)? (?:full|over quota|quota exceeded|exceeded storage(?: limit)?|out of (?:space|storage(?: space)?)))\.?(?: please direct the recipient to https:\/\/support\.google\.com\/\S+(?: \S+)? - gsmtp)?$/i;
+
+function theirMailboxIsFull(response: string): boolean {
+  const text = response
+    .replace(/^\d{3}[ -](\d\.\d{1,3}\.\d{1,3})?/gm, ' ')
+    .replace(/\s+/g, ' ').trim()
+    // What Postfix puts before any refusal of its recipient stage: the address, then these words.
+    .replace(/^(<[^<>\s]*>:? ?)?(recipient address rejected: ?)?/i, '')
+    // Gmail's words for a recipient's full mailbox call it an account.
+    .replace(/(email )?account that you tried to reach/i, 'mailbox');
+  return !MAY_BE_OURS.test(text) && THEIR_FULL_MAILBOX.test(text);
+}
+
+/** Whether a 5xx on the recipient or the message is nevertheless about us. The reply is only matched, never kept. */
+function aboutUs(response: string): boolean {
+  const enhanced = /^\d{3}[ -](\d\.\d{1,3}\.\d{1,3})/.exec(response)?.[1] ?? '';
+  return enhanced === '5.2.2' ? !theirMailboxIsFull(response) : ABOUT_US.test(enhanced);
+}
 
 /** `bodyLeft`: the message itself had been handed to the connection when it failed. */
 export function classifySmtpError(err: unknown, bodyLeft = false): SmtpFailureReason {
@@ -34,8 +59,7 @@ export function classifySmtpError(err: unknown, bodyLeft = false): SmtpFailureRe
   if (e.code === 'EAUTH' || e.code === 'ENOAUTH' || SIGN_IN_REPLIES.has(reply)) return 'smtp_setup';
   if (reply >= 400 && reply < 500) return 'smtp_temporary';
   if (reply >= 500) {
-    const enhanced = /^\d{3}[ -](\d\.\d{1,3}\.\d{1,3})/.exec(e.response ?? '')?.[1] ?? '';
-    return MESSAGE_COMMANDS.has(e.command ?? '') && !ABOUT_US.test(enhanced) ? 'smtp_refused' : 'smtp_setup';
+    return MESSAGE_COMMANDS.has(e.command ?? '') && !aboutUs(e.response ?? '') ? 'smtp_refused' : 'smtp_setup';
   }
   // No reply after the message left: the server may have taken it, so sending again could make a second copy.
   if (bodyLeft) return 'smtp_unconfirmed';

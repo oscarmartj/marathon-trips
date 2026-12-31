@@ -17,6 +17,7 @@ export interface FailedEmail {
   reference: string | null;
   customerId: string | null;
   failedAt: string;
+  beforeRestore?: boolean;
 }
 
 /** The reasons the API records, in the order the filter offers them. */
@@ -24,7 +25,10 @@ const REASONS = ['smtp_unreachable', 'smtp_temporary', 'smtp_setup', 'smtp_refus
 
 export const listPath = (reason: string, page: number): string => `/admin/mail/failed?page=${page}${reason ? `&reason=${reason}` : ''}`;
 /** What staff are asked before sending again: for one that may have arrived, that the customer could get it twice. */
-export const confirmBody = (reason: string | null): string => t(reason === 'smtp_unconfirmed' ? 'admin.failedEmails.confirmBodyUnconfirmed' : 'admin.failedEmails.confirmBody');
+export const confirmBody = (reason: string | null, beforeRestore = false): string =>
+  t(beforeRestore ? 'admin.failedEmails.confirmBodyBeforeRestore' : reason === 'smtp_unconfirmed' ? 'admin.failedEmails.confirmBodyUnconfirmed' : 'admin.failedEmails.confirmBody');
+/** Task 24.13: confirming the warning above is what lets the API send one from before a restore. */
+export const resendBody = (m: FailedEmail): { confirmBeforeRestore?: true } => (m.beforeRestore ? { confirmBeforeRestore: true } : {});
 
 export function FailedEmailsControls({ reason, page, pageSize, total, onReason, onPage }: { reason: string; page: number; pageSize: number; total: number; onReason: (reason: string) => void; onPage: (page: number) => void }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -43,7 +47,7 @@ export function FailedEmailsControls({ reason, page, pageSize, total, onReason, 
 }
 
 /** Task 24.2: the emails that did not go out, and "send again" for those that still can. */
-export function FailedEmailsTable({ rows, onSend }: { rows: FailedEmail[]; onSend: (id: string) => unknown }) {
+export function FailedEmailsTable({ rows, onSend }: { rows: FailedEmail[]; onSend: (email: FailedEmail) => unknown }) {
   if (rows.length === 0) return <p>{t('admin.failedEmails.empty')}</p>;
   return (
     <div className="table-wrap">
@@ -74,8 +78,8 @@ export function FailedEmailsTable({ rows, onSend }: { rows: FailedEmail[]; onSen
                       ariaLabel={t('admin.failedEmails.sendName', { kind, about })}
                       className="btn btn--secondary"
                       title={t('admin.failedEmails.confirmTitle')}
-                      body={confirmBody(m.reason)}
-                      onConfirm={async () => void (await onSend(m.id))}
+                      body={confirmBody(m.reason, m.beforeRestore)}
+                      onConfirm={async () => void (await onSend(m))}
                     />
                   ) : t('admin.failedEmails.tooLate')}
                 </td>
@@ -93,8 +97,8 @@ export function FailedEmailsPanel() {
   const list = useLoad<{ items: FailedEmail[]; total: number; page: number; pageSize: number }>(listPath(filter.reason, filter.page));
   const [message, setMessage] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
 
-  async function send(id: string) {
-    const r = await api<{ result: string }>(`/admin/mail/${id}/resend`, { method: 'POST', body: {} });
+  async function send(email: FailedEmail) {
+    const r = await api<{ result: string }>(`/admin/mail/${email.id}/resend`, { method: 'POST', body: resendBody(email) });
     if (r.status === 200) {
       const result = (r.body as unknown as { result: string }).result;
       setMessage({ text: t(`admin.failedEmails.results.${result}`), tone: result === 'queued' ? 'info' : 'error' });

@@ -11,6 +11,12 @@ const RETRYABLE = new Set(['40001', '40P01']);
  */
 export const TRANSACTION_RETRIES = { deadlock: 0, serialisation: 0 };
 
+/** True when `FOR UPDATE NOWAIT` found a row held by someone else (SQLSTATE 55P03), however Prisma wraps it. */
+export function isLockNotAvailableError(err: unknown): boolean {
+  const text = err instanceof Error ? `${err.message} ${JSON.stringify((err as { meta?: unknown }).meta ?? {})}` : '';
+  return /55P03|could not obtain lock/.test(text);
+}
+
 /** True for a serialisation failure or a deadlock, however Prisma wraps it (P2034 or the raw SQLSTATE). */
 export function isRetryableTransactionError(err: unknown): boolean {
   if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2034') return true;

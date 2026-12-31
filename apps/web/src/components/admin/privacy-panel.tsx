@@ -21,6 +21,14 @@ function saveFile(data: unknown) {
   URL.revokeObjectURL(url);
 }
 
+/** What to say when the API refuses an export or an erasure. */
+export function privacyFailure(r: { status: number; body: { code?: string } }): string {
+  if (r.body.code === 'owner_only') return t('admin.privacy.ownerOnly');
+  // Task 24.13: not "someone else changed this": nothing changed, and it only has to be tried again shortly.
+  if (r.body.code === 'erasure_mail_in_flight') return t('admin.privacy.mailInFlight');
+  return errorMessage(r);
+}
+
 /**
  * A customer's privacy in the panel (task 5.5): marketing consent and its history, privacy requests, the owner's export
  * and erasure (both need a fresh authenticator code). Hidden for staff without privacy.customer.read.
@@ -39,8 +47,7 @@ export function PrivacyPanel({ id, initial }: { id: string; initial?: StaffPriva
     if (initial === undefined) void load();
   }, [initial, load]);
 
-  const fail = (r: { status: number; body: { code?: string } }) =>
-    setMessage({ text: r.body.code === 'owner_only' ? t('admin.privacy.ownerOnly') : errorMessage(r), tone: 'error' });
+  const fail = (r: { status: number; body: { code?: string } }) => setMessage({ text: privacyFailure(r), tone: 'error' });
 
   async function exportData(full: boolean) {
     const r = await run(() => api(`/admin/privacy/customers/${id}/export${full ? '?audience=full' : ''}`));

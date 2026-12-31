@@ -23,7 +23,7 @@ import { totpAad } from '../../src/platform/auth/second-factor';
 import { totpCode } from '../../src/platform/auth/totp';
 import { makeApp, signInCustomer, signInStaff, type StaffFixture, STATE_HEADERS, type TestApp, uniqueEmail } from '../support/auth';
 import { clientFor } from '../support/catalogue';
-import { asOwner, copyDatabase, createDatabase, type OwnDatabase } from '../support/own-database';
+import { asOwner, copyDatabase, createDatabase, type OwnDatabase, psql } from '../support/own-database';
 import { approvedBooking, onlyAccount, payingCustomer, paymentsStaff, simulatorAccount } from '../support/payments';
 import { pricedWorld } from '../support/pricing';
 import { enableTwoFactor, freshTotp, signInWithSecondFactor } from '../support/two-factor';
@@ -349,6 +349,74 @@ describe('changing the key', () => {
   });
 });
 
+/** Every table and sequence of the database, with how many rows it has and a checksum of all of them. */
+const fingerprint = (db: OwnDatabase): Record<string, string> => {
+  const list = psql(db.name, `SELECT format('SELECT %L, count(*) || '' '' || coalesce(md5(string_agg(t::text, ''|'' ORDER BY t::text)), '''') FROM %I.%I t;', n.nspname || '.' || c.relname, n.nspname, c.relname)
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN ('public', 'pgboss') AND c.relkind IN ('r', 'p', 'S') ORDER BY 1`);
+  return Object.fromEntries(psql(db.name, list).split('\n').map((l) => l.split('|') as [string, string]));
+};
+
+describe('the check of a new release against the database of the old one, before its migrations', () => {
+  /** What a new image can meet: a queue it needs and is not there yet, and a selling account whose gateway it does not have. */
+  const older = (db: OwnDatabase) => {
+    asOwner(db.name, `SELECT pgboss.delete_queue('auth.sign_in_summary')`);
+    psql(db.name, `SET session_replication_role = replica;
+      UPDATE provider_accounts SET "adapterKey" = 'gone_gateway' WHERE id = '${account.id}';
+      DELETE FROM role_permissions WHERE "permissionKey" = 'platform.system.read'; DELETE FROM permissions WHERE key = 'platform.system.read';`);
+  };
+
+  it('keys:status answers, and not one row of any table is different afterwards', async () => {
+    await onCopy(async (db) => {
+      older(db);
+      const before = fingerprint(db);
+      expect(Object.keys(before).length).toBeGreaterThan(130);
+      expect(await spawnConsole(env(db, A), 'keys:status')).toBe(0);
+      expect(await spawnConsole(env(db, B, A), 'keys:status')).toBe(3);
+      expect(await spawnConsole(env(db, B), 'keys:status')).toBe(4);
+      expect(fingerprint(db)).toEqual(before);
+    });
+  });
+
+  it('keys:reencrypt changes the secrets, their versions and its own audit rows, and no other table', async () => {
+    await onCopy(async (db) => {
+      older(db);
+      const [before, others, count] = [fingerprint(db), await rest(db), (await stored(db)).length];
+      expect(await spawnConsole(env(db, B, A), 'keys:reencrypt')).toBe(0);
+      const after = fingerprint(db);
+      expect(Object.keys(after).filter((k) => after[k] !== before[k]).sort()).toEqual(['public.audit_logs', 'public.provider_accounts', 'public.refunds', 'public.users', 'public.webhook_subscriptions']);
+      expect(await rest(db)).toEqual(others);
+      const rows = (of: Record<string, string>, table: string) => Number(of[table]!.split(' ')[0]);
+      expect(rows(after, 'public.audit_logs') - rows(before, 'public.audit_logs')).toBe((await audited(db)).length);
+      expect((await audited(db)).length).toBeLessThanOrEqual(count + 2);
+    });
+  });
+
+  it('a column this version has and the database not yet: it says so and stops, and nothing is changed', async () => {
+    await onCopy(async (db) => {
+      asOwner(db.name, 'ALTER TABLE webhook_subscriptions DROP COLUMN "previousSecretCiphertext"');
+      const before = fingerprint(db);
+      for (const command of ['keys:status', 'keys:reencrypt']) {
+        const r = await order(command, env(db, B, A));
+        expect(r.code, command).toBe(4);
+        expect(r.lines, command).toContain('webhook_subscriptions.previousSecretCiphertext: not in this database yet');
+        expect(last(r), command).toBe('STOP: this database is behind this version (1 thing missing). Every secret it has can be read.');
+      }
+      expect(fingerprint(db)).toEqual(before);
+    });
+  });
+
+  it('without migration 0065 the check works and the change does not begin', async () => {
+    await onCopy(async (db) => {
+      asOwner(db.name, 'DROP FUNCTION public.payments_reencrypt_refund_destination(uuid, text, integer, text, integer, uuid)');
+      expect((await order('keys:status', env(db, B, A))).code).toBe(3);
+      const before = fingerprint(db);
+      const r = await order('keys:reencrypt', env(db, B, A));
+      expect([r.code, r.lines.includes('public.payments_reencrypt_refund_destination(): not in this database yet')]).toEqual([4, true]);
+      expect(fingerprint(db)).toEqual(before);
+    });
+  });
+});
+
 describe('what goes wrong', () => {
   it('a wrong previous key: one line for each secret, the run ends, nothing is changed', async () => {
     await onCopy(async (db) => {
@@ -366,6 +434,10 @@ describe('what goes wrong', () => {
       const bad = (await stored(db)).find((r) => r.column === 'users.totpSecretCiphertext' && r.id === owner.id)!;
       const broken = `${bad.ciphertext.slice(0, -4)}AAAA`;
       await withDb(db.url, (c) => c.query('UPDATE users SET "totpSecretCiphertext" = $2 WHERE id = $1', [owner.id, broken]));
+      // Unreadable and waiting at once: what cannot be read decides.
+      const mixed = await order('keys:status', env(db, B, A));
+      expect([mixed.code, last(mixed)]).toEqual([4, 'STOP: 1 secret(s) cannot be read with the configured keys.']);
+      expect(mixed.lines).toContain(`users.totpSecretCiphertext ${owner.id}: cannot be read with key version 1`);
       const r = await order('keys:reencrypt', env(db, B, A));
       expect([r.code, last(r)]).toEqual([4, 'STOP: 1 secret(s) cannot be read with the configured keys.']);
       const after = await stored(db);
@@ -635,8 +707,8 @@ describe('what goes wrong', () => {
 
 const api = resolve(__dirname, '../..');
 
-function spawnConsole(vars: Record<string, string>): Promise<number | null> {
-  const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'keys:reencrypt'], { cwd: api, env: { ...process.env, ...vars }, stdio: ['ignore', 'pipe', 'pipe'] });
+function spawnConsole(vars: Record<string, string>, command = 'keys:reencrypt'): Promise<number | null> {
+  const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli.ts', command], { cwd: api, env: { ...process.env, ...vars }, stdio: ['ignore', 'pipe', 'pipe'] });
   for (const s of [child.stdout, child.stderr]) s.on('data', (d: Buffer) => printed.push(d.toString()));
   return new Promise((r) => child.on('exit', r));
 }

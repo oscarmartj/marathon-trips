@@ -41,7 +41,7 @@ import { BulkOutcome, MailAdminService } from './platform/mail/mail-admin.servic
  *   pnpm api:cli media:retirements-reapply media-retirements.json
  *   pnpm api:cli media:takedown --image <image id> --reason "<complaint>"
  *   pnpm api:cli claims:report
- *   pnpm api:cli mail:retry-failed --since <date or date and time> [--dry-run] [--kind <kind>]...
+ *   pnpm api:cli mail:retry-failed --since <date or date and time> [--dry-run] [--kind <kind>]... [--include-before-restore]
  *   pnpm api:cli config:check
  *   pnpm api:cli keys:status | keys:reencrypt
  *   pnpm api:cli restore:report [--erasures erasures.json] [--retirements media-retirements.json]
@@ -70,6 +70,7 @@ import { BulkOutcome, MailAdminService } from './platform/mail/mail-admin.servic
  * mail:retry-failed (task 24.2) sends again what failed since then, after a mail outage, with the same checks as the panel's
  * "send again". It prints counts by kind and reason, never an address, and is audited as "system". It leaves to staff what
  * the mail server refused, what may already have arrived, and the kinds nobody can classify unless named with --kind.
+ * After a restore it also leaves what was created before it, unless --include-before-restore is given (task 24.13).
  *
  * The maintenance commands exist for the moment nobody can sign in to the panel (task 8.6); they are audited as "system".
  */
@@ -110,12 +111,12 @@ async function dispatch(argv: string[], print: (line: string) => void): Promise<
   if (command === 'media:retirements-reapply') return runMediaRetirementsReapply(rest[0], print);
   if (command === 'media:takedown') return runMediaTakedown(value('image'), value('reason'), print);
   if (command === 'claims:report') return runClaimsReport(print);
-  if (command === 'mail:retry-failed') return runMailRetryFailed(value('since'), flag('dry-run'), rest.flatMap((a, i) => (a === '--kind' && rest[i + 1] ? [rest[i + 1]!] : [])), print);
+  if (command === 'mail:retry-failed') return runMailRetryFailed(value('since'), flag('dry-run'), rest.flatMap((a, i) => (a === '--kind' && rest[i + 1] ? [rest[i + 1]!] : [])), flag('include-before-restore'), print);
   if (command === 'restore:report') return runRestoreReport(value('erasures'), value('retirements'), flag('erasures'), flag('retirements'), print);
   if (command === 'mail:discard-queued') return runDiscardQueuedMail(rest, print);
   if (command === 'content:legal-drafts') return (await import('./modules/content/legal-drafts/run')).runLegalDrafts(print);
   if (command !== 'staff:create' && command !== 'staff:reset') {
-    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report | config:check | keys:status | keys:reencrypt | mail:retry-failed --since <date> [--dry-run] [--kind <kind>]... | restore:report [--erasures <file>] [--retirements <file>] | mail:discard-queued --before <time> [--kind <key>] [--restored-at <time>] [--i-have-checked-the-time] [--apply]');
+    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report | config:check | keys:status | keys:reencrypt | mail:retry-failed --since <date> [--dry-run] [--kind <kind>]... [--include-before-restore] | restore:report [--erasures <file>] [--retirements <file>] | mail:discard-queued --before <time> [--kind <key>] [--restored-at <time>] [--i-have-checked-the-time] [--apply]');
     return 2;
   }
   const email = emailSchema.safeParse(value('email'));
@@ -204,21 +205,30 @@ const SKIPPED_BECAUSE: Partial<Record<BulkOutcome, string>> = {
   skipped_refused: 'the mail server refused that message; send it from the panel once the address is put right',
   skipped_unconfirmed: 'it may already have arrived; check, then send it from the panel',
   skipped_staff_decides: 'nobody can tell whether it is still worth sending; add --kind <kind> to include that kind',
+  skipped_before_restore: 'it is from before a restore and may have been delivered after the backup was taken; check, then add --include-before-restore',
 };
 
-async function runMailRetryFailed(since: string | undefined, dryRun: boolean, kinds: string[], print: (line: string) => void): Promise<number> {
+/** False for a day or an hour that does not exist, which `new Date` would roll over (30 February, 24:00). */
+const realDateTime = (text: string): boolean => {
+  const [, year, month, day, hour = 0] = (/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}))?/.exec(text) ?? []).map((part) => (part === undefined ? undefined : Number(part)));
+  if (year === undefined || month === undefined || day === undefined) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day && hour < 24;
+};
+
+async function runMailRetryFailed(since: string | undefined, dryRun: boolean, kinds: string[], includeBeforeRestore: boolean, print: (line: string) => void): Promise<number> {
   // A date alone is that day from its start in the business time zone (Australia/Brisbane, UTC+10 all year).
-  const usable = since && /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/.test(since);
+  const usable = since && /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/.test(since) && realDateTime(since);
   const from = usable ? new Date(since.includes('T') ? since : `${since}T00:00:00+10:00`) : null;
   if (!from || Number.isNaN(from.getTime())) {
-    print('Usage: mail:retry-failed --since <YYYY-MM-DD or ISO date and time with offset> [--dry-run] [--kind <kind>]...');
+    print('Usage: mail:retry-failed --since <YYYY-MM-DD (from 00:00 in Brisbane) or ISO date and time with offset> [--dry-run] [--kind <kind>]... [--include-before-restore]');
     return 2;
   }
   process.env.JOBS_WORKERS = 'off';
   loadConfig();
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
   try {
-    const counts = await app.get(MailAdminService).retryFailed(SYSTEM_ACTOR, from, dryRun, kinds);
+    const counts = await app.get(MailAdminService).retryFailed(SYSTEM_ACTOR, from, dryRun, kinds, includeBeforeRestore);
     print(`${dryRun ? 'Dry run, nothing changed. ' : ''}Emails failed since ${from.toISOString()}: ${counts.reduce((n, c) => n + c.count, 0)}`);
     for (const c of counts) print(`${c.templateKey} ${c.reason} ${c.outcome}: ${c.count}`);
     for (const outcome of new Set(counts.map((c) => c.outcome))) if (SKIPPED_BECAUSE[outcome]) print(`${outcome}: ${SKIPPED_BECAUSE[outcome]}`);
@@ -339,10 +349,6 @@ export async function runStripeTestAccount(name: string | undefined, print: (lin
   } finally {
     await app.close();
   }
-}
-
-if (require.main === module) {
-  runCli(process.argv.slice(2)).then((code) => process.exit(code), () => process.exit(1));
 }
 
 /**
@@ -487,10 +493,12 @@ async function runRestoreReport(erasuresFile: string | undefined, retirementsFil
 
 /** A time with its zone, such as 2031-03-04T05:00:00Z or ...+10:00: without one it would mean the server's own zone. */
 const zonedTime = (text: string | undefined): Date | null => {
-  if (!text || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/.test(text)) return null;
+  if (!text || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/.test(text) || !realDateTime(text)) return null;
   const d = new Date(text);
   return Number.isNaN(d.getTime()) ? null : d;
 };
+
+const DISCARD_LEFT_SOME = 3;
 
 async function runDiscardQueuedMail(args: string[], print: (line: string) => void): Promise<number> {
   const usage = 'Usage: mail:discard-queued --before <time with zone, such as 2031-03-04T05:00:00+10:00> [--kind <template key>]... [--restored-at <time>] [--i-have-checked-the-time] [--apply]';
@@ -556,8 +564,10 @@ async function runDiscardQueuedMail(args: string[], print: (line: string) => voi
     print(apply
       ? `${r.total} queued email(s) from before ${cutOff.toISOString()} discarded.`
       : `Dry run: ${r.total} queued email(s) from before ${cutOff.toISOString()} would be discarded. Nothing was changed; add --apply to discard them.`);
-    if (r.beingSent) print(`${r.beingSent} more left queued: a send claimed them in the last few minutes. Run this again in 5 minutes, before switching the background jobs on.`);
-    return 0;
+    if (!r.beingSent) return 0;
+    print(`NOT all discarded: ${r.beingSent} email(s) left queued, because a send claimed them in the last few minutes. Run this again in 5 minutes, before switching the background jobs on.`);
+    // Its own code (task 24.13), so that a script cannot go on as if the queue were clean.
+    return apply ? DISCARD_LEFT_SOME : 0;
   } finally {
     await app.close();
   }
@@ -640,4 +650,15 @@ async function runMediaTakedown(imageId: string | undefined, reason: string | un
   } finally {
     await app.close();
   }
+}
+
+// Last in the file (task 24.13): an order starts running at once, so everything it reads must be initialised by then.
+if (require.main === module) {
+  runCli(process.argv.slice(2)).then((code) => process.exit(code), (err: unknown) => {
+    // Task 24.13: the last resort, for what escapes runCli itself (its own handling failing), so that no order ends without
+    // a word on screen. A failure runCli handled never gets here. Never the message: a library can quote values in it.
+    const { error, code } = errorTrace(err);
+    console.error(`The command failed (${error}, ${code}). Nothing more is printed; check the server's configuration and logs.`);
+    process.exit(1);
+  });
 }
