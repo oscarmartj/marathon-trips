@@ -5,7 +5,7 @@
 #                                    requests full of made-up personal values, and reads what Caddy logged
 set -euo pipefail
 cd "$(dirname "$0")/.."
-image=$(sed -nE 's/^ {4}image: (caddy:[A-Za-z0-9._-]+)$/\1/p' deploy/docker-compose.prod.yml)
+image=$(sed -nE 's/^ {4}image: (caddy:[A-Za-z0-9._-]+(@sha256:[0-9a-f]{64})?)$/\1/p' deploy/docker-compose.prod.yml)
 [ -n "$image" ] || { echo "no caddy image in deploy/docker-compose.prod.yml" >&2; exit 1; }
 mode="${1:-}"; network="${2:-}"
 name=mt-caddy-check
