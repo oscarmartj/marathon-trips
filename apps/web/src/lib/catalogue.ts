@@ -1,4 +1,4 @@
-import type { PublicGalleryItem, PublicImage } from '@mt/shared';
+import { isStorableText, type PublicGalleryItem, type PublicImage } from '@mt/shared';
 import { currentLocale } from './i18n';
 import { apiBase } from './api-proxy';
 
@@ -72,7 +72,7 @@ export const RACE_TYPES = ['road', 'trail', 'ultra', 'other'] as const;
 export const PAGE_SIZE = 12;
 
 const ALLOWED: Record<string, (v: string) => boolean> = {
-  q: (v) => v.length >= 1 && v.length <= 80,
+  q: (v) => v.length >= 1 && v.length <= 80 && isStorableText(v),
   distance: (v) => (DISTANCE_KINDS as readonly string[]).includes(v),
   type: (v) => (RACE_TYPES as readonly string[]).includes(v),
   month: (v) => /^([1-9]|1[0-2])$/.test(v),
@@ -122,6 +122,8 @@ async function getJson<T>(path: string, tags: string[] = []): Promise<T | null> 
     throw new CatalogueUnavailableError(`Catalogue API unreachable: ${(e as Error).message}`);
   }
   if (res.status === 404) return null;
+  // An address holding text the API cannot accept names nothing (task 24.12): "not found", not "unavailable".
+  if (res.status === 400 && ((await res.json().catch(() => null)) as { code?: string } | null)?.code === 'invalid_text') return null;
   if (!res.ok) throw new CatalogueUnavailableError(`Catalogue API answered ${res.status}`);
   return (await res.json()) as T;
 }
