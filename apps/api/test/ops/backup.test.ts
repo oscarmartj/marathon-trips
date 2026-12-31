@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createCipheriv, createHash, pbkdf2Sync, randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -147,6 +147,25 @@ describe('backup and restore (task 8.6)', { timeout: SLOW }, () => {
     const none = restore(join(outDir, enc), newDb(), join(tmp, 'restored-5'));
     expect(none.code).toBe(1);
     expect(none.err).toContain('BACKUP_PASSPHRASE_FILE');
+  });
+
+  it('a_wrong_passphrase_that_openssl_accepts_is_still_reported_as_cannot_decrypt', () => {
+    // The encryption carries no authentication: about one wrong passphrase in 256 leaves a valid padding, so openssl
+    // succeeds and writes noise. That case is built directly here instead of waited for: a file that the wrong passphrase
+    // "decrypts" to random bytes, with the parameters of backup.sh (PBKDF2-SHA256, 600000 rounds, key then IV).
+    const salt = randomBytes(8);
+    const key = pbkdf2Sync('not the passphrase', salt, 600_000, 48, 'sha256');
+    const cipher = createCipheriv('aes-256-cbc', key.subarray(0, 32), key.subarray(32));
+    const file = join(tmp, 'accepted.tar.enc');
+    writeFileSync(file, Buffer.concat([Buffer.from('Salted__'), salt, cipher.update(randomBytes(4096)), cipher.final()]));
+    const openssl = run('openssl', ['enc', '-d', '-aes-256-cbc', '-pbkdf2', '-iter', '600000', '-pass', `file:${wrongPassFile}`, '-in', file, '-out', join(tmp, 'noise')]);
+    expect(openssl.code, 'openssl itself accepts this file with the wrong passphrase').toBe(0);
+    const db = newDb();
+    const r = restore(file, db, join(tmp, 'restored-10'), [], { BACKUP_PASSPHRASE_FILE: wrongPassFile });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('cannot decrypt');
+    expect(r.err).not.toContain('not a Tabiso Run backup');
+    expect(scalar('postgres', `SELECT count(*) FROM pg_database WHERE datname = '${db}'`)).toBe('0');
   });
 
   it('damaged_bundle_is_rejected_before_any_database_is_created', () => {
