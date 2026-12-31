@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { traceCommandFailure } from '../errors/console-failure';
 import type { Prisma } from '../../generated/prisma/client';
 import { AuditActor, AuditService } from '../audit/audit.service';
 import { PrismaService } from '../database/prisma.service';
@@ -78,8 +79,9 @@ export class MailAdminService {
         try {
           const result = await this.prisma.$transaction((tx) => (dryRun ? this.mail.resend(tx, row.id, { dryRun }) : this.resendAndAudit(tx, actor, row.id)));
           outcome = result === 'not_found' ? 'not_failed' : result === 'queued' && dryRun ? 'would_queue' : result;
-        } catch {
-          // One email that cannot be checked does not stop the others.
+        } catch (e) {
+          // One email that cannot be checked does not stop the others; why it could not is in the log (task 24.11).
+          traceCommandFailure('mail:retry-failed', e);
           outcome = 'error';
         }
       }
