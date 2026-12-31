@@ -30,7 +30,15 @@ export class WaitlistModule implements OnModuleInit {
   onModuleInit(): void {
     this.permissions.register(waitlistManifest.permissions);
     this.settings.define(WAITLIST_SETTINGS.offerHours.key, WAITLIST_SETTINGS.offerHours.schema, 1, { description: WAITLIST_SETTINGS.offerHours.description });
-    this.templates.register({ ...OFFER_TEMPLATE, render: (ctx) => this.waitlist.renderOffer(ctx) });
+    this.templates.register({ ...OFFER_TEMPLATE, render: (ctx) => this.waitlist.renderOffer(ctx),
+      // Task 24.2: an offer is never sent once its deadline has passed.
+      delivery: {
+        isStale: async ({ tx, email, now }) => {
+          const e = email.relatedEntityId ? await tx.waitlistEntry.findUnique({ where: { id: email.relatedEntityId }, select: { offerExpiresAt: true } }) : null;
+          return !!e?.offerExpiresAt && e.offerExpiresAt <= now;
+        },
+      },
+    });
     setWaitlistOwnershipDb(this.prisma);
     this.entities.register({
       entityType: 'WaitlistEntry', model: 'WaitlistEntry', customerLink: { kind: 'column', column: 'customerId' },

@@ -15,7 +15,8 @@ import { ProviderAccountsService } from './modules/payments';
 import { CardSessionsService } from './modules/payments/core/card-sessions/card-sessions.service';
 import { TEST_ADAPTER_ENVS } from './modules/payments/core/gateway';
 import { STRIPE_TEST_KEY, STRIPE_WEBHOOK_SECRET } from './modules/payments/core/accounts.service';
-import { AppError } from './platform/errors/safe-error';
+import { AppError, safeError } from './platform/errors/safe-error';
+import { BulkOutcome, MailAdminService } from './platform/mail/mail-admin.service';
 
 /**
  * Console commands for the people who run the server (plan 4.2): the first owner is created here, and an owner who lost
@@ -36,6 +37,7 @@ import { AppError } from './platform/errors/safe-error';
  *   pnpm api:cli media:retirements-reapply media-retirements.json
  *   pnpm api:cli media:takedown --image <image id> --reason "<complaint>"
  *   pnpm api:cli claims:report
+ *   pnpm api:cli mail:retry-failed --since <date or date and time> [--dry-run] [--kind <kind>]...
  *   pnpm api:cli config:check
  *   pnpm api:cli restore:report [--erasures erasures.json] [--retirements media-retirements.json]
  *   pnpm api:cli mail:discard-queued --before <time> [--kind <template key>]... [--restored-at <time>] [--i-have-checked-the-time] [--apply]
@@ -55,6 +57,10 @@ import { AppError } from './platform/errors/safe-error';
  *
  * claims:report (task 22.5) only reads: it lists the stored texts that say "official", "accredited" or "guaranteed" where
  * that claim is not switched on, so that staff can correct them. The website already leaves them out.
+ *
+ * mail:retry-failed (task 24.2) sends again what failed since then, after a mail outage, with the same checks as the panel's
+ * "send again". It prints counts by kind and reason, never an address, and is audited as "system". It leaves to staff what
+ * the mail server refused, what may already have arrived, and the kinds nobody can classify unless named with --kind.
  *
  * The maintenance commands exist for the moment nobody can sign in to the panel (task 8.6); they are audited as "system".
  */
@@ -79,11 +85,12 @@ export async function runCli(argv: string[], print: (line: string) => void = con
   if (command === 'media:retirements-reapply') return runMediaRetirementsReapply(rest[0], print);
   if (command === 'media:takedown') return runMediaTakedown(value('image'), value('reason'), print);
   if (command === 'claims:report') return runClaimsReport(print);
+  if (command === 'mail:retry-failed') return runMailRetryFailed(value('since'), flag('dry-run'), rest.flatMap((a, i) => (a === '--kind' && rest[i + 1] ? [rest[i + 1]!] : [])), print);
   if (command === 'restore:report') return runRestoreReport(value('erasures'), value('retirements'), flag('erasures'), flag('retirements'), print);
   if (command === 'mail:discard-queued') return runDiscardQueuedMail(rest, print);
   if (command === 'content:legal-drafts') return (await import('./modules/content/legal-drafts/run')).runLegalDrafts(print);
   if (command !== 'staff:create' && command !== 'staff:reset') {
-    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report | config:check | restore:report [--erasures <file>] [--retirements <file>] | mail:discard-queued --before <time> [--kind <key>] [--restored-at <time>] [--i-have-checked-the-time] [--apply]');
+    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report | config:check | mail:retry-failed --since <date> [--dry-run] [--kind <kind>]... | restore:report [--erasures <file>] [--retirements <file>] | mail:discard-queued --before <time> [--kind <key>] [--restored-at <time>] [--i-have-checked-the-time] [--apply]');
     return 2;
   }
   const email = emailSchema.safeParse(value('email'));
@@ -138,6 +145,37 @@ function runConfigCheck(print: (line: string) => void): number {
   }
   print('Configuration ok: the API would start with these variables.');
   return 0;
+}
+
+const SKIPPED_BECAUSE: Partial<Record<BulkOutcome, string>> = {
+  skipped_refused: 'the mail server refused that message; send it from the panel once the address is put right',
+  skipped_unconfirmed: 'it may already have arrived; check, then send it from the panel',
+  skipped_staff_decides: 'nobody can tell whether it is still worth sending; add --kind <kind> to include that kind',
+};
+
+async function runMailRetryFailed(since: string | undefined, dryRun: boolean, kinds: string[], print: (line: string) => void): Promise<number> {
+  // A date alone is that day from its start in the business time zone (Australia/Brisbane, UTC+10 all year).
+  const usable = since && /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/.test(since);
+  const from = usable ? new Date(since.includes('T') ? since : `${since}T00:00:00+10:00`) : null;
+  if (!from || Number.isNaN(from.getTime())) {
+    print('Usage: mail:retry-failed --since <YYYY-MM-DD or ISO date and time with offset> [--dry-run] [--kind <kind>]...');
+    return 2;
+  }
+  process.env.JOBS_WORKERS = 'off';
+  loadConfig();
+  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
+  try {
+    const counts = await app.get(MailAdminService).retryFailed(SYSTEM_ACTOR, from, dryRun, kinds);
+    print(`${dryRun ? 'Dry run, nothing changed. ' : ''}Emails failed since ${from.toISOString()}: ${counts.reduce((n, c) => n + c.count, 0)}`);
+    for (const c of counts) print(`${c.templateKey} ${c.reason} ${c.outcome}: ${c.count}`);
+    for (const outcome of new Set(counts.map((c) => c.outcome))) if (SKIPPED_BECAUSE[outcome]) print(`${outcome}: ${SKIPPED_BECAUSE[outcome]}`);
+    return counts.some((c) => c.outcome === 'error') ? 1 : 0;
+  } catch (e) {
+    print(safeError(e).code);
+    return 1;
+  } finally {
+    await app.close();
+  }
 }
 
 async function runMaintenance(command: 'maintenance:on' | 'maintenance:off' | 'maintenance:status', print: (line: string) => void): Promise<number> {
@@ -494,6 +532,7 @@ async function runDiscardQueuedMail(args: string[], print: (line: string) => voi
     print(apply
       ? `${r.total} queued email(s) from before ${cutOff.toISOString()} discarded.`
       : `Dry run: ${r.total} queued email(s) from before ${cutOff.toISOString()} would be discarded. Nothing was changed; add --apply to discard them.`);
+    if (r.beingSent) print(`${r.beingSent} more left queued: a send claimed them in the last few minutes. Run this again in 5 minutes, before switching the background jobs on.`);
     return 0;
   } catch (e) {
     print(e instanceof Error ? e.message : 'Failed');

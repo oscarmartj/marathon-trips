@@ -44,6 +44,8 @@ export interface FakeSmtp {
   /** Every command line the clients sent (message data excluded), with whether it came over TLS. */
   commands: Array<{ line: string; encrypted: boolean }>;
   close(): Promise<void>;
+  /** Change at any time. `down`: connections are dropped. `refuse`: that command is answered with `reply`. `acceptDelayMs`: a slow server. */
+  behaviour: { down?: boolean; refuse?: { command: 'MAIL FROM' | 'RCPT TO' | 'DATA'; reply: string }; finalReply?: string; acceptDelayMs?: number };
 }
 
 /**
@@ -54,6 +56,7 @@ export async function startFakeSmtp(options: FakeSmtpOptions = {}): Promise<Fake
   const received: Received[] = [];
   const commands: FakeSmtp['commands'] = [];
   const sockets = new Set<Socket>();
+  const behaviour: FakeSmtp['behaviour'] = {};
   const track = (socket: Socket) => {
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
@@ -82,7 +85,9 @@ export async function startFakeSmtp(options: FakeSmtpOptions = {}): Promise<Fake
           inData = false;
           received.push(current);
           current = blank();
-          socket.write('250 OK queued as fake-id\r\n');
+          const reply = `${behaviour.finalReply ?? '250 OK queued as fake-id'}\r\n`;
+          if (behaviour.acceptDelayMs) setTimeout(() => socket.write(reply), behaviour.acceptDelayMs);
+          else socket.write(reply);
           continue;
         }
         const nl = buffer.indexOf('\r\n');
@@ -102,6 +107,7 @@ export async function startFakeSmtp(options: FakeSmtpOptions = {}): Promise<Fake
           session(secured(socket), true);
           return;
         } else if (cmd === 'QUIT') { socket.write('221 bye\r\n'); socket.end(); }
+        else if (behaviour.refuse && cmd.startsWith(behaviour.refuse.command)) socket.write(`${behaviour.refuse.reply}\r\n`);
         else if (mustUpgrade) socket.write('530 5.7.0 Must issue a STARTTLS command first\r\n');
         else if (cmd.startsWith('AUTH PLAIN ')) {
           const [, name, password] = Buffer.from(line.slice(11), 'base64').toString('utf8').split('\0');
@@ -124,6 +130,7 @@ export async function startFakeSmtp(options: FakeSmtpOptions = {}): Promise<Fake
 
   const server: Server = createServer((raw) => {
     track(raw);
+    if (behaviour.down) { raw.destroy(); return; }
     const implicit = options.tls?.mode === 'implicit';
     const socket = implicit ? secured(raw) : raw;
     socket.write('220 fake ESMTP\r\n');
@@ -131,5 +138,5 @@ export async function startFakeSmtp(options: FakeSmtpOptions = {}): Promise<Fake
   });
   await new Promise<void>((res) => server.listen(0, '127.0.0.1', res));
   const port = (server.address() as { port: number }).port;
-  return { port, received, commands, close: () => new Promise((res) => { server.close(() => res()); sockets.forEach((s) => s.destroy()); }) };
+  return { port, received, commands, behaviour, close: () => new Promise((res) => { server.close(() => res()); sockets.forEach((s) => s.destroy()); }) };
 }
