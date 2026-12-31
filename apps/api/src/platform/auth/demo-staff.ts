@@ -1,6 +1,6 @@
 import type { PrismaClient } from '../../generated/prisma/client';
 import type { AppConfig } from '../config/config';
-import { SecretBox } from '../crypto/secret-box';
+import { secretBoxOf } from '../crypto/secret-box';
 import { hashPassword } from './passwords';
 import { newRecoveryCode, recoveryCodeHash } from './tokens';
 import { newTotpSecret, totpUri } from './totp';
@@ -27,7 +27,7 @@ export async function createEnrolledOwner(prisma: PrismaClient, config: AppConfi
   const password = randomBytes(12).toString('base64url');
   const secret = newTotpSecret();
   const recoveryCodes = Array.from({ length: 10 }, () => newRecoveryCode());
-  const box = new SecretBox(config.APP_ENCRYPTION_KEY, config.APP_ENCRYPTION_KEY_VERSION);
+  const box = secretBoxOf(config);
   const passwordHash = await hashPassword(password);
   const id = await prisma.$transaction(async (tx) => {
     const role = await tx.role.upsert({
