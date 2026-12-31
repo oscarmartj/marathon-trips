@@ -127,6 +127,23 @@ describe('a console command', () => {
     expectNoValue(output());
   });
 
+  it('a start that fails at the database shows neither the user nor the password of the connection string', async () => {
+    const real = process.env.DATABASE_URL!;
+    const url = new URL(real);
+    url.username = 'plantedusr';
+    url.password = 'plantedpwd';
+    process.env.DATABASE_URL = url.toString();
+    const printed: string[] = [];
+    try {
+      expect(await runCli(['claims:report'], (l) => printed.push(l))).toBe(1);
+    } finally {
+      process.env.DATABASE_URL = real;
+    }
+    expect(printed).toEqual(['The command failed (PrismaClientKnownRequestError, prisma_P1000). See the log line above.']);
+    expect(entries('command failed')).toEqual([{ command: 'claims:report', error: 'PrismaClientKnownRequestError', code: 'prisma_P1000', stack: expect.any(Array) }]);
+    for (const value of ['plantedusr', 'plantedpwd']) expect(`${output()}${printed.join('')}`).not.toContain(value);
+  }, 60_000);
+
   it('a refusal the operator is told about writes no line', async () => {
     const email = uniqueEmail('nobody');
     const { code, printed } = await run(['staff:reset', '--email', email]);

@@ -17,6 +17,7 @@ import { TEST_ADAPTER_ENVS } from './modules/payments/core/gateway';
 import { STRIPE_TEST_KEY, STRIPE_WEBHOOK_SECRET } from './modules/payments/core/accounts.service';
 import { AppError } from './platform/errors/safe-error';
 import { traceCommandFailure } from './platform/errors/console-failure';
+import { errorTrace } from './platform/errors/error-trace';
 import { conflict, notFound } from './platform/http/api-error';
 
 /**
@@ -55,10 +56,12 @@ export async function runCli(argv: string[], print: (line: string) => void = con
   try {
     return await dispatch(argv, print);
   } catch (e) {
-    // What no command catches, such as a failure to start: it must not end the process without a word. Only a known
-    // command gets far enough to throw, so the name is one of ours.
+    // The one place a failed command ends (task 24.11): no command catches for itself, so none can stay silent. Only a
+    // known command gets far enough to throw, so the name is one of ours.
     traceCommandFailure(argv[0]!, e);
-    print(e instanceof Error ? e.message : 'Failed');
+    // Only the fixed text of our own errors is shown: a library's message can quote the connection string or a value.
+    const { error, code } = errorTrace(e);
+    print(e instanceof AppError ? e.message : `The command failed (${error}, ${code}). See the log line above.`);
     return 1;
   }
 }
@@ -123,10 +126,6 @@ async function dispatch(argv: string[], print: (line: string) => void): Promise<
     print(`Set-up link (single use, expires ${link.expiresAt.toISOString()}). Send it to the person over a channel you trust:`);
     print(link.url);
     return 0;
-  } catch (e) {
-    traceCommandFailure(command, e);
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -143,10 +142,6 @@ async function runMaintenance(command: 'maintenance:on' | 'maintenance:off' | 'm
     }
     print(`Maintenance mode is ${(await flags.isEnabled(FLAGS.maintenance)) ? 'ON' : 'off'}`);
     return 0;
-  } catch (e) {
-    traceCommandFailure(command, e);
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -171,10 +166,6 @@ async function runSimulatorAccount(name: string | undefined, print: (line: strin
     print(`Simulator account ${created.id} created (test mode). Its webhook URL, shown once:`);
     print(created.webhookUrl);
     return 0;
-  } catch (e) {
-    traceCommandFailure('payments:simulator-account', e);
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -197,10 +188,6 @@ async function runCardSessionBind(ref: string | undefined, transaction: string |
     const r = await app.get(CardSessionsService).bindByStaff(SYSTEM_ACTOR, ref, transaction);
     print(`Card session bound; it is now ${r.status}. The booking's payment is recorded on its next read.`);
     return 0;
-  } catch (e) {
-    traceCommandFailure('payments:card-session-bind', e);
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -218,10 +205,6 @@ async function runManualAccount(name: string | undefined, print: (line: string) 
     const created = await app.get(ProviderAccountsService).createManualAccount({ displayName: name });
     print(`Bank transfer account ${created.id} created (test mode).`);
     return 0;
-  } catch (e) {
-    traceCommandFailure('payments:manual-account', e);
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -256,10 +239,6 @@ export async function runStripeTestAccount(name: string | undefined, print: (lin
     print(`Stripe account ${created.id} created (test mode, adapter experimental). Its webhook URL, shown once:`);
     print(created.webhookUrl);
     return 0;
-  } catch (e) {
-    traceCommandFailure('payments:stripe-test-account', e);
-    print(e instanceof AppError ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -296,10 +275,6 @@ async function runCustomerTwoFactorReset(rawEmail: string | undefined, cancel: b
       ? `A reset was already scheduled for user ${r.userId}: two-step verification will be removed at ${r.dueAt.toISOString()} unless they sign in with it first. Nothing new was sent.`
       : `Two-step verification of user ${r.userId} will be removed at ${r.dueAt.toISOString()} unless they sign in with it first. The account has been emailed.`);
     return 0;
-  } catch (e) {
-    traceCommandFailure('customer:2fa-reset', e);
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -314,10 +289,6 @@ async function runErasuresList(print: (line: string) => void): Promise<number> {
     const rows = await app.get(ErasureService).erasedIds();
     print(JSON.stringify(rows.map((r) => ({ customerId: r.customerId, userId: r.userId, completedAt: r.completedAt?.toISOString() ?? null }))));
     return 0;
-  } catch (e) {
-    traceCommandFailure('privacy:erasures-list', e);
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -378,10 +349,6 @@ async function runClaimsReport(print: (line: string) => void): Promise<number> {
     else print(`${rows.length} text(s) use a claim word that is not switched on (record, id, field, word):`);
     for (const r of rows) print(`${r.model} ${r.id} ${r.field} "${r.word}"`);
     return 0;
-  } catch (e) {
-    traceCommandFailure('claims:report', e);
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -404,10 +371,6 @@ async function runMediaRebuild(raceId: string | undefined, print: (line: string)
     print(`Rebuilt ${r.rebuilt} image(s).`);
     for (const id of r.missing) print(`${id}: master file missing (restore the files backup, then run again)`);
     return r.missing.length > 0 ? 1 : 0;
-  } catch (e) {
-    traceCommandFailure('media:rebuild', e);
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -418,10 +381,6 @@ async function runMediaRetirementsList(print: (line: string) => void): Promise<n
   try {
     print(JSON.stringify(await assets.retirementsList()));
     return 0;
-  } catch (e) {
-    traceCommandFailure('media:retirements-list', e);
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -448,10 +407,6 @@ async function runMediaRetirementsReapply(file: string | undefined, print: (line
     const results = await assets.retirementsReapply(list, (tx, asset, reason) => media.auditReapplied(tx, asset, SYSTEM_ACTOR, reason));
     for (const r of results) print(`${r.id}: ${r.result.replace(/_/g, ' ')}`);
     return 0;
-  } catch (e) {
-    traceCommandFailure('media:retirements-reapply', e);
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -473,10 +428,6 @@ async function runMediaTakedown(imageId: string | undefined, reason: string | un
     print(`Taken down ${r.id}; removed from: ${r.detached.join(', ') || 'nothing'}. Public files deleted; browsers and crawlers may keep cached copies.`);
     print('Run media:retirements-list again and keep the file with the server files (docs/deploy/guide.md).');
     return 0;
-  } catch (e) {
-    traceCommandFailure('media:takedown', e);
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
