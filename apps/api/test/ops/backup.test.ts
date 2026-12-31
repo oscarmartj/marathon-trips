@@ -4,6 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readd
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { LIST_PRIVILEGES_SQL, MIGRATIONS_RECORD_SQL } from '../support/db-privileges';
 
 /**
  * Task 8.6: backup and restore scripts run for real against PostgreSQL. The administrator connection comes from the
@@ -69,6 +70,8 @@ beforeAll(() => {
     ALTER DEFAULT PRIVILEGES FOR ROLE mt_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO mt_app;
     ALTER DEFAULT PRIVILEGES FOR ROLE mt_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO mt_app;`;
   expect(run('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', src], {}, grants).code).toBe(0);
+  // As `prisma migrate deploy` does: its own record first, then each migration (task 24.9).
+  expect(run('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', src], {}, `SET ROLE mt_owner;\n${MIGRATIONS_RECORD_SQL}`).code).toBe(0);
   for (const m of readdirSync(migrations).filter((d) => /^\d{4}_/.test(d)).sort()) {
     const sql = `SET ROLE mt_owner;\n${readFileSync(join(migrations, m, 'migration.sql'), 'utf8')}`;
     const r = run('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', src], {}, sql);
@@ -114,6 +117,9 @@ describe('backup and restore (task 8.6)', { timeout: SLOW }, () => {
     expect(scalar(db, "SELECT has_schema_privilege('mt_app', 'public', 'CREATE')")).toBe('f');
     expect(scalar(db, `SELECT has_database_privilege('mt_app', '${db}', 'CREATE')`)).toBe('f');
     expect(scalar(db, "SELECT has_schema_privilege('mt_app', 'pgboss', 'CREATE')")).toBe('f');
+    // Task 24.9: every privilege is the one of the original, and the record of migrations is read-only for the API.
+    expect(scalar(db, LIST_PRIVILEGES_SQL).split('\n')).toEqual(scalar(src, LIST_PRIVILEGES_SQL).split('\n'));
+    expect(scalar(db, LIST_PRIVILEGES_SQL).split('\n').filter((l) => l.includes('_prisma_migrations'))).toEqual(['table | public._prisma_migrations | mt_app | SELECT']);
   });
 
   it('backup_is_consistent_while_the_site_is_writing', () => {
