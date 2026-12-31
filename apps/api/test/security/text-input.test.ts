@@ -115,17 +115,16 @@ describe('text in the address of a request', () => {
   });
 });
 
-/** One write route of each module; the refusal comes before the route's own validation, so the body need not be valid. */
+/** One write route of each module that has one (dashboard and trip operations only read); the refusal comes before the route's own validation, so the body need not be valid. */
 const WRITES: Array<[string, string]> = [
   ['alerts', 'POST /alerts/subscriptions'],
   ['automations', 'POST /admin/automations'],
-  ['bookings', 'POST /bookings'],
+  ['bookings', 'POST /booking-requests'],
   ['catalogue', 'POST /admin/catalogue/races'],
   ['complaints', 'POST /admin/complaints'],
   ['content', 'POST /admin/content/:kind'],
   ['crm', 'POST /admin/quotes'],
   ['customer-portal', 'PUT /account/bookings/:reference/travellers/:slot'],
-  ['dashboard', 'PUT /admin/go-live/:key'],
   ['keydates', 'POST /admin/key-dates'],
   ['organiser-exports', 'POST /admin/organiser-exports'],
   ['panel-search', 'POST /admin/search/records'],
@@ -135,7 +134,7 @@ const WRITES: Array<[string, string]> = [
   ['reports', 'POST /admin/reports'],
   ['suppliers', 'POST /admin/suppliers'],
   ['templates', 'POST /admin/templates/:channel'],
-  ['waitlist', 'POST /waitlist'],
+  ['waitlist', 'POST /waitlist/entries/:id/accept'],
   ['platform auth', 'POST /auth/customer/magic-link'],
   ['platform access', 'POST /admin/staff'],
   ['platform common', 'POST /admin/tags'],
@@ -152,7 +151,7 @@ describe('text in the body of a request', () => {
   ])('refuses %s', async (_label, body) => {
     const failed: string[] = [];
     for (const [module, key] of WRITES) {
-      const route = routes.find((r) => r.key === key) ?? routes.find((r) => r.tag === module && r.method !== 'GET');
+      const route = routes.find((r) => r.key === key);
       expect(route, `no write route for ${module}: ${key}`).toBeDefined();
       const url = route!.path.replace(/:[A-Za-z0-9_]+/g, 'abc');
       const res = await send(route!.method, url, route!.mark).send(body);
