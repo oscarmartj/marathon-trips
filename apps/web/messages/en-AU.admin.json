@@ -241,6 +241,10 @@
       "unavailable": "We could not check whether the switches a live site needs are on.",
       "link": "Open the switches"
     },
+    "backgroundWork": {
+      "title": "Background work is paused",
+      "body": "The server is running with its background jobs off (JOBS_WORKERS=off), as after a restore. Until they are on again no email is sent, nothing expires and no reminder goes out. The deploy guide says when to switch them on."
+    },
     "flags": {
       "title": "Feature switches",
       "intro": "Switch features on and off. Every change is recorded in the change history.",
@@ -4563,7 +4567,8 @@
         "queued": "Waiting to send",
         "sent": "Sent",
         "failed": "Not delivered",
-        "suppressed": "Not sent (unsubscribed or blocked)"
+        "suppressed": "Not sent (unsubscribed or blocked)",
+        "discarded": "Not sent (discarded after a restore)"
       },
       "emailColumns": {
         "subject": "Subject",
