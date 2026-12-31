@@ -208,9 +208,25 @@ describe('back from card authentication, through the web proxy to this API', () 
   });
 });
 
+it('the proxy waits well past the limit the API gives a gateway, so a verification that is still running is not given up', async () => {
+  // Not exported, so it is read: CALL_TIMEOUT_MS in src/modules/payments/core/gateway.ts.
+  const gateway = /^const CALL_TIMEOUT_MS = ([\d_]+);$/m.exec(readFileSync(resolve(__dirname, '../../src/modules/payments/core/gateway.ts'), 'utf8'));
+  const limit = Number(gateway![1]!.replace(/_/g, ''));
+  expect(limit).toBeGreaterThan(0);
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
+  try {
+    await comeBack(`cs_${randomBytes(16).toString('hex')}`, '');
+    expect(timeout).toHaveBeenCalledTimes(1);
+    // The rest is for the API's own reads and writes around that call.
+    expect(timeout.mock.calls[0]![0]).toBeGreaterThanOrEqual(limit + 5_000);
+  } finally {
+    timeout.mockRestore();
+  }
+});
+
 it('the API answers a redirect in two places only, both known to the web proxy (add a third to it before adding it here)', () => {
   const src = resolve(__dirname, '../../src');
   const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.includes('generated')).map((f) => join(src, f));
-  const redirects = files.flatMap((f) => (readFileSync(f, 'utf8').match(/\.redirect\(|@Redirect\(|\.location\(|(?:setHeader|\.header|\.set)\(\s*['"]location['"]/gi) ?? []).map(() => relative(src, f)));
+  const redirects = files.flatMap((f) => (readFileSync(f, 'utf8').match(/\.redirect\(|@Redirect\(|\.location\(|(?:setHeader|@?header|\.set|\.append)\(\s*(?:\{[^}]*?)?['"]?location['"]?\s*[,:]|writeHead\(\s*3\d\d/gi) ?? []).map(() => relative(src, f)));
   expect(redirects.sort()).toEqual(['modules/payments/card-sessions.controller.ts', 'modules/privacy/controllers.ts']);
 });
