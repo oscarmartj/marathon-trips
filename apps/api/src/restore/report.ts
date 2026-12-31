@@ -7,7 +7,7 @@ import { restoredAt } from './restored-at';
 const LISTED = 50;
 
 // Free text typed by staff (names): never more than one line of output, whatever it holds.
-const line = (s: string): string => s.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim().slice(0, 80);
+const line = (s: string): string => s.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').trim().slice(0, 80);
 const iso = (d: Date | null | undefined): string => (d ? d.toISOString() : 'never');
 const brisbaneDay = (at: Date, offset: number): string =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Brisbane' }).format(new Date(at.getTime() + offset * 86_400_000));
