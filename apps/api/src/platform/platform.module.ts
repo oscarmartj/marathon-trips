@@ -20,6 +20,7 @@ import { RequiresModuleGuard } from './flags/requires-module.guard';
 import { MaintenanceGuard } from './http/maintenance.guard';
 import { RawBodyRoutes } from './http/raw-body';
 import { MonitorAlertService } from './monitor/monitor-alert.service';
+import { SecretHealth } from './crypto/secret-health';
 import { SecretKeysService } from './crypto/secret-keys.service';
 import { SystemMonitorService } from './monitor/system-monitor.service';
 import { ApiKeyAuthService } from './integrations/api-key-auth.service';
@@ -95,7 +96,7 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnApplicationShutdown
     ConsumerRegistry, OutboxService, EventsService, FeatureFlagService, SettingsService, RequiresModuleGuard,
     IdempotencyService, NumberSequenceService, EntityRegistry, MailTemplateRegistry, MailService, StoredFileService,
     AuditService, PermissionRegistry, AccessService, SessionService, CustomerStepUpPolicy, FlagRegistry,
-    RequiresFlagGuard, CsrfGuard, AuthRateLimitGuard, AccessGuard, MaintenanceGuard, SecretKeysService, SystemMonitorService, MonitorAlertService, ApiKeyAuthService, RawBodyRoutes,
+    RequiresFlagGuard, CsrfGuard, AuthRateLimitGuard, AccessGuard, MaintenanceGuard, SecretKeysService, SecretHealth, SystemMonitorService, MonitorAlertService, ApiKeyAuthService, RawBodyRoutes,
     {
       provide: FILE_STORAGE,
       useFactory: (c: AppConfig): FileStorage =>
@@ -130,7 +131,7 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnApplicationShutdown
   exports: [
     APP_CONFIG, PrismaService, JobsService, ConsumerRegistry, OutboxService, EventsService, FeatureFlagService, SettingsService,
     RequiresModuleGuard, IdempotencyService, NumberSequenceService, EntityRegistry, MailTemplateRegistry, MailService, StoredFileService, FILE_STORAGE,
-    AuditService, PermissionRegistry, AccessService, SessionService, CustomerStepUpPolicy, FlagRegistry, SecretKeysService, RequiresFlagGuard, CsrfGuard, AuthRateLimitGuard, AccessGuard, MaintenanceGuard, SystemMonitorService,
+    AuditService, PermissionRegistry, AccessService, SessionService, CustomerStepUpPolicy, FlagRegistry, RequiresFlagGuard, CsrfGuard, AuthRateLimitGuard, AccessGuard, MaintenanceGuard, SystemMonitorService,
     ApiKeyAuthService, RawBodyRoutes, ImageAssetService, IMAGE_PROCESSOR, PRIVATE_MEDIA_STORE, PUBLIC_MEDIA_STORE,
   ],
 })

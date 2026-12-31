@@ -4,14 +4,15 @@ import { AuditService, NIL_UUID, SYSTEM_ACTOR } from '../audit/audit.service';
 import type { AppConfig } from '../config/config';
 import { APP_CONFIG, PrismaService } from '../database/prisma.service';
 import { AppError } from '../errors/safe-error';
-import { columnName, ENCRYPTED_COLUMNS, readSecrets, type EncryptedColumn, type StoredSecret } from './encrypted-columns';
+import { columnName, ENCRYPTED_COLUMNS, readStoredSecrets, replaceSecret, type EncryptedColumn, type StoredSecret } from './encrypted-columns';
 import { SecretBox, secretBoxOf } from './secret-box';
+import { SecretHealth } from './secret-health';
 
 const BATCH = 100;
 const MAX_PASSES = 5;
 const TRIES_PER_ROW = 3;
-/** The monitor asks often; how the secrets are stored changes only with a key. */
-const HEALTH_TTL_MS = 3600_000;
+/** How often the running API counts again, for the monitor. */
+export const RECHECK_MS = 3600_000;
 
 export interface ColumnState {
   name: string;
@@ -44,19 +45,20 @@ export const unreadableLine = (column: string, id: string, version: number): str
 
 /**
  * Task 24.5: how the stored secrets stand with the configured keys, and storing them again under the current one. Neither a key,
- * a ciphertext nor a secret ever leaves this class: only counts, ids and version numbers.
+ * a ciphertext nor a secret ever leaves this class: only counts, ids and version numbers. For the console and the start-up only:
+ * no request reaches it (test/security/keys-reach.test.ts).
  */
 @Injectable()
 export class SecretKeysService {
   private readonly logger = new Logger('SecretKeys');
   private readonly box: SecretBox;
-  private known: { at: number; state: SecretsState } | null = null;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(APP_CONFIG) config: AppConfig,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(ENCRYPTED_COLUMNS) private readonly columns: readonly EncryptedColumn[],
+    @Inject(SecretHealth) private readonly health: SecretHealth,
   ) {
     this.box = secretBoxOf(config);
   }
@@ -73,7 +75,7 @@ export class SecretKeysService {
 
   private async *rows(c: EncryptedColumn, except?: number) {
     for (let after: string | undefined; ;) {
-      const batch = await readSecrets(this.prisma, c, { after, except, limit: BATCH });
+      const batch = await readStoredSecrets(this.prisma, c, { after, except, limit: BATCH });
       yield* batch;
       if (batch.length < BATCH) return;
       after = batch[batch.length - 1]!.id;
@@ -147,22 +149,23 @@ export class SecretKeysService {
       const sealed = this.box.encrypt(plain, c.aad(row.id));
       const to = { ciphertext: sealed.ciphertext, version: sealed.keyVersion };
       if (this.open(c, row.id, to) !== plain) throw new AppError('crypto_check_failed', 'A secret encrypted again does not read the same; it was not stored');
-      if (await c.replace(this.prisma, row.id, now, to, run)) return 'converted';
-      now = (await readSecrets(this.prisma, c, { id: row.id, limit: 1 }))[0];
+      if (await replaceSecret(this.prisma, c, row.id, now, to, run)) return 'converted';
+      now = (await readStoredSecrets(this.prisma, c, { id: row.id, limit: 1 }))[0];
       if (!now || now.version === this.box.keyVersion) return 'changed';
     }
     return 'left';
   }
 
-  /** The same reading for the monitor, kept for an hour. */
-  async health(now: Date = new Date()): Promise<SecretsState> {
-    if (!this.known || now.getTime() - this.known.at >= HEALTH_TTL_MS) this.known = { at: now.getTime(), state: await this.state() };
-    return this.known.state;
+  /** Counts and leaves the result where the monitor reads it. */
+  async count(): Promise<SecretsState> {
+    const s = await this.state();
+    this.health.latest = { currentKeyVersion: s.currentVersion, previousKeyVersion: s.previousVersion, onPreviousKey: s.onPrevious, unreadable: s.unreadable };
+    return s;
   }
 
   /** At start-up: a line for each thing to look at. It never stops the site: one secret must not take everything down. */
   async warnAtStart(): Promise<void> {
-    const s = await this.health();
+    const s = await this.count();
     for (const c of s.columns) {
       for (const version of new Set(c.unreadable.map((u) => u.version))) {
         this.logger.warn(`${c.name}: ${c.unreadable.filter((u) => u.version === version).length} stored secret(s) cannot be read with key version ${version}; run keys:status (docs/deploy/guide.md, "Cambiar la clave de cifrado")`);

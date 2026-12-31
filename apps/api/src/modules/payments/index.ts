@@ -18,5 +18,3 @@ export type { DocumentView } from './core/receipts.service';
 // Task 6.2: posting the supplier payments the suppliers module records.
 export { SupplierLedger } from './core/supplier-ledger.service';
 export type { SupplierPaymentRef } from './core/ledger.service';
-// Task 24.5: the columns of this module that hold encrypted secrets, for the console order that changes their key.
-export { PAYMENTS_ENCRYPTED_COLUMNS } from './encrypted-columns';

@@ -6,6 +6,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import { type AddressInfo, createServer as createSocket } from 'node:net';
 import { resolve } from 'node:path';
+import { inspect } from 'node:util';
+import { Logger } from '@nestjs/common';
 import { Client as Pg } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { runCli } from '../../src/cli';
@@ -15,6 +17,7 @@ import { webhookSecretAad as accountSecretAad } from '../../src/modules/payments
 import { SecretBox } from '../../src/platform/crypto/secret-box';
 import { WebhookDeliveryService, webhookSecretAad } from '../../src/platform/integrations/webhook-delivery.service';
 import { signatureHeader } from '../../src/platform/integrations/webhook-signing';
+import { SecretKeysService } from '../../src/platform/crypto/secret-keys.service';
 import { SystemMonitorService } from '../../src/platform/monitor/system-monitor.service';
 import { totpAad } from '../../src/platform/auth/second-factor';
 import { totpCode } from '../../src/platform/auth/totp';
@@ -57,6 +60,8 @@ async function order(command: string, vars: Record<string, string>): Promise<{ c
   }
 }
 const last = (r: { lines: string[] }) => r.lines[r.lines.length - 1];
+/** iv.tag.data, as SecretBox writes it. */
+const CIPHERTEXT = /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]+/;
 const NOTHING = 'Nothing needs a previous key.';
 
 async function withApp<T>(vars: Record<string, string>, use: (t: TestApp) => Promise<T>): Promise<T> {
@@ -227,6 +232,12 @@ async function works(t: TestApp) {
 }
 const ALL_WORK = { staff: true, twoStep: true, outgoing: true, gateway: 'ok', destination: true };
 
+/** The monitor after the count the API makes when it starts and every hour. */
+async function monitored(t: TestApp) {
+  await t.app.get(SecretKeysService).count();
+  return t.app.get(SystemMonitorService).status();
+}
+
 /** Waits until a statement of the console is held back by a row lock. */
 async function blocked(c: Pg): Promise<void> {
   for (let i = 0; i < 600; i++) {
@@ -267,7 +278,7 @@ describe('changing the key', () => {
       expect(status.lines).toContain(`users.totpSecretCiphertext ${owner.id}: cannot be read with key version 1`);
       await withApp(vars, async (t) => {
         expect(await works(t)).toEqual({ staff: false, twoStep: false, outgoing: false, gateway: 'credentials_unreadable', destination: false });
-        const s = await t.app.get(SystemMonitorService).status();
+        const s = await monitored(t);
         expect(s.reasons).toContain('secrets_unreadable');
         expect(s.secrets).toEqual({ currentKeyVersion: 2, previousKeyVersion: null, onPreviousKey: 0, unreadable: n });
       });
@@ -322,7 +333,7 @@ describe('changing the key', () => {
       expect(await startLog(env(db, B, A), /can be removed/)).toMatch(/Nothing needs APP_ENCRYPTION_KEY_PREVIOUS any more/);
       await withApp(env(db, B), async (t) => {
         expect(await works(t)).toEqual(ALL_WORK);
-        expect((await t.app.get(SystemMonitorService).status()).reasons.filter((x) => x.startsWith('secrets_'))).toEqual([]);
+        expect((await monitored(t)).reasons.filter((x) => x.startsWith('secrets_'))).toEqual([]);
       });
     });
   });
@@ -373,7 +384,7 @@ describe('what goes wrong', () => {
       expect((await order('keys:status', vars)).code).toBe(4);
       expect((await order('keys:reencrypt', vars)).code).toBe(4);
       expect(await stored(db)).toEqual(before);
-      await withApp(vars, async (t) => expect((await t.app.get(SystemMonitorService).status()).reasons).toContain('secrets_unreadable'));
+      await withApp(vars, async (t) => expect((await monitored(t)).reasons).toContain('secrets_unreadable'));
       expect(await startLog(vars, /cannot be read/)).toMatch(/webhook_subscriptions\.secretCiphertext: 1 stored secret\(s\) cannot be read with key version 1/);
     });
   });
@@ -507,7 +518,7 @@ describe('what goes wrong', () => {
       await withApp(env(db, A), async (t) => void (await enrol(t, env(db, A))));
       const s = await order('keys:status', env(db, B, A));
       expect([s.code, last(s)]).toEqual([3, 'The previous key is still needed by 1 secret(s). All of them can be read.']);
-      await withApp(env(db, B, A), async (t) => expect((await t.app.get(SystemMonitorService).status()).reasons).toContain('secrets_on_previous_key'));
+      await withApp(env(db, B, A), async (t) => expect((await monitored(t)).reasons).toContain('secrets_on_previous_key'));
       expect((await order('keys:reencrypt', env(db, B, A))).code).toBe(0);
     });
   });
@@ -576,12 +587,48 @@ describe('what goes wrong', () => {
     });
   });
 
+  it('what the service gives back, logs, writes to the audit and throws holds no key, ciphertext or secret', async () => {
+    await onCopy(async (db) => {
+      const clear = await readAll(db, A);
+      // Not the bank transfer account's credentials: it has none, and an empty object is in every text.
+      const planted = [...[...clear.values()].filter((v) => v !== '{}'), ...(await stored(db)).map((r) => r.ciphertext), A.text, B.text, Buffer.from(A.text, 'base64').toString('hex'), Buffer.from(B.text, 'base64').toString('hex')];
+      const clean = (what: string, value: unknown) => {
+        const text = `${inspect(value, { depth: 12, maxStringLength: null, showHidden: true })}\n${JSON.stringify(value) ?? ''}`;
+        planted.forEach((s, i) => expect(text.includes(s), `${what} holds planted value ${i} (${s.length} characters)`).toBe(false));
+        expect(text, what).not.toMatch(CIPHERTEXT);
+      };
+      const revoke = 'EXECUTE ON FUNCTION public.payments_reencrypt_account_secret(uuid, text, text, integer, text, integer, uuid)';
+      asOwner(db.name, `REVOKE ${revoke} FROM mt_app`);
+      await withApp(env(db, B, A), async (t) => {
+        const keys = t.app.get(SecretKeysService);
+        const lines: unknown[] = [];
+        const spies = (['log', 'warn', 'error', 'debug', 'verbose'] as const).map((m) => vi.spyOn(Logger.prototype, m).mockImplementation((...x: unknown[]) => void lines.push(x)));
+        const thrown = await keys.reencrypt().then(() => null, (e: unknown) => e);
+        expect(thrown).toBeInstanceOf(Error);
+        clean('thrown', thrown);
+        asOwner(db.name, `GRANT ${revoke} TO mt_app`);
+        clean('state', await keys.state());
+        clean('count', await keys.count());
+        await keys.warnAtStart();
+        clean('reencrypt', await keys.reencrypt());
+        for (const s of spies) s.mockRestore();
+        expect(lines.length).toBeGreaterThan(0);
+        clean('log', lines);
+        clean('monitor', await monitored(t));
+      });
+      // The new ciphertexts too.
+      planted.push(...(await stored(db)).map((r) => r.ciphertext));
+      clean('audit', await withDb(db.url, async (c) => (await c.query(`SELECT * FROM audit_logs WHERE action LIKE 'platform.keys.%' OR action LIKE '%eencrypted'`)).rows));
+      clean('audit values', await withDb(db.url, async (c) => (await c.query('SELECT * FROM audit_pii_values')).rows.map((r: Record<string, unknown>) => ({ ...r, id: 0 }))));
+    });
+  });
+
   // Last: it looks at what every test before it printed.
   it('nothing printed by any of these runs holds a key, a ciphertext or a secret', async () => {
     const text = printed.join('\n');
     expect(text).toContain('cannot be read with key version');
     for (const s of secrets) expect(text.includes(s)).toBe(false);
-    expect(text).not.toMatch(/[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]+/);
+    expect(text).not.toMatch(CIPHERTEXT);
     expect(text).not.toMatch(/postgresql:\/\//);
   });
 });

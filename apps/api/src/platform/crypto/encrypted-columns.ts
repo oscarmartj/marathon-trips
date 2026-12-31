@@ -11,6 +11,10 @@ export interface StoredSecret {
   version: number;
 }
 
+type Update = (db: PrismaService, id: string, from: StoredSecret, to: StoredSecret) => Promise<boolean>;
+/** A function of the database's owner (migration 0065), for columns the API's role may not store again by itself. */
+type OwnerFunction = { ownerFunction: 'payments_reencrypt_account_secret'; which: 'credentials' | 'webhook_secret' } | { ownerFunction: 'payments_reencrypt_refund_destination' };
+
 export interface EncryptedColumn {
   /** Prisma model, table and columns, as the schema has them (test/conventions/encrypted-columns.test.ts compares). */
   model: string;
@@ -18,11 +22,21 @@ export interface EncryptedColumn {
   column: string;
   versionColumn: string;
   aad(id: string): string;
-  /**
-   * Stores `to` if the row still holds `from`; false when it no longer does. Nothing else in the row changes, neither its
-   * version nor its date: for everybody else the secret is the same. `run` links the audit rows of one order.
-   */
-  replace(db: PrismaService, id: string, from: StoredSecret, to: StoredSecret, run: string): Promise<boolean>;
+  /** How a secret is stored again: see replaceSecret(). */
+  replace: Update | OwnerFunction;
+}
+
+/**
+ * Stores `to` if the row still holds `from`; false when it no longer does. Nothing else in the row changes, neither its
+ * version nor its date: for everybody else the secret is the same. `run` links the audit rows of one order.
+ */
+export async function replaceSecret(db: PrismaService, c: EncryptedColumn, id: string, from: StoredSecret, to: StoredSecret, run: string): Promise<boolean> {
+  if (typeof c.replace === 'function') return c.replace(db, id, from, to);
+  const change = Prisma.sql`${from.ciphertext}::text, ${from.version}::int, ${to.ciphertext}::text, ${to.version}::int, ${run}::uuid`;
+  const [row] = await db.$queryRaw<Array<{ done: boolean }>>(c.replace.ownerFunction === 'payments_reencrypt_account_secret'
+    ? Prisma.sql`SELECT public.payments_reencrypt_account_secret(${id}::uuid, ${c.replace.which}::text, ${change}) AS done`
+    : Prisma.sql`SELECT public.payments_reencrypt_refund_destination(${id}::uuid, ${change}) AS done`);
+  return row?.done === true;
 }
 
 export const columnName = (c: EncryptedColumn): string => `${c.table}.${c.column}`;
@@ -30,7 +44,7 @@ export const columnName = (c: EncryptedColumn): string => `${c.table}.${c.column
 const quoted = (name: string) => Prisma.raw(`"${name}"`);
 
 /** The rows with a secret, in the order of their id. A deleted webhook keeps an empty text: that is no secret. */
-export function readSecrets(db: PrismaService, c: EncryptedColumn, opts: { after?: string; id?: string; except?: number; limit: number }): Promise<Array<{ id: string } & StoredSecret>> {
+export function readStoredSecrets(db: PrismaService, c: EncryptedColumn, opts: { after?: string; id?: string; except?: number; limit: number }): Promise<Array<{ id: string } & StoredSecret>> {
   return db.$queryRaw`
     SELECT id::text AS id, ${quoted(c.column)} AS ciphertext, coalesce(${quoted(c.versionColumn)}, 0) AS version FROM ${quoted(c.table)}
     WHERE ${quoted(c.column)} <> ''

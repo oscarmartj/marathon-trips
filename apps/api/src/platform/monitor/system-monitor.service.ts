@@ -7,7 +7,7 @@ import { FLAGS } from '../flags/flag-registry';
 import { FeatureFlagService } from '../flags/flags.service';
 import { clientIpWatch } from '../http/client-ip-watch';
 import { OWNER_ROLE } from '../access/access.service';
-import { SecretKeysService } from '../crypto/secret-keys.service';
+import { type SecretCounts, SecretHealth } from '../crypto/secret-health';
 import { DAILY_JOBS, QUEUE_LIST } from '../jobs/queues';
 
 /** Thresholds, in seconds unless the name says otherwise. One place, so the monitor and its tests agree. */
@@ -44,8 +44,8 @@ export interface SystemStatus {
   backup: { state: BackupState; finishedAt: string | null; ageHours: number | null; offsite: boolean | null; encrypted: boolean | null };
   /** Outgoing webhooks (task 8.4): counts only, never an address. */
   webhooks: { pending: number; sending: number; oldestPendingSeconds: number | null; failedLast24h: number; autoDisabledSubscriptions: number };
-  /** Task 24.5: how the stored secrets stand with the configured keys, read at most once an hour. Counts and versions only. */
-  secrets: { currentKeyVersion: number; previousKeyVersion: number | null; onPreviousKey: number; unreadable: number } | null;
+  /** Task 24.5: how the stored secrets stand with the configured keys, counted at start-up and every hour; null until then. */
+  secrets: SecretCounts | null;
   /** Task 8.5: browser requests since start-up whose client address came out private (the real one was lost). Counts only. */
   clientIp: { proxiedRequests: number; privateAddressRequests: number; lastPrivateAt: string | null };
 }
@@ -62,7 +62,7 @@ export class SystemMonitorService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(FeatureFlagService) private readonly flags: FeatureFlagService,
-    @Optional() @Inject(SecretKeysService) private readonly secrets?: SecretKeysService,
+    @Optional() @Inject(SecretHealth) private readonly secrets?: SecretHealth,
   ) {}
 
   async status(now: Date = new Date()): Promise<SystemStatus> {
@@ -71,7 +71,7 @@ export class SystemMonitorService {
     const roundTripMs = Date.now() - t0;
     const day = new Date(now.getTime() - 24 * 3600 * 1000);
 
-    const [jobRows, pendingEvents, oldestEvent, deliveries, mailGroups, oldestMail, mailFailed, maintenance, backup, webhooks, dailyJobs, alertEmail, keys] = await Promise.all([
+    const [jobRows, pendingEvents, oldestEvent, deliveries, mailGroups, oldestMail, mailFailed, maintenance, backup, webhooks, dailyJobs, alertEmail] = await Promise.all([
       this.prisma.$queryRaw<Array<{ name: string; waiting: number; active: number; failed: number; oldest: Date | null }>>`
         SELECT name,
                count(*) FILTER (WHERE state IN ('created', 'retry'))::int AS waiting,
@@ -91,7 +91,6 @@ export class SystemMonitorService {
       this.webhookState(now, day),
       this.dailyJobState(now),
       this.alertState(),
-      this.secrets?.health(now),
     ]);
 
     const byName = new Map(jobRows.map((r) => [r.name, r]));
@@ -120,8 +119,9 @@ export class SystemMonitorService {
     for (const j of dailyJobs) if (j.overdue) reasons.push(`job_overdue:${j.name}`);
     if (alertEmail.enabled && alertEmail.recipients === 0) reasons.push('alert_no_recipient');
     // Task 24.5: a secret nobody can read, or a change of key that is not finished.
+    const keys = this.secrets?.latest ?? null;
     if (keys && keys.unreadable > 0) reasons.push('secrets_unreadable');
-    if (keys && keys.onPrevious > 0) reasons.push('secrets_on_previous_key');
+    if (keys && keys.onPreviousKey > 0) reasons.push('secrets_on_previous_key');
     if (backup.state === 'stale') reasons.push('backup_stale');
     // Task 24.6: a backup only on this server, or readable by whoever gets the file. Development keeps both that way.
     if (this.config.APP_ENV === 'production' || this.config.APP_ENV === 'staging') {
@@ -149,7 +149,7 @@ export class SystemMonitorService {
       alertEmail,
       backup,
       webhooks,
-      secrets: keys ? { currentKeyVersion: keys.currentVersion, previousKeyVersion: keys.previousVersion, onPreviousKey: keys.onPrevious, unreadable: keys.unreadable } : null,
+      secrets: keys,
       clientIp: { proxiedRequests: clientIpWatch.proxied, privateAddressRequests: clientIpWatch.privateAddress, lastPrivateAt: lastPrivate?.toISOString() ?? null },
     };
   }

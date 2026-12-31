@@ -1,5 +1,5 @@
 import { Global, Module } from '@nestjs/common';
-import { PAYMENTS_ENCRYPTED_COLUMNS } from './modules/payments';
+import { PAYMENTS_ENCRYPTED_COLUMNS } from './modules/payments/encrypted-columns';
 import { ENCRYPTED_COLUMNS, PLATFORM_ENCRYPTED_COLUMNS, type EncryptedColumn } from './platform/crypto/encrypted-columns';
 
 // The single list of columns encrypted with APP_ENCRYPTION_KEY (task 24.5). One that is missing here would be lost when the key
