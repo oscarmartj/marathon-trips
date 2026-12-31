@@ -31,7 +31,7 @@ function production() {
           TRUST_PROXY: 'uniquelocal', COOKIE_SECURE: 'true', FILE_STORAGE_DIR: '/data/files', PUBLIC_MEDIA_DIR: '/data/public-media', BACKUP_STATUS_FILE: '/backups/last-backup.json',
           API_BASE_URL: `https://${d('SITE_ADDRESS')}/api`,
           ...same(...LIMITS),
-          ...same('WEB_ORIGIN', 'EMAIL_HASH_KEY', 'FILE_SIGNING_KEY', 'APP_ENCRYPTION_KEY', 'AUTH_HMAC_KEY', 'MAIL_MODE', 'MAIL_FROM', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_TLS', 'SMTP_USER', 'SMTP_PASSWORD', 'JOBS_WORKERS'),
+          ...same('WEB_ORIGIN', 'EMAIL_HASH_KEY', 'FILE_SIGNING_KEY', 'APP_ENCRYPTION_KEY', 'APP_ENCRYPTION_KEY_VERSION', 'APP_ENCRYPTION_KEY_PREVIOUS', 'APP_ENCRYPTION_KEY_PREVIOUS_VERSION', 'AUTH_HMAC_KEY', 'MAIL_MODE', 'MAIL_FROM', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_TLS', 'SMTP_USER', 'SMTP_PASSWORD', 'JOBS_WORKERS'),
         },
         volumes: [vol('filedata', '/data/files'), vol('publicmedia', '/data/public-media'), vol('backups', '/backups', { read_only: true })] },
       web: { ...base, build: built('web'), restart: 'unless-stopped', environment: { API_BASE_URL: 'http://api:4000', WEB_ORIGIN: d('WEB_ORIGIN'), WEB_TRUSTED_PROXY_HOPS: '1' } },
@@ -176,4 +176,12 @@ test('CI resolves the configuration with Docker in compose-smoke, with nothing t
   assert.ok(step, 'no step');
   assert.match(step, /run: docker compose version && node scripts\/check-resolved-compose\.mjs(\n|$)/);
   assert.doesNotMatch(step, /continue-on-error|\bif:/);
+});
+
+test('task 24.5: only the API gets the encryption key, its number and the key being replaced, each from its variable', () => {
+  for (const name of ['APP_ENCRYPTION_KEY_VERSION', 'APP_ENCRYPTION_KEY_PREVIOUS', 'APP_ENCRYPTION_KEY_PREVIOUS_VERSION']) {
+    assert.match(after((s) => delete s.api.environment[name]), new RegExp(`api is missing ${name}`));
+    assert.match(after((s) => (s.api.environment[name] = '1')), new RegExp(`api ${name} is not the allowed value`));
+    for (const other of ['migrate', 'web', 'caddy', 'backup', 'db']) assert.match(after((s) => (s[other].environment[name] = d(name))), new RegExp(`${other} has a variable that is not on its list: ${name}`));
+  }
 });

@@ -14,11 +14,11 @@ Para ejecutar todo el sistema en un servidor tuyo. **Empieza siempre por `stagin
 4. **Ejecutar.** Desde la raíz del repositorio:
    `bash scripts/deploy/bootstrap.sh --domain staging.tudominio.com.au --env staging`
    Con `--dry-run` solo cuenta lo que haría. El script crea `deploy/staging.env` si no existe (modo 600, claves generadas con `openssl rand -base64 32`, **sin mostrarlas**), levanta la base, crea los roles, construye, aplica las migraciones (servicio `migrate`) y arranca todo, espera a que esté sano e imprime los pasos siguientes. Se niega con `localhost`, una IP o `http://`, y nunca sobrescribe un `.env` existente. Se puede repetir sin riesgo. La primera construcción tarda varios minutos.
-5. **Primer owner.** `docker compose --env-file deploy/staging.env -f deploy/docker-compose.prod.yml -f deploy/docker-compose.staging.yml exec api pnpm api:cli staff:create --email <tu correo> --owner` imprime un enlace de un solo uso: ábrelo y configura contraseña y autenticador. Después, enciende los interruptores (sección "Primer arranque: interruptores").
-6. **Guarda `deploy/staging.env` fuera del servidor** (gestor de contraseñas), sobre todo `APP_ENCRYPTION_KEY`: sin ella los secretos de segundo factor y las credenciales de pasarela guardados no se pueden leer.
+5. **Guarda `deploy/staging.env` fuera del servidor y compruébalo, antes de crear el primer owner.** Desde tu ordenador: `scp <usuario>@<servidor>:/opt/marathon-trips/deploy/staging.env .`; luego `sha256sum deploy/staging.env` en el servidor y `sha256sum staging.env` en tu ordenador (en Mac, `shasum -a 256 staging.env`). **No sigas hasta que los dos números coincidan.** Mete el archivo en tu gestor de contraseñas como adjunto y bórralo del disco. Desde el paso siguiente hay datos que dependen de esas claves: qué se pierde con cada una está en "Claves del servidor".
+6. **Primer owner.** `docker compose --env-file deploy/staging.env -f deploy/docker-compose.prod.yml -f deploy/docker-compose.staging.yml exec api pnpm api:cli staff:create --email <tu correo> --owner` imprime un enlace de un solo uso: ábrelo y configura contraseña y autenticador. Después, enciende los interruptores (sección "Primer arranque: interruptores").
 7. **Qué comprobar.** `https://<dominio>/` responde con certificado válido y `http://` redirige a `https://`; `docker compose ... ps` con db, api y web `healthy`; entras en `/admin`; desde fuera `curl -m 5 http://<IP>:4000/health` falla.
 
-Para producción el comando es el mismo con `--env production --i-understand-production` (y los pasos 5 a 9 de "Pasos" que el script no hace: copias, restauración probada, `userland-proxy`). El script lo exige porque producción **no tiene modo real de pagos todavía** y su asistente de pasarelas no crea cuentas de prueba.
+Para producción el comando es el mismo con `--env production --i-understand-production` (y los pasos 5 a 10 de "Pasos" que el script no hace: copias, restauración probada, `userland-proxy`). El script lo exige porque producción **no tiene modo real de pagos todavía** y su asistente de pasarelas no crea cuentas de prueba.
 
 ## Entorno de pruebas (staging)
 
@@ -50,7 +50,7 @@ El buzón guarda como mucho 200 mensajes y se vacía al recrear el contenedor. Q
 
 1. Comprar o abrir el servidor y el dominio (o usar el nombre `sslip.io` para ensayar) y crear el registro DNS.
 2. Instalar Docker y ejecutar `scripts/deploy/bootstrap.sh`; el repositorio nunca lo ha ejecutado contra Docker, Caddy ni Let's Encrypt reales.
-3. Crear el primer owner con `staff:create` y guardar `deploy/<env>.env` fuera del servidor.
+3. Guardar `deploy/<env>.env` fuera del servidor, comprobar la copia y, después, crear el primer owner con `staff:create`.
 4. Crear las cuentas de sandbox de cada pasarela y aceptar sus condiciones (el asistente solo enlaza); pegar las claves de sandbox en el panel y la URL del webhook en el proveedor.
 5. Para producción: copias de seguridad con restauración probada, correo real (SMTP), `userland-proxy`, la aprobación escrita de cada proveedor y la tarea del modo real (que hoy no existe).
 
@@ -67,15 +67,94 @@ El buzón guarda como mucho 200 mensajes y se vacía al recrear el contenedor. Q
 2. **Docker.** Instala Docker Engine y el plugin Compose desde el repositorio oficial de Docker (https://docs.docker.com/engine/install/ubuntu/). Comprueba `docker compose version`.
 3. **DNS.** Crea un registro `A` del dominio hacia la IP estática. Caddy no podrá obtener el certificado hasta que resuelva.
 4. **Código.** `git clone` del repositorio en `/opt/marathon-trips` y `git checkout` de la etiqueta o commit que se despliega (anota cuál).
-5. **Variables.** `cp deploy/production.env.example deploy/production.env`, `chmod 600 deploy/production.env` y rellena todo. Genera cada secreto con `openssl rand -base64 32`; `APP_ENCRYPTION_KEY` debe ser exactamente base64 de 32 bytes. Las tres contraseñas de la base van dentro de una URL: usa `openssl rand -base64 32 | tr -d '\n=' | tr '+/' '-_'` para que no lleven `/` ni `+` (el script de arranque rápido ya lo hace). **Guarda una copia de estas claves fuera del servidor** (gestor de contraseñas): perder `APP_ENCRYPTION_KEY` deja ilegibles los secretos TOTP ya guardados. `WEB_ORIGIN` es `https://` + `SITE_ADDRESS`; se usa al construir la imagen de la web (canónicas, Open Graph, hreflang y JSON-LD de las páginas estáticas) y al ejecutarla, así que fíjala antes del primer `up --build` y, si la cambias, reconstruye con `up -d --build`. Nunca `localhost` ni `http://`. La dirección pública de la API (`API_BASE_URL`) no se escribe: el compose pone `https://SITE_ADDRESS/api`, y de ella sale la baja en un clic del correo de marketing; fuera de desarrollo la API no arranca sin una `https://`. Los límites de `production.env.example` llegan a la API (vacíos: su valor por defecto); se aplican con `up -d`. **Idiomas (12.1):** no hay variable. `es-ES` está apagado por defecto y lo enciende o apaga un owner en el panel (`/admin/settings/languages`, con el código del autenticador), sin reconstruir nada: la web lo ve al momento (si la purga falla, en 30 s el proxy y el mapa del sitio, y las páginas ya generadas en un minuto más su primera visita). Enciéndelo solo tras la revisión por un hablante nativo. Si un `production.env` antiguo aún tiene una línea `ENABLED_LOCALES`, ya no hace nada (`--env-file` solo rellena las variables que nombra el compose, y el compose ya no la nombra): bórrala para no confundirte.
-6. **Base de datos.** Arranca solo la base y crea los roles con las contraseñas reales (no las `_dev`):
-   `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml up -d db`
-   `set -a; . deploy/production.env; set +a` (carga las contraseñas en tu shell, sin escribirlas en comandos)
-   `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml exec -e MT_OWNER_PASSWORD -e MT_APP_PASSWORD db psql -U postgres -v ON_ERROR_STOP=1 -d postgres -f /db-init-prod.sql`
+5. **Variables.** `cp deploy/production.env.example deploy/production.env`, `chmod 600 deploy/production.env` y rellena todo. Genera cada secreto con `openssl rand -base64 32`; `APP_ENCRYPTION_KEY` debe ser exactamente base64 de 32 bytes. Las tres contraseñas de la base van dentro de una URL: usa `openssl rand -base64 32 | tr -d '\n=' | tr '+/' '-_'` para que no lleven `/` ni `+` (el script de arranque rápido ya lo hace). `WEB_ORIGIN` es `https://` + `SITE_ADDRESS`; se usa al construir la imagen de la web (canónicas, Open Graph, hreflang y JSON-LD de las páginas estáticas) y al ejecutarla, así que fíjala antes del primer `up --build` y, si la cambias, reconstruye con `up -d --build`. Nunca `localhost` ni `http://`. La dirección pública de la API (`API_BASE_URL`) no se escribe: el compose pone `https://SITE_ADDRESS/api`, y de ella sale la baja en un clic del correo de marketing; fuera de desarrollo la API no arranca sin una `https://`. Los límites de `production.env.example` llegan a la API (vacíos: su valor por defecto); se aplican con `up -d`. **Idiomas (12.1):** no hay variable. `es-ES` está apagado por defecto y lo enciende o apaga un owner en el panel (`/admin/settings/languages`, con el código del autenticador), sin reconstruir nada: la web lo ve al momento (si la purga falla, en 30 s el proxy y el mapa del sitio, y las páginas ya generadas en un minuto más su primera visita). Enciéndelo solo tras la revisión por un hablante nativo. Si un `production.env` antiguo aún tiene una línea `ENABLED_LOCALES`, ya no hace nada (`--env-file` solo rellena las variables que nombra el compose, y el compose ya no la nombra): bórrala para no confundirte.
+6. **Guarda `deploy/production.env` fuera del servidor y compruébalo, antes de arrancar nada.** Desde tu ordenador: `scp <usuario>@<servidor>:/opt/marathon-trips/deploy/production.env .`; luego `sha256sum deploy/production.env` en el servidor y `sha256sum production.env` en tu ordenador (en Mac, `shasum -a 256 production.env`). **No sigas hasta que los dos números coincidan.** Mete el archivo en tu gestor de contraseñas como adjunto y bórralo del disco. Repítelo cada vez que cambies el archivo. Desde el paso siguiente hay datos que dependen de esas claves: qué se pierde con cada una está en "Claves del servidor".
+7. **Base de datos.** Arranca solo la base y crea los roles con las contraseñas reales (no las `_dev`). Pega el bloque entero, **con los paréntesis**: así las contraseñas se cargan sin escribirlas en comandos y no se quedan en la terminal (lo que hay en la terminal manda sobre `--env-file`):
+   ```
+   (
+     docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml up -d --wait db
+     set -a; . deploy/production.env; set +a
+     docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml exec -e MT_OWNER_PASSWORD -e MT_APP_PASSWORD db psql -U postgres -v ON_ERROR_STOP=1 -d postgres -f /db-init-prod.sql
+   )
+   ```
    Es repetible sin riesgo.
-7. **Arrancar todo.** `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml up -d --build`. Antes de la API se ejecuta una vez el servicio `migrate`, que aplica las migraciones como `mt_owner` y termina; la API solo arranca si ha terminado bien, no tiene la contraseña de `mt_owner` y **no** carga datos de demostración con `APP_ENV=production`.
-8. **Comprobar.** `docker compose ... ps -a migrate` dice `Exited (0)` (si no, sección "Si falla la migración"); `docker compose ... ps` con todos los servicios `healthy`; `https://<dominio>/` responde con certificado válido; `http://` redirige a `https://`.
-9. **Antes de abrir al público:** prepara las copias, haz una copia a mano y **prueba la restauración** (sección siguiente). Sin una restauración probada en este servidor, no abras la web.
+8. **Arrancar todo.** `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml up -d --build`. Antes de la API se ejecuta una vez el servicio `migrate`, que aplica las migraciones como `mt_owner` y termina; la API solo arranca si ha terminado bien, no tiene la contraseña de `mt_owner` y **no** carga datos de demostración con `APP_ENV=production`.
+9. **Comprobar.** `docker compose ... ps -a migrate` dice `Exited (0)` (si no, sección "Si falla la migración"); `docker compose ... ps` con todos los servicios `healthy`; `https://<dominio>/` responde con certificado válido; `http://` redirige a `https://`.
+10. **Antes de abrir al público:** prepara las copias, haz una copia a mano y **prueba la restauración** (sección "Copias de seguridad y restauración"). Sin una restauración probada en este servidor, no abras la web.
+
+## Claves del servidor
+
+Están en `deploy/production.env` (o `deploy/staging.env`), salvo las dos últimas filas. "Perderla" es que ya no exista en ningún sitio; "cambiarla" es poner otra sin seguir los pasos de su fila. **Antes de cambiar nada, busca la antigua en tu copia guardada**: volver a ponerla lo arregla todo.
+
+| Clave | Qué protege | Qué deja de funcionar si se pierde o se cambia | Qué se puede recuperar y cómo | Qué no se recupera |
+|---|---|---|---|---|
+| `APP_ENCRYPTION_KEY` | Lo que se guarda cifrado: autenticadores del personal y de los clientes, credenciales de las pasarelas, secretos de los webhooks salientes, cuenta de destino de los reembolsos manuales pendientes | Entrar con el código del autenticador (sale un error), cobrar, devolver y consultar en las pasarelas, comprobar sus avisos, enviar webhooks, ver a qué cuenta va un reembolso manual | Ver "Si se pierde la clave de cifrado", abajo. Para cambiarla sin perder nada: "Cambiar la clave de cifrado" | Los secretos ya guardados, sin la clave que los cifró |
+| `APP_ENCRYPTION_KEY_PREVIOUS` | Solo durante un cambio: lo que aún no se ha pasado a la clave nueva | Lo que siga necesitándola, igual que en la fila anterior | Volver a ponerla con su número. `keys:status` dice cuándo sobra | Nada, si la guardaste fuera del servidor |
+| `AUTH_HMAC_KEY` | Las huellas de los códigos de recuperación, las claves de API y las direcciones de webhook de las pasarelas; y los contadores de intentos de entrada | Los códigos de recuperación, todas las claves de API y las direcciones que diste a las pasarelas: **sus avisos dejan de entrar**. Los contadores de intentos vuelven a cero. Los autenticadores siguen valiendo | No hay cambio sin corte: solo si se ha filtrado. Pasos en "Cambiar `AUTH_HMAC_KEY`", abajo | Ninguna de esas huellas se puede recalcular: hay que emitir todo de nuevo |
+| `EMAIL_HASH_KEY` | La lista de quien se dio de baja del correo, rebotó o se quejó; el consentimiento de marketing guardado por dirección; los enlaces de baja | **Quien dijo que no podría volver a recibir correo.** Se pierden también los rebotes y las quejas, que son lo que para incluso los avisos de servicio. Los enlaces de baja de los correos ya enviados dejan de valer | **Con datos reales, no la cambies**; si se ha filtrado, pide antes la tarea que lo resuelva. Si ya se perdió: "Si se pierde `EMAIL_HASH_KEY`", abajo | Las bajas guardadas solo por dirección, y las de personas ya borradas: solo queda la huella y no sabemos de quién es |
+| `FILE_SIGNING_KEY` | Enlaces firmados a archivos, de 24 horas como máximo | Los enlaces ya emitidos | No hace falta: cámbiala y `up -d` | Nada |
+| `SMTP_PASSWORD` | La cuenta del proveedor de correo | No sale ningún correo (tampoco los enlaces de entrada) | Pide o cambia la contraseña en el proveedor, ponla aquí y `up -d`; después, "Después de una caída del proveedor de correo" | Nada |
+| `POSTGRES_ADMIN_PASSWORD`, `MT_OWNER_PASSWORD`, `MT_APP_PASSWORD` | La base de datos | La API, las migraciones y las copias no conectan | **Cambiar el archivo no basta**: `docker compose ... exec db psql -U postgres` (dentro del contenedor no pide contraseña) y `\password mt_app`, `\password mt_owner` o `\password postgres`, con el mismo valor que en el archivo, sin `/` ni `+` | Nada, si tienes el servidor |
+| `/opt/mt-secrets/backup-passphrase` (**no está en el `.env`**, solo su ruta) | Todas las copias de seguridad | Abrir las copias hechas con ella | Crea otra y haz una copia nueva enseguida | **Ninguna copia anterior se puede abrir nunca** |
+| `/opt/mt-secrets/rclone.conf` (**no está en el `.env`**, solo su ruta) | El acceso al almacén de las copias | Subir y traer copias | Crea otra clave de aplicación en el almacén y repite `rclone config` | Nada |
+
+Cambiar cualquiera de ellas no cierra la sesión de nadie. `pnpm lint` comprueba que cada clave que lee la aplicación tiene aquí su fila.
+
+### Si se pierde la clave de cifrado
+
+- **Personal:** `staff:reset` a cada persona. Un código de recuperación todavía deja entrar, pero no abre las acciones protegidas.
+- **Clientes con verificación en dos pasos:** con un código de recuperación entran y pueden quitarla ellos mismos desde su página de seguridad. Si no lo tienen, `customer:2fa-reset` (7 días).
+- **Cuentas de pasarela: hoy no hay una salida completa.** Las credenciales no se pueden volver a escribir en la misma cuenta. Mientras tanto: pausa la cuenta; consulta y devuelve los cobros antiguos desde el panel de la propia pasarela; en staging, conecta otra cuenta para los cobros nuevos (en producción el asistente todavía no crea cuentas). La antigua se queda, pausada o retirada, y no se puede archivar mientras tenga reembolsos abiertos.
+- **Cuenta de transferencias bancarias:** crea otra con `payments:manual-account` y retira la antigua.
+- **Webhooks salientes:** borra cada uno y créalo de nuevo. Rotar el secreto no basta: durante 24 horas se seguiría usando también el antiguo.
+- **Reembolsos manuales pendientes: mira primero el banco.** Si el dinero **ya salió**, confirma el reembolso con la referencia del banco (no necesita la clave). Solo si **no salió**, cancélalo, haz otro y pide los datos otra vez. Cancelar uno que ya salió es pagar dos veces.
+
+### Cambiar la clave de cifrado
+
+Sirve cuando `APP_ENCRYPTION_KEY` se ha podido filtrar, o por costumbre. No se pierde nada y la web sigue abierta. La API lee con la clave nueva y con la anterior, pero solo guarda con la nueva; una orden pasa lo guardado de una a otra.
+
+Cada clave lleva un **número**. La primera es la 1. **La siguiente es siempre uno más que el más alto que hayas usado nunca**, aunque deshicieras aquel cambio. Apunta en tu gestor de contraseñas cada clave con su número y las fechas en que se usó.
+
+`dc` es la abreviatura de "Actualizaciones".
+
+0. **Abre una terminal nueva** y define `dc`. Si en la que tienes se cargó alguna vez el `.env`, sus valores mandarían sobre el archivo.
+1. **Copia de seguridad:** `dc --profile tools run --rm backup`, hasta ver `backup: ok`.
+2. **Edita `deploy/production.env`** (en staging, `deploy/staging.env`). Ejemplo del primer cambio:
+   - `APP_ENCRYPTION_KEY_PREVIOUS=` la clave que hay ahora, y `APP_ENCRYPTION_KEY_PREVIOUS_VERSION=1`, su número.
+   - `APP_ENCRYPTION_KEY=` una nueva (`openssl rand -base64 32`), y `APP_ENCRYPTION_KEY_VERSION=2`.
+3. **Guarda el archivo fuera del servidor y compara `sha256sum`**, como en el primer arranque, antes de seguir: en cuanto arranque, lo nuevo dependerá de la clave nueva.
+4. **Comprueba antes de reiniciar.** Las dos órdenes solo leen, en un contenedor aparte, mientras la web sigue con la clave de antes:
+   ```bash
+   dc run --rm --no-deps api pnpm api:cli config:check
+   dc run --rm --no-deps api pnpm api:cli keys:status
+   ```
+   La segunda enseña los números de versión (deben ser los que acabas de escribir) y termina con una de estas líneas:
+   - `The previous key is still needed by N secret(s). All of them can be read.` (código 3): **es lo que se espera. Sigue.**
+   - `Nothing needs a previous key.` (código 0): no había nada guardado. Sigue.
+   - `STOP: N secret(s) cannot be read with the configured keys.` (código 4): **no sigas**; nada ha cambiado todavía. Casi siempre es que la clave anterior está mal copiada. Si reiniciaras así, en minutos se desactivarían webhooks y se agotarían intentos de reembolso.
+5. **Reinicia:** `dc up -d`.
+6. **Pasa lo guardado a la clave nueva:** `dc exec api pnpm api:cli keys:reencrypt`. Se puede cortar y repetir; repítela si no termina en `Nothing needs a previous key`. Si alguien del personal estaba dándose de alta en ese instante, puede ver una vez que el enlace no vale: que lo intente otra vez con el mismo.
+7. **Quita la anterior:** cuando `dc exec api pnpm api:cli keys:status` diga `Nothing needs a previous key`, borra las dos líneas `_PREVIOUS`, `config:check`, `dc up -d`, y guarda el archivo fuera otra vez.
+8. **No tires la clave antigua.** Fuera del servidor, consérvala hasta que ya no exista ninguna copia de seguridad anterior al paso 6 (14 en el servidor, y las del almacén según su regla): restaurar una de ellas la necesita ("Restaurar de verdad", paso 4).
+
+- **Deshacerlo:** intercambia la clave actual y la anterior, cada una con su número, y repite desde el paso 3.
+- **Si la clave se filtró junto con una copia de la base, esto no basta:** quien tenga las dos cosas puede leer lo que había en esa copia. Cambia además los secretos: las claves en cada pasarela, el autenticador de cada persona (`staff:reset`) y los secretos de los webhooks.
+- **Si en algún momento se cambió la clave sin cambiar el número**, hay secretos de dos claves con el mismo número y `keys:status` dice `STOP` aunque una parte se lea. Hacen falta las dos claves. Pon `JOBS_WORKERS=off`, una tercera clave como actual con el número libre siguiente, y haz los pasos 3 a 6 **dos veces**, cada una con una de las dos antiguas como anterior (las dos con su mismo número). La primera vuelta pasa los que puede leer y no toca el resto; aquí el `STOP` del paso 4 y el de la primera vuelta son normales. Al terminar la segunda debe decir `Nothing needs a previous key`. Quita `JOBS_WORKERS=off`.
+- **Una cuenta de pasarela que ya era ilegible** seguirá en la lista, porque las cuentas no se borran, y las órdenes terminarán en `STOP`. No es una clave mal copiada si todos los demás secretos sí se han pasado: en ese caso puedes quitar la anterior igualmente.
+- El monitor avisa con `secrets_on_previous_key` (cambio sin terminar) y `secrets_unreadable`, como mucho una hora después; la API lo escribe también al arrancar.
+
+### Cambiar `AUTH_HMAC_KEY`
+
+Solo si se ha filtrado: hay un corte. En este orden:
+
+1. Copia de seguridad, clave nueva en el archivo, guárdalo fuera y `up -d`.
+2. **Después de ese `up`**, no antes, genera otra dirección de webhook para cada cuenta en **Payment gateways** y ponla en la pasarela. Una generada antes dependería de la clave antigua.
+3. Desde el panel de cada pasarela, reenvía los avisos perdidos entre medias. En **Payment checks**, "Run now": **solo señala diferencias, no corrige nada**. Los reembolsos y disputas de ese rato los arreglas tú a mano.
+4. Crea de nuevo las claves de API. Personal: `staff:reset` para tener códigos de recuperación nuevos. Clientes con verificación en dos pasos: el autenticador les sigue valiendo; para tener códigos nuevos, que la quiten y la vuelvan a poner.
+
+### Si se pierde `EMAIL_HASH_KEY`
+
+Busca primero la antigua y vuelve a ponerla. Si no existe en ningún sitio, **antes de arrancar con la nueva**: apaga `module.automations` en el panel, no envíes marketing y no abras plazas de viajes para los que alguien pidió un aviso de apertura. Déjalo así hasta que hayas vuelto a recoger la decisión de cada persona. Las bajas de quien sigue siendo cliente se ven en su ficha si quedaron anotadas con el cliente; las demás no se pueden saber.
 
 ## Correo (SMTP) en producción
 
@@ -131,7 +210,7 @@ Los demás no hacen falta para vender y se encienden solo si quieres esa funció
 
 ## Copias de seguridad y restauración (tarea 8.6)
 
-**Qué se copia:** la base de datos (una instantánea coherente con `pg_dump`, aunque la web esté recibiendo escrituras) y los archivos subidos (volumen `filedata`). **No** se copian los certificados de Caddy (se vuelven a emitir solos) ni `deploy/production.env` ni la contraseña de las copias: esos secretos los guardas tú en un gestor de contraseñas. Un paquete cifrado sin su contraseña no se puede abrir, y sin `APP_ENCRYPTION_KEY` los secretos TOTP restaurados no se leen.
+**Qué se copia:** la base de datos (una instantánea coherente con `pg_dump`, aunque la web esté recibiendo escrituras) y los archivos subidos (volumen `filedata`). **No** se copian los certificados de Caddy (se vuelven a emitir solos) ni `deploy/production.env` ni la contraseña de las copias: esos secretos los guardas tú en un gestor de contraseñas. Un paquete cifrado sin su contraseña no se puede abrir, y sin la `APP_ENCRYPTION_KEY` de la fecha de la copia los secretos restaurados no se leen ("Claves del servidor").
 
 **Cómo es una copia:** un solo archivo `mt-backup-<fecha>.tar.enc` (AES-256) con la base, los archivos y un `MANIFEST` con sumas de comprobación y el número de filas de cada tabla. Se guarda en el volumen `backups`, se sube fuera del servidor y deja `last-backup.json`, que lee el monitor. Al lado de cada paquete se guarda, cifrado igual y en el mismo destino, `mt-lists-<fecha>.tar.enc`: la lista de datos personales borrados y la de imágenes retiradas hasta ese momento (solo identificadores, motivo y sumas de las imágenes; ningún dato personal). Sirve para repetirlos después de restaurar una copia anterior. Si cualquier paso falla, el script termina con error y **no** actualiza ese archivo (el monitor avisará a las 26 horas). Se conservan 14 copias (paquetes y listas) en el servidor; cuántas se conservan fuera lo decide la regla de ciclo de vida del almacén.
 
@@ -139,7 +218,7 @@ Los demás no hacen falta para vender y se encienden solo si quieres esa funció
 
 1. **Almacén externo.** Cualquier servicio compatible con `rclone` (Backblaze B2, cualquier S3...). Crea un depósito privado y una clave de aplicación **solo para ese depósito**, que pueda escribir y listar y, si el servicio lo permite, no borrar. En el depósito, activa una regla de ciclo de vida (por ejemplo, conservar 60 días). La cuenta y el depósito los crea Oscar; el repositorio solo trae marcadores (`b2:example-bucket/marathon-trips`).
 2. **Configuración de rclone** en el servidor, fuera del repositorio: `rclone config` en tu ordenador, y copia el archivo a `/opt/mt-secrets/rclone.conf` (`chmod 600`). Debe tener un remoto llamado como el de `BACKUP_REMOTE_TARGET`.
-3. **Contraseña de las copias:** `mkdir -p /opt/mt-secrets && openssl rand -base64 32 > /opt/mt-secrets/backup-passphrase && chmod 600 /opt/mt-secrets/backup-passphrase`. **Guarda una copia fuera del servidor ahora.**
+3. **Contraseña de las copias:** `mkdir -p /opt/mt-secrets && openssl rand -base64 32 > /opt/mt-secrets/backup-passphrase && chmod 600 /opt/mt-secrets/backup-passphrase`. **Guarda fuera del servidor, ahora, este archivo y `/opt/mt-secrets/rclone.conf`**, y compara `sha256sum` en los dos lados como con `production.env`. No van dentro de ese archivo (solo su ruta) ni de las copias: **sin la contraseña, ninguna copia se puede abrir nunca**.
 4. En `deploy/production.env` rellena `BACKUP_PASSPHRASE_FILE`, `RCLONE_CONFIG_FILE`, `BACKUP_REMOTE_KIND=rclone` y `BACKUP_REMOTE_TARGET` (ver `deploy/production.env.example`).
 5. Construye la imagen de herramientas: `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml --profile tools build backup`.
 
@@ -174,7 +253,7 @@ Hay dos casos y los pasos son los mismos salvo donde se indica: **el mismo servi
 
 **Antes de cualquier `up`, dos cosas.** Cada `up` de estos pasos ejecuta `migrate`, que pone la base restaurada al día **con el código que tengas puesto y construido**: si restauras para volver a una versión anterior, haz antes `git checkout` de esa versión y `DC build`. La API no migra y **no arranca si la base va atrasada** (`Refusing to start` en `DC logs api`). Y en Compose **lo que está exportado en la terminal manda sobre `--env-file`**: carga `production.env` solo entre paréntesis, como en el paso 3; si ya lo cargaste en esta terminal, ábrete otra (si no, el `JOBS_WORKERS=off` del paso 4 podría no tener efecto).
 
-0. **Solo en un servidor nuevo: prepara lo mínimo.** De la sección "Pasos", haz el 1 (servidor), el 2 (Docker), el 4 (código, la misma versión que tenías), el 5 (variables) y el 6 (base y roles; ejecuta sus órdenes entre paréntesis, para no dejar las variables en la terminal). **Todavía no** hagas el 3 (DNS) ni el 7 (arrancar todo). En el 5 usa tu copia de `deploy/production.env`: con otra `APP_ENCRYPTION_KEY` u otra `EMAIL_HASH_KEY` lo restaurado no sirve. Vuelve a crear `/opt/mt-secrets/backup-passphrase` (con la contraseña que guardaste) y `/opt/mt-secrets/rclone.conf` ("Preparar", pasos 2 y 3), y construye la imagen de herramientas: `DC --profile tools build backup`. Sigue en el paso 2.
+0. **Solo en un servidor nuevo: prepara lo mínimo.** De la sección "Pasos", haz el 1 (servidor), el 2 (Docker), el 4 (código, la misma versión que tenías), el 5 (variables) y el 7 (base y roles). **Todavía no** hagas el 3 (DNS) ni el 8 (arrancar todo). En el 5 usa tu copia de `deploy/production.env`: con otra `APP_ENCRYPTION_KEY` u otra `EMAIL_HASH_KEY` lo restaurado no sirve. Si la copia es anterior a un cambio de `APP_ENCRYPTION_KEY`, hace falta además la clave de entonces (paso 4). Vuelve a crear `/opt/mt-secrets/backup-passphrase` (con la contraseña que guardaste) y `/opt/mt-secrets/rclone.conf` ("Preparar", pasos 2 y 3), y construye la imagen de herramientas: `DC --profile tools build backup`. Sigue en el paso 2.
 1. **Solo en el mismo servidor: para la web y la copia diaria.** Comenta la línea de la copia en `sudo crontab -e`: una copia de la base restaurada pasaría a ser "la más nueva" y sus listas estarían incompletas. Si la API todavía responde, saca las listas de la base viva (son las más completas). Guarda también las líneas de borrados del registro **ahora**: se pierden al recrear el contenedor. Después para:
    ```
    DC exec -T api pnpm --silent api:cli privacy:erasures-list > /tmp/erasures-live.json
@@ -203,6 +282,7 @@ Hay dos casos y los pasos son los mismos salvo donde se indica: **el mismo servi
    ```
    Termina con `restore ok ... row counts match`, y la base anota a qué hora se restauró. Las extensiones de la base quedan del rol `mt_owner`; si sale `not owned by mt_owner`, una migración futura no podría actualizar esa extensión: habría que actualizarla a mano como `postgres`. Si la base destino es la viva, el script exige además `--replace --i-know-this-replaces-live-data`: úsalo solo con un paquete ya comprobado.
 4. **Apaga las tareas en segundo plano** (apartado "Arrancar sin tareas en segundo plano"): escribe `JOBS_WORKERS=off` en `deploy/production.env`.
+   **Si `APP_ENCRYPTION_KEY` cambió después de esa copia** (mira las fechas que apuntaste con cada clave), pon ahora en `APP_ENCRYPTION_KEY_PREVIOUS` la clave de la fecha de la copia y en `APP_ENCRYPTION_KEY_PREVIOUS_VERSION` su número. La actual y su número no se tocan.
 5. **Cambia las bases, cierra sesiones y arranca solo la API.** La web sigue parada: nadie puede entrar todavía.
    ```
    DC exec db psql -U postgres -d postgres -c 'ALTER DATABASE marathon_trips RENAME TO marathon_trips_old' -c 'ALTER DATABASE marathon_trips_restored RENAME TO marathon_trips'
@@ -214,6 +294,12 @@ Hay dos casos y los pasos son los mismos salvo donde se indica: **el mismo servi
    DC exec api pnpm api:cli maintenance:on
    ```
    El `up -d api` ejecuta `migrate` con el código construido y la API no arranca si la base va atrasada: mira `DC logs migrate api` y, si falló, ve a "Si falla la migración". Todos vuelven a entrar. Un cliente que quitó su verificación en dos pasos después de la copia la tendrá otra vez: puede quitarla desde su página de seguridad o pedir `customer:2fa-reset`.
+   **Si pusiste una clave anterior en el paso 4**, pasa ahora los secretos a la actual, con las tareas todavía apagadas y antes de abrir la web:
+   ```
+   DC exec api pnpm api:cli keys:status
+   DC exec api pnpm api:cli keys:reencrypt
+   ```
+   La última línea debe decir `Nothing needs a previous key`. **Una copia hecha a mitad de un cambio de clave tiene secretos con dos claves antiguas**, y solo cabe una cada vez: `keys:status` dice `STOP` y nombra el número de versión que falta (`cannot be read with key version N`). Hazlo en dos vueltas: `keys:reencrypt` con la primera, cambia las dos líneas `_PREVIOUS` por la otra clave y su número, `DC up -d api`, y `keys:reencrypt` otra vez. No pases al paso 9 hasta que no quede ninguno. Después borra las dos líneas.
 6. **Saca el informe** y guárdalo:
    ```
    DC cp /tmp/lists/erasures.json api:/tmp/erasures.json
@@ -384,6 +470,7 @@ dc() { docker compose --env-file deploy/production.env -f deploy/docker-compose.
 3. **Trae la nueva:** `git fetch && git checkout <nueva etiqueta>`.
 4. **Construye:** `dc build`. Nada cambia todavía en la web. No lo saltes: sin construir, `migrate` ejecutaría las migraciones de la versión anterior.
 5. **Comprueba la configuración**, todavía con la web en marcha: `dc run --rm --no-deps api pnpm api:cli config:check`. Lee las variables como las leerá la API nueva, sin conectar con nada. Bien: `Configuration ok` y `echo $?` dice `0`. Mal: una línea que empieza por `Refusing to start` o `Invalid configuration` y dice qué revisar (por ejemplo, `SITE_ADDRESS` es solo el nombre, sin `https://`, y `WEB_ORIGIN` es `https://` + ese nombre). **No sigas**: corrige `deploy/production.env` (en staging, `deploy/staging.env`), si cambiaste `WEB_ORIGIN` repite `dc build`, y repite la comprobación. Si `SITE_ADDRESS` tiene hoy dos nombres, deja solo uno: Caddy solo atiende los que estén ahí, así que desde el siguiente `up` el otro deja de servirse; redirígelo antes desde fuera de este servidor o asume que dejará de responder.
+   Comprueba también que las claves del archivo leen lo que hay guardado: `dc run --rm --no-deps api pnpm api:cli keys:status`. Solo lee. La última línea debe decir `Nothing needs a previous key` (o `still needed`, si estás a mitad de un cambio de clave). **Si dice `STOP`, no sigas.** La primera vez que actualices a una versión con esta orden: hasta ahora `APP_ENCRYPTION_KEY_VERSION` no llegaba a la API; si tu archivo tiene esa línea con un número distinto de 1, ponle 1.
 6. **Ensaya en una copia restaurada** (apartado "Ensayar antes").
 7. **Para la web:** `dc exec api pnpm api:cli maintenance:on` y después `dc stop web api`.
 8. **Segunda copia, con la web ya parada:** `dc --profile tools run --rm backup` (solo necesita la base). **No sigas si no termina en `backup: ok`.** Anota el nombre del paquete que escribe esa línea (`mt-backup-...tar.enc`): es la copia a la que volverías, porque la del paso 1 no tiene las reservas ni los pagos escritos desde entonces. No te fíes de "la última": la copia diaria puede ejecutarse después de un fallo.
@@ -463,6 +550,8 @@ dc exec db psql -U postgres -c "SELECT pid, state, left(query, 80) FROM pg_stat_
 
 **Primero resuelve la migración fallida** (puntos 2 a 4), todavía con el código nuevo. La versión anterior se topa con el mismo bloqueo, también las que migraban al arrancar la API.
 
+**Si has cambiado `APP_ENCRYPTION_KEY` alguna vez, no vuelvas sin más a una versión anterior a la tarea 24.5.** Esas versiones creen que la clave del archivo es siempre la número 1: no leerían nada de lo guardado y lo nuevo quedaría mal etiquetado. Antes, todavía con el código nuevo, deshaz el cambio ("Cambiar la clave de cifrado", "Deshacerlo") hasta la clave número 1, con `keys:status` diciendo `Nothing needs a previous key` y sin líneas `_PREVIOUS`. Si la número 1 se cambió porque se filtró, no vuelvas a esas versiones. Para saber si es anterior: `git cat-file -e <versión anterior>:docs/done/24.5.md` da error.
+
 Después mira qué se llegó a aplicar en esta actualización:
 
 ```bash
@@ -494,10 +583,7 @@ Comprueba que no quedan archivos (solo deben salir los `.example`): `docker comp
 
 - **Staging sin datos que conservar** (lo más simple): `docker compose ... down -v` (**destruye los datos**), borra `deploy/staging.env` y ejecuta otra vez `scripts/deploy/bootstrap.sh`, que genera todo nuevo.
 - **Contraseñas de la base** (`POSTGRES_ADMIN_PASSWORD`, `MT_OWNER_PASSWORD`, `MT_APP_PASSWORD`): cambiar solo el `.env` no cambia la base. Ejecuta `docker compose ... exec db psql -U postgres`, usa `\password postgres`, `\password mt_owner` y `\password mt_app` (usa valores sin `/` ni `+`, como en el paso 5), escribe los mismos en el `.env` y `up -d`.
-- **`FILE_SIGNING_KEY`:** cámbiala y `up -d`; solo dejan de valer los enlaces firmados ya emitidos.
-- **`APP_ENCRYPTION_KEY`** (no hay herramienta para volver a cifrar): lo guardado con la anterior deja de poder leerse. Hay que volver a dar de alta al personal (`staff:reset`), quitar la verificación en dos pasos a los clientes que la tengan (`customer:2fa-reset`, que tarda 7 días), volver a meter las credenciales de las pasarelas y volver a pedir los datos de destino de reembolsos manuales pendientes.
-- **`AUTH_HMAC_KEY`:** dejan de valer las claves de API (créalas de nuevo), los códigos de recuperación (`staff:reset`, `customer:2fa-reset`) y las URL de webhook de las pasarelas (genera otras en el panel y cámbialas en el proveedor).
-- **`EMAIL_HASH_KEY`: con datos reales, no la cambies todavía.** La lista de bajas de correo se guarda como huella con esa clave: con otra, quien se dio de baja podría volver a recibir correo, y no hay herramienta para recalcularla. Si está filtrada, pide antes una tarea que lo resuelva.
+- **Las claves de la aplicación** (`FILE_SIGNING_KEY`, `APP_ENCRYPTION_KEY`, `AUTH_HMAC_KEY`, `EMAIL_HASH_KEY`): cada una tiene su fila en "Claves del servidor", con qué deja de funcionar y qué hacer. La de cifrado se cambia sin perder nada con "Cambiar la clave de cifrado".
 
 ## Lo que sigue sin hacer (queda para Oscar y para otras tareas)
 

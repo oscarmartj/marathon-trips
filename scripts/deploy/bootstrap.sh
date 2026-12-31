@@ -142,11 +142,12 @@ next_steps() {
   cat <<NEXT
 
 Next steps
-  1. Create the first owner (prints a one-time set-up link; open it in your browser):
-       cd $ROOT && $prefix exec api pnpm api:cli staff:create --email <your email> --owner
-  2. Open https://$domain/ and sign in at https://$domain/admin with that link. Check that http:// redirects to https://.
-  3. SAVE A COPY OF deploy/$env_name.env OUTSIDE THE SERVER now (password manager). If APP_ENCRYPTION_KEY is lost, stored
+  1. SAVE A COPY OF deploy/$env_name.env OUTSIDE THE SERVER now, before anything depends on its keys, and check it: the output of
+     sha256sum must be the same for both files (guide, "Arranque rápido", step 5). If APP_ENCRYPTION_KEY is lost, stored
      two-step secrets and gateway credentials cannot be read again. This script never printed them: read the file yourself.
+  2. Only then, create the first owner (prints a one-time set-up link; open it in your browser):
+       cd $ROOT && $prefix exec api pnpm api:cli staff:create --email <your email> --owner
+  3. Open https://$domain/ and sign in at https://$domain/admin with that link. Check that http:// redirects to https://.
 NEXT
   if [ "$env_name" = staging ]; then
     cat <<'NEXT'
@@ -173,10 +174,10 @@ if [ "$dry" = true ]; then
   say "  1. check docker, the compose plugin and openssl"
   say "  2. create or check deploy/$env_name.env"
   say "  3. docker compose ${compose_files[*]} up -d db, then wait for the database"
-  say "  4. create the database roles (docs/deploy/guide.md step 6, deploy/db-init-prod.sql)"
+  say "  4. create the database roles (docs/deploy/guide.md step 7, deploy/db-init-prod.sql)"
   say "  5. docker compose ${compose_files[*]} up -d --build"
   say "  6. wait until db, api, web and caddy are healthy"
-  say "  7. print the next steps (first owner, URL, back up APP_ENCRYPTION_KEY outside the server)"
+  say "  7. print the next steps (save deploy/$env_name.env outside the server, first owner, URL)"
   if [ "$env_name" = production ]; then say "note: production has no live payment mode yet and the payment setup assistant creates no sandbox accounts there"; fi
   exit 0
 fi
