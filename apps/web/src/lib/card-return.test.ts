@@ -125,6 +125,8 @@ describe('the way back from card authentication', () => {
     const fetch = redirectTo('/pay/return');
     await expectSafe(await send(method, { handler }), FALLBACK);
     expect(fetch).not.toHaveBeenCalled();
+    // Scanners send HEAD all the time; anything else would mean a bank that returns in another way.
+    expect(log.mock.calls).toEqual(method === 'HEAD' ? [] : [['Card authentication return: fallback page shown (method)']]);
   });
 
   it('nothing it logs has the reference, the token or an address of the answer', async () => {
