@@ -43,3 +43,30 @@ decrypt_to() { # <in.enc> <out> <passphrase-file>
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass "file:$3" -in "$1" -out "$2" 2>/dev/null || die "$wrong"
   [ "$(od -An -tx1 -j257 -N5 "$2" 2>/dev/null | tr -d ' \n')" = 7573746172 ] || die "$wrong"
 }
+
+# The two lists that are applied again after a restore (docs/deploy/guide.md), one JSON value each, in the format that
+# privacy:erasures-reapply and media:retirements-reapply read. Identifiers, a checksum, a time and a reason: no personal
+# data. They come from tables whose rows the application cannot delete, written in the same transaction as the erasure or
+# the retirement, never from a log. The reason of a retirement is chosen as ImageAssetService.retirementsList chooses it.
+erasures_sql() {
+  cat <<'SQL'
+SELECT coalesce(json_agg(json_build_object('customerId', r."customerId", 'userId', coalesce(r."userId", c."userId"),
+  'completedAt', to_char(r."completedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) ORDER BY r."completedAt", r.id), '[]')
+FROM privacy_requests r LEFT JOIN customers c ON c.id = r."customerId" WHERE r.kind = 'erasure' AND r.status = 'completed';
+SQL
+}
+retirements_sql() {
+  cat <<'SQL'
+SELECT coalesce(json_agg(json_build_object('id', a.id, 'checksumSha256', a."checksumSha256",
+  'retiredAt', to_char(a."retiredAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+  'reason', CASE
+    WHEN EXISTS (SELECT 1 FROM media_purge_queue q WHERE q."assetId" = a.id AND q.reason = 'takedown') THEN 'takedown'
+    WHEN EXISTS (SELECT 1 FROM media_purge_queue q WHERE q."assetId" = a.id AND q.reason = 'stale_processing')
+      AND NOT EXISTS (SELECT 1 FROM media_purge_queue q WHERE q."assetId" = a.id AND q.reason = 'retired') THEN 'stale_processing'
+    ELSE 'retired' END) ORDER BY a.id), '[]')
+FROM image_assets a WHERE a.status = 'retired';
+SQL
+}
+
+# Encrypts $1 into $2 with the passphrase in $3, as decrypt_to reads it.
+encrypt_to() { openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass "file:$3" -in "$1" -out "$2" || die "encryption failed"; }

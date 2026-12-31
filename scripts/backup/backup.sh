@@ -12,7 +12,9 @@
 #   BACKUP_ALLOW_LOCAL_ONLY  yes = a backup with no off-server copy is acceptable (development and tests only)
 #   BACKUP_ALLOW_UNENCRYPTED yes = acceptable without a passphrase when APP_ENV=production
 #   BACKUP_KEEP              how many bundles to keep in BACKUP_DIR (default 14)
-# Exit status 0 only when the bundle is complete, written, and copied off the server when a copy is required.
+# Every run also writes mt-lists-<time>.tar[.enc]: the erasures and image retirements to apply again after restoring an
+# older backup, encrypted and copied to the same place as the bundle (open it with open-lists.sh).
+# Exit status 0 only when the bundle and the lists are complete, written, and copied off the server when a copy is required.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
@@ -90,33 +92,49 @@ tar --create --file="$work/files.tar" --directory="$FILES_DIR" . || die "could n
 tar --create --file="$work/bundle.tar" --directory="$work" db.dump files.tar MANIFEST
 if [ -n "$pass" ]; then
   final="$name.tar.enc"
-  openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass "file:$pass" -in "$work/bundle.tar" -out "$work/$final" || die "encryption failed"
+  encrypt_to "$work/bundle.tar" "$work/$final" "$pass"
   encrypted=true
 else
   final="$name.tar"
   mv "$work/bundle.tar" "$work/$final"
   encrypted=false
 fi
+# The lists, read after the dump so that they are never older than it.
+printf '%s\n' "$(erasures_sql)" | psql -X -q -A -t -v ON_ERROR_STOP=1 -d "${PGDATABASE:-postgres}" > "$work/erasures.json" || die "could not export the lists (erasures)"
+printf '%s\n' "$(retirements_sql)" | psql -X -q -A -t -v ON_ERROR_STOP=1 -d "${PGDATABASE:-postgres}" > "$work/media-retirements.json" || die "could not export the lists (image retirements)"
+tar --create --file="$work/lists.tar" --directory="$work" erasures.json media-retirements.json
+if [ -n "$pass" ]; then
+  lists="mt-lists-$ts.tar.enc"
+  encrypt_to "$work/lists.tar" "$work/$lists" "$pass"
+else
+  lists="mt-lists-$ts.tar"
+  mv "$work/lists.tar" "$work/$lists"
+fi
+
 sha="$(sha256_of "$work/$final")"
 bytes="$(stat -c %s "$work/$final")"
-printf '%s  %s\n' "$sha" "$final" > "$work/$final.sha256"
 # Written under a temporary name and renamed: a half-written bundle never looks complete.
-mv "$work/$final" "$BACKUP_DIR/$final"
-mv "$work/$final.sha256" "$BACKUP_DIR/$final.sha256"
+for f in "$final" "$lists"; do
+  printf '%s  %s\n' "$(sha256_of "$work/$f")" "$f" > "$work/$f.sha256"
+  mv "$work/$f" "$BACKUP_DIR/$f"
+  mv "$work/$f.sha256" "$BACKUP_DIR/$f.sha256"
+done
 
 offsite=false
 case "$kind" in
   dir)
-    for f in "$final" "$final.sha256"; do cp "$BACKUP_DIR/$f" "$BACKUP_REMOTE_TARGET/.$f.part" && mv "$BACKUP_REMOTE_TARGET/.$f.part" "$BACKUP_REMOTE_TARGET/$f"; done || die "copy to $BACKUP_REMOTE_TARGET failed"
+    for f in "$final" "$final.sha256" "$lists" "$lists.sha256"; do cp "$BACKUP_DIR/$f" "$BACKUP_REMOTE_TARGET/.$f.part" && mv "$BACKUP_REMOTE_TARGET/.$f.part" "$BACKUP_REMOTE_TARGET/$f" || die "copy of $f to $BACKUP_REMOTE_TARGET (bundle and lists) failed"; done
     offsite=true ;;
   rclone)
-    for f in "$final" "$final.sha256"; do rclone copyto "$BACKUP_DIR/$f" "$BACKUP_REMOTE_TARGET/$f" || die "rclone copy to the off-server store failed; the bundle is in $BACKUP_DIR"; done
+    for f in "$final" "$final.sha256" "$lists" "$lists.sha256"; do rclone copyto "$BACKUP_DIR/$f" "$BACKUP_REMOTE_TARGET/$f" || die "rclone copy of $f to the off-server store failed (bundle and lists); they are in $BACKUP_DIR"; done
     offsite=true ;;
 esac
 
-# Keep the newest $keep bundles here (the off-server store has its own lifecycle rule).
-mapfile -t old < <(cd "$BACKUP_DIR" && ls -1 mt-backup-*.tar mt-backup-*.tar.enc 2>/dev/null | sort -r | tail -n +"$((keep + 1))")
-for f in "${old[@]}"; do [ -n "$f" ] && rm -f "$BACKUP_DIR/$f" "$BACKUP_DIR/$f.sha256"; done
+# Keep the newest $keep bundles and lists here (the off-server store has its own lifecycle rule).
+for prefix in mt-backup mt-lists; do
+  mapfile -t old < <(cd "$BACKUP_DIR" && ls -1 "$prefix"-*.tar "$prefix"-*.tar.enc 2>/dev/null | sort -r | tail -n +"$((keep + 1))")
+  for f in "${old[@]}"; do [ -n "$f" ] && rm -f "$BACKUP_DIR/$f" "$BACKUP_DIR/$f.sha256"; done
+done
 
 # Status for the system monitor, written last and atomically: it only exists when everything above worked.
 printf '{"finishedAt":"%s","bundle":"%s","sha256":"%s","bytes":%s,"offsite":%s,"encrypted":%s}\n' \
