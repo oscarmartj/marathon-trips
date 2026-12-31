@@ -327,7 +327,7 @@ Una copia trae la base como estaba: correos en cola, eventos de las pasarelas si
 
 **Los fallos del propio Caddy** (la web no responde, una conexión se corta) están en `... logs caddy`, con la ruta, el estado y el punto del código de Caddy (`err_trace`), pero **sin el texto del error**: puede llevar la IP completa del visitante y Caddy no deja filtrarlo. Si el estado es 502 o 504, mira si `web` está `healthy` y su registro.
 
-Los fallos de las tareas en segundo plano salen con `grep 'job failed'` (cola, trabajo e intento). Cada contenedor guarda como máximo 100 MB de registro; al recrearlo (`up -d` tras un cambio) se empieza de cero.
+Los fallos de las tareas en segundo plano salen con `grep 'job failed'` (cola, trabajo e intento). Una orden de consola (`api:cli`) que falla escribe en su misma pantalla una línea `command failed` con `command`, `error`, `code` y `stack`; no queda en el registro del contenedor, así que cópiala de ahí. Cada contenedor guarda como máximo 100 MB de registro; al recrearlo (`up -d` tras un cambio) se empieza de cero.
 
 **Cuánto dura el registro de acceso.** Al llegar a 20 MB, el archivo se aparta; se guardan diez. Los apartados de más de 30 días se borran, pero **solo cuando se aparta otro o al arrancar Caddy**, y el archivo en uso no caduca: con poco tráfico puede haber líneas de hace meses. Para borrar todo lo que hay (Caddy crea otro al arrancar; la web se corta unos segundos):
 

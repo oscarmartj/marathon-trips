@@ -3,7 +3,6 @@ import type { Response } from 'express';
 import { ZodError } from 'zod';
 import { isCustomerErasedError, isTransactionTimeout } from '../database/transaction';
 import { readSafely, traces } from '../errors/error-trace';
-import { AppError } from '../errors/safe-error';
 import { ApiError } from './api-error';
 import type { ApiRequest } from './request-context';
 
@@ -26,7 +25,8 @@ const actorKind = (req: ApiRequest): string => (req.auth ? (req.auth.via === 'ap
 /**
  * Every error leaves the API as { code, message } with fixed text: no stack, no request values, no database detail
  * (plan 4.1). Validation errors list the paths that failed, never the values. Task 24.1: an unexpected one is logged with
- * its route, request id and stack, and the answer carries the request id for the customer to quote.
+ * its route, request id and stack, and the answer carries the request id for the customer to quote. An `AppError` that is
+ * not an `ApiError` is an unexpected one too (task 24.11).
  */
 @Catch()
 export class ApiErrorFilter implements ExceptionFilter {
@@ -55,7 +55,6 @@ export class ApiErrorFilter implements ExceptionFilter {
     if (refused !== null) return { status: refused, body: refused === 413 ? { code: 'payload_too_large', message: 'The request is too large' } : refused === 415 ? { code: 'unsupported_media_type', message: 'The body is in a format or encoding that is not accepted' } : { code: 'bad_request', message: 'The request could not be processed' }, headers: {} };
     if (readSafely(() => isCustomerErasedError(err), false)) return { status: 409, body: { code: 'customer_closed', message: 'This account is closed' }, headers: {} };
     const unexpected = { code: 'unexpected_error', message: 'An unexpected error occurred' };
-    if (err instanceof AppError) return { status: 500, body: unexpected, headers: {} };
     // Out of time is load, but the work may or may not have been done, so the answer does not say. Still an ERROR in the log.
     const timedOut = readSafely(() => isTransactionTimeout(err), false);
     const status = timedOut ? 503 : 500;

@@ -233,12 +233,15 @@ function smtpRefusals(data: ParsedConfig): string[] {
   return bad;
 }
 
+/** The configuration is not accepted: an expected answer, whose text is fixed and names variables, never their values. */
+export class ConfigRefusalError extends Error {}
+
 /** Validates environment variables; throws a readable error naming each bad variable (never its value). */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = configSchema.safeParse(env);
   if (!parsed.success) {
     const names = [...new Set(parsed.error.issues.map((i) => i.path.join('.')))].join(', ');
-    throw new Error(`Invalid configuration: check ${names}`);
+    throw new ConfigRefusalError(`Invalid configuration: check ${names}`);
   }
   const data = parsed.data;
   const dev = DEV_ENVS.includes(data.APP_ENV);
@@ -260,9 +263,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (!dev) missing.push(...productionRefusals(data), ...smtpRefusals(data));
   if (!dev && data.API_BASE_URL && missing.includes('API_BASE_URL')) {
     const others = [...new Set(missing)].filter((name) => name !== 'API_BASE_URL' && name !== 'WEB_ORIGIN');
-    throw new Error(others.length > 0 ? `${ADDRESS_REFUSAL}; also check ${others.join(', ')}` : ADDRESS_REFUSAL);
+    throw new ConfigRefusalError(others.length > 0 ? `${ADDRESS_REFUSAL}; also check ${others.join(', ')}` : ADDRESS_REFUSAL);
   }
-  if (missing.length > 0) throw new Error(`Invalid configuration: check ${[...new Set(missing)].join(', ')}`);
+  if (missing.length > 0) throw new ConfigRefusalError(`Invalid configuration: check ${[...new Set(missing)].join(', ')}`);
   return {
     ...data,
     SMTP_HOST: data.SMTP_HOST ?? 'localhost',

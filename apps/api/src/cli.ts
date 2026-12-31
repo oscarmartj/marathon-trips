@@ -5,7 +5,7 @@ import { AppModule } from './app.module';
 import { OWNER_ROLE } from './platform/access/access.service';
 import { SYSTEM_ACTOR, AuditService } from './platform/audit/audit.service';
 import { StaffAuthService } from './platform/auth/staff-auth.service';
-import { loadConfig } from './platform/config/config';
+import { ConfigRefusalError, loadConfig } from './platform/config/config';
 import { PrismaService } from './platform/database/prisma.service';
 import { FLAGS } from './platform/flags/flag-registry';
 import { FlagsAdminService } from './platform/flags/flags-admin.service';
@@ -15,7 +15,10 @@ import { ProviderAccountsService } from './modules/payments';
 import { CardSessionsService } from './modules/payments/core/card-sessions/card-sessions.service';
 import { TEST_ADAPTER_ENVS } from './modules/payments/core/gateway';
 import { STRIPE_TEST_KEY, STRIPE_WEBHOOK_SECRET } from './modules/payments/core/accounts.service';
-import { AppError, safeError } from './platform/errors/safe-error';
+import { AppError } from './platform/errors/safe-error';
+import { traceCommandFailure } from './platform/errors/console-failure';
+import { errorTrace } from './platform/errors/error-trace';
+import { conflict, notFound } from './platform/http/api-error';
 import { BulkOutcome, MailAdminService } from './platform/mail/mail-admin.service';
 
 /**
@@ -66,6 +69,20 @@ import { BulkOutcome, MailAdminService } from './platform/mail/mail-admin.servic
  * The maintenance commands exist for the moment nobody can sign in to the panel (task 8.6); they are audited as "system".
  */
 export async function runCli(argv: string[], print: (line: string) => void = console.log): Promise<number> {
+  try {
+    return await dispatch(argv, print);
+  } catch (e) {
+    // The one place a failed command ends (task 24.11): no command catches for itself, so none can stay silent. Only a
+    // known command gets far enough to throw, so the name is one of ours.
+    traceCommandFailure(argv[0]!, e);
+    // Only the fixed text of our own errors is shown: a library's message can quote the connection string or a value.
+    const { error, code } = errorTrace(e);
+    print(e instanceof AppError ? e.message : `The command failed (${error}, ${code}). See the log line above.`);
+    return 1;
+  }
+}
+
+async function dispatch(argv: string[], print: (line: string) => void): Promise<number> {
   const [command, ...rest] = argv;
   const flag = (name: string) => rest.includes(`--${name}`);
   const value = (name: string) => {
@@ -109,10 +126,10 @@ export async function runCli(argv: string[], print: (line: string) => void = con
     const link = await prisma.$transaction(async (tx) => {
       const existing = await tx.user.findUnique({ where: { kind_email: { kind: 'staff', email: email.data } }, select: { id: true } });
       if (command === 'staff:reset') {
-        if (!existing) throw new Error('No staff account with that email');
+        if (!existing) throw notFound('staff_not_found', 'No staff account with that email');
         return staff.resetCredentials(tx, existing.id, SYSTEM_ACTOR, null);
       }
-      if (existing) throw new Error('A staff account with that email already exists; use staff:reset');
+      if (existing) throw conflict('staff_exists', 'A staff account with that email already exists; use staff:reset');
       const user = await tx.user.create({ data: { kind: 'staff', email: email.data }, select: { id: true, kind: true, status: true } });
       const roleKeys: string[] = [];
       if (flag('owner')) {
@@ -129,9 +146,6 @@ export async function runCli(argv: string[], print: (line: string) => void = con
     print(`Set-up link (single use, expires ${link.expiresAt.toISOString()}). Send it to the person over a channel you trust:`);
     print(link.url);
     return 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -141,7 +155,9 @@ function runConfigCheck(print: (line: string) => void): number {
   try {
     loadConfig();
   } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
+    // A refusal is this order's answer (task 24.7); anything else is a failure and ends where they all do (runCli).
+    if (!(e instanceof ConfigRefusalError)) throw e;
+    print(e.message);
     return 1;
   }
   print('Configuration ok: the API would start with these variables.');
@@ -180,9 +196,6 @@ async function runMailRetryFailed(since: string | undefined, dryRun: boolean, ki
     for (const c of counts) print(`${c.templateKey} ${c.reason} ${c.outcome}: ${c.count}`);
     for (const outcome of new Set(counts.map((c) => c.outcome))) if (SKIPPED_BECAUSE[outcome]) print(`${outcome}: ${SKIPPED_BECAUSE[outcome]}`);
     return counts.some((c) => c.outcome === 'error') ? 1 : 0;
-  } catch (e) {
-    print(safeError(e).code);
-    return 1;
   } finally {
     await app.close();
   }
@@ -199,9 +212,6 @@ async function runMaintenance(command: 'maintenance:on' | 'maintenance:off' | 'm
     }
     print(`Maintenance mode is ${(await flags.isEnabled(FLAGS.maintenance)) ? 'ON' : 'off'}`);
     return 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -226,9 +236,6 @@ async function runSimulatorAccount(name: string | undefined, print: (line: strin
     print(`Simulator account ${created.id} created (test mode). Its webhook URL, shown once:`);
     print(created.webhookUrl);
     return 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -251,9 +258,6 @@ async function runCardSessionBind(ref: string | undefined, transaction: string |
     const r = await app.get(CardSessionsService).bindByStaff(SYSTEM_ACTOR, ref, transaction);
     print(`Card session bound; it is now ${r.status}. The booking's payment is recorded on its next read.`);
     return 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -271,9 +275,6 @@ async function runManualAccount(name: string | undefined, print: (line: string) 
     const created = await app.get(ProviderAccountsService).createManualAccount({ displayName: name });
     print(`Bank transfer account ${created.id} created (test mode).`);
     return 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -308,9 +309,6 @@ export async function runStripeTestAccount(name: string | undefined, print: (lin
     print(`Stripe account ${created.id} created (test mode, adapter experimental). Its webhook URL, shown once:`);
     print(created.webhookUrl);
     return 0;
-  } catch (e) {
-    print(e instanceof AppError ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -343,9 +341,6 @@ async function runCustomerTwoFactorReset(rawEmail: string | undefined, cancel: b
       ? `A reset was already scheduled for user ${r.userId}: two-step verification will be removed at ${r.dueAt.toISOString()} unless they sign in with it first. Nothing new was sent.`
       : `Two-step verification of user ${r.userId} will be removed at ${r.dueAt.toISOString()} unless they sign in with it first. The account has been emailed.`);
     return 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -360,9 +355,6 @@ async function runErasuresList(print: (line: string) => void): Promise<number> {
     const rows = await app.get(ErasureService).erasedIds();
     print(JSON.stringify(rows.map((r) => ({ customerId: r.customerId, userId: r.userId, completedAt: r.completedAt?.toISOString() ?? null }))));
     return 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -411,8 +403,9 @@ async function runErasuresReapply(file: string | undefined, print: (line: string
         }
         if (!done) print(`${id}: already erased`);
       } catch (e) {
+        traceCommandFailure('privacy:erasures-reapply', e);
         failed++;
-        print(`${id}: NOT erased (${e instanceof Error ? (e as { code?: string }).code ?? e.message : 'failed'}); decide by hand`);
+        print(`${id}: NOT erased (${errorTrace(e).code}); decide by hand`);
       }
     }
     return failed > 0 ? 1 : 0;
@@ -431,9 +424,6 @@ async function runClaimsReport(print: (line: string) => void): Promise<number> {
     else print(`${rows.length} text(s) use a claim word that is not switched on (record, id, field, word):`);
     for (const r of rows) print(`${r.model} ${r.id} ${r.field} "${r.word}"`);
     return 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -459,9 +449,6 @@ async function runRestoreReport(erasuresFile: string | undefined, retirementsFil
     }));
     lines.forEach((l) => print(l));
     return 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -544,9 +531,6 @@ async function runDiscardQueuedMail(args: string[], print: (line: string) => voi
     print(`NOT all discarded: ${r.beingSent} email(s) left queued, because a send claimed them in the last few minutes. Run this again in 5 minutes, before switching the background jobs on.`);
     // Its own code (task 24.13), so that a script cannot go on as if the queue were clean.
     return apply ? DISCARD_LEFT_SOME : 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -569,9 +553,6 @@ async function runMediaRebuild(raceId: string | undefined, print: (line: string)
     print(`Rebuilt ${r.rebuilt} image(s).`);
     for (const id of r.missing) print(`${id}: master file missing (restore the files backup, then run again)`);
     return r.missing.length > 0 ? 1 : 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -582,9 +563,6 @@ async function runMediaRetirementsList(print: (line: string) => void): Promise<n
   try {
     print(JSON.stringify(await assets.retirementsList()));
     return 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -611,9 +589,6 @@ async function runMediaRetirementsReapply(file: string | undefined, print: (line
     const results = await assets.retirementsReapply(list, (tx, asset, reason) => media.auditReapplied(tx, asset, SYSTEM_ACTOR, reason));
     for (const r of results) print(`${r.id}: ${r.result.replace(/_/g, ' ')}`);
     return 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -635,9 +610,6 @@ async function runMediaTakedown(imageId: string | undefined, reason: string | un
     print(`Taken down ${r.id}; removed from: ${r.detached.join(', ') || 'nothing'}. Public files deleted; browsers and crawlers may keep cached copies.`);
     print('The next backup stores the new list of retirements; run one now to have it off the server (docs/deploy/guide.md).');
     return 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -646,9 +618,10 @@ async function runMediaTakedown(imageId: string | undefined, reason: string | un
 // Last in the file (task 24.13): an order starts running at once, so everything it reads must be initialised by then.
 if (require.main === module) {
   runCli(process.argv.slice(2)).then((code) => process.exit(code), (err: unknown) => {
-    // Task 24.13: the last resort, so that no order ends without a word. Never the message: a library can quote values in it.
-    const name = err instanceof Error && /^[A-Za-z]+$/.test(err.constructor.name) ? err.constructor.name : 'Error';
-    console.error(`The command failed (${name}, ${safeError(err).code}). Nothing more is printed; check the server's configuration and logs.`);
+    // Task 24.13: the last resort, for what escapes runCli itself (its own handling failing), so that no order ends without
+    // a word on screen. A failure runCli handled never gets here. Never the message: a library can quote values in it.
+    const { error, code } = errorTrace(err);
+    console.error(`The command failed (${error}, ${code}). Nothing more is printed; check the server's configuration and logs.`);
     process.exit(1);
   });
 }
