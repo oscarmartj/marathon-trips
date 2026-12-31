@@ -115,7 +115,7 @@ export class SecretKeysService {
     await this.prisma.$transaction((tx) => this.audit.record(tx, { actor, action: 'platform.keys.reencryptionStarted', entityType: 'EncryptionKey', entityId: NIL_UUID, context: { ...versions, pending } }));
     // A secret no key opens is not tried again in the next pass, unless somebody replaced it.
     const closed = new Map<string, string>();
-    // More than one pass: rotating a webhook's secret copies the current one into a column that may have been visited already.
+    // More than one pass: something still running with the old key may store a secret in a column already visited.
     for (let pass = 0; pass < MAX_PASSES; pass++) {
       let converted = 0;
       for (const c of this.columns) {
