@@ -8,7 +8,7 @@ describe('web proxy to the API', () => {
       authorization: 'Bearer stolen', host: 'evil.example', 'x-forwarded-host': 'evil.example', 'x-request-id': 'req-12345678',
     });
     const out = forwardHeaders(incoming, 0);
-    expect([...out.keys()].sort()).toEqual(['content-type', 'cookie', 'origin', 'x-mt-csrf', 'x-request-id']);
+    expect([...out.keys()].sort()).toEqual(['content-type', 'cookie', 'origin', 'x-mt-csrf']);
     // Task 8.5: a browser cannot set the proxy's marker.
     expect(forwardHeaders(new Headers({ 'x-mt-proxied': '1' }), 0).get('x-mt-proxied')).toBeNull();
     expect(forwardHeaders(new Headers({ 'x-mt-proxied': '1' }), 1).get('x-mt-proxied')).toBeNull();

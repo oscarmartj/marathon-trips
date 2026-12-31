@@ -1,6 +1,7 @@
 import type { BookingContact, QuoteRequest } from '@mt/shared';
 // A sub-path of its own: the main entry point of the shared package carries the validation library, which the browser must not download.
 import { ISO_COUNTRY_CODES } from '@mt/shared/iso-countries';
+import { isUnconfirmed } from './unanswered';
 
 // Booking requests from the web (task 2.4, plan docs/plans/2.4-booking-requests.md, section 9). The body is the
 // configuration and the lead contact: never an amount, a currency, a date or a status. The API prices it.
@@ -103,6 +104,7 @@ export function takeReturnTo(storage: Pick<Storage, 'getItem' | 'removeItem'>, n
 
 /** The message key for a failed request, by status and the API's error code (never its message). */
 export function requestErrorKey(status: number, code: string | undefined): string {
+  if (isUnconfirmed(code)) return 'common.unconfirmed';
   if (status === 0) return 'bookingRequest.errors.network';
   if (status === 401) return 'bookingRequest.errors.signIn';
   if (status === 404) return 'bookingRequest.errors.notOpen';

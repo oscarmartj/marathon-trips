@@ -292,6 +292,7 @@
       "stepUp": "Needs a fresh authenticator code"
     },
     "common": {
+      "unconfirmed": "We could not confirm this. Reload the page and check whether it was done before trying again.",
       "loading": "Loading…",
       "forbidden": "You do not have permission to see this.",
       "error": "Something went wrong. Please try again.",
@@ -1740,6 +1741,7 @@
           "added": "The video was added to the gallery."
         },
         "errors": {
+          "outcome_unconfirmed": "We could not confirm this. Reload the page and check whether it was done before trying again.",
           "file_heic": "{name} is a HEIC photo, which browsers and this site cannot use. Export or convert it to a normal-resolution JPEG, PNG or WebP image and try again.",
           "file_type": "{name} is not a JPEG, PNG, WebP or AVIF image. Choose one of those types.",
           "file_empty": "{name} is empty.",
@@ -4631,6 +4633,7 @@
       "activated": "Revision {revision} is now in use.",
       "archived": "Revision {revision} is out of use.",
       "errors": {
+        "outcome_unconfirmed": "We could not confirm this. Reload the page and check whether it was done before trying again.",
         "template_unknown_key": "That template does not exist.",
         "template_wording_invalid": "The wording uses a variable this template does not have, or has curly braces that are not a variable.",
         "template_subject_required": "An email needs a subject.",
@@ -5083,6 +5086,7 @@
         "template_unavailable": "the email template is archived or no longer exists"
       },
       "errors": {
+        "outcome_unconfirmed": "We could not confirm this. Reload the page and check whether it was done before trying again.",
         "validation_failed": "Some fields are not valid. Check the highlighted values and try again.",
         "automation_condition_invalid": "One of the conditions does not fit this trigger, or names a record that does not exist.",
         "automation_trigger_unknown": "That event cannot start an automation.",

@@ -68,7 +68,10 @@
       "info": "Update",
       "notice": "Notice",
       "warning": "Warning"
-    }
+    },
+    "unconfirmed": "We could not confirm this. Check whether it was done before you try again.",
+    "errorReference": "If you contact us about this problem, give us this reference:",
+    "closeReference": "Close"
   },
   "nav": {
     "findRace": "Find a race",
@@ -385,7 +388,8 @@
       "underReview": "This booking is being reviewed. Contact us before paying: {contact}.",
       "instantUnavailable": "This request can't be confirmed straight away any more, so we can't start a payment now. We will review it. Questions? Contact us: {contact}.",
       "instantExpired": "There isn't enough time left on this request to start another payment. We will review it. Questions? Contact us: {contact}.",
-      "instantWaiting": "There isn't enough time left on this request to start another payment. You can still finish the one that is waiting. Otherwise we will review your request. Questions? Contact us: {contact}."
+      "instantWaiting": "There isn't enough time left on this request to start another payment. You can still finish the one that is waiting. Otherwise we will review your request. Questions? Contact us: {contact}.",
+      "outcomeUnconfirmed": "We could not confirm this. Check your booking before you try to pay again."
     },
     "detailsNote": "You enter your payment details in the payment provider's own secure form, on this site or on its page. We never see or store them.",
     "closeAndRestart": "Close that payment and start again"
@@ -824,7 +828,8 @@
     "unavailable": "The payment service is not answering yet. Nothing has been lost. Check again in a moment.",
     "notFinishedHeading": "Your payment is not finished",
     "notFinished": "The payment provider says this payment is still waiting for you. If you left without paying, carry on with it from checkout. If you did pay, check again in a moment.",
-    "carryOn": "Carry on from checkout"
+    "carryOn": "Carry on from checkout",
+    "unconfirmed": "We could not confirm where this payment stands. Check your booking before you try to pay again."
   },
   "account": {
     "title": "Your account",
@@ -949,7 +954,8 @@
         "rejected": "Some details were not accepted. Check the fields and try again.",
         "tooMany": "Too many attempts. Wait a little and try again.",
         "generic": "We could not save these details. Try again in a moment.",
-        "network": "We could not reach the server. Check your connection and try again."
+        "network": "We could not reach the server. Check your connection and try again.",
+        "outcomeUnconfirmed": "We could not confirm that these details were saved. Reload the page to check before you try again."
       }
     },
     "privacy": {
@@ -1125,7 +1131,8 @@
       "approval_expired": "The time to pay the deposit for this booking has run out.",
       "edition_closed": "Bookings and payments for this race are closed. Contact us about your booking.",
       "booking_not_payable": "This booking cannot take a payment right now.",
-      "generic": "Something went wrong. Nothing has been charged. Try again shortly."
+      "generic": "Something went wrong. Nothing has been charged. Try again shortly.",
+      "outcomeUnconfirmed": "We could not confirm this. Check your booking before you try to pay again."
     }
   },
   "mailUnsubscribe": {
@@ -1200,7 +1207,8 @@
       "place_missing": "Every place of the booking must be kept.",
       "amendment_limit_reached": "This booking cannot take more changes of travellers.",
       "terms_not_accepted": "Accept the current booking terms first, from the payment page.",
-      "generic": "The change could not be made. Try again."
+      "generic": "The change could not be made. Try again.",
+      "outcomeUnconfirmed": "We could not confirm whether the booking was changed. Check it before you try again."
     }
   },
   "cancellation": {
@@ -1261,7 +1269,8 @@
       "errors": {
         "cancellation_quote_changed": "What cancelling means has changed since you opened this page. Check the new amounts and confirm again.",
         "generic": "We could not cancel your booking. Try again shortly, or contact us.",
-        "network": "We could not reach our server. Check your connection and try again."
+        "network": "We could not reach our server. Check your connection and try again.",
+        "outcomeUnconfirmed": "We could not confirm whether your booking was cancelled. Check it before you try again."
       }
     },
     "calledOff": {
@@ -1309,7 +1318,8 @@
       "network": "We could not reach the server. Check your connection and try again.",
       "generic": "Something went wrong. Start again from your booking.",
       "phoneRequired": "Your bank needs your full name and a phone number to confirm card payments. Add them to your account details, then try again.",
-      "challengeUnavailable": "Your bank's check could not be shown. Reload the page or try again later."
+      "challengeUnavailable": "Your bank's check could not be shown. Reload the page or try again later.",
+      "outcomeUnconfirmed": "We could not confirm this. Check your booking before you try to pay again."
     },
     "secureFieldsNote": "The card fields are run by our card payment provider. Your bank will ask you to confirm the payment before anything is charged."
   },
@@ -1342,7 +1352,8 @@
       "network": "We could not reach the server. Check your connection and try again.",
       "generic": "Something went wrong. Start again from your booking.",
       "componentFailed": "The payment form could not load. You can try again or pay another way.",
-      "componentUnavailable": "This payment can't be shown on this page. You can pay another way."
+      "componentUnavailable": "This payment can't be shown on this page. You can pay another way.",
+      "outcomeUnconfirmed": "We could not confirm this. Check your booking before you try to pay again."
     },
     "stripeNote": "Card details are typed into our payment provider Stripe's form below and go straight to Stripe.",
     "leaving": "Taking you to another way to pay…",
