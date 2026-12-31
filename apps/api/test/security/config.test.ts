@@ -64,6 +64,17 @@ describe('production configuration refusals (S-05)', () => {
 
   it('refuses a web origin that is not https', () => {
     badAddress({ ...good(), WEB_ORIGIN: 'http://trips.example.com' });
+    // With no API_BASE_URL at all, nothing but the web origin's own check names WEB_ORIGIN.
+    const { API_BASE_URL: _omit, ...without } = good();
+    refused({ ...without, WEB_ORIGIN: 'http://trips.example.com' }, 'WEB_ORIGIN');
+  });
+
+  it.each(['production', 'staging'])('refuses both addresses in http:// in %s', (APP_ENV) => {
+    badAddress({ ...good(), APP_ENV, WEB_ORIGIN: 'http://trips.example.com', API_BASE_URL: 'http://trips.example.com/api' });
+  });
+
+  it('refuses an API_BASE_URL that is not an address in development', () => {
+    refused({ APP_ENV: 'development', DATABASE_URL: 'postgresql://x', API_BASE_URL: 'not an address' }, 'API_BASE_URL');
   });
 
   it.each(['production', 'staging'])('refuses a missing, empty or plain-http API_BASE_URL in %s (links sent in mail are built from it)', (APP_ENV) => {
