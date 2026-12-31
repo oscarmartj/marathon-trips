@@ -42,7 +42,7 @@ const configSchema = z.object({
   MEDIA_MAX_BYTES: z.coerce.number().int().min(1).max(20 * 1024 * 1024).default(20 * 1024 * 1024),
   PUBLIC_MEDIA_DIR: z.string().min(1).default('./var/public-media'),
   PUBLIC_MEDIA_BASE_URL: z.string().regex(/^(\/[a-z0-9-]+)+$|^https:\/\/[^\s?#]+[^/\s?#]$/).default('/media'),
-  MEDIA_PROCESSING: z.enum(['on', 'off']).default('on'),
+  MEDIA_PROCESSING: blankIsUnset(z.enum(['on', 'off']).default('on')),
   MEDIA_UPLOADS_PER_10_MIN: z.coerce.number().int().min(1).default(30),
 
   // Auth (task 0.3). The browser talks only to the web app, which proxies /api; WEB_ORIGIN is the only accepted Origin.
@@ -178,6 +178,17 @@ function ipv6Groups(addr: string): number[] | null {
 }
 
 /**
+ * Task 24.7: the address the deployments use, https://<site>/api: the web origin plus /api, with nothing to break the paths
+ * appended to it (no query, fragment or trailing slash).
+ */
+function publicApiAddress(address: string, webOrigin: string | undefined): boolean {
+  if (/[?#]|\/$/.test(address)) return false;
+  const url = new URL(address);
+  if (url.protocol !== 'https:') return false;
+  return !webOrigin || (url.origin === new URL(webOrigin).origin && url.pathname === '/api');
+}
+
+/**
  * Task 8.5 (S-05): outside development, test and ci, the published dev-only keys, one value for two keys, a proxy setting
  * that trusts every address (any client could then choose its own IP) and a web origin or API address without TLS are all
  * refused.
@@ -195,7 +206,7 @@ function productionRefusals(data: ParsedConfig): string[] {
   }
   if (!narrowTrustProxy(data.TRUST_PROXY)) bad.push('TRUST_PROXY');
   if (data.WEB_ORIGIN && new URL(data.WEB_ORIGIN).protocol !== 'https:') bad.push('WEB_ORIGIN');
-  if (data.API_BASE_URL && new URL(data.API_BASE_URL).protocol !== 'https:') bad.push('API_BASE_URL');
+  if (data.API_BASE_URL && !publicApiAddress(data.API_BASE_URL, data.WEB_ORIGIN)) bad.push('API_BASE_URL');
   return bad;
 }
 

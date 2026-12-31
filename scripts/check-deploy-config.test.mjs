@@ -538,3 +538,9 @@ test('the development compose publishes nothing on all interfaces', () => {
   assert.match(bad('    ports: ["127.0.0.1:3000:3000"]\n', '    ports:\n      - target: 3000\n        published: 3000\n'), /web/);
   assert.match(bad('    ports: ["127.0.0.1:3000:3000"]\n', '    network_mode: host\n'), /web/);
 });
+
+test('the image processing off switch reaches the API from the env file', () => {
+  assert.ok(!Object.hasOwn(NOT_CONFIGURABLE, 'MEDIA_PROCESSING'));
+  assert.match(compose, /^ {6}MEDIA_PROCESSING: \$\{MEDIA_PROCESSING:-\}$/m);
+  for (const example of [prodExample, stagingExample]) assert.match(example, /^# MEDIA_PROCESSING=off$/m);
+});

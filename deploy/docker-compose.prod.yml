@@ -51,6 +51,8 @@ services:
       API_KEY_FAILED_PER_MINUTE: ${API_KEY_FAILED_PER_MINUTE:-}
       BOOKING_REQUESTS_PER_HOUR_PER_USER: ${BOOKING_REQUESTS_PER_HOUR_PER_USER:-}
       BOOKING_REQUESTS_PER_HOUR_PER_IP: ${BOOKING_REQUESTS_PER_HOUR_PER_IP:-}
+      # Image uploads, on unless the env file says "off".
+      MEDIA_PROCESSING: ${MEDIA_PROCESSING:-}
       WEB_ORIGIN: ${WEB_ORIGIN:?set the public https:// address}
       # The web container is the only proxy in front of the API (private network address).
       TRUST_PROXY: uniquelocal

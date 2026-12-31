@@ -65,6 +65,19 @@ describe('production configuration refusals (S-05)', () => {
     expect(loadConfig({ ...good(), APP_ENV }).API_BASE_URL).toBe('https://trips.example.com/api');
   });
 
+  it.each(['production', 'staging'])('refuses an API_BASE_URL with a query, a fragment, a trailing slash, another origin or another path in %s', (APP_ENV) => {
+    for (const API_BASE_URL of [
+      'https://trips.example.com/api?x=1', 'https://trips.example.com/api?', 'https://trips.example.com/api#x', 'https://trips.example.com/api/',
+      'https://other.example.com/api', 'https://trips.example.com:8443/api', 'https://trips.example.com', 'https://trips.example.com/other',
+    ]) refused({ ...good(), APP_ENV, API_BASE_URL }, 'API_BASE_URL');
+  });
+
+  it('MEDIA_PROCESSING: compose passes it empty (on by default), and "off" switches uploads off', () => {
+    expect(loadConfig({ ...good(), MEDIA_PROCESSING: '' }).MEDIA_PROCESSING).toBe('on');
+    expect(loadConfig({ ...good(), MEDIA_PROCESSING: 'off' }).MEDIA_PROCESSING).toBe('off');
+    refused({ ...good(), MEDIA_PROCESSING: 'no' }, 'MEDIA_PROCESSING');
+  });
+
   it('development keeps its defaults, http://localhost and TRUST_PROXY=true', () => {
     const c = loadConfig({ APP_ENV: 'development', DATABASE_URL: 'postgresql://x', TRUST_PROXY: 'true' });
     expect(c.WEB_ORIGIN).toBe('http://localhost:3000');

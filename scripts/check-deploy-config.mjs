@@ -210,7 +210,6 @@ export const NOT_CONFIGURABLE = {
   FILE_MAX_BYTES: 'fixed product limit, in step with the request body limits of the web proxy and Caddy',
   MEDIA_MAX_BYTES: 'fixed product limit, in step with the upload limit of the web proxy and Caddy',
   PUBLIC_MEDIA_BASE_URL: 'must stay /media, the path Caddy serves',
-  MEDIA_PROCESSING: 'image uploads stay on in deployments; the default is used',
   MEDIA_UPLOADS_PER_10_MIN: 'built-in default',
   APP_ENCRYPTION_KEY_VERSION: 'only one key is read, so changing the version alone would break stored secrets',
   AUTH_RATE_LIMIT_PER_MINUTE: 'security limit kept at its tested default',
