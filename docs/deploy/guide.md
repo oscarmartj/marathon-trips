@@ -235,6 +235,7 @@ Una copia trae la base como estaba: correos en cola, eventos de las pasarelas si
 
 - **Actualizar:** haz una copia a mano, activa el modo mantenimiento, `git fetch && git checkout <nueva etiqueta>`, y de nuevo el paso 7. Si falla, `git checkout` de la etiqueta anterior y paso 7 (las migraciones no se deshacen solas: lee las notas de cada versión; si una migración dañó datos, restaura la copia de antes). Apaga el modo mantenimiento al comprobar que todo está `healthy`.
 - **Sistema:** `sudo apt full-upgrade` cada mes y reinicio si lo pide el kernel.
+- **Migración 0069 (tarea 24.9):** la API conserva solo los permisos que usa en las tablas que no son datos de la aplicación. Se aplica sola con las demás; no hay nada que hacer.
 
 ### Imágenes construidas antes de la tarea 21.1: reconstruir y borrar
 

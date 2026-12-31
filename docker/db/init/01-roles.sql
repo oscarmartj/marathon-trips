@@ -30,6 +30,7 @@ REVOKE CREATE, TEMPORARY ON DATABASE marathon_trips FROM mt_app;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 ALTER SCHEMA public OWNER TO mt_owner;
 GRANT USAGE ON SCHEMA public TO mt_app;
--- Tables and sequences that mt_owner creates later are usable by mt_app, without TRUNCATE.
+-- Tables and sequences that mt_owner creates later are usable by mt_app, without TRUNCATE. Meant for application tables: on
+-- any other table a migration leaves only what the API uses (0069), and test/conventions/db-privileges.test.ts checks it.
 ALTER DEFAULT PRIVILEGES FOR ROLE mt_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO mt_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE mt_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO mt_app;
