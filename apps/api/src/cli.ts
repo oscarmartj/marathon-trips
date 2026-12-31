@@ -36,6 +36,10 @@ import { AppError } from './platform/errors/safe-error';
  *   pnpm api:cli media:retirements-reapply media-retirements.json
  *   pnpm api:cli media:takedown --image <image id> --reason "<complaint>"
  *   pnpm api:cli claims:report
+ *   pnpm api:cli config:check
+ *
+ * config:check (task 24.7) loads the configuration as the API does at start-up and connects to nothing: it is run with the
+ * new image before the web is stopped (docs/deploy/guide.md, "Actualizaciones").
  *
  * The media commands (task 15.2a) belong to a restore (docs/deploy/guide.md): the public image area is derived data, so
  * after a restore run media:retirements-reapply with the list kept beside the server files, then media:rebuild.
@@ -56,6 +60,7 @@ export async function runCli(argv: string[], print: (line: string) => void = con
     const i = rest.indexOf(`--${name}`);
     return i >= 0 ? rest[i + 1] : undefined;
   };
+  if (command === 'config:check') return runConfigCheck(print);
   if (command === 'maintenance:on' || command === 'maintenance:off' || command === 'maintenance:status') return runMaintenance(command, print);
   if (command === 'payments:simulator-account') return runSimulatorAccount(value('name'), print);
   if (command === 'payments:manual-account') return runManualAccount(value('name'), print);
@@ -71,7 +76,7 @@ export async function runCli(argv: string[], print: (line: string) => void = con
   if (command === 'claims:report') return runClaimsReport(print);
   if (command === 'content:legal-drafts') return (await import('./modules/content/legal-drafts/run')).runLegalDrafts(print);
   if (command !== 'staff:create' && command !== 'staff:reset') {
-    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report');
+    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report | config:check');
     return 2;
   }
   const email = emailSchema.safeParse(value('email'));
@@ -115,6 +120,17 @@ export async function runCli(argv: string[], print: (line: string) => void = con
   } finally {
     await app.close();
   }
+}
+
+function runConfigCheck(print: (line: string) => void): number {
+  try {
+    loadConfig();
+  } catch (e) {
+    print(e instanceof Error ? e.message : 'Failed');
+    return 1;
+  }
+  print('Configuration ok: the API would start with these variables.');
+  return 0;
 }
 
 async function runMaintenance(command: 'maintenance:on' | 'maintenance:off' | 'maintenance:status', print: (line: string) => void): Promise<number> {

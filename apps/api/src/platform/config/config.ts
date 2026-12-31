@@ -14,7 +14,7 @@ const configSchema = z.object({
   DATABASE_URL: z.string().min(1),
   // The public address of the API (behind the web app: https://<site>/api). Links in mail (one-click unsubscribe), signed
   // file addresses and gateway webhook addresses are built from it. Required outside development, test and ci.
-  API_BASE_URL: blankIsUnset(z.string().url().optional()),
+  API_BASE_URL: blankIsUnset(z.string().optional()), // checked below, to say what to edit
 
   // Mail (plan 4.6). MAIL_MODE=live only counts together with APP_ENV=production (see mail guard);
   // any other value, including a typo, is treated as "not live".
@@ -178,11 +178,17 @@ function ipv6Groups(addr: string): number[] | null {
 }
 
 /**
+ * Task 24.7: what the server's owner edits is SITE_ADDRESS and WEB_ORIGIN (the compose files build API_BASE_URL), so a
+ * refused address is said in those words.
+ */
+const ADDRESS_REFUSAL = 'Refusing to start: SITE_ADDRESS must be the host name only (no https://, no trailing dot or slash, one name) and WEB_ORIGIN must be https:// followed by that same name (API_BASE_URL is built from SITE_ADDRESS)';
+
+/**
  * Task 24.7: the address the deployments use, https://<site>/api: the web origin plus /api, with nothing to break the paths
  * appended to it (no query, fragment or trailing slash).
  */
 function publicApiAddress(address: string, webOrigin: string | undefined): boolean {
-  if (/[?#]|\/$/.test(address)) return false;
+  if (/[?#]|\/$/.test(address) || !URL.canParse(address)) return false;
   const url = new URL(address);
   if (url.protocol !== 'https:') return false;
   return !webOrigin || (url.origin === new URL(webOrigin).origin && url.pathname === '/api');
@@ -250,7 +256,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   // A user without a password (or the reverse) is a mistake everywhere: nothing would sign in.
   if (data.SMTP_USER && !data.SMTP_PASSWORD) missing.push('SMTP_PASSWORD');
   if (data.SMTP_PASSWORD && !data.SMTP_USER) missing.push('SMTP_USER');
+  if (dev && data.API_BASE_URL && !URL.canParse(data.API_BASE_URL)) missing.push('API_BASE_URL');
   if (!dev) missing.push(...productionRefusals(data), ...smtpRefusals(data));
+  if (!dev && data.API_BASE_URL && missing.includes('API_BASE_URL')) {
+    const others = [...new Set(missing)].filter((name) => name !== 'API_BASE_URL' && name !== 'WEB_ORIGIN');
+    throw new Error(others.length > 0 ? `${ADDRESS_REFUSAL}; also check ${others.join(', ')}` : ADDRESS_REFUSAL);
+  }
   if (missing.length > 0) throw new Error(`Invalid configuration: check ${[...new Set(missing)].join(', ')}`);
   return {
     ...data,
