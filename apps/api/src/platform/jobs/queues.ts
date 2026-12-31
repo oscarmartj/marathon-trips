@@ -143,6 +143,12 @@ export const QUEUES = {
     data: z.object({}).strict(),
     options: { policy: 'short', retryLimit: 2, retryDelay: 60, expireInSeconds: 600, deleteAfterSeconds: 604800 },
   },
+  // Task 24.6: hourly, emails the owners (once a day at most) when the system monitor needs attention.
+  monitorAlert: {
+    name: 'platform.monitor_alert',
+    data: z.object({}).strict(),
+    options: { policy: 'short', retryLimit: 2, retryDelay: 300, expireInSeconds: 600, deleteAfterSeconds: 604800 },
+  },
   // Task 22.8: hourly, what a flood of staff sign-in attempts left out of the audit.
   authSignInSummary: {
     name: 'auth.sign_in_summary',
@@ -153,3 +159,11 @@ export const QUEUES = {
 
 export type QueueKey = keyof typeof QUEUES;
 export const QUEUE_LIST: readonly QueueDef[] = Object.values(QUEUES);
+
+/**
+ * Task 24.6: the queues scheduled once a day (test/platform/wiring.test.ts compares them with what is registered). A run
+ * missed while the API was down is made up once when it starts again: each is safe to run late (the ledger check and the
+ * reconciliation read and report, and what reconciliation records is idempotent; the clean-up deletes what is expired).
+ * The system monitor says when one has not finished for more than a day.
+ */
+export const DAILY_JOBS: readonly QueueDef[] = [QUEUES.authMaintenance, QUEUES.paymentsLedger, QUEUES.paymentsReconciliation];

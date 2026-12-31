@@ -225,6 +225,16 @@
       "gatewaysHelp": "Connect the services that take card payments, and choose which one is used.",
       "crumb": "Settings"
     },
+    "systemMonitor": {
+      "title": "System monitor",
+      "help": "What the site found wrong with itself. The deployment guide explains each code.",
+      "fine": "Nothing needs attention.",
+      "attention": "These need attention:",
+      "emailOn": "Owners get an email, at most once a day, while something needs attention.",
+      "emailOff": "Owners are not emailed about this.",
+      "turnOn": "Turn on the email",
+      "turnOff": "Turn off the email"
+    },
     "liveSite": {
       "title": "Switches a live site needs",
       "intro": "These are off. Turn each one on before customers use the site.",

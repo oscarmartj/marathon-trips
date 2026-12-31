@@ -14,7 +14,7 @@ import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ClaimsSweepService } from '../../src/modules/catalogue/claims-sweep.service';
 import { JobsService } from '../../src/platform/jobs/jobs.service';
-import { QUEUES } from '../../src/platform/jobs/queues';
+import { DAILY_JOBS, QUEUES } from '../../src/platform/jobs/queues';
 import { STATE_HEADERS, TestApp, cookieFrom, makeApp, uniqueEmail } from '../support/auth';
 import { requestBody } from '../support/bookings';
 import type { CustomerClient } from '../support/bookings';
@@ -42,6 +42,7 @@ const SCHEDULES: ReadonlyArray<readonly [queue: string, cron: string]> = [
   ['payments.receipts', '17 * * * *'],
   ['payments.reconciliation', '10 18 * * *'], // 18:10 UTC, 04:10 the next day in Brisbane
   ['payments.reminders', '*/30 * * * *'],
+  ['platform.monitor_alert', '23 * * * *'],
   ['reports.tick', '*/5 * * * *'],
   ['suppliers.payment_alerts', '20 * * * *'],
   ['webhooks.maintenance', '*/5 * * * *'],
@@ -68,6 +69,7 @@ const WORKED_QUEUES: readonly string[] = [
   'payments.reconciliation',
   'payments.reminders',
   'payments.webhooks',
+  'platform.monitor_alert',
   'reports.tick',
   'suppliers.payment_alerts',
   'webhooks.maintenance',
@@ -194,6 +196,14 @@ describe('what a running API registers (task 23.1)', () => {
     expect(rows.map((r) => [r.name, r.cron, r.timezone])).toEqual(SCHEDULES.map(([name, cron]) => [name, cron, 'UTC']));
   });
 
+  // Task 24.6: a new daily schedule must be listed in DAILY_JOBS, or nothing says when it stops running.
+  it('lists every once-a-day schedule as a daily job, and catches each up after an outage', async () => {
+    const daily = SCHEDULES.filter(([, cron]) => /^\d+ \d+ \* \* \*$/.test(cron)).map(([name]) => name);
+    expect(DAILY_JOBS.map((q) => q.name).sort()).toEqual(daily);
+    const rows = await t.prisma.$queryRaw<Array<{ name: string }>>`SELECT name FROM pgboss.schedule WHERE options->>'missed' = 'once' ORDER BY name COLLATE "C"`;
+    expect(rows.map((r) => r.name)).toEqual(daily);
+  });
+
   it('has a worker on exactly these queues', () => {
     expect([...new Set(boss.getWipData().map((w) => w.name))].sort()).toEqual(WORKED_QUEUES);
   });
@@ -273,6 +283,28 @@ describe('stopping (task 23.1)', () => {
     expect(jobs.started).toBe(false);
     expect(boss.getWipData()).toEqual([]);
     await waitFor('every connection to close', async () => psql('postgres', `SELECT count(*) FROM pg_stat_activity WHERE datname = '${database}'`) === '0', 15_000);
+  });
+});
+
+// Task 24.6: the API was down when the daily jobs were due. pg-boss's record of its last pass is aged, as two days
+// without the API would leave it, and the application is started again. No job is sent by the test.
+describe('a daily run missed while the API was down', () => {
+  const completed = () =>
+    psql(database, `SELECT name || ':' || count(*) FROM pgboss.job WHERE state = 'completed' AND name IN (${DAILY_JOBS.map((q) => `'${q.name}'`).join(',')}) GROUP BY name ORDER BY name COLLATE "C"`);
+  const counts = () => new Map(completed().split('\n').filter(Boolean).map((l) => l.split(':') as [string, string]).map(([n, c]) => [n, Number(c)]));
+
+  it('is made up once when it starts again', async () => {
+    const before = counts();
+    psql(database, `UPDATE pgboss.version SET cron_on = now() - interval '2 days'; UPDATE pgboss.schedule SET created_on = now() - interval '3 days';`);
+    const again = await makeApp({ JOBS_WORKERS: 'on', DATABASE_URL: onDatabase(process.env.DATABASE_URL!), FILE_STORAGE_DIR: join(files, 'private'), PUBLIC_MEDIA_DIR: join(files, 'public') });
+    try {
+      await waitFor('every daily job to run', async () => {
+        const now = counts();
+        return DAILY_JOBS.every((q) => (now.get(q.name) ?? 0) > (before.get(q.name) ?? 0));
+      }, 60_000);
+    } finally {
+      await again.app.close();
+    }
   });
 });
 
