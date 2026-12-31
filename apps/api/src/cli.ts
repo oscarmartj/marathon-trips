@@ -629,5 +629,10 @@ async function runMediaTakedown(imageId: string | undefined, reason: string | un
 
 // Last in the file (task 24.13): an order starts running at once, so everything it reads must be initialised by then.
 if (require.main === module) {
-  runCli(process.argv.slice(2)).then((code) => process.exit(code), () => process.exit(1));
+  runCli(process.argv.slice(2)).then((code) => process.exit(code), (err: unknown) => {
+    // Task 24.13: the last resort, so that no order ends without a word. Never the message: a library can quote values in it.
+    const name = err instanceof Error && /^[A-Za-z]+$/.test(err.constructor.name) ? err.constructor.name : 'Error';
+    console.error(`The command failed (${name}, ${safeError(err).code}). Nothing more is printed; check the server's configuration and logs.`);
+    process.exit(1);
+  });
 }

@@ -11,7 +11,7 @@ import { QUEUES } from '../jobs/queues';
 import { evaluateMailGuard, isLiveMail } from './mail-guard';
 import { MAIL_SENDER, MailDeliveryError, MailSender, SmtpFailureReason } from './mail-sender';
 import { DEFAULT_DELIVERY, DeliveryContext, MailTemplate, MailTemplateRegistry, RenderedMail } from './templates';
-import { unrecordedSends, withUnrecorded } from './unrecorded';
+import { UNRECORDED_PREFIX, mayHaveArrived, unrecordedSends, withUnrecorded } from './unrecorded';
 import { restoreCutOff } from '../../restore/restored-at';
 
 export interface EnqueueMailInput {
@@ -237,7 +237,7 @@ export class MailService {
     await tx.$executeRaw`ROLLBACK TO SAVEPOINT mail_render`;
     const until = new Date(Date.now() + CLAIM_MS);
     // The attempt counts from here, so that sends whose result cannot be recorded still run out.
-    await tx.outboundEmail.update({ where: { id }, data: { claimedUntil: until, attempts: { increment: 1 }, ...(unrecorded ? { error: withUnrecorded(unrecorded, 'send_result_not_recorded') } : {}) } });
+    await tx.outboundEmail.update({ where: { id }, data: { claimedUntil: until, attempts: { increment: 1 }, ...(unrecorded ? { error: withUnrecorded(email, 'send_result_not_recorded') } : {}) } });
     return { email, rendered, unsubscribe, template, keep, until, late: context.late };
   }
 
@@ -264,14 +264,15 @@ export class MailService {
     const wait = temporary ? waits[attempts - ownAttempts - 1] : undefined;
     const failed = reason === 'send_error' ? ownAttempts >= MAX_ATTEMPTS : wait === undefined;
     // Task 24.13: an earlier copy may have gone, so a final failure does not claim that nothing did.
-    const unrecorded = seen.email ? unrecordedSends(seen.email) : 0;
+    const before = seen.email;
+    const arrived = before ? mayHaveArrived(before) : false;
     const recorded = await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.outboundEmail.updateMany({
         // Only what is still this run's own: its claim, or, when it never got one, the row as it found it.
         where: { id, status: 'queued', ...(claimed ? { claimedUntil: claimed.until } : asSeen(seen)) },
         data: {
-          attempts, ownAttempts, claimedUntil: null, error: withUnrecorded(unrecorded, formatSafeError(info)),
-          failureReason: failed && unrecorded ? 'smtp_unconfirmed' : reason, ...(failed ? { status: 'failed' as const } : {}),
+          attempts, ownAttempts, claimedUntil: null, error: before ? withUnrecorded(before, formatSafeError(info)) : formatSafeError(info),
+          failureReason: failed && arrived ? 'smtp_unconfirmed' : reason, ...(failed ? { status: 'failed' as const } : {}),
         },
       });
       if (count !== 1) return false;
@@ -321,7 +322,7 @@ export class MailService {
 
   private async stop(tx: Prisma.TransactionClient, email: LockedEmail, block: Block): Promise<'suppressed' | 'expired' | 'failed'> {
     // Task 24.13: too late to send, but it may already have gone: staff are told that, not that it was never sent.
-    const unconfirmed = block.status === 'expired' && (unrecordedSends(email) > 0 || email.failureReason === 'smtp_unconfirmed');
+    const unconfirmed = block.status === 'expired' && mayHaveArrived(email);
     await tx.outboundEmail.update({
       where: { id: email.id },
       // After a failed attempt, why it never went is kept: staff read it and the monitor counts it.
@@ -355,7 +356,7 @@ export class MailService {
       if (cutOff && email.createdAt < cutOff) return 'before_restore';
     }
     if (opts.dryRun) return 'queued';
-    await tx.outboundEmail.update({ where: { id }, data: { status: 'queued', attempts: 0, ownAttempts: 0, claimedUntil: null, failureReason: null, error: null, resentAt: new Date() } });
+    await tx.outboundEmail.update({ where: { id }, data: { status: 'queued', attempts: 0, ownAttempts: 0, claimedUntil: null, failureReason: null, error: mayHaveArrived(email) ? `${UNRECORDED_PREFIX}0; sent_again_by_staff` : null, resentAt: new Date() } });
     await this.jobs.send(QUEUES.mailSend, { outboundEmailId: id }, { db: bossDb(tx), singletonKey: id });
     return 'queued';
   }

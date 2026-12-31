@@ -795,6 +795,49 @@ describe('an abandoned send that is then too late (task 24.13)', () => {
   });
 });
 
+describe('sending again an email that may have arrived (task 24.13)', () => {
+  const unconfirmed = { status: 'failed', failureReason: 'smtp_unconfirmed' };
+  async function sentAgain() {
+    const { id, to } = await signInLink();
+    await dropJobs(id);
+    await acceptedTooLate(() => attempt(id));
+    expect(await row(id)).toMatchObject(unconfirmed);
+    expect((await mailStaff.post(`/admin/mail/${id}/resend`, {})).body.result).toBe('queued');
+    return { id, to };
+  }
+
+  it('is not later called too late when it expires before leaving', async () => {
+    const { id } = await sentAgain();
+    await lapseToken(id);
+    expect(await attempt(id)).toBe('failed');
+    expect(await row(id)).toMatchObject(unconfirmed);
+  });
+
+  it('nor after failed attempts, nor after a refusal', async () => {
+    const outage = await sentAgain();
+    smtp.behaviour.down = true;
+    await attempt(outage.id);
+    smtp.behaviour.down = false;
+    await lapseToken(outage.id);
+    expect(await attempt(outage.id)).toBe('failed');
+    expect(await row(outage.id)).toMatchObject(unconfirmed);
+    const refusal = await sentAgain();
+    smtp.behaviour.refuse = { command: 'RCPT TO', reply: '550 5.1.1 unknown user' };
+    expect(await attempt(refusal.id)).toBe('failed');
+    expect(await row(refusal.id)).toMatchObject(unconfirmed);
+  });
+
+  it('has its full count of copies again, and is forgotten once it is sent', async () => {
+    const { id, to } = await sentAgain();
+    const had = receivedBy(to).length;
+    for (let i = 0; i < 6; i += 1) await unrecorded(id);
+    expect(receivedBy(to)).toHaveLength(had + 3);
+    expect((await mailStaff.post(`/admin/mail/${id}/resend`, {})).body.result).toBe('queued');
+    expect(await attempt(id)).toBe('sent');
+    expect(await row(id)).toMatchObject({ status: 'sent', error: null });
+  });
+});
+
 describe('an erasure and a send meeting (task 24.13)', () => {
   const erasure = () => t.app.get(ErasureService);
   async function queued() {
@@ -922,6 +965,44 @@ describe('whose refusal a permanent reply is (task 24.13)', () => {
     ['end', '554 5.7.1 rejected by policy', 'smtp_setup'],
   ] as const)('%s %s', async (stage, reply, reason) => {
     expect(await reasonFor(stage, reply)).toBe(reason);
+  });
+
+  // 5.7.1 is the recipient's only when the reply speaks of them and not of us; anything else, no text included, is ours.
+  const OURS_571 = [
+    '554 5.7.1 <host.example.test[192.0.2.1]>: Client host rejected: Access denied',
+    '554 5.7.1 Client host rejected: cannot find your hostname', '554 5.7.1 Helo command rejected', '554 5.7.1 Host rejected',
+    '550 5.7.1 Access denied', '550 5.7.1 Unauthorized', '550 5.7.1 Not authorised', '550 5.7.1 Invalid credentials',
+    '550 5.7.1 Invalid user credentials', '550 5.7.1 Please log in first', '550 5.7.1 Client does not have permissions to submit to this server',
+    '550 5.7.1 Trial expired', '550 5.7.1 Insufficient credits', '550 5.7.1 Service disabled', '550 5.7.1', '550 5.7.1 ',
+    '550 5.7.1 Message rate exceeded', '550 5.7.1 Too many messages today', '550 5.7.1 Sender address rejected: not owned by user',
+    '550 5.7.1 <mailbox@example.test>: Sender address rejected', '550 5.7.1 You are not allowed to send to this recipient',
+    '550 5.7.1 User not local; relaying denied', '550 5.7.1 something nobody has seen before',
+  ];
+  const OUR_QUOTA = [
+    '552 5.2.2 Daily message quota exceeded', '552 5.2.2 Your account is over its monthly quota', '552 5.2.2 Submission quota exceeded for this account',
+    '552 5.2.2 Monthly quota exceeded', '552 5.2.2 Message quota exceeded', '552 5.2.2 Rate limit: quota exceeded', '552 5.2.2 Account quota exceeded',
+    '552 5.2.2 Too many messages, quota exceeded',
+  ];
+  it.each((['MAIL FROM', 'RCPT TO', 'DATA', 'end'] as const).flatMap((stage) => [...OURS_571, ...OUR_QUOTA].map((reply) => [stage, reply] as const)))(
+    'ours at %s: %s', async (stage, reply) => {
+      expect(await reasonFor(stage, reply)).toBe('smtp_setup');
+    });
+
+  it.each([
+    '550 5.7.1 Recipient address rejected', '550 5.7.1 The mailbox does not accept this kind of message', '550 5.7.1 No such user here',
+    '550 5.7.1 <b@example.test>: user unknown', '552 5.2.2 mailbox full', '552 5.2.2 Over quota',
+  ])("the recipient's at RCPT TO: %s", async (reply) => {
+    expect(await reasonFor('RCPT TO', reply)).toBe('smtp_refused');
+  });
+
+  it('a booking email that our own host restriction turns away stays queued, to be tried again', async () => {
+    const b = await requested();
+    const { id } = await bookingEmail(b.reference, 'crm.booking_requested');
+    await dropJobs(id);
+    smtp.behaviour.refuse = { command: 'RCPT TO', reply: '554 5.7.1 <host.example.test[192.0.2.1]>: Client host rejected: Access denied' };
+    await attempt(id);
+    expect(await row(id)).toMatchObject({ status: 'queued', failureReason: 'smtp_setup' });
+    expect(await jobsOf(id)).toHaveLength(1);
   });
 
   it.each(['552 5.2.2 mailbox full', '550 5.7.1 recipient does not accept this message'])(

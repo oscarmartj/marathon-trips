@@ -28,18 +28,23 @@ const MESSAGE_COMMANDS = new Set(['RCPT TO', 'DATA']);
  */
 const ABOUT_US = /^5\.(7\.\d+|1\.[78]|4\.5|5\.3)$/;
 /**
- * Task 24.13: 5.7.1 to a recipient is either their policy or ours refused (no relaying, sender not verified, not signed
- * in, over our limit, blocked by reputation). These words keep it ours, so that an outage of our account is not hidden.
+ * Task 24.13: 5.7.1 to a recipient is their policy or ours refused (our host, sign-in, permissions, limits, reputation),
+ * and no list of the ways a server says the second is complete. So it is theirs only when the reply speaks of them and not
+ * of us. Everything else, no text at all included, stays ours and is retried: an outage of our account is never hidden.
  */
-const SPEAKS_OF_US = /relay|\bsend|\bfrom\b|verif|authenticat|\bauth\b|account|quota|limit|suspend|domain|\bspf\b|dkim|dmarc|block|blacklist|reputation|spamhaus|\bip\b/i;
+const SPEAKS_OF_THEM = /recipient|addressee|mailbox|\baddress\b|delivery not authori[sz]ed, message refused|unknown user|no such user|\buser\b.*\b(unknown|not found|does not exist|not accept)/i;
+const SPEAKS_OF_US = /relay|not local|\bsend|\bfrom\b|\b(you|your|our|we)\b|client|\bhost|helo|ehlo|server|service|submi|permission|credential|log(ged)? ?in|password|unauthori[sz]ed|verif|authenticat|\bauth\b|account|quota|limit|\brate\b|too many|credits?\b|trial|suspend|domain|\bspf\b|dkim|dmarc|block|blacklist|reputation|spamhaus|\bip\b/i;
+/** A full mailbox (5.2.2) is the recipient's, unless the reply is about a quota of ours. */
+const OUR_QUOTA = /\bsend|daily|monthly|hourly|submi|\brate\b|account|\bcredits?\b|messages? (quota|limit|rate|count)|too many messages/i;
 
 /** Whether a 5xx on the recipient or the message is nevertheless about us. The reply is only matched, never kept. */
 function aboutUs(command: string, response: string): boolean {
   const enhanced = /^\d{3}[ -](\d\.\d{1,3}\.\d{1,3})/.exec(response)?.[1] ?? '';
   // Addresses are cut out first: a word in one says nothing about the reply.
   const text = response.replace(/<[^>]*>|\S+@\S+/g, ' ');
-  if (enhanced === '5.2.2') return /\bsend/i.test(text);
-  if (enhanced === '5.7.1' && command === 'RCPT TO') return SPEAKS_OF_US.test(text);
+  // Gmail's words for a recipient's full mailbox call it an account.
+  if (enhanced === '5.2.2') return OUR_QUOTA.test(text.replace(/account that you tried to reach/i, ' '));
+  if (enhanced === '5.7.1' && command === 'RCPT TO') return SPEAKS_OF_US.test(text) || !SPEAKS_OF_THEM.test(text);
   return ABOUT_US.test(enhanced);
 }
 
