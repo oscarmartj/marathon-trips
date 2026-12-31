@@ -2,6 +2,48 @@
 
 Todo lo que en modo autónomo se decidió, se dejó sin verificar o necesita tus ojos. Lo actualiza el hilo de cierre de cada fase. Nada de esta lista detuvo el trabajo, pero **nada se abre al público ni cobra dinero real hasta haberla repasado.**
 
+## Prioridad al cerrar la fase 24 (2026-12-31)
+
+Fase 24 = operaciones: actualizar, restaurar, claves, registros, correo y CI (#213 a #227). La guía es `docs/deploy/guide.md`; el detalle, `docs/done/24.*.md` y `docs/reviews/24.*.md`. Migraciones nuevas: `0063`, `0065`, `0067` y `0069`.
+
+### Qué hacer
+
+1. **Contesta sobre la 22.2** (PR #197): ¿permites una cuarta ronda de revisión, limitada al contracargo sobre dinero ya devuelto? Frena la 23.2, 23.8, 23.9, la 24.16 y parte del cambio de claves.
+2. **GitHub, en los ajustes del repositorio:** enciende «Dependabot alerts» y «Dependabot security updates» (hoy apagados). Sin eso `.github/dependabot.yml` no hace nada y no te enteras de fallos conocidos en las librerías. Las imágenes base (fijadas por digest) y las acciones de GitHub (fijadas por commit) se renuevan a mano de vez en cuando; no está confirmado que Dependabot renueve los digest.
+3. **Antes del próximo despliegue, lee "Actualizaciones" en la guía**, que está reescrita: las migraciones las aplica ahora un servicio aparte (`migrate`), y `config:check` y `keys:status` se ejecutan **antes** de parar la web. Nadie lo ha ensayado en un servidor: ensáyalo en staging primero. La actualización aplica las cuatro migraciones de arriba y descarga exactamente las imágenes de PostgreSQL y Caddy fijadas.
+4. **Claves** (guía, "Claves del servidor"), porque sin ellas se pierden datos:
+   - guarda fuera del servidor `production.env`, el archivo de la contraseña de las copias y `rclone.conf`, y compara su `sha256sum` en los dos lados;
+   - apunta cada clave de cifrado con su número y sus fechas;
+   - si tu archivo tiene `APP_ENCRYPTION_KEY_VERSION` con un número distinto de 1, ponle 1;
+   - ensaya un cambio de clave en staging.
+   Si se pierde la clave de cifrado, hoy no se pueden volver a escribir las credenciales en la misma cuenta de pasarela (24.16, después de la 22.2).
+5. **Cosas nuevas que mirar cuando esté desplegado:** da `https://<dominio>/api/uptime` a un servicio de vigilancia externo (así sabes que la web ha caído); el correo diario del monitor a los propietarios (se apaga en `/admin/settings`, sección «System monitor»); la lista del personal con los correos fallidos y el botón "Send again"; las líneas de error del registro, con su referencia (cómo leerlas: guía, "Cuando un cliente avisa de un error"); y el registro de acceso de Caddy.
+6. **Si alguna vez restauras una copia, sigue los pasos nuevos al pie de la letra** (tareas apagadas, informe, descartar el correo en cola, automatizaciones apagadas y solo después encender las tareas), y no pongas un paquete en `open` sin leer el aviso del paso 12. Si se pierde el disco, se pierden los borrados de datos y las bajas de correo posteriores a la última copia: las listas guardadas junto a cada copia lo reducen, no lo eliminan.
+7. **Pagos con tarjeta con verificación del banco:** la vuelta acaba ahora siempre en una página nuestra. No se ha comprobado contra una pasarela real (el adaptador que lo usa es `experimental`) ni en un navegador a través de Docker y Caddy.
+8. **Lee las dos frases nuevas en español** de la página de vuelta del pago (`apps/web/messages/es-ES.json`).
+9. **Sin probar fuera de CI:** Docker, Compose y Caddy (los hilos no los tienen). Todo lo que la guía escribe con `docker compose` se ha comprobado con scripts y con la prueba de humo de CI, no a mano en un servidor.
+
+### Elecciones que esperan tu confirmación
+
+- La 24.13 (correo) se fusionó después de una tercera ronda de revisión que terminó en "cambios necesarios" con un cambio exacto, y que según el revisor bastaba aplicar sin otra revisión; el coordinador lo comparó byte a byte. (La 22.2 sigue parada porque su tercera ronda no dio esa condición.)
+- En la 24.5 se amplió una línea de una prueba que protege los pagos (un tercer archivo puede nombrar las columnas de credenciales), compensada con guardas nuevas; el revisor independiente lo juzgó aceptable.
+- Si un servidor de correo rechaza por su política con el código 5.7.1, se reintenta unas 12 horas y el motivo habla de nuestra cuenta: es el precio de no culpar nunca al destinatario de una caída nuestra.
+- Cuando una orden de consola falla por un error de una librería, en pantalla solo sale la clase y el código del error y la remisión al registro.
+- Tras restaurar, `mail:discard-queued` deja el correo con un envío en curso y termina con el código 3; el reenvío en bloque salta los fallidos anteriores a la restauración salvo que se pida, y "Send again" pide confirmación.
+- Dos avisos de seguridad de librerías quedan exceptuados hasta el 2027-02-26 (`effect` y `mysql2`: solo llegan con la herramienta de línea de órdenes de Prisma; la API no los usa y no hay MySQL).
+- Un servidor con `SITE_ADDRESS` o `WEB_ORIGIN` escritos de forma rara se niega a arrancar con una línea; `config:check` lo enseña antes de parar la web.
+
+### Seguimientos anotados, sin hacer
+
+- Órdenes de consola contra una base en uso durante una actualización.
+- Alta de la verificación en dos pasos del personal.
+- Páginas de error sin formato.
+- Tiempos de espera de la web.
+- Clasificación de rechazos de correo.
+- Comprobador de la configuración de despliegue y filtro del registro de Caddy.
+- Avisos de pagos (necesita la 22.2).
+- Listas permitidas de las pruebas y los detalles menores anotados al cerrar la fase 23.
+
 ## Prioridad al cerrar la fase 23 (2026-12-31)
 
 Fase 23 = hacer que las pruebas signifiquen algo (#205 a #211). No hay migraciones nuevas. Detalle en `docs/done/23.*.md` y `docs/reviews/`.
@@ -130,7 +172,7 @@ Sigue los pasos en orden. Usa solo claves de **prueba**, nunca reales, y no las 
 ### a. Actualizar staging
 
 1. En el servidor, entra en la carpeta del repositorio y ejecuta `git checkout main` y `git pull`.
-2. Ejecuta el comando de arranque de siempre: `bash scripts/deploy/bootstrap.sh --domain <tu-dominio> --env staging`. La API aplica las migraciones al arrancar, hasta la `0053_embedded_payment`.
+2. Ejecuta el comando de arranque de siempre: `bash scripts/deploy/bootstrap.sh --domain <tu-dominio> --env staging`. Desde la tarea 24.3 la API ya no migra: las aplica el servicio `migrate`, que el arranque ejecuta antes de la API (ahora, todas las de `main`).
 3. Comprueba que la web abre, que entras en `/admin` y que los servicios salen `healthy` (`docs/deploy/guide.md`).
 
 ### b. Conectar Stripe de prueba

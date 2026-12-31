@@ -15,6 +15,7 @@ import { ALL_ENCRYPTED_COLUMNS } from '../../src/encrypted-columns';
 import { ProviderAccountsService } from '../../src/modules/payments';
 import { webhookSecretAad as accountSecretAad } from '../../src/modules/payments/core/gateway';
 import { SecretBox } from '../../src/platform/crypto/secret-box';
+import { PrismaService } from '../../src/platform/database/prisma.service';
 import { WebhookDeliveryService, webhookSecretAad } from '../../src/platform/integrations/webhook-delivery.service';
 import { signatureHeader } from '../../src/platform/integrations/webhook-signing';
 import { SecretKeysService } from '../../src/platform/crypto/secret-keys.service';
@@ -374,6 +375,28 @@ describe('the check of a new release against the database of the old one, before
       expect(await spawnConsole(env(db, B, A), 'keys:status')).toBe(3);
       expect(await spawnConsole(env(db, B), 'keys:status')).toBe(4);
       expect(fingerprint(db)).toEqual(before);
+    });
+  });
+
+  it('keys:status reads in a session in which PostgreSQL refuses every write', async () => {
+    await onCopy(async (db) => {
+      const state = SecretKeysService.prototype.state;
+      const seen: string[] = [];
+      const spy = vi.spyOn(SecretKeysService.prototype, 'state').mockImplementation(async function (this: SecretKeysService) {
+        // The client the order itself was given: what it may do is what is checked.
+        const prisma = (this as unknown as { prisma: PrismaService }).prisma;
+        const [setting] = await prisma.$queryRawUnsafe<{ default_transaction_read_only: string }[]>('SHOW default_transaction_read_only');
+        seen.push(setting!.default_transaction_read_only);
+        // A write that would change no row is refused all the same.
+        seen.push(await prisma.$executeRawUnsafe('UPDATE users SET id = id WHERE false').then(() => 'written', (e: unknown) => (String(e).includes('25006') || String(e).includes('read-only transaction') ? 'refused' : String(e))));
+        return state.call(this);
+      });
+      try {
+        expect((await order('keys:status', env(db, A))).code).toBe(0);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(seen).toEqual(['on', 'refused']);
     });
   });
 
