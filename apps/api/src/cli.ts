@@ -80,9 +80,10 @@ export async function runCli(argv: string[], print: (line: string) => void = con
     // The one place a failed command ends (task 24.11): no command catches for itself, so none can stay silent. Only a
     // known command gets far enough to throw, so the name is one of ours.
     traceCommandFailure(argv[0]!, e);
-    // Only the fixed text of our own errors is shown: a library's message can quote the connection string or a value.
+    // Only the fixed text of our own errors is shown: a library's message can quote the connection string or a value. A refused
+    // configuration is one of them (task 24.5): its text names variables, never what they hold.
     const { error, code } = errorTrace(e);
-    print(e instanceof AppError ? e.message : `The command failed (${error}, ${code}). See the log line above.`);
+    print(e instanceof AppError || e instanceof ConfigRefusalError ? e.message : `The command failed (${error}, ${code}). See the log line above.`);
     return 1;
   }
 }
