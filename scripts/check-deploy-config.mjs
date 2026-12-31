@@ -271,12 +271,84 @@ export function checkDockerignore(dockerignore) {
 /** Task 23.1: the env file can switch the background work off (after a restore); left alone, it is on. */
 const WORKERS_SWITCH = '${JOBS_WORKERS:-on}';
 
+/** Task 24.3: owner and administrator credentials, in any of the spellings the compose files use. */
+const OWNER_CREDENTIALS = /MIGRATION_DATABASE_URL|\bmt_owner\b|MT_OWNER_PASSWORD|POSTGRES_ADMIN_PASSWORD/;
+const OWNER_ONLY = /MIGRATION_DATABASE_URL|\bmt_owner\b|MT_OWNER_PASSWORD/;
+/** The one-shot migration step and the opt-in backup are the only services that act as the owner. */
+const OWNER_SERVICES = ['migrate', 'backup'];
+/** Quoted scalars and comments, matched from left to right so that neither is read inside the other. */
+const QUOTED_OR_COMMENT = /(?<=^|[\s:[{,-])(?:"(?:\\.|[^"\\\n])*"|'[^'\n]*')|(?<=^|\s)#.*/gm;
+/** An anchor or alias where a YAML value can start (its own line, after "-", ":", "[", "{", "," or a tag), or a merge key. */
+const YAML_REFERENCE = /<<\s*:|(?:^|(?:^|\s)[-?]\s|:\s|""\s*:|[[{,])\s*(?:!\S*\s+)?[&*][^\s,[\]{}]/m;
+/** Whether the file uses a YAML anchor, alias or merge key: each brings into a service what its own block does not show. */
+const hasYamlReference = (compose) => YAML_REFERENCE.test(compose.replace(QUOTED_OR_COMMENT, (m) => (m.startsWith('#') ? '' : '""')));
+/** An env file, or a directory that holds them (the repository root, deploy/), as the source of a mount. */
+const ENV_SOURCE = /\.env(?![\w(])|(?:^\s*-\s+|source:\s*|[[{,]\s*)["']?(?:\.|\.\.|\.\.?\/deploy)\/?["']?(?::|\s*$)/m;
+const volumesOf = (block) => /^ {4}volumes:.*\n?(?:(?: {5,}.*|[ \t]*)\n?)*/m.exec(uncommented(block))?.[0] ?? '';
+
+/**
+ * Task 24.3, for the production compose and the staging override alike. The database server alone also gets the
+ * administrator's password.
+ */
+function checkOwnerReach(compose, services, label) {
+  const errors = [];
+  for (const key of ['secrets', 'configs', 'include']) {
+    if (new RegExp(`^["']?${key}["']?\\s*:`, 'm').test(compose)) errors.push(`${label}: no top-level ${key} (they bring files into the stack from outside it)`);
+  }
+  if (hasYamlReference(compose)) errors.push(`${label}: no YAML anchors, aliases or merge keys (they hide what a service receives)`);
+  for (const [name, block] of Object.entries(services)) {
+    if (outsideKey(block, 'extends')) errors.push(`${label}${name} must not use extends`);
+    if (OWNER_SERVICES.includes(name)) continue;
+    if ((name === 'db' ? OWNER_ONLY : OWNER_CREDENTIALS).test(uncommented(block))) errors.push(`${label}${name} must not have owner or administrator database credentials`);
+    if (ENV_SOURCE.test(volumesOf(block))) errors.push(`${label}${name} must not mount an env file or the directory that holds it`);
+    if (outsideKey(block, 'env_file')) errors.push(`${label}${name} must not use env_file`);
+  }
+  return errors;
+}
+/** Keys that could bring in variables, or replace what runs, from outside the block that is checked. */
+const outsideKey = (block, keys) => new RegExp(`^ {4}["']?(${keys})["']?\\s*:`, 'm').exec(uncommented(block))?.[1];
+/** The keys of a block's "environment:" map. */
+const environmentKeys = (block) => (/^ {4}environment:[ \t]*\n((?: {6}.*\n?|\s*\n)*)/m.exec(block)?.[1] ?? '')
+  .split('\n').map((l) => /^ {6}([\w-]+):/.exec(l)?.[1]).filter(Boolean);
+
+/** Task 24.3: the API container serves; it does not migrate, and it checks the schema before anything else. */
+export function checkApiEntrypoint(script) {
+  const errors = [];
+  const live = uncommented(script);
+  if (/prisma\s+(migrate|db\s+(push|execute))|db:migrate/.test(live)) errors.push('scripts/api-entrypoint.sh must not migrate (the migrate service does)');
+  const check = live.indexOf('node dist/platform/database/check-schema.js');
+  const serve = live.indexOf('exec node dist/main.js');
+  const seed = live.indexOf('prisma/seed/seed.ts');
+  if (check < 0 || check > serve || (seed >= 0 && check > seed)) errors.push('scripts/api-entrypoint.sh must check the schema before the seed and the server');
+  return errors;
+}
+
 /** Returns a list of problems (empty when the configuration is acceptable). */
 export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   const errors = [];
   const s = serviceBlocks(compose);
   for (const name of ['db', 'api', 'web', 'caddy']) if (!s[name]) errors.push(`service "${name}" is missing`);
   if (errors.length > 0) return errors;
+
+  // Task 24.3: migrations are a one-shot step with the owner's address and nothing else; only it (and the opt-in backup)
+  // has owner credentials, and the API starts after it has succeeded.
+  if (!s.migrate) errors.push('service "migrate" is missing (task 24.3)');
+  else {
+    if (value(s.migrate, 'restart') !== 'no' || !/^ {4}restart: "no"\s*$/m.test(s.migrate)) errors.push('migrate restart must be "no" (one run, its failure stays visible)');
+    if (!/^ {4}command: \["pnpm", "exec", "prisma", "migrate", "deploy"\]\s*$/m.test(s.migrate)) errors.push('migrate command must be exactly "pnpm exec prisma migrate deploy"');
+    if (environmentKeys(s.migrate).join() !== 'MIGRATION_DATABASE_URL' || !/postgresql:\/\/mt_owner:\$\{MT_OWNER_PASSWORD:\?[^}]*\}@db:5432\/marathon_trips\s*$/m.test(s.migrate)) {
+      errors.push('migrate environment must be MIGRATION_DATABASE_URL only, for mt_owner with ${MT_OWNER_PASSWORD:?}');
+    }
+    if (!/^ {6}db: \{ condition: service_healthy \}\s*$/m.test(s.migrate)) errors.push('migrate must wait for a healthy db');
+    const key = outsideKey(s.migrate, 'env_file|entrypoint|profiles|volumes');
+    if (key) errors.push(`migrate must not use ${key}`);
+  }
+  errors.push(...checkOwnerReach(compose, s, ''));
+  for (const name of ['api', 'web']) {
+    const key = outsideKey(s[name], 'env_file|entrypoint|command');
+    if (key) errors.push(`${name} must not use ${key}`);
+  }
+  if (!/^ {6}migrate: \{ condition: service_completed_successfully \}\s*$/m.test(s.api)) errors.push('api must depend on migrate with condition service_completed_successfully');
 
   for (const [name, block] of Object.entries(s)) {
     if (name !== 'caddy' && PORTS_KEY.test(block)) errors.push(`service "${name}" publishes ports; only caddy may`);
@@ -312,7 +384,7 @@ export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   const trust = value(s.api, 'TRUST_PROXY');
   if (!trust || trust === 'false' || trust === 'true') errors.push('api TRUST_PROXY must name the web container\'s network (not unset, false or true)');
   if (value(s.api, 'COOKIE_SECURE') !== 'true') errors.push('api COOKIE_SECURE must be "true"');
-  for (const key of ['EMAIL_HASH_KEY', 'FILE_SIGNING_KEY', 'APP_ENCRYPTION_KEY', 'AUTH_HMAC_KEY', 'WEB_ORIGIN', 'MT_APP_PASSWORD', 'MT_OWNER_PASSWORD']) {
+  for (const key of ['EMAIL_HASH_KEY', 'FILE_SIGNING_KEY', 'APP_ENCRYPTION_KEY', 'AUTH_HMAC_KEY', 'WEB_ORIGIN', 'MT_APP_PASSWORD']) {
     if (!new RegExp(`\\$\\{${key}:\\?`).test(s.api.replace(/^\s+build:.*$/m, ''))) errors.push(`api ${key} must be required (\${${key}:?...})`);
   }
   // Task 1.fix-1: the web build bakes WEB_ORIGIN into static pages (canonical, Open Graph, hreflang, JSON-LD), so the
@@ -369,6 +441,10 @@ export function checkStagingConfig(stagingCompose, stagingCaddyfile) {
   for (const name of Object.keys(s)) if (!['api', 'caddy', 'mail'].includes(name)) errors.push(`staging override must not change service "${name}"`);
   if (!s.api) { errors.push('staging override must configure the api service'); return errors; }
   if (PORTS_KEY.test(live)) errors.push('staging override must not publish ports (only the production compose publishes 80 and 443, through caddy)');
+  // Task 24.3: the override cannot give the API back the owner's address, or take away its wait for the migrate step.
+  errors.push(...checkOwnerReach(stagingCompose, s, 'staging '));
+  const replaced = outsideKey(s.api, 'env_file|entrypoint|command|depends_on');
+  if (replaced) errors.push(`staging api must not use ${replaced}`);
   const appEnv = value(s.api, 'APP_ENV');
   if (appEnv !== 'staging') errors.push('staging api APP_ENV must be exactly "staging" (never development, test, ci or production)');
   if (value(s.api, 'JOBS_WORKERS') !== WORKERS_SWITCH) errors.push(`staging api JOBS_WORKERS must be passed as ${WORKERS_SWITCH}`);
@@ -436,6 +512,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     readFileSync(join(root, 'deploy/Caddyfile.staging'), 'utf8'),
   ));
   errors.push(...checkLogging(readFileSync(join(root, 'docker-compose.yml'), 'utf8'), 'docker-compose.yml'));
+  errors.push(...checkApiEntrypoint(readFileSync(join(root, 'scripts/api-entrypoint.sh'), 'utf8')));
   errors.push(...checkDockerignore(readFileSync(join(root, '.dockerignore'), 'utf8')));
   // BuildKit would read "<Dockerfile>.dockerignore" instead of .dockerignore, bypassing the rules above.
   for (const file of ['docker/Dockerfile.dockerignore', 'docker/backup.Dockerfile.dockerignore']) {

@@ -326,6 +326,13 @@ jobs:
           node scripts/check-compose-demo-data.mjs --logs "$RUNNER_TEMP/api.log" --base http://localhost:3000
       - name: Caddy in front of the running stack logs no value a visitor sent
         run: bash scripts/check-caddy.sh --live marathon-trips_default
+      # Task 24.3: migrations are a one-shot service, and the API has no owner credentials.
+      - name: The migrate step ran once and succeeded, and the API has no owner address
+        run: |
+          docker compose ps -a migrate
+          test "$(docker compose ps -a --format '{{.State}} {{.ExitCode}}' migrate)" = "exited 0"
+          docker compose exec -T api node -e "process.exit(process.env.MIGRATION_DATABASE_URL ? 1 : 0)"
+          docker compose exec -T api node -e "process.exit(Object.values(process.env).some((v) => v.includes('mt_owner')) ? 1 : 0)"
       - name: Show service state and API health
         if: always()
         run: |
