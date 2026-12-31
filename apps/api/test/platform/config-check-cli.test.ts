@@ -40,4 +40,12 @@ describe('config:check', () => {
     stub({ FILE_SIGNING_KEY: 'too-short' });
     expect(await run()).toEqual({ code: 1, lines: ['Invalid configuration: check FILE_SIGNING_KEY'] });
   });
+
+  it('says the line the API would refuse with when the encryption key being changed is not clear (task 24.5)', async () => {
+    const previous = randomBytes(32).toString('base64');
+    stub({ APP_ENCRYPTION_KEY_VERSION: '1', APP_ENCRYPTION_KEY_PREVIOUS: previous, APP_ENCRYPTION_KEY_PREVIOUS_VERSION: '1' });
+    const r = await run();
+    expect(r.code).toBe(1);
+    expect(r.lines).toEqual(['Refusing to start: APP_ENCRYPTION_KEY_PREVIOUS_VERSION is the same number as APP_ENCRYPTION_KEY_VERSION (docs/deploy/guide.md, "Cambiar la clave de cifrado")']);
+  });
 });

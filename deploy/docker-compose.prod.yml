@@ -64,6 +64,11 @@ services:
       EMAIL_HASH_KEY: ${EMAIL_HASH_KEY:?}
       FILE_SIGNING_KEY: ${FILE_SIGNING_KEY:?}
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?}
+      # Task 24.5: the number of that key and, only while it is being changed, the key it replaces (guide, "Cambiar la clave
+      # de cifrado"). No other service gets any of them.
+      APP_ENCRYPTION_KEY_VERSION: ${APP_ENCRYPTION_KEY_VERSION:-1}
+      APP_ENCRYPTION_KEY_PREVIOUS: ${APP_ENCRYPTION_KEY_PREVIOUS:-}
+      APP_ENCRYPTION_KEY_PREVIOUS_VERSION: ${APP_ENCRYPTION_KEY_PREVIOUS_VERSION:-}
       AUTH_HMAC_KEY: ${AUTH_HMAC_KEY:?}
       MAIL_MODE: ${MAIL_MODE:-catch}
       MAIL_FROM: ${MAIL_FROM:-Tabiso Run <no-reply@example.test>}

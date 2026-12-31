@@ -50,7 +50,12 @@ const configSchema = z.object({
   WEB_ORIGIN: z.string().url().optional(),
   // AES-256-GCM key for secrets at rest (TOTP secrets now, gateway credentials later): base64 of 32 bytes.
   APP_ENCRYPTION_KEY: z.string().optional(),
-  APP_ENCRYPTION_KEY_VERSION: z.coerce.number().int().min(1).default(1),
+  // The number of that key, kept beside each secret. Task 24.5: a new key needs a number never used before, and the key it
+  // replaces goes to the two PREVIOUS variables, for reading only, until `keys:status` says nothing needs it. Both are text
+  // here and judged by previousEncryptionKey(), so that each fault gets a line of its own.
+  APP_ENCRYPTION_KEY_VERSION: blankIsUnset(z.coerce.number().int().min(1).max(2147483647).default(1)),
+  APP_ENCRYPTION_KEY_PREVIOUS: blankIsUnset(z.string().optional()),
+  APP_ENCRYPTION_KEY_PREVIOUS_VERSION: blankIsUnset(z.string().optional()),
   // HMAC key for recovery codes.
   AUTH_HMAC_KEY: z.string().min(32).optional(),
   // Express "trust proxy": false (default) ignores X-Forwarded-For; a hop count or address list trusts that proxy.
@@ -91,13 +96,15 @@ const configSchema = z.object({
 });
 
 type ParsedConfig = z.infer<typeof configSchema>;
-export type AppConfig = Omit<ParsedConfig, 'SMTP_HOST' | 'EMAIL_HASH_KEY' | 'FILE_SIGNING_KEY' | 'APP_ENCRYPTION_KEY' | 'AUTH_HMAC_KEY' | 'COOKIE_SECURE' | 'TRUST_PROXY' | 'WEB_ORIGIN' | 'API_BASE_URL'> & {
+export type AppConfig = Omit<ParsedConfig, 'SMTP_HOST' | 'EMAIL_HASH_KEY' | 'FILE_SIGNING_KEY' | 'APP_ENCRYPTION_KEY' | 'AUTH_HMAC_KEY' | 'COOKIE_SECURE' | 'TRUST_PROXY' | 'WEB_ORIGIN' | 'API_BASE_URL' | 'APP_ENCRYPTION_KEY_PREVIOUS' | 'APP_ENCRYPTION_KEY_PREVIOUS_VERSION'> & {
   SMTP_HOST: string;
   WEB_ORIGIN: string;
   API_BASE_URL: string;
   EMAIL_HASH_KEY: string;
   FILE_SIGNING_KEY: string;
   APP_ENCRYPTION_KEY: Buffer;
+  /** Task 24.5: the key that was replaced, for reading only. */
+  APP_ENCRYPTION_PREVIOUS: { key: Buffer; version: number } | null;
   AUTH_HMAC_KEY: string;
   COOKIE_SECURE: boolean;
   TRUST_PROXY: boolean | number | string;
@@ -233,6 +240,28 @@ function smtpRefusals(data: ParsedConfig): string[] {
   return bad;
 }
 
+/** Task 24.5: the key being replaced, or null; throws one line that names the variable when it is not clear which key reads what. */
+function previousEncryptionKey(data: ParsedConfig, current: Buffer, dev: boolean): { key: Buffer; version: number } | null {
+  const { APP_ENCRYPTION_KEY_PREVIOUS: text, APP_ENCRYPTION_KEY_PREVIOUS_VERSION: number } = data;
+  const refuse = (what: string): never => {
+    throw new ConfigRefusalError(`Refusing to start: ${what} (docs/deploy/guide.md, "Cambiar la clave de cifrado")`);
+  };
+  if (text === undefined && number === undefined) return null;
+  if (text === undefined) return refuse('APP_ENCRYPTION_KEY_PREVIOUS_VERSION is set without APP_ENCRYPTION_KEY_PREVIOUS');
+  if (number === undefined) return refuse('APP_ENCRYPTION_KEY_PREVIOUS is set without APP_ENCRYPTION_KEY_PREVIOUS_VERSION');
+  const key = encryptionKey(text);
+  if (!key) return refuse('APP_ENCRYPTION_KEY_PREVIOUS is not base64 of exactly 32 bytes');
+  const version = /^[1-9]\d{0,9}$/.test(number) ? Number(number) : 0;
+  if (version < 1 || version > 2147483647) return refuse('APP_ENCRYPTION_KEY_PREVIOUS_VERSION is not a whole number from 1 up');
+  if (version === data.APP_ENCRYPTION_KEY_VERSION) return refuse('APP_ENCRYPTION_KEY_PREVIOUS_VERSION is the same number as APP_ENCRYPTION_KEY_VERSION');
+  if (key.equals(current)) return refuse('APP_ENCRYPTION_KEY_PREVIOUS is the same key as APP_ENCRYPTION_KEY');
+  if (!dev) {
+    if (text === DEV_ENCRYPTION_KEY) return refuse('APP_ENCRYPTION_KEY_PREVIOUS is the published development key');
+    for (const name of ['EMAIL_HASH_KEY', 'FILE_SIGNING_KEY', 'AUTH_HMAC_KEY'] as const) if (data[name] === text) return refuse(`APP_ENCRYPTION_KEY_PREVIOUS is the same value as ${name}`);
+  }
+  return { key, version };
+}
+
 /** The configuration is not accepted: an expected answer, whose text is fixed and names variables, never their values. */
 export class ConfigRefusalError extends Error {}
 
@@ -266,8 +295,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new ConfigRefusalError(others.length > 0 ? `${ADDRESS_REFUSAL}; also check ${others.join(', ')}` : ADDRESS_REFUSAL);
   }
   if (missing.length > 0) throw new ConfigRefusalError(`Invalid configuration: check ${[...new Set(missing)].join(', ')}`);
+  const { APP_ENCRYPTION_KEY_PREVIOUS: _text, APP_ENCRYPTION_KEY_PREVIOUS_VERSION: _number, ...rest } = data;
   return {
-    ...data,
+    ...rest,
+    APP_ENCRYPTION_PREVIOUS: previousEncryptionKey(data, encKey!, dev),
     SMTP_HOST: data.SMTP_HOST ?? 'localhost',
     EMAIL_HASH_KEY: data.EMAIL_HASH_KEY ?? DEV_EMAIL_HASH_KEY,
     FILE_SIGNING_KEY: data.FILE_SIGNING_KEY ?? DEV_FILE_SIGNING_KEY,

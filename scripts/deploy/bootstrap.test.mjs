@@ -124,6 +124,8 @@ test('a real run creates the env file once: mode 600, strong distinct secrets, A
   assert.match(r.stdout, /staff:create --email <your email> --owner/);
   assert.match(r.stdout, /https:\/\/stg\.example\.com\.au\//);
   assert.match(r.stdout, /OUTSIDE THE SERVER/);
+  // Task 24.5: the first owner's authenticator is already encrypted with these keys, so the copy comes first.
+  assert.ok(r.stdout.indexOf('OUTSIDE THE SERVER') < r.stdout.indexOf('staff:create'), 'saving the env file comes before the first owner');
   assert.match(r.stdout, /APP_ENCRYPTION_KEY/);
 });
 

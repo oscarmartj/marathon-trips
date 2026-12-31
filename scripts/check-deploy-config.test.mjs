@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NOT_CONFIGURABLE, checkApiEntrypoint, checkConfigVariables, checkDeployConfig, checkDevCompose, checkDockerignore, checkLogging, checkStagingConfig, configVariables, inBuildContext } from './check-deploy-config.mjs';
+import { KEYS_HEADING, NOT_CONFIGURABLE, checkApiEntrypoint, checkKeysTable, secretVariables, checkConfigVariables, checkDeployConfig, checkDevCompose, checkDockerignore, checkLogging, checkStagingConfig, configVariables, inBuildContext } from './check-deploy-config.mjs';
 
 const compose = readFileSync(new URL('../deploy/docker-compose.prod.yml', import.meta.url), 'utf8');
 const caddy = readFileSync(new URL('../deploy/Caddyfile', import.meta.url), 'utf8');
@@ -703,4 +703,42 @@ test('task 24.1: every service of every compose file has a bounded log', () => {
   const services = [...compose.matchAll(/^ {4}logging: .*\n/gm)];
   assert.equal(services.length, 6);
   for (const m of services) assert.match(problems(compose.slice(0, m.index) + compose.slice(m.index + m[0].length)), /must limit its log/);
+});
+
+// Task 24.5: what is lost with each key is written down for every key, and a change of the encryption key reaches the API only.
+const guide = readFileSync(new URL('../docs/deploy/guide.md', import.meta.url), 'utf8');
+
+test('task 24.5: every key config.ts reads has a complete row in the guide', () => {
+  assert.deepEqual(checkKeysTable(config, guide), []);
+  assert.deepEqual(secretVariables(config).sort(), ['APP_ENCRYPTION_KEY', 'APP_ENCRYPTION_KEY_PREVIOUS', 'AUTH_HMAC_KEY', 'EMAIL_HASH_KEY', 'FILE_SIGNING_KEY', 'SMTP_PASSWORD']);
+  const added = config.replace('  APP_ENV: appEnvSchema,', '  APP_ENV: appEnvSchema,\n  A_NEW_SIGNING_KEY: z.string(),');
+  assert.match(checkKeysTable(added, guide).join('|'), /A_NEW_SIGNING_KEY .*no row/);
+  assert.match(checkKeysTable(config, guide.replace(/^\| `AUTH_HMAC_KEY` .*\n/m, '')).join('|'), /AUTH_HMAC_KEY .*no row/);
+  assert.match(checkKeysTable(config, guide.replace(/^(\| `EMAIL_HASH_KEY` \|)[^|]*\|/m, '$1 |')).join('|'), /EMAIL_HASH_KEY has an empty/);
+  assert.match(checkKeysTable(config, guide.replace(KEYS_HEADING, '## Otra cosa')).join('|'), /no "## Claves del servidor"/);
+});
+
+test('task 24.5: the guide has the env file saved before the first owner and before the database', () => {
+  const quick = guide.slice(guide.indexOf('## Arranque rápido'), guide.indexOf('## Entorno de pruebas'));
+  assert.ok(quick.indexOf('fuera del servidor y compruébalo') > 0 && quick.indexOf('fuera del servidor y compruébalo') < quick.indexOf('staff:create'));
+  const steps = guide.slice(guide.indexOf('\n## Pasos'), guide.indexOf('\n## Claves del servidor'));
+  assert.ok(steps.indexOf('fuera del servidor y compruébalo') > 0 && steps.indexOf('fuera del servidor y compruébalo') < steps.indexOf('up -d --wait db'));
+});
+
+test('task 24.5: production passes the number of the encryption key and the key being replaced to the API, and to nobody else', () => {
+  for (const name of ['APP_ENCRYPTION_KEY_VERSION', 'APP_ENCRYPTION_KEY_PREVIOUS', 'APP_ENCRYPTION_KEY_PREVIOUS_VERSION']) {
+    const line = new RegExp(`^ {6}${name}: .*\\n`, 'm');
+    assert.match(compose, line);
+    assert.match(problems(compose.replace(line, '')), new RegExp(`api ${name} must be passed`));
+    assert.match(problems(compose.replace(line, `      ${name}: "7"\n`)), new RegExp(`api ${name} must be passed`));
+  }
+  assert.match(problems(compose.replace('      MIGRATION_DATABASE_URL:', '      APP_ENCRYPTION_KEY_PREVIOUS: ${APP_ENCRYPTION_KEY_PREVIOUS:-}\n      MIGRATION_DATABASE_URL:')), /migrate must not have APP_ENCRYPTION_KEY_PREVIOUS/);
+  assert.match(problems(compose.replace('      API_BASE_URL: http://api:4000', '      AUTH_HMAC_KEY: ${AUTH_HMAC_KEY:?}\n      API_BASE_URL: http://api:4000')), /web must not have AUTH_HMAC_KEY/);
+});
+
+test('task 24.5: every code the monitor can give, and its email points to, has a row in the guide', () => {
+  const monitor = readFileSync(new URL('../apps/api/src/platform/monitor/system-monitor.service.ts', import.meta.url), 'utf8');
+  const codes = [...monitor.matchAll(/reasons\.push\(['`]([a-z_]+)/g)].map((m) => m[1]);
+  assert.ok(codes.length > 15 && codes.includes('secrets_unreadable'));
+  for (const code of codes) assert.match(guide, new RegExp(`^\\| \`${code}[\`:]`, 'm'), code);
 });

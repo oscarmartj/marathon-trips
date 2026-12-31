@@ -281,7 +281,6 @@ export const NOT_CONFIGURABLE = {
   MEDIA_MAX_BYTES: 'fixed product limit, in step with the upload limit of the web proxy and Caddy',
   PUBLIC_MEDIA_BASE_URL: 'must stay /media, the path Caddy serves',
   MEDIA_UPLOADS_PER_10_MIN: 'built-in default',
-  APP_ENCRYPTION_KEY_VERSION: 'only one key is read, so changing the version alone would break stored secrets',
   AUTH_RATE_LIMIT_PER_MINUTE: 'security limit kept at its tested default',
   AUTH_SIGN_IN_ATTEMPTS_PER_HOUR_PER_CLIENT: 'security limit kept at its tested default',
   WEBHOOK_DEV_ALLOWLIST: 'ignored in production; the staging override passes it',
@@ -326,6 +325,35 @@ export function checkConfigVariables({ config, prod, staging, prodExample, stagi
   }
   return errors;
 }
+
+/** Task 24.5: the names config.ts reads that are keys or passwords. A new one needs its row in the guide's table. */
+export const secretVariables = (config) => configVariables(config).filter((n) => /_(KEY|KEY_PREVIOUS|PASSWORD|SECRET|TOKEN|PASSPHRASE)$/.test(n));
+
+export const KEYS_HEADING = '## Claves del servidor';
+
+/** Task 24.5: the guide tells what is lost with each key: one row for each, with every cell filled in. */
+export function checkKeysTable(config, guide) {
+  const errors = [];
+  const section = guide.split(`\n${KEYS_HEADING}`)[1]?.split('\n## ')[0];
+  if (section === undefined) return [`docs/deploy/guide.md has no "${KEYS_HEADING}" section`];
+  const rows = section.split('\n').filter((l) => /^\|/.test(l)).map((l) => l.trim().slice(1, -1).split('|').map((c) => c.trim()));
+  const described = new Set();
+  for (const cells of rows.slice(2)) {
+    const names = [...cells[0].matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    if (cells.length !== rows[0].length || cells.some((c) => c === '')) errors.push(`docs/deploy/guide.md: the row of ${names.join(', ') || cells[0]} has an empty or missing cell`);
+    for (const name of names) described.add(name);
+  }
+  for (const name of secretVariables(config)) if (!described.has(name)) errors.push(`docs/deploy/guide.md: ${name} (config.ts) has no row in the table of keys`);
+  return errors;
+}
+
+/** Task 24.5: how the key that encrypts stored secrets reaches the API, and nobody else. */
+const KEY_CHANGE = {
+  APP_ENCRYPTION_KEY_VERSION: '${APP_ENCRYPTION_KEY_VERSION:-1}',
+  APP_ENCRYPTION_KEY_PREVIOUS: '${APP_ENCRYPTION_KEY_PREVIOUS:-}',
+  APP_ENCRYPTION_KEY_PREVIOUS_VERSION: '${APP_ENCRYPTION_KEY_PREVIOUS_VERSION:-}',
+};
+const APPLICATION_KEYS = /\b(EMAIL_HASH_KEY|FILE_SIGNING_KEY|APP_ENCRYPTION_KEY\w*|AUTH_HMAC_KEY)\b/;
 
 /** Task 24.7: the development compose (public passwords, no TLS) publishes on this machine only. */
 export function checkDevCompose(compose) {
@@ -465,6 +493,11 @@ export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   for (const key of ['EMAIL_HASH_KEY', 'FILE_SIGNING_KEY', 'APP_ENCRYPTION_KEY', 'AUTH_HMAC_KEY', 'WEB_ORIGIN', 'MT_APP_PASSWORD']) {
     if (!new RegExp(`\\$\\{${key}:\\?`).test(s.api.replace(/^\s+build:.*$/m, ''))) errors.push(`api ${key} must be required (\${${key}:?...})`);
   }
+  for (const [key, expected] of Object.entries(KEY_CHANGE)) if (value(s.api, key) !== expected) errors.push(`api ${key} must be passed as ${expected}`);
+  for (const [name, block] of Object.entries(s)) {
+    const key = name === 'api' ? null : APPLICATION_KEYS.exec(uncommented(block))?.[1];
+    if (key) errors.push(`${name} must not have ${key}: only the api uses the application's keys`);
+  }
   // Task 1.fix-1: the web build bakes WEB_ORIGIN into static pages (canonical, Open Graph, hreflang, JSON-LD), so the
   // production compose must pass it at build time and run time, and it must never fall back to a local or http address.
   const originRule = /\$\{WEB_ORIGIN:\?/;
@@ -598,6 +631,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     prod: read('deploy/docker-compose.prod.yml'), staging: read('deploy/docker-compose.staging.yml'),
     prodExample: read('deploy/production.env.example'), stagingExample: read('deploy/staging.env.example'),
   }));
+  errors.push(...checkKeysTable(read('apps/api/src/platform/config/config.ts'), read('docs/deploy/guide.md')));
   errors.push(...checkDevCompose(read('docker-compose.yml')));
   // BuildKit would read "<Dockerfile>.dockerignore" instead of .dockerignore, bypassing the rules above.
   for (const file of ['docker/Dockerfile.dockerignore', 'docker/backup.Dockerfile.dockerignore']) {

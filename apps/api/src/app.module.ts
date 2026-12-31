@@ -6,6 +6,7 @@ import { CommonModule } from './platform/common/common.module';
 import { IntegrationsModule } from './platform/integrations/integrations.module';
 import { RequiresFlagGuard } from './platform/flags/requires-flag.guard';
 import { RequiresModuleGuard } from './platform/flags/requires-module.guard';
+import { EncryptedColumnsModule } from './encrypted-columns';
 import { MODULES } from './modules.registry';
 import { HealthController } from './platform/health/health.controller';
 import { CsrfGuard } from './platform/http/csrf.guard';
@@ -24,7 +25,7 @@ import { PlatformModule } from './platform/platform.module';
 // then a switched-off module or flag is a 404 for everyone, then CSRF, then the auth rate
 // limit, then text the database cannot store is a 400 (task 24.12), then access marks (sessions, permissions, step-up).
 @Module({
-  imports: [PlatformModule, AuthModule, CommonModule, IntegrationsModule, ApiDocsModule, ...MODULES],
+  imports: [EncryptedColumnsModule, PlatformModule, AuthModule, CommonModule, IntegrationsModule, ApiDocsModule, ...MODULES],
   controllers: [HealthController, SystemController, MailAdminController, PublicMediaController],
   providers: [
     { provide: APP_GUARD, useExisting: MaintenanceGuard },

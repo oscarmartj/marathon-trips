@@ -144,3 +144,52 @@ describe('production configuration refusals (S-05)', () => {
     refused({ ...good(), API_KEY_RATE_LIMIT_PER_MINUTE: '0' }, 'API_KEY_RATE_LIMIT_PER_MINUTE');
   });
 });
+
+describe('the key that encrypts stored secrets, while it is being changed (task 24.5)', () => {
+  const b64 = () => randomBytes(32).toString('base64');
+  const load = (env: Record<string, string>) => {
+    try {
+      loadConfig(env);
+      return 'loaded';
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  const GUIDE = '(docs/deploy/guide.md, "Cambiar la clave de cifrado")';
+
+  it.each(['production', 'staging', 'development'])('refuses an unclear pair of keys in %s, in one line that names the variable and never its value', (APP_ENV) => {
+    const current = b64();
+    const previous = b64();
+    const env = { ...good(), APP_ENV, APP_ENCRYPTION_KEY: current, APP_ENCRYPTION_KEY_VERSION: '2' };
+    const cases: Array<[Record<string, string>, string]> = [
+      [{ APP_ENCRYPTION_KEY_PREVIOUS: previous }, 'APP_ENCRYPTION_KEY_PREVIOUS is set without APP_ENCRYPTION_KEY_PREVIOUS_VERSION'],
+      [{ APP_ENCRYPTION_KEY_PREVIOUS_VERSION: '1' }, 'APP_ENCRYPTION_KEY_PREVIOUS_VERSION is set without APP_ENCRYPTION_KEY_PREVIOUS'],
+      [{ APP_ENCRYPTION_KEY_PREVIOUS: previous, APP_ENCRYPTION_KEY_PREVIOUS_VERSION: '2' }, 'APP_ENCRYPTION_KEY_PREVIOUS_VERSION is the same number as APP_ENCRYPTION_KEY_VERSION'],
+      [{ APP_ENCRYPTION_KEY_PREVIOUS: current, APP_ENCRYPTION_KEY_PREVIOUS_VERSION: '1' }, 'APP_ENCRYPTION_KEY_PREVIOUS is the same key as APP_ENCRYPTION_KEY'],
+      ...['too-short', previous.slice(0, -1), `${previous} `, Buffer.alloc(31, 1).toString('base64')].map((bad): [Record<string, string>, string] => [{ APP_ENCRYPTION_KEY_PREVIOUS: bad, APP_ENCRYPTION_KEY_PREVIOUS_VERSION: '1' }, 'APP_ENCRYPTION_KEY_PREVIOUS is not base64 of exactly 32 bytes']),
+      ...['0', '-1', '1.5', 'one', '01', '2147483648'].map((bad): [Record<string, string>, string] => [{ APP_ENCRYPTION_KEY_PREVIOUS: previous, APP_ENCRYPTION_KEY_PREVIOUS_VERSION: bad }, 'APP_ENCRYPTION_KEY_PREVIOUS_VERSION is not a whole number from 1 up']),
+    ];
+    for (const [over, what] of cases) {
+      const message = load({ ...env, ...over });
+      expect(message).toBe(`Refusing to start: ${what} ${GUIDE}`);
+      for (const value of [current, previous]) expect(message).not.toContain(value.slice(0, 12));
+    }
+    expect(load({ ...env, APP_ENCRYPTION_KEY_VERSION: '2147483648' })).toBe('Invalid configuration: check APP_ENCRYPTION_KEY_VERSION');
+  });
+
+  it('refuses the published development key and another key of the server as the previous one', () => {
+    const env = { ...good(), APP_ENCRYPTION_KEY_VERSION: '2', APP_ENCRYPTION_KEY_PREVIOUS_VERSION: '1' };
+    expect(load({ ...env, APP_ENCRYPTION_KEY_PREVIOUS: Buffer.from('dev-only-encryption-key-32-bytes').toString('base64') })).toMatch(/PREVIOUS is the published development key/);
+    const shared = b64();
+    expect(load({ ...env, AUTH_HMAC_KEY: shared, APP_ENCRYPTION_KEY_PREVIOUS: shared })).toMatch(/PREVIOUS is the same value as AUTH_HMAC_KEY/);
+  });
+
+  it('accepts a clear pair, up or down; a blank variable, as Compose passes it, means "not set"', () => {
+    const previous = b64();
+    const pair = loadConfig({ ...good(), APP_ENCRYPTION_KEY_VERSION: '1', APP_ENCRYPTION_KEY_PREVIOUS: previous, APP_ENCRYPTION_KEY_PREVIOUS_VERSION: '2' });
+    expect(pair.APP_ENCRYPTION_PREVIOUS).toEqual({ key: Buffer.from(previous, 'base64'), version: 2 });
+    expect(Object.keys(pair).filter((k) => k.startsWith('APP_ENCRYPTION_KEY_PREVIOUS'))).toEqual([]);
+    const blank = loadConfig({ ...good(), APP_ENCRYPTION_KEY_VERSION: '', APP_ENCRYPTION_KEY_PREVIOUS: '', APP_ENCRYPTION_KEY_PREVIOUS_VERSION: '' });
+    expect([blank.APP_ENCRYPTION_KEY_VERSION, blank.APP_ENCRYPTION_PREVIOUS]).toEqual([1, null]);
+  });
+});

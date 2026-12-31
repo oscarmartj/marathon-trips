@@ -277,7 +277,7 @@ describe('static checks', () => {
   it('only_gateway_reads_credential_columns', () => {
     const readers = sources.filter((f) => /credentialsCiphertext|webhookSecretCiphertext/.test(f.text) && !f.name.startsWith('generated/') && f.name !== 'platform/audit/field-classes.generated.ts').map((f) => f.name).sort();
     // The gateway decrypts; the accounts service only writes them when it creates an account.
-    expect(readers).toEqual(['modules/payments/core/accounts.service.ts', 'modules/payments/core/gateway.ts']);
+    expect(readers).toEqual(['modules/payments/core/accounts.service.ts', 'modules/payments/core/gateway.ts', 'modules/payments/encrypted-columns.ts']);
     const accounts = sources.find((f) => f.name === 'modules/payments/core/accounts.service.ts')!.text;
     expect(accounts).not.toMatch(/decrypt\(/);
   });

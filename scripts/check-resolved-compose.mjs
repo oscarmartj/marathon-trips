@@ -38,7 +38,7 @@ export function allowedEnvironment(target) {
       // Task 24.7: the public address (links in mail) and the settings the env file may change. All required.
       API_BASE_URL: PUBLIC_API,
       ...from('API_KEY_RATE_LIMIT_PER_MINUTE', 'API_KEY_FAILED_PER_MINUTE', 'BOOKING_REQUESTS_PER_HOUR_PER_USER', 'BOOKING_REQUESTS_PER_HOUR_PER_IP', 'MEDIA_PROCESSING'),
-      ...from('WEB_ORIGIN', 'EMAIL_HASH_KEY', 'FILE_SIGNING_KEY', 'APP_ENCRYPTION_KEY', 'AUTH_HMAC_KEY', 'MAIL_FROM', 'JOBS_WORKERS'),
+      ...from('WEB_ORIGIN', 'EMAIL_HASH_KEY', 'FILE_SIGNING_KEY', 'APP_ENCRYPTION_KEY', 'APP_ENCRYPTION_KEY_VERSION', 'APP_ENCRYPTION_KEY_PREVIOUS', 'APP_ENCRYPTION_KEY_PREVIOUS_VERSION', 'AUTH_HMAC_KEY', 'MAIL_FROM', 'JOBS_WORKERS'),
       FILE_STORAGE_DIR: '/data/files',
       PUBLIC_MEDIA_DIR: '/data/public-media',
       BACKUP_STATUS_FILE: '/backups/last-backup.json',

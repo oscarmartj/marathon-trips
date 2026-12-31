@@ -19,10 +19,11 @@ describe('a console order that fails before it can answer', () => {
   it('ends with code 1, one line on the log and one on screen, with nothing a library or the caller wrote', () => {
     const run = spawnSync('pnpm', ['--silent', 'cli', ...ARGS], { cwd: API, env: env(), encoding: 'utf8' });
     expect(run.status).toBe(1);
-    expect(lines(run.stdout)).toEqual(['The command failed (ConfigRefusalError, unexpected_error). See the log line above.']);
+    expect(lines(run.stdout)).toEqual(['Invalid configuration: check APP_ENV']);
     expect(lines(run.stderr)).toHaveLength(1);
     expect(run.stderr).toContain('command failed');
-    expect(`${run.stdout}${run.stderr}`).not.toMatch(/do-not-print|postgresql:|Invalid configuration/);
+    expect(run.stderr).not.toContain('Invalid configuration');
+    expect(`${run.stdout}${run.stderr}`).not.toMatch(/do-not-print|postgresql:|someone|localhost/);
   }, 60_000);
 
   it('still says so when its own handling cannot write to the screen', () => {
