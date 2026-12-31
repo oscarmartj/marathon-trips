@@ -1,3 +1,4 @@
+import { cardReturn, cardReturnRef } from '@/lib/card-return';
 import { isUploadRoute, proxyUpload } from '@/lib/upload-proxy';
 import { BodyTooLarge, apiBase, apiUrl, forwardHeaders, forwardsLocation, proxyError, readCappedBody, responseHeaders, trustedHops } from '@/lib/api-proxy';
 
@@ -5,6 +6,9 @@ export const dynamic = 'force-dynamic';
 
 async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> }): Promise<Response> {
   const { path } = await ctx.params;
+  // Task 24.14: the customer's browser, back from the bank: always answered with a page of this site (src/lib/card-return.ts).
+  const cardRef = cardReturnRef(path);
+  if (cardRef !== null) return cardReturn(req, cardRef);
   const url = apiUrl(apiBase(), path, new URL(req.url).search);
   if (!url) return proxyError(404, 'not_found', 'Not found');
   // Task 15.2a: an image upload is checked before reading and streamed, never buffered (src/lib/upload-proxy.ts).

@@ -820,6 +820,8 @@
     "bookingStatus": "Booking status",
     "invalidTitle": "We could not show this payment",
     "invalidBody": "Open your booking from the link in your email, or sign in and look for it in your account.",
+    "invalidPaid": "If you have just paid, the payment may have gone through. Check your booking before you pay again.",
+    "contact": "Need help? Contact us: {contact}.",
     "signedOut": "Your session has ended. Sign in to see this payment.",
     "signIn": "Sign in to continue",
     "network": "We could not reach our server. Check your connection and try again.",
