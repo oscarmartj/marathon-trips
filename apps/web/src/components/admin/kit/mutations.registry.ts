@@ -253,6 +253,7 @@ export const MUTATIONS: readonly Mutation[] = [
   { key: 'PUT /admin/pricing/price-versions/:draftId/rates', kind: 'safe', note: 'saves prices into the draft version (package page)' },
   { key: 'PUT /admin/pricing/price-versions/:id/rates', kind: 'safe', note: 'saves prices into a draft version' },
   { key: 'PUT /admin/roles/:key/permissions', kind: 'safe', note: "sets a role's permissions; can be set back" },
+  { key: 'PUT /admin/settings/monitorAlertEmail', kind: 'safe', note: 'turns the monitor email to the owners on or off; the same button undoes it' },
   { key: 'PUT /admin/site-locales', kind: 'safe', note: 'switches site languages; each can be switched back' },
   { key: 'PUT /admin/tables/:entityType/:openId/tags', kind: 'safe', note: "sets a record's tags" },
   { key: 'POST /admin/payments/provider-accounts/:accountId/connection-test', kind: 'safe', note: 'asks the gateway whether the credentials work; nothing is sent to anyone' },

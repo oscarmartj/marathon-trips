@@ -5,7 +5,7 @@ import { AppConfig } from '../config/config';
 import { APP_CONFIG } from '../database/prisma.service';
 import { AppError, SafeJobError, safeError } from '../errors/safe-error';
 import { assertIdentifiersOnly } from '../guards/no-personal-data';
-import { QUEUE_LIST, QueueDef } from './queues';
+import { DAILY_JOBS, QUEUE_LIST, QueueDef } from './queues';
 
 export const PGBOSS_SCHEMA = 'pgboss';
 const QUEUE_TOKEN = Symbol('JOBS_QUEUES');
@@ -98,7 +98,9 @@ export class JobsService implements OnModuleDestroy {
   }
 
   async schedule(queue: QueueDef, cron: string): Promise<void> {
-    await this.b.schedule(queue.name, cron, {});
+    // Task 24.6: pg-boss's default skips a run whose time passed while no API was up.
+    const catchUp = DAILY_JOBS.some((q) => q.name === queue.name);
+    await this.b.schedule(queue.name, cron, {}, catchUp ? { missed: 'once' } : {});
   }
 
   async onModuleDestroy(): Promise<void> {

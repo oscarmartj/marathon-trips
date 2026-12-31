@@ -1,7 +1,8 @@
 // Task 8.5 (S-03): security headers. Next.js matches each rule against the original address and, for the same header,
 // the last matching rule wins, so the rules for every page come first and the stricter ones for token pages after them.
 // The Content-Security-Policy is not here: proxy.ts sets it on every page (a nonce on the dynamic ones), so each route
-// has exactly one source for it. Nothing here applies to /api/*: the proxy forwards the API's own, stricter headers.
+// has exactly one source for it. Nothing here applies to the API proxy under /api/*: it forwards the API's own, stricter
+// headers. /api/uptime is the web app's own answer (task 24.6), so it gets the page headers and sets its policy itself.
 
 import { TOKEN_PAGES } from '@mt/shared/redirects';
 
@@ -27,6 +28,7 @@ export function headerRules() {
   return [
     // Every address except the API proxy, the root included.
     { source: '/:path((?!api(?:/|$)).*)', headers: PAGE_HEADERS },
+    { source: '/api/uptime', headers: PAGE_HEADERS },
     ...TOKEN_PAGES.flatMap(withLocale).map((source) => ({ source, headers: noReferrer })),
     { source: '/admin/enrol', headers: noReferrer },
   ];
