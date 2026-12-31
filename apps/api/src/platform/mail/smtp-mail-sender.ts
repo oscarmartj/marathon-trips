@@ -23,9 +23,25 @@ const MESSAGE_COMMANDS = new Set(['RCPT TO', 'DATA']);
 
 /**
  * Enhanced status codes that, on a recipient or message reply, are still about us: policy and authentication (5.7.x),
- * a bad sender address (5.1.7, 5.1.8) and quotas (5.2.2, 5.4.5, 5.5.3). Any other 5xx there is about this message.
+ * a bad sender address (5.1.7, 5.1.8) and our quotas (5.4.5, 5.5.3). Any other 5xx there is about this message, a full
+ * mailbox (5.2.2) included.
  */
-const ABOUT_US = /^5\.(7\.\d+|1\.[78]|2\.2|4\.5|5\.3)$/;
+const ABOUT_US = /^5\.(7\.\d+|1\.[78]|4\.5|5\.3)$/;
+/**
+ * Task 24.13: 5.7.1 to a recipient is either their policy or ours refused (no relaying, sender not verified, not signed
+ * in, over our limit, blocked by reputation). These words keep it ours, so that an outage of our account is not hidden.
+ */
+const SPEAKS_OF_US = /relay|\bsend|\bfrom\b|verif|authenticat|\bauth\b|account|quota|limit|suspend|domain|\bspf\b|dkim|dmarc|block|blacklist|reputation|spamhaus|\bip\b/i;
+
+/** Whether a 5xx on the recipient or the message is nevertheless about us. The reply is only matched, never kept. */
+function aboutUs(command: string, response: string): boolean {
+  const enhanced = /^\d{3}[ -](\d\.\d{1,3}\.\d{1,3})/.exec(response)?.[1] ?? '';
+  // Addresses are cut out first: a word in one says nothing about the reply.
+  const text = response.replace(/<[^>]*>|\S+@\S+/g, ' ');
+  if (enhanced === '5.2.2') return /\bsend/i.test(text);
+  if (enhanced === '5.7.1' && command === 'RCPT TO') return SPEAKS_OF_US.test(text);
+  return ABOUT_US.test(enhanced);
+}
 
 /** `bodyLeft`: the message itself had been handed to the connection when it failed. */
 export function classifySmtpError(err: unknown, bodyLeft = false): SmtpFailureReason {
@@ -34,8 +50,7 @@ export function classifySmtpError(err: unknown, bodyLeft = false): SmtpFailureRe
   if (e.code === 'EAUTH' || e.code === 'ENOAUTH' || SIGN_IN_REPLIES.has(reply)) return 'smtp_setup';
   if (reply >= 400 && reply < 500) return 'smtp_temporary';
   if (reply >= 500) {
-    const enhanced = /^\d{3}[ -](\d\.\d{1,3}\.\d{1,3})/.exec(e.response ?? '')?.[1] ?? '';
-    return MESSAGE_COMMANDS.has(e.command ?? '') && !ABOUT_US.test(enhanced) ? 'smtp_refused' : 'smtp_setup';
+    return MESSAGE_COMMANDS.has(e.command ?? '') && !aboutUs(e.command ?? '', e.response ?? '') ? 'smtp_refused' : 'smtp_setup';
   }
   // No reply after the message left: the server may have taken it, so sending again could make a second copy.
   if (bodyLeft) return 'smtp_unconfirmed';

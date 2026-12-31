@@ -11,6 +11,8 @@ import { QUEUES } from '../jobs/queues';
 import { evaluateMailGuard, isLiveMail } from './mail-guard';
 import { MAIL_SENDER, MailDeliveryError, MailSender, SmtpFailureReason } from './mail-sender';
 import { DEFAULT_DELIVERY, DeliveryContext, MailTemplate, MailTemplateRegistry, RenderedMail } from './templates';
+import { unrecordedSends, withUnrecorded } from './unrecorded';
+import { restoreCutOff } from '../../restore/restored-at';
 
 export interface EnqueueMailInput {
   to: string;
@@ -43,6 +45,10 @@ export const RETRY_WAIT_SECONDS: readonly number[] = [30, 60, 120, 240, 480, 900
 const LATE_MS = 30 * 60_000;
 /** How long a worker has an email to itself while it sends it. After that the worker is taken to have died. */
 const CLAIM_MS = 5 * 60_000;
+/** Task 24.13: copies sent after one whose result was never recorded, before the email is left to staff. */
+const MAX_EXTRA_COPIES = 2;
+/** Task 24.13: when a send job looks again at a queued email whose row someone else holds. */
+const BUSY_ROW_SECONDS = 10;
 
 /** A failed attempt whose next job is already stored: the worker must not let pg-boss retry this one too. */
 class RetryScheduled extends AppError {}
@@ -65,7 +71,7 @@ interface Claimed {
 }
 /** Why an email must not go out now. */
 type Block = { status: 'suppressed'; reason: string } | { status: 'expired' };
-export type ResendResult = 'queued' | 'expired' | 'suppressed' | 'link_issued' | 'not_failed' | 'not_found';
+export type ResendResult = 'queued' | 'expired' | 'suppressed' | 'link_issued' | 'before_restore' | 'not_failed' | 'not_found';
 /** A template throws this when the email must never go out (the person or the thing it is about is gone): failed at once, no retries. */
 export const MAIL_NOT_SENDABLE = 'mail_not_sendable';
 /**
@@ -137,7 +143,7 @@ export class MailService {
    * The send step, in three parts so that no row is locked while the mail server is talked to: claim the email and build
    * the message in a short transaction, send it, then record what happened in another. Only a `queued` email that nobody
    * else has claimed is processed, so a repeated job never sends twice. A worker that dies part way leaves a claim that
-   * lapses, and the email is then sent again: delivery is at least once.
+   * lapses, and the email is then sent again, at most twice more (task 24.13): delivery is at least once.
    */
   async processSend(outboundEmailId: string): Promise<SendOutcome> {
     const seen: Seen = { started: false, longRetry: true };
@@ -185,7 +191,14 @@ export class MailService {
   private async claim(tx: Prisma.TransactionClient, id: string, seen: Seen): Promise<Claimed | SendOutcome> {
     const locked = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM outbound_emails WHERE id = ${id}::uuid AND status = 'queued' FOR UPDATE SKIP LOCKED`;
-    if (locked.length === 0) return 'noop';
+    if (locked.length === 0) {
+      // Sent, stopped or gone: nothing to do. Still queued, so someone holds the row, such as an erasure that may yet roll
+      // back (task 24.13): look again, or nothing would ever send it.
+      if (await tx.outboundEmail.findFirst({ where: { id, status: 'queued' }, select: { id: true } })) {
+        await this.jobs.send(QUEUES.mailSend, { outboundEmailId: id }, { db: bossDb(tx), singletonKey: id, startAfter: BUSY_ROW_SECONDS });
+      }
+      return 'noop';
+    }
     const email = await tx.outboundEmail.findUniqueOrThrow({ where: { id } });
     const left = email.claimedUntil ? email.claimedUntil.getTime() - Date.now() : 0;
     if (left > 0) {
@@ -201,9 +214,12 @@ export class MailService {
     const context = this.deliveryContext(tx, email, email.attempts > 0 || email.resentAt !== null);
     const block = await this.blocked(tx, email, template, context);
     if (block) return this.stop(tx, email, block);
-    // Only claims whose result was never recorded get here with every attempt used: the message may well have arrived.
-    if (email.attempts - email.ownAttempts >= (seen.longRetry ? RETRY_WAIT_SECONDS.length + 1 : MAX_ATTEMPTS)) {
+    // Only claims whose result was never recorded get here with every attempt used, or with too many copies that may have
+    // gone (task 24.13): the message may well have arrived.
+    const unrecorded = unrecordedSends(email);
+    if (unrecorded > MAX_EXTRA_COPIES || email.attempts - email.ownAttempts >= (seen.longRetry ? RETRY_WAIT_SECONDS.length + 1 : MAX_ATTEMPTS)) {
       await tx.outboundEmail.update({ where: { id }, data: { status: 'failed', failureReason: 'smtp_unconfirmed', claimedUntil: null } });
+      this.logger.warn(`email ${id} left to staff: its sends were not confirmed`);
       return 'failed';
     }
     if (!template) throw new AppError('mail_template_not_registered', 'No template is registered for this email');
@@ -221,7 +237,7 @@ export class MailService {
     await tx.$executeRaw`ROLLBACK TO SAVEPOINT mail_render`;
     const until = new Date(Date.now() + CLAIM_MS);
     // The attempt counts from here, so that sends whose result cannot be recorded still run out.
-    await tx.outboundEmail.update({ where: { id }, data: { claimedUntil: until, attempts: { increment: 1 } } });
+    await tx.outboundEmail.update({ where: { id }, data: { claimedUntil: until, attempts: { increment: 1 }, ...(unrecorded ? { error: withUnrecorded(unrecorded, 'send_result_not_recorded') } : {}) } });
     return { email, rendered, unsubscribe, template, keep, until, late: context.late };
   }
 
@@ -247,11 +263,16 @@ export class MailService {
     // Errors of ours and failures of the mail server are counted apart: neither uses up the other's tries.
     const wait = temporary ? waits[attempts - ownAttempts - 1] : undefined;
     const failed = reason === 'send_error' ? ownAttempts >= MAX_ATTEMPTS : wait === undefined;
+    // Task 24.13: an earlier copy may have gone, so a final failure does not claim that nothing did.
+    const unrecorded = seen.email ? unrecordedSends(seen.email) : 0;
     const recorded = await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.outboundEmail.updateMany({
         // Only what is still this run's own: its claim, or, when it never got one, the row as it found it.
         where: { id, status: 'queued', ...(claimed ? { claimedUntil: claimed.until } : asSeen(seen)) },
-        data: { attempts, ownAttempts, claimedUntil: null, error: formatSafeError(info), failureReason: reason, ...(failed ? { status: 'failed' as const } : {}) },
+        data: {
+          attempts, ownAttempts, claimedUntil: null, error: withUnrecorded(unrecorded, formatSafeError(info)),
+          failureReason: failed && unrecorded ? 'smtp_unconfirmed' : reason, ...(failed ? { status: 'failed' as const } : {}),
+        },
       });
       if (count !== 1) return false;
       // It may have arrived: what it carries, such as a sign-in link, has to work.
@@ -298,20 +319,24 @@ export class MailService {
     return null;
   }
 
-  private async stop(tx: Prisma.TransactionClient, email: LockedEmail, block: Block): Promise<'suppressed' | 'expired'> {
+  private async stop(tx: Prisma.TransactionClient, email: LockedEmail, block: Block): Promise<'suppressed' | 'expired' | 'failed'> {
+    // Task 24.13: too late to send, but it may already have gone: staff are told that, not that it was never sent.
+    const unconfirmed = block.status === 'expired' && (unrecordedSends(email) > 0 || email.failureReason === 'smtp_unconfirmed');
     await tx.outboundEmail.update({
       where: { id: email.id },
       // After a failed attempt, why it never went is kept: staff read it and the monitor counts it.
-      data: block.status === 'expired' ? { status: 'expired', failureReason: email.failureReason ?? 'stale', claimedUntil: null } : { status: 'suppressed', error: block.reason, claimedUntil: null },
+      data: unconfirmed ? { status: 'failed', failureReason: 'smtp_unconfirmed', claimedUntil: null }
+        : block.status === 'expired' ? { status: 'expired', failureReason: email.failureReason ?? 'stale', claimedUntil: null }
+          : { status: 'suppressed', error: block.reason, claimedUntil: null },
     });
-    return block.status;
+    return unconfirmed ? 'failed' : block.status;
   }
 
   /**
    * Task 24.2: "send again" for a failed email. The row lock and the status make two requests one email. With `dryRun`
    * nothing is written. The caller audits in the same transaction.
    */
-  async resend(tx: Prisma.TransactionClient, id: string, opts: { dryRun?: boolean } = {}): Promise<ResendResult> {
+  async resend(tx: Prisma.TransactionClient, id: string, opts: { dryRun?: boolean; confirmedBeforeRestore?: boolean } = {}): Promise<ResendResult> {
     const locked = await tx.$queryRaw<Array<{ status: string }>>`SELECT status::text AS status FROM outbound_emails WHERE id = ${id}::uuid FOR UPDATE`;
     if (!locked[0]) return 'not_found';
     if (locked[0].status !== 'failed') return 'not_failed';
@@ -319,8 +344,16 @@ export class MailService {
     const template = this.templates.get(email.templateKey, email.templateVersion);
     const context = this.deliveryContext(tx, email, true);
     const block = await this.blocked(tx, email, template, context);
-    if (block) return opts.dryRun ? block.status : this.stop(tx, email, block);
+    if (block) {
+      if (!opts.dryRun) await this.stop(tx, email, block);
+      return block.status;
+    }
     if (await template?.delivery?.cannotResend?.(context)) return 'link_issued';
+    // Task 24.13: what this database holds of an email from before a restore is older than what may have happened to it.
+    if (!opts.confirmedBeforeRestore) {
+      const cutOff = await restoreCutOff(tx);
+      if (cutOff && email.createdAt < cutOff) return 'before_restore';
+    }
     if (opts.dryRun) return 'queued';
     await tx.outboundEmail.update({ where: { id }, data: { status: 'queued', attempts: 0, ownAttempts: 0, claimedUntil: null, failureReason: null, error: null, resentAt: new Date() } });
     await this.jobs.send(QUEUES.mailSend, { outboundEmailId: id }, { db: bossDb(tx), singletonKey: id });

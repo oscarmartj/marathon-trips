@@ -137,7 +137,6 @@ const CLIENT_ADDRESS = 'reads only the client address from the request, to limit
  * read a body from the request object in the controllers.
  */
 export const REQUEST_WITHOUT_BODY: Readonly<Record<string, string>> = {
-  'POST /admin/mail/:id/resend': ACTOR,
   'DELETE /account/bookings/:reference/travellers/:slot': ACTOR,
   'DELETE /admin/automations/:id': ACTOR,
   'DELETE /admin/catalogue/collections/:id': ACTOR,
