@@ -133,11 +133,11 @@ describe('the second reader of the gateway credential columns', () => {
     expect(registryProblems(text.replace('aad: destinationAad', 'aad: (id) => id')).length).toBe(1);
   });
 
-  it('is used by the list of all the columns, that by the application module, and the list by SecretKeysService alone', () => {
+  it('is used by the list of all the columns, that by the application module and the console, and the list by SecretKeysService alone', () => {
     // Platform code may not import a module, so the service gets the list through a token: every link of that chain is closed.
     expect(naming(files, /modules\/payments\/encrypted-columns|payments\/encrypted-columns'|PAYMENTS_ENCRYPTED_COLUMNS/)).toEqual(['encrypted-columns.ts', REGISTRY]);
     expect(naming(files.filter((f) => f.name.startsWith('modules/')), /encrypted-columns'/)).toEqual([REGISTRY]);
-    expect(naming(files, /ALL_ENCRYPTED_COLUMNS|EncryptedColumnsModule/)).toEqual(['app.module.ts', 'encrypted-columns.ts']);
+    expect(naming(files, /ALL_ENCRYPTED_COLUMNS|EncryptedColumnsModule/)).toEqual(['app.module.ts', 'cli.ts', 'encrypted-columns.ts']);
     expect(naming(files, /\bENCRYPTED_COLUMNS\b|\breadStoredSecrets\b|\breplaceSecret\b/)).toEqual(['encrypted-columns.ts', 'platform/crypto/encrypted-columns.ts', 'platform/crypto/secret-keys.service.ts']);
   });
 
@@ -147,7 +147,7 @@ describe('the second reader of the gateway credential columns', () => {
     const open = service.members.filter((m) => !ts.isConstructorDeclaration(m) && !(ts.getCombinedModifierFlags(m as ts.Declaration) & ts.ModifierFlags.Private));
     expect(open.map((m) => `${m.name!.getText()}: ${(m as ts.MethodDeclaration).type?.getText()}`)).toEqual(['state: Promise<SecretsState>', 'reencrypt: Promise<ReencryptResult>', 'count: Promise<SecretsState>', 'warnAtStart: Promise<void>']);
     const shape = (name: string) => (source.statements.find((s): s is ts.InterfaceDeclaration => ts.isInterfaceDeclaration(s) && s.name.text === name)!).members.map((m) => m.getText().replace(/\s+/g, ' '));
-    expect(shape('SecretsState')).toEqual(['currentVersion: number;', 'previousVersion: number | null;', 'columns: ColumnState[];', 'onPrevious: number;', 'unreadable: number;']);
+    expect(shape('SecretsState')).toEqual(['currentVersion: number;', 'previousVersion: number | null;', 'columns: ColumnState[];', 'onPrevious: number;', 'unreadable: number;', 'missing: string[];']);
     expect(shape('ColumnState')).toEqual(['name: string;', 'current: number;', 'previous: number;', 'unreadable: Array<{ id: string; version: number }>;']);
     expect(shape('ReencryptResult')).toEqual(['state: SecretsState;', 'columns: Array<{ name: string; converted: number; changedMeanwhile: number }>;']);
   });

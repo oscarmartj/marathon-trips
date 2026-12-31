@@ -735,3 +735,10 @@ test('task 24.5: production passes the number of the encryption key and the key 
   assert.match(problems(compose.replace('      MIGRATION_DATABASE_URL:', '      APP_ENCRYPTION_KEY_PREVIOUS: ${APP_ENCRYPTION_KEY_PREVIOUS:-}\n      MIGRATION_DATABASE_URL:')), /migrate must not have APP_ENCRYPTION_KEY_PREVIOUS/);
   assert.match(problems(compose.replace('      API_BASE_URL: http://api:4000', '      AUTH_HMAC_KEY: ${AUTH_HMAC_KEY:?}\n      API_BASE_URL: http://api:4000')), /web must not have AUTH_HMAC_KEY/);
 });
+
+test('task 24.5: every code the monitor can give, and its email points to, has a row in the guide', () => {
+  const monitor = readFileSync(new URL('../apps/api/src/platform/monitor/system-monitor.service.ts', import.meta.url), 'utf8');
+  const codes = [...monitor.matchAll(/reasons\.push\(['`]([a-z_]+)/g)].map((m) => m[1]);
+  assert.ok(codes.length > 15 && codes.includes('secrets_unreadable'));
+  for (const code of codes) assert.match(guide, new RegExp(`^\\| \`${code}[\`:]`, 'm'), code);
+});

@@ -43,6 +43,30 @@ export const columnName = (c: EncryptedColumn): string => `${c.table}.${c.column
 
 const quoted = (name: string) => Prisma.raw(`"${name}"`);
 
+const OWNER_FUNCTIONS: Record<OwnerFunction['ownerFunction'], string> = {
+  payments_reencrypt_account_secret: 'public.payments_reencrypt_account_secret(uuid, text, text, integer, text, integer, uuid)',
+  payments_reencrypt_refund_destination: 'public.payments_reencrypt_refund_destination(uuid, text, integer, text, integer, uuid)',
+};
+
+/** Columns of the list that the database does not have: it may be one release behind the code that asks. */
+export async function columnsNotThere(db: PrismaService, columns: readonly EncryptedColumn[]): Promise<EncryptedColumn[]> {
+  const rows = await db.$queryRaw<Array<{ name: string }>>`
+    SELECT table_name || '.' || column_name AS name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ANY(${[...new Set(columns.map((c) => c.table))]}::text[])`;
+  const there = new Set(rows.map((r) => r.name));
+  return columns.filter((c) => !there.has(`${c.table}.${c.column}`) || !there.has(`${c.table}.${c.versionColumn}`));
+}
+
+/** The owner's functions the change needs and the database does not have. */
+export async function functionsNotThere(db: PrismaService, columns: readonly EncryptedColumn[]): Promise<string[]> {
+  const needed = [...new Set(columns.flatMap((c) => (typeof c.replace === 'function' ? [] : [c.replace.ownerFunction])))];
+  const out: string[] = [];
+  for (const name of needed) {
+    const [row] = await db.$queryRaw<Array<{ there: boolean }>>`SELECT to_regprocedure(${OWNER_FUNCTIONS[name]}) IS NOT NULL AS there`;
+    if (!row?.there) out.push(`public.${name}()`);
+  }
+  return out;
+}
+
 /** The rows with a secret, in the order of their id. A deleted webhook keeps an empty text: that is no secret. */
 export function readStoredSecrets(db: PrismaService, c: EncryptedColumn, opts: { after?: string; id?: string; except?: number; limit: number }): Promise<Array<{ id: string } & StoredSecret>> {
   return db.$queryRaw`

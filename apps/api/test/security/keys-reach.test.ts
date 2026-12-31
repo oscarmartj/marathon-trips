@@ -3,6 +3,7 @@
 import { join, resolve } from 'node:path';
 import { ModulesContainer } from '@nestjs/core';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ENCRYPTED_COLUMNS } from '../../src/platform/crypto/encrypted-columns';
 import { SecretKeysService } from '../../src/platform/crypto/secret-keys.service';
 import { SystemMonitorService } from '../../src/platform/monitor/system-monitor.service';
 import { PlatformModule } from '../../src/platform/platform.module';
@@ -66,6 +67,14 @@ describe('the service that changes the encryption key', () => {
     expect(pathTo(SystemMonitorService, controllers, uses)).toBe('SystemController > SystemMonitorService');
     expect(uses.get(SecretKeysService)?.length).toBeGreaterThan(0);
     expect(pathTo(SecretKeysService, [...controllers, ...entries], uses)).toBeNull();
+  });
+
+  it('has no other name, and neither has the list of columns: nothing in the application is given them, to be asked for by a token', () => {
+    const { uses } = graph();
+    const givenTo = (target: Token) => [...uses].filter(([, list]) => list.includes(target)).map(([token]) => nameOf(token));
+    // An alias (useExisting) or a factory that takes it would be one more here, whatever its own name is.
+    expect(givenTo(SecretKeysService)).toEqual([]);
+    expect(givenTo(ENCRYPTED_COLUMNS)).toEqual(['SecretKeysService']);
   });
 
   it('is not offered to other modules, and only the console and the start-up name it', () => {

@@ -351,7 +351,7 @@ describe('changing the key', () => {
 
 /** Every table and sequence of the database, with how many rows it has and a checksum of all of them. */
 const fingerprint = (db: OwnDatabase): Record<string, string> => {
-  const list = psql(db.name, `SELECT format('SELECT %L, count(*) || '' '' || coalesce(md5(string_agg(t::text, ''|'' ORDER BY t::text)), '''') FROM %I.%I t;', n.nspname || '.' || c.relname, n.nspname, c.relname)
+  const list = psql(db.name, `SELECT format(CASE c.relkind WHEN 'S' THEN 'SELECT %L, last_value || '' '' || is_called FROM %I.%I;' ELSE 'SELECT %L, count(*) || '' '' || coalesce(md5(string_agg(t::text, ''|'' ORDER BY t::text)), '''') FROM %I.%I t;' END, n.nspname || '.' || c.relname, n.nspname, c.relname)
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN ('public', 'pgboss') AND c.relkind IN ('r', 'p', 'S') ORDER BY 1`);
   return Object.fromEntries(psql(db.name, list).split('\n').map((l) => l.split('|') as [string, string]));
 };

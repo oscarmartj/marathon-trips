@@ -131,7 +131,7 @@ Cada clave lleva un **número**. La primera es la 1. **La siguiente es siempre u
    La segunda enseña los números de versión (deben ser los que acabas de escribir) y termina con una de estas líneas:
    - `The previous key is still needed by N secret(s). All of them can be read.` (código 3): **es lo que se espera. Sigue.**
    - `Nothing needs a previous key.` (código 0): no había nada guardado. Sigue.
-   - `STOP: N secret(s) cannot be read with the configured keys.` (código 4): **no sigas**; nada ha cambiado todavía. Casi siempre es que la clave anterior está mal copiada. Si reiniciaras así, en minutos se desactivarían webhooks y se agotarían intentos de reembolso.
+   - `STOP: N secret(s) cannot be read with the configured keys.` (código 4): **no sigas**; nada ha cambiado todavía. Casi siempre es que la clave anterior está mal copiada. (Si ya tenías una cuenta de pasarela ilegible: "La única excepción al `STOP`".) Si reiniciaras así, en minutos se desactivarían webhooks y se agotarían intentos de reembolso.
 5. **Reinicia:** `dc up -d`.
 6. **Pasa lo guardado a la clave nueva:** `dc exec api pnpm api:cli keys:reencrypt`. Se puede cortar y repetir; repítela si no termina en `Nothing needs a previous key`. Si alguien del personal estaba dándose de alta en ese instante, puede ver una vez que el enlace no vale: que lo intente otra vez con el mismo.
 7. **Quita la anterior:** cuando `dc exec api pnpm api:cli keys:status` diga `Nothing needs a previous key`, borra las dos líneas `_PREVIOUS`, `config:check`, `dc up -d`, y guarda el archivo fuera otra vez.
@@ -140,8 +140,20 @@ Cada clave lleva un **número**. La primera es la 1. **La siguiente es siempre u
 - **Deshacerlo:** intercambia la clave actual y la anterior, cada una con su número, y repite desde el paso 3.
 - **Si la clave se filtró junto con una copia de la base, esto no basta:** quien tenga las dos cosas puede leer lo que había en esa copia. Cambia además los secretos: las claves en cada pasarela, el autenticador de cada persona (`staff:reset`) y los secretos de los webhooks.
 - **Si en algún momento se cambió la clave sin cambiar el número**, hay secretos de dos claves con el mismo número y `keys:status` dice `STOP` aunque una parte se lea. Hacen falta las dos claves. Pon `JOBS_WORKERS=off`, una tercera clave como actual con el número libre siguiente, y haz los pasos 3 a 6 **dos veces**, cada una con una de las dos antiguas como anterior (las dos con su mismo número). La primera vuelta pasa los que puede leer y no toca el resto; aquí el `STOP` del paso 4 y el de la primera vuelta son normales. Al terminar la segunda debe decir `Nothing needs a previous key`. Quita `JOBS_WORKERS=off`.
-- **Una cuenta de pasarela que ya era ilegible** seguirá en la lista, porque las cuentas no se borran, y las órdenes terminarán en `STOP`. No es una clave mal copiada si todos los demás secretos sí se han pasado: en ese caso puedes quitar la anterior igualmente.
+- **Si ya tenías una cuenta de pasarela ilegible para siempre**, las órdenes terminan en `STOP` aunque todo lo demás esté bien: mira "La única excepción al `STOP`", abajo.
 - El monitor avisa con `secrets_on_previous_key` (cambio sin terminar) y `secrets_unreadable`, como mucho una hora después; la API lo escribe también al arrancar.
+
+### La única excepción al `STOP`
+
+`STOP` significa no seguir. Hay un solo caso en que se puede: **una cuenta de pasarela cuya clave se perdió**. Las cuentas no se borran, así que `keys:status` la señalará siempre. Cuando la pierdas, apunta sus identificadores junto a tus claves: `dc exec db psql -U postgres -d marathon_trips -c 'SELECT id, "displayName", status FROM provider_accounts'`.
+
+Antes de seguir con un `STOP`, comprueba **las tres cosas** en lo que ha escrito `keys:status`:
+
+1. Cada línea `cannot be read` empieza por `provider_accounts.` y lleva uno de los identificadores **que ya tenías apuntados** (dos líneas por cuenta como mucho). Ninguna otra línea, ni de otra tabla ni de otra cuenta.
+2. Las demás tablas dicen `0 unreadable`.
+3. Esas cuentas están pausadas o retiradas.
+
+Si se cumplen las tres, trata el resultado como si no hubiera `STOP`: en el paso 4 de un cambio de clave, sigue; en el 7, puedes quitar la anterior si además todas las tablas dicen `0 under the previous key`; al actualizar y al restaurar, sigue. **Si falla una sola, no sigas**: es una clave equivocada o un secreto dañado.
 
 ### Cambiar `AUTH_HMAC_KEY`
 
@@ -154,7 +166,14 @@ Solo si se ha filtrado: hay un corte. En este orden:
 
 ### Si se pierde `EMAIL_HASH_KEY`
 
-Busca primero la antigua y vuelve a ponerla. Si no existe en ningún sitio, **antes de arrancar con la nueva**: apaga `module.automations` en el panel, no envíes marketing y no abras plazas de viajes para los que alguien pidió un aviso de apertura. Déjalo así hasta que hayas vuelto a recoger la decisión de cada persona. Las bajas de quien sigue siendo cliente se ven en su ficha si quedaron anotadas con el cliente; las demás no se pueden saber.
+Busca primero la antigua y vuelve a ponerla. Si no existe en ningún sitio, en este orden (sin la clave la API no arranca, y con las tareas encendidas una automatización podría escribir a quien se dio de baja):
+
+1. En el `.env`, pon una clave nueva en `EMAIL_HASH_KEY` **y `JOBS_WORKERS=off`**. En una terminal nueva, `dc up -d`: la API arranca sin enviar nada.
+2. En el panel, **Feature switches** (`/admin/flags`), apaga `module.automations`.
+3. Descarta los avisos de apertura que estuvieran en cola, que también son marketing. `<hora>` es la de ahora, con zona: `dc exec api pnpm api:cli mail:discard-queued --kind alerts.package_open --before <hora> --restored-at <hora>`. Solo cuenta; mira las fechas y repítela añadiendo `--i-have-checked-the-time --apply`.
+4. Borra `JOBS_WORKERS=off` y `dc up -d`.
+
+Desde entonces no envíes marketing ni abras plazas de viajes para los que alguien pidió un aviso de apertura. Déjalo así hasta que hayas vuelto a recoger la decisión de cada persona. Las bajas de quien sigue siendo cliente se ven en su ficha si quedaron anotadas con el cliente; las demás no se pueden saber.
 
 ## Correo (SMTP) en producción
 
@@ -299,7 +318,7 @@ Hay dos casos y los pasos son los mismos salvo donde se indica: **el mismo servi
    DC exec api pnpm api:cli keys:status
    DC exec api pnpm api:cli keys:reencrypt
    ```
-   La última línea debe decir `Nothing needs a previous key`. **Una copia hecha a mitad de un cambio de clave tiene secretos con dos claves antiguas**, y solo cabe una cada vez: `keys:status` dice `STOP` y nombra el número de versión que falta (`cannot be read with key version N`). Hazlo en dos vueltas: `keys:reencrypt` con la primera, cambia las dos líneas `_PREVIOUS` por la otra clave y su número, `DC up -d api`, y `keys:reencrypt` otra vez. No pases al paso 9 hasta que no quede ninguno. Después borra las dos líneas.
+   La última línea debe decir `Nothing needs a previous key`. **Una copia hecha a mitad de un cambio de clave tiene secretos con dos claves antiguas**, y solo cabe una cada vez: `keys:status` dice `STOP` y nombra el número de versión que falta (`cannot be read with key version N`). Hazlo en dos vueltas: `keys:reencrypt` con la primera, cambia las dos líneas `_PREVIOUS` por la otra clave y su número, `DC up -d api`, y `keys:reencrypt` otra vez. No pases al paso 9 hasta que no quede ninguno, salvo las cuentas de pasarela de "La única excepción al `STOP`" ("Claves del servidor"). Después borra las dos líneas.
 6. **Saca el informe** y guárdalo:
    ```
    DC cp /tmp/lists/erasures.json api:/tmp/erasures.json
@@ -368,6 +387,7 @@ Una copia trae la base como estaba: correos en cola, eventos de las pasarelas si
 | Código | Qué significa | Qué hacer |
 |---|---|---|
 | `maintenance_on` | El modo mantenimiento está encendido. | Apágalo cuando termines (`maintenance:off`). |
+| `jobs_paused` | Las tareas en segundo plano están apagadas (`JOBS_WORKERS=off`): no sale correo ni caduca nada. | Enciéndelas cuando termines ("Arrancar sin tareas en segundo plano"). |
 | `queue_backlog:<cola>` | Un trabajo espera hace más de 5 minutos. | `docker compose ... logs api`; comprueba `JOBS_WORKERS=on` y reinicia `api`. |
 | `queue_failed:<cola>` | Trabajos fallidos en las últimas 24 h. | Busca el código del error en los registros de `api`. |
 | `job_overdue:<cola>` | Una tarea diaria no ha terminado bien en 26 h. | Ver «Tarea diaria atrasada», debajo de la tabla. |
@@ -378,6 +398,8 @@ Una copia trae la base como estaba: correos en cola, eventos de las pasarelas si
 | `webhook_deliveries_failed` | Webhooks salientes fallidos en 24 h. | Panel de integraciones: revisa el destino. |
 | `webhooks_auto_disabled` | Un webhook saliente se desactivó tras 50 fallos. | Arregla el destino y reactívalo en el panel. |
 | `alert_no_recipient` | El aviso está encendido y no hay propietario activo. | Crea o reactiva un propietario, o apaga el aviso (Ajustes, sección «System monitor»). |
+| `secrets_unreadable` | Hay secretos guardados que la clave de cifrado no puede leer. | `keys:status` dice cuáles. "Si se pierde la clave de cifrado" y "La única excepción al `STOP`", en "Claves del servidor". |
+| `secrets_on_previous_key` | Un cambio de la clave de cifrado está a medias. | `keys:reencrypt` ("Cambiar la clave de cifrado", paso 6). Se apaga en una hora como mucho, o al reiniciar `api`. |
 | `backup_unknown` | (Producción) no hay registro de ninguna copia. | Haz una copia y programa el `cron` (sección de copias). |
 | `backup_stale` | La última copia buena tiene más de 26 h. | Ejecuta la copia a mano y mira su error. |
 | `backup_not_offsite` | (Producción y staging) la última copia quedó solo en el servidor, o su registro no lo dice. | Configura `BACKUP_REMOTE_KIND` y el destino, y copia de nuevo. |
@@ -470,7 +492,7 @@ dc() { docker compose --env-file deploy/production.env -f deploy/docker-compose.
 3. **Trae la nueva:** `git fetch && git checkout <nueva etiqueta>`.
 4. **Construye:** `dc build`. Nada cambia todavía en la web. No lo saltes: sin construir, `migrate` ejecutaría las migraciones de la versión anterior.
 5. **Comprueba la configuración**, todavía con la web en marcha: `dc run --rm --no-deps api pnpm api:cli config:check`. Lee las variables como las leerá la API nueva, sin conectar con nada. Bien: `Configuration ok` y `echo $?` dice `0`. Mal: una línea que empieza por `Refusing to start` o `Invalid configuration` y dice qué revisar (por ejemplo, `SITE_ADDRESS` es solo el nombre, sin `https://`, y `WEB_ORIGIN` es `https://` + ese nombre). **No sigas**: corrige `deploy/production.env` (en staging, `deploy/staging.env`), si cambiaste `WEB_ORIGIN` repite `dc build`, y repite la comprobación. Si `SITE_ADDRESS` tiene hoy dos nombres, deja solo uno: Caddy solo atiende los que estén ahí, así que desde el siguiente `up` el otro deja de servirse; redirígelo antes desde fuera de este servidor o asume que dejará de responder.
-   Comprueba también que las claves del archivo leen lo que hay guardado: `dc run --rm --no-deps api pnpm api:cli keys:status`. Solo lee. La última línea debe decir `Nothing needs a previous key` (o `still needed`, si estás a mitad de un cambio de clave). **Si dice `STOP`, no sigas.** La primera vez que actualices a una versión con esta orden: hasta ahora `APP_ENCRYPTION_KEY_VERSION` no llegaba a la API; si tu archivo tiene esa línea con un número distinto de 1, ponle 1.
+   Comprueba también que las claves del archivo leen lo que hay guardado: `dc run --rm --no-deps api pnpm api:cli keys:status`. No arranca la aplicación ni escribe nada, así que se puede ejecutar antes de migrar. La última línea debe decir `Nothing needs a previous key` (o `still needed`, si estás a mitad de un cambio de clave). **Si dice `STOP`, no sigas**, con dos excepciones: las cuentas de pasarela de "La única excepción al `STOP`" ("Claves del servidor"), y `STOP: this database is behind this version`, que aquí es normal si la versión nueva guarda algún secreto en un sitio nuevo (la base aún no está migrada; todo lo que hay se lee). En ese segundo caso sigue, y repite la orden después del paso 9: ya no debe decirlo. La primera vez que actualices a una versión con esta orden: hasta ahora `APP_ENCRYPTION_KEY_VERSION` no llegaba a la API; si tu archivo tiene esa línea con un número distinto de 1, ponle 1.
 6. **Ensaya en una copia restaurada** (apartado "Ensayar antes").
 7. **Para la web:** `dc exec api pnpm api:cli maintenance:on` y después `dc stop web api`.
 8. **Segunda copia, con la web ya parada:** `dc --profile tools run --rm backup` (solo necesita la base). **No sigas si no termina en `backup: ok`.** Anota el nombre del paquete que escribe esa línea (`mt-backup-...tar.enc`): es la copia a la que volverías, porque la del paso 1 no tiene las reservas ni los pagos escritos desde entonces. No te fíes de "la última": la copia diaria puede ejecutarse después de un fallo.

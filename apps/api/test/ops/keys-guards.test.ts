@@ -66,6 +66,30 @@ describe('an UPDATE by the API role', () => {
   });
 });
 
+describe('the exception of the triggers, for the owner', () => {
+  const asOwnerFails = (sql: string) => {
+    try {
+      asOwner(db.name, `BEGIN; ${sql}; ROLLBACK;`);
+      return 'ok';
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+
+  it('is for the secret and its version alone: anything else in the row is refused by the trigger itself', () => {
+    const destination = `"destinationCiphertext" = '${sealed()}', "destinationKeyVersion" = 2`;
+    const credentials = `"credentialsCiphertext" = '${sealed()}', "credentialsKeyVersion" = 2`;
+    expect(asOwnerFails(`UPDATE refunds SET ${destination} WHERE id = '${refund}'`)).toBe('ok');
+    expect(asOwnerFails(`UPDATE provider_accounts SET ${credentials} WHERE id = '${account}'`)).toBe('ok');
+    expect(asOwnerFails(`UPDATE refunds SET ${destination}, "amountMinor" = "amountMinor" + 1 WHERE id = '${refund}'`)).toMatch(/identity of a refund never changes/);
+    expect(asOwnerFails(`UPDATE refunds SET ${destination}, "nextAttemptAt" = NULL, "destinationHint" = NULL WHERE id = '${refund}'`)).toMatch(/set once/);
+    expect(asOwnerFails(`UPDATE refunds SET ${destination}, version = version + 1 WHERE id = '${refund}'`)).toMatch(/set once/);
+    expect(asOwnerFails(`UPDATE refunds SET "destinationCiphertext" = '${sealed()}' WHERE id = '${refund}'`)).toMatch(/set once/);
+    expect(asOwnerFails(`UPDATE provider_accounts SET ${credentials}, "displayName" = 'Another' WHERE id = '${account}'`)).toMatch(/must move credentialsChangedAt forward/);
+    expect(asOwnerFails(`UPDATE provider_accounts SET "credentialsCiphertext" = '${sealed()}' WHERE id = '${account}'`)).toMatch(/must move credentialsChangedAt forward/);
+  });
+});
+
 describe('the functions', () => {
   it('belong to the owner, have a fixed search_path and only the API role may run them', async () => {
     const { rows } = await app.query(`
@@ -129,5 +153,41 @@ describe('the functions', () => {
       asOwner(db.name, 'ALTER TABLE audit_logs DROP CONSTRAINT no_more');
     }
     expect([(await accountRow()).credentialsCiphertext, (await refundRow()).destinationCiphertext]).toEqual([old.credentials, old.destination]);
+  });
+});
+
+/** Every function that runs with its owner's rights: name, owner and who may run it. A new one is written down here first. */
+const DEFINERS = [
+  'payments_reencrypt_account_secret | mt_owner | mt_app',
+  'payments_reencrypt_refund_destination | mt_owner | mt_app',
+  'privacy_account_is_anonymised_customer | mt_owner | mt_privacy',
+  'privacy_complaints_redacted | mt_owner | mt_privacy',
+  'privacy_erase_account | mt_privacy | mt_app',
+  'privacy_erase_customer | mt_privacy | mt_app',
+  'privacy_purge_expired | mt_privacy | mt_app',
+];
+
+describe('functions that run with the rights of their owner', () => {
+  const problems = async () => {
+    const { rows } = await app.query<{ line: string; name: string; config: string[] | null }>(`
+      SELECT p.proname AS name, p.proconfig AS config, p.proname || ' | ' || pg_get_userbyid(p.proowner) || ' | ' || coalesce((
+        SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END, ',') FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee <> p.proowner), '') AS line
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE p.prosecdef AND n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema' ORDER BY 1`);
+    return [
+      ...rows.filter((r) => !DEFINERS.includes(r.line)).map((r) => `not written down: ${r.line}`),
+      ...DEFINERS.filter((d) => !rows.some((r) => r.line === d)).map((d) => `not there: ${d}`),
+      ...rows.filter((r) => r.config?.length !== 1 || r.config[0] !== 'search_path=pg_catalog, public, pg_temp').map((r) => `search_path of ${r.name}`),
+    ];
+  };
+
+  it('are the ones on the list, with a fixed search_path and closed to PUBLIC', async () => {
+    expect(await problems()).toEqual([]);
+  });
+
+  it('one left open, or with another search_path, is noticed', async () => {
+    asOwner(db.name, 'CREATE FUNCTION public.left_open() RETURNS integer LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$; GRANT EXECUTE ON FUNCTION public.privacy_complaints_redacted(uuid[]) TO mt_app');
+    expect(await problems()).toEqual(['not written down: left_open | mt_owner | PUBLIC', 'not written down: privacy_complaints_redacted | mt_owner | mt_app,mt_privacy', 'not there: privacy_complaints_redacted | mt_owner | mt_privacy', 'search_path of left_open']);
+    asOwner(db.name, 'DROP FUNCTION public.left_open(); REVOKE EXECUTE ON FUNCTION public.privacy_complaints_redacted(uuid[]) FROM mt_app');
   });
 });

@@ -6,8 +6,11 @@ import { OWNER_ROLE } from './platform/access/access.service';
 import { SYSTEM_ACTOR, AuditService } from './platform/audit/audit.service';
 import { StaffAuthService } from './platform/auth/staff-auth.service';
 import { ConfigRefusalError, loadConfig } from './platform/config/config';
+import { ALL_ENCRYPTED_COLUMNS } from './encrypted-columns';
+import { SecretHealth } from './platform/crypto/secret-health';
 import { exitCodeOf, SecretKeysService, type SecretsState, unreadableLine } from './platform/crypto/secret-keys.service';
 import { PrismaService } from './platform/database/prisma.service';
+import { EntityRegistry } from './platform/entities/entity-registry';
 import { FLAGS } from './platform/flags/flag-registry';
 import { FlagsAdminService } from './platform/flags/flags-admin.service';
 import { FeatureFlagService } from './platform/flags/flags.service';
@@ -54,8 +57,10 @@ import { BulkOutcome, MailAdminService } from './platform/mail/mail-admin.servic
  * new image before the web is stopped (docs/deploy/guide.md, "Actualizaciones").
  *
  * keys:status and keys:reencrypt (task 24.5) belong to a change of APP_ENCRYPTION_KEY (docs/deploy/guide.md, "Cambiar la
- * clave de cifrado"). The first only reads. Both exit with 0 when nothing needs the previous key, 3 when something still does
- * and all of it can be read, and 4 when something cannot be read: stop. They print counts, ids and versions, never a value.
+ * clave de cifrado"). The first writes nothing; the second writes the secrets, their versions and its audit rows. Neither
+ * starts the application, so they work before the migrations of a new version. Both exit with 0 when nothing needs the previous
+ * key, 3 when something still does and all of it can be read, and 4 when something cannot be read or the database lacks
+ * something of this version: stop. They print counts, ids and versions, never a value.
  *
  * The media commands (task 15.2a) belong to a restore (docs/deploy/guide.md): the public image area is derived data, so
  * after a restore run media:retirements-reapply with the list kept beside the server files, then media:rebuild.
@@ -178,27 +183,40 @@ function printSecrets(s: SecretsState, print: (line: string) => void): number {
     print(`${c.name}: ${c.current} under the current key, ${c.previous} under the previous key, ${c.unreadable.length} unreadable`);
     for (const u of c.unreadable) print(unreadableLine(c.name, u.id, u.version));
   }
+  for (const m of s.missing) print(`${m}: not in this database yet`);
   const code = exitCodeOf(s);
-  if (code === 4) print(`STOP: ${s.unreadable} secret(s) cannot be read with the configured keys.`);
+  if (s.unreadable > 0) print(`STOP: ${s.unreadable} secret(s) cannot be read with the configured keys.`);
+  else if (s.missing.length > 0) print(`STOP: this database is behind this version (${s.missing.length} thing${s.missing.length > 1 ? 's' : ''} missing). Every secret it has can be read.`);
   else if (code === 3) print(`The previous key is still needed by ${s.onPrevious} secret(s). All of them can be read.`);
   else print('Nothing needs a previous key.');
   return code;
 }
 
-/** Task 24.5: how the stored secrets stand with the configured keys, and storing them again under the current one. */
+/**
+ * Task 24.5: how the stored secrets stand with the configured keys, and storing them again under the current one. These two do not
+ * start the application: keys:status is run with a new image against the database of the version still in use, and starting it
+ * would register permissions, look for its queues and pause the gateways it does not know. They use a database client and
+ * nothing else, and the one of keys:status can only read.
+ */
 async function runKeys(command: 'keys:status' | 'keys:reencrypt', print: (line: string) => void): Promise<number> {
-  process.env.JOBS_WORKERS = 'off';
-  loadConfig();
-  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
+  const config = loadConfig();
+  const prisma = new PrismaService(command === 'keys:status' ? { ...config, DATABASE_URL: readOnly(config.DATABASE_URL) } : config);
   try {
-    const keys = app.get(SecretKeysService);
+    const keys = new SecretKeysService(prisma, config, new AuditService(new EntityRegistry()), ALL_ENCRYPTED_COLUMNS, new SecretHealth());
     if (command === 'keys:status') return printSecrets(await keys.state(), print);
     const { state, columns } = await keys.reencrypt();
     for (const c of columns) print(`${c.name}: ${c.converted} stored again, ${c.changedMeanwhile} changed by somebody else meanwhile`);
     return printSecrets(state, print);
   } finally {
-    await app.close();
+    await prisma.$disconnect();
   }
+}
+
+/** The same address, for sessions in which PostgreSQL refuses every write. */
+function readOnly(databaseUrl: string): string {
+  const url = new URL(databaseUrl);
+  url.searchParams.set('options', `${url.searchParams.get('options') ?? ''} -c default_transaction_read_only=on`.trim());
+  return url.toString();
 }
 
 const SKIPPED_BECAUSE: Partial<Record<BulkOutcome, string>> = {

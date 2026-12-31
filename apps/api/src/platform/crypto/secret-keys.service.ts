@@ -4,7 +4,7 @@ import { AuditService, NIL_UUID, SYSTEM_ACTOR } from '../audit/audit.service';
 import type { AppConfig } from '../config/config';
 import { APP_CONFIG, PrismaService } from '../database/prisma.service';
 import { AppError } from '../errors/safe-error';
-import { columnName, ENCRYPTED_COLUMNS, readStoredSecrets, replaceSecret, type EncryptedColumn, type StoredSecret } from './encrypted-columns';
+import { columnName, columnsNotThere, ENCRYPTED_COLUMNS, functionsNotThere, readStoredSecrets, replaceSecret, type EncryptedColumn, type StoredSecret } from './encrypted-columns';
 import { SecretBox, secretBoxOf } from './secret-box';
 import { SecretHealth } from './secret-health';
 
@@ -30,6 +30,8 @@ export interface SecretsState {
   columns: ColumnState[];
   onPrevious: number;
   unreadable: number;
+  /** Columns or functions of this version that the database does not have yet, by name. */
+  missing: string[];
 }
 
 export interface ReencryptResult {
@@ -39,7 +41,7 @@ export interface ReencryptResult {
 }
 
 /** What the console answers (docs/deploy/guide.md, "Cambiar la clave de cifrado"): 0 done, 3 the previous key is needed, 4 stop. */
-export const exitCodeOf = (s: SecretsState): 0 | 3 | 4 => (s.unreadable > 0 ? 4 : s.onPrevious > 0 ? 3 : 0);
+export const exitCodeOf = (s: Pick<SecretsState, 'unreadable' | 'missing' | 'onPrevious'>): 0 | 3 | 4 => (s.unreadable > 0 || s.missing.length > 0 ? 4 : s.onPrevious > 0 ? 3 : 0);
 
 export const unreadableLine = (column: string, id: string, version: number): string => `${column} ${id}: cannot be read with key version ${version}`;
 
@@ -85,7 +87,8 @@ export class SecretKeysService {
   /** Reads and opens every stored secret. Changes nothing. */
   async state(): Promise<SecretsState> {
     const columns: ColumnState[] = [];
-    for (const c of this.columns) {
+    const missing = await columnsNotThere(this.prisma, this.columns);
+    for (const c of this.columns.filter((x) => !missing.includes(x))) {
       const s: ColumnState = { name: columnName(c), current: 0, previous: 0, unreadable: [] };
       for await (const row of this.rows(c)) {
         if (this.open(c, row.id, row) === null) s.unreadable.push({ id: row.id, version: row.version });
@@ -95,7 +98,7 @@ export class SecretKeysService {
       columns.push(s);
     }
     const sum = (of: (c: ColumnState) => number) => columns.reduce((n, c) => n + of(c), 0);
-    return { currentVersion: this.box.keyVersion, previousVersion: this.box.previousVersion, columns, onPrevious: sum((c) => c.previous), unreadable: sum((c) => c.unreadable.length) };
+    return { currentVersion: this.box.keyVersion, previousVersion: this.box.previousVersion, columns, onPrevious: sum((c) => c.previous), unreadable: sum((c) => c.unreadable.length), missing: missing.map(columnName) };
   }
 
   /**
@@ -107,6 +110,12 @@ export class SecretKeysService {
     const run = randomUUID();
     const actor = { ...SYSTEM_ACTOR, requestId: run };
     const counts = new Map(this.columns.map((c) => [c, { name: columnName(c), converted: 0, changedMeanwhile: 0 }]));
+    // Nothing is begun on a database that is behind this version: it could not be finished.
+    const absent = await functionsNotThere(this.prisma, this.columns);
+    if (absent.length > 0 || (await columnsNotThere(this.prisma, this.columns)).length > 0) {
+      const state = await this.state();
+      return { state: { ...state, missing: [...state.missing, ...absent] }, columns: [] };
+    }
     let pending = 0;
     for (const c of this.columns) for await (const _ of this.rows(c, this.box.keyVersion)) pending++;
     const done = async () => ({ state: await this.state(), columns: [...counts.values()] });
