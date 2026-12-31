@@ -4,9 +4,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { reminderDelivery } from '../../src/modules/payments/mail-delivery';
 import { ErasureService, erasureHooks } from '../../src/modules/privacy/erasure.service';
 import { runCli } from '../../src/cli';
-import { SYSTEM_ACTOR } from '../../src/platform/audit/audit.service';
+import { DISCARDED_AFTER_RESTORE, discardQueuedMail } from '../../src/restore/discard-mail';
+import { AuditService, SYSTEM_ACTOR } from '../../src/platform/audit/audit.service';
 import { tokenHash } from '../../src/platform/auth/tokens';
 import { TasksService } from '../../src/platform/common/tasks/tasks.service';
+import { PrismaService } from '../../src/platform/database/prisma.service';
 import { EventsService } from '../../src/platform/events/events.service';
 import type { MailMessage } from '../../src/platform/mail/mail-sender';
 import { MailService } from '../../src/platform/mail/mail.service';
@@ -812,4 +814,34 @@ it('every registered email template says what may happen to it when it cannot go
   const templates = t.app.get(MailTemplateRegistry).all();
   expect(templates.length).toBeGreaterThan(20);
   expect(templates.filter((x) => !x.delivery).map((x) => x.key)).toEqual([]);
+});
+
+describe('mail discarded after a restore (task 24.4)', () => {
+  const discard = () => discardQueuedMail(t.app.get(PrismaService), t.app.get(AuditService), { before: new Date(Date.now() + 1000), kinds: ['auth.magic_link'], apply: true });
+
+  it('an email waiting for its retry is discarded, and neither the retry, "send again" nor the console order sends it', async () => {
+    const { id, to } = await signInLink();
+    smtp.behaviour.down = true;
+    await attempt(id);
+    smtp.behaviour.down = false;
+    expect(await row(id)).toMatchObject({ status: 'queued', attempts: 1 });
+    expect((await discard()).total).toBeGreaterThan(0);
+    const discarded = { status: 'suppressed', error: DISCARDED_AFTER_RESTORE, claimedUntil: null };
+    expect(await row(id)).toMatchObject(discarded);
+    expect(await attempt(id)).toBe('noop');
+    expect((await mailStaff.post(`/admin/mail/${id}/resend`, {})).body.result).toBe('not_failed');
+    await run(['mail:retry-failed', '--since', since(), '--kind', 'auth.magic_link']);
+    expect(await row(id)).toMatchObject(discarded);
+    expect(receivedBy(to)).toEqual([]);
+  });
+
+  it('leaves an email with a live claim, which may be on its way out, until the claim has lapsed', async () => {
+    const { id } = await signInLink();
+    await t.prisma.outboundEmail.update({ where: { id }, data: { claimedUntil: new Date(Date.now() + 60_000) } });
+    expect((await discard()).beingSent).toBe(1);
+    expect((await row(id)).status).toBe('queued');
+    await t.prisma.outboundEmail.update({ where: { id }, data: { claimedUntil: new Date(Date.now() - 1000) } });
+    expect((await discard()).beingSent).toBe(0);
+    expect(await row(id)).toMatchObject({ status: 'suppressed', error: DISCARDED_AFTER_RESTORE });
+  });
 });

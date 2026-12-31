@@ -69,6 +69,11 @@ REVOKE CREATE, TEMPORARY ON DATABASE "$db" FROM mt_app;
 SQL
 pg_restore --dbname="$db" --exit-on-error --no-password "$work/db.dump" || die "pg_restore failed; $db was left for inspection"
 
+# The time of this restore, kept as a setting of the database: it is in no dump and survives a rename. The console orders
+# that run afterwards (restore:report, mail:discard-queued) read it to tell what was already there from what is new.
+printf '%s\n' "SELECT format('ALTER DATABASE %I SET mt.restored_at = %L', '$db', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')) \\gexec" \
+  | psql -X -q -v ON_ERROR_STOP=1 -d postgres || die "could not record the time of the restore in $db"
+
 # 4. Files.
 if [ -d "$files_dir" ] && [ "$replace" = yes ]; then find "$files_dir" -mindepth 1 -delete; fi
 mkdir -p "$files_dir"

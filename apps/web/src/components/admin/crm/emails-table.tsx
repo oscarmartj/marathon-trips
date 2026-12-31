@@ -11,7 +11,7 @@ export interface EmailRow {
   createdAt: string;
 }
 
-const TONE: Record<string, Tone> = { queued: 'attention', sent: 'good', failed: 'bad', suppressed: 'neutral', expired: 'neutral' };
+const TONE: Record<string, Tone> = { queued: 'attention', sent: 'good', failed: 'bad', suppressed: 'neutral', expired: 'neutral', discarded: 'neutral' };
 
 /** An email's status in plain words; a status this file does not know shows as itself with spaces. */
 export function emailStatusLabel(status: string): string {
