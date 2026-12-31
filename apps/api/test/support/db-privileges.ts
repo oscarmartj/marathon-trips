@@ -2,6 +2,7 @@
 // and ops/backup.test.ts (a restored database has the same privileges as the original).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { getConstructionPlans } from 'pg-boss';
 import { parseSchema } from '../conventions/schema-conventions';
 
 /**
@@ -50,24 +51,35 @@ export const applicationTables = (): Set<string> =>
   new Set(parseSchema(readdirSync(schemaDir).filter((f) => f.endsWith('.prisma')).map((f) => ({ name: f, text: readFileSync(join(schemaDir, f), 'utf8') }))).map((m) => m.table));
 
 /**
- * Tables that are not application data and are not the job system's, with everything anyone but the owner may do on them. A new
- * one (a tool that keeps a table of its own) needs a migration that narrows it to what is used, and then its line here.
+ * The tables the installed pg-boss creates, read from its own installation script, and its one table a day for statistics. A
+ * table that something else puts in its schema is not among them, unless it takes one of these names. A queue with a table of
+ * its own (`partition: true`, none today) would have to be listed below.
  */
-export const LISTED_EXCEPTIONS: readonly string[] = [
-  'table | public._prisma_migrations | mt_app | SELECT', // the API reads it when it starts; `prisma migrate` writes it as mt_owner
+export const jobSystemTables = (): Set<string> =>
+  new Set([...[...getConstructionPlans('pgboss').matchAll(/CREATE TABLE pgboss\.(\w+)/g)].map((m) => m[1]!), 'queue_stats_<day>']);
+
+/**
+ * Tables that are not application data and are not the job system's, with everything anyone but the owner may do on them and why.
+ * A new one (a tool that keeps a table of its own) needs a migration that leaves only what is used, and then its line here.
+ */
+export const LISTED_EXCEPTIONS: ReadonlyArray<{ line: string; reason: string }> = [
+  { line: 'table | public._prisma_migrations | mt_app | SELECT', reason: 'The API reads the applied migrations when it starts, to refuse a schema that is behind.' },
 ];
 
 const DATA = ['SELECT', 'INSERT', 'UPDATE', 'DELETE'];
 const ROLES: Record<string, readonly string[]> = { public: ['mt_app', 'mt_privacy'], pgboss: ['mt_app'] };
 
 /** The lines of LIST_PRIVILEGES_SQL about tables, columns, sequences and views that no rule allows. Empty when all is well. */
-export function unlistedPrivileges(lines: readonly string[], tables: ReadonlySet<string>): string[] {
+export function unlistedPrivileges(lines: readonly string[], tables: ReadonlySet<string>, exceptions = LISTED_EXCEPTIONS): string[] {
+  const listed = new Set(exceptions.filter((e) => e.reason.trim() !== '').map((e) => e.line)); // no reason, no exception
+  const jobs = jobSystemTables();
   return lines.filter((line) => {
     const [kind, object, grantee, privileges] = line.split(' | ') as [string, string, string, string];
-    if (!['table', 'column', 'sequence', 'view'].includes(kind) || LISTED_EXCEPTIONS.includes(line)) return false;
+    if (!['table', 'column', 'sequence', 'view'].includes(kind) || listed.has(line)) return false;
     const [schema, name] = object.split('.') as [string, string];
     const table = kind === 'sequence' ? object.split(' of ')[1] : name;
-    const known = schema === 'pgboss' || (schema === 'public' && kind !== 'view' && table !== undefined && tables.has(table));
+    const own = schema === 'public' ? tables : schema === 'pgboss' ? jobs : undefined;
+    const known = kind !== 'view' && table !== undefined && own?.has(table) === true;
     const allowed = kind === 'sequence' ? ['USAGE', 'SELECT'] : DATA;
     return !(known && ROLES[schema]!.includes(grantee) && privileges.split(',').every((p) => allowed.includes(p)));
   });

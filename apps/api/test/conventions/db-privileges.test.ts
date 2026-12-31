@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { applicationTables, LIST_PRIVILEGES_SQL, MIGRATIONS_RECORD_SQL, unlistedPrivileges } from '../support/db-privileges';
+import { applicationTables, jobSystemTables, LIST_PRIVILEGES_SQL, LISTED_EXCEPTIONS, MIGRATIONS_RECORD_SQL, unlistedPrivileges } from '../support/db-privileges';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 180_000 });
 
@@ -87,10 +87,9 @@ describe('the database of this test run', () => {
     await withClient(process.env.MIGRATION_DATABASE_URL!, async (c) => {
       await c.query('BEGIN');
       try {
-        await c.query('CREATE TABLE made_by_a_tool (id int)');
+        await c.query('CREATE TABLE made_by_a_tool (id int); CREATE TABLE pgboss.made_by_a_tool (id int)');
         const found = unlistedPrivileges(await listing(c), tables);
-        expect(found).toHaveLength(1);
-        expect(found[0]).toMatch(/^table \| public\.made_by_a_tool \| mt_app \| /);
+        expect(found.map((l) => l.split(' | ')[1])).toEqual(['pgboss.made_by_a_tool', 'public.made_by_a_tool']);
       } finally {
         await c.query('ROLLBACK');
       }
@@ -111,9 +110,21 @@ describe('the rule', () => {
     ['a schema is unknown', 'table | elsewhere.bookings | mt_app | SELECT'],
     ['an application table is open to everyone', 'table | public.bookings | PUBLIC | SELECT'],
     ['an application table can be truncated', 'table | public.bookings | mt_app | SELECT,TRUNCATE'],
+    ['a table in the job system\'s schema is not its own', 'table | pgboss.other | mt_app | SELECT'],
     ['the job system is open to another role', 'table | pgboss.job | mt_privacy | SELECT'],
   ])('fails when %s', (_name, line) => {
     expect(unlistedPrivileges([line], known)).toEqual([line]);
+  });
+
+  it('an exception needs a reason', () => {
+    for (const e of LISTED_EXCEPTIONS) expect(e.reason.trim().length, e.line).toBeGreaterThan(20);
+    const line = 'table | public.other | mt_app | SELECT';
+    expect(unlistedPrivileges([line], known, [{ line, reason: ' ' }])).toEqual([line]);
+    expect(unlistedPrivileges([line], known, [{ line, reason: 'Read by the start-up check.' }])).toEqual([]);
+  });
+
+  it('knows the tables of the job system from its own installation script', () => {
+    expect([...jobSystemTables()]).toEqual(expect.arrayContaining(['version', 'queue', 'job', 'job_common', 'schedule', 'queue_stats']));
   });
 
   it('allows application data, the job system and the listed exceptions', () => {
