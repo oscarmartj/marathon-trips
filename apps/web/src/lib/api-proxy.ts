@@ -2,8 +2,9 @@
  * The web app is the API's only public door (plan 4.1, decision 2 of the 0.3 plan): the browser calls /api/* on the
  * web origin and this proxy forwards to API_BASE_URL. Only listed headers cross, in both directions (T16, M1).
  */
+// No x-request-id: the API gives every request its own (task 24.1).
 // idempotency-key: booking requests (task 2.4) carry one, so a retried submission makes one request.
-export const FORWARD_REQUEST_HEADERS = ['cookie', 'origin', 'x-mt-csrf', 'content-type', 'accept', 'user-agent', 'x-request-id', 'idempotency-key'] as const;
+export const FORWARD_REQUEST_HEADERS = ['cookie', 'origin', 'x-mt-csrf', 'content-type', 'accept', 'user-agent', 'idempotency-key'] as const;
 // content-disposition: a customer's booking documents download as files (task 5.1).
 // Task 8.5 (S-08): the API's own security headers reach the browser too (nosniff, no framing, no Referer, and its strict
 // Content-Security-Policy), instead of the page policy; see `apiSecurityHeader` for the one exception.

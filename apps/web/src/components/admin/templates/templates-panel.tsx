@@ -25,7 +25,7 @@ export function errorText(r: { status: number; body: { code?: string; details?: 
   try {
     return t(`admin.templates.errors.${r.body?.code ?? ''}`);
   } catch {
-    return r.status === 403 ? t('admin.templates.errors.forbidden') : t('admin.catalogue.errors.validation_failed');
+    return r.status === 403 ? t('admin.templates.errors.forbidden') : r.status >= 500 ? t('admin.common.error') : t('admin.catalogue.errors.validation_failed');
   }
 }
 

@@ -12,11 +12,13 @@ import { formatDate } from '@/lib/catalogue-format';
 import { tierLineIn } from '@/lib/cancellation';
 import { newIdempotencyKey } from '@/lib/checkout';
 import { t, lp } from '@/lib/i18n';
+import { isUnconfirmed } from '@/lib/unanswered';
 
 /** Task 21.4: the API's answer once the race was called off: staff resolve the booking, and no amount is shown. */
 const CALLED_OFF = 'customer_cancellation_edition_cancelled';
 
 const errorKey = (code: string | undefined): string => {
+  if (isUnconfirmed(code)) return 'cancellation.page.errors.outcomeUnconfirmed';
   if (code === 'cancellation_quote_changed') return 'cancellation.page.errors.cancellation_quote_changed';
   if (code && code.startsWith('cancellation_blocked') || code?.startsWith('customer_')) return `cancellation.page.blocked.${code}`;
   return 'cancellation.page.errors.generic';

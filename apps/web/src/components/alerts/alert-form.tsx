@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n';
 import { Field, Status } from '../auth/field';
+import { isUnconfirmed } from '@/lib/unanswered';
 
 /** Asks for an email address and starts the double confirmation. The answer is the same for every address. */
 export function AlertForm({ raceSlug }: { raceSlug: string }) {
@@ -19,7 +20,7 @@ export function AlertForm({ raceSlug }: { raceSlug: string }) {
     if (r.status === 202) setState('sent');
     else {
       setState('idle');
-      setError(r.status === 422 ? t('alerts.invalidEmail') : r.status === 429 ? t('alerts.tooMany') : t('alerts.failed'));
+      setError(r.status === 422 ? t('alerts.invalidEmail') : r.status === 429 ? t('alerts.tooMany') : isUnconfirmed(r.body.code) ? t('common.unconfirmed') : t('alerts.failed'));
     }
   }
 

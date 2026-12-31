@@ -3,8 +3,101 @@
 # that does not include a gateway's signature header, so this path goes straight to the API (without the /api prefix).
 # Nothing else of the API is reachable from outside, and the API port stays unpublished.
 # Task 15.2a: the media and upload blocks are the same as in Caddyfile; the body limit lives inside each block.
+
+# Task 24.1: Caddy's own log (docker compose logs caddy). A request that could not be passed on is written here too, so it
+# has the same filter as the access log below.
+{
+	log default {
+		output stderr
+		exclude http.log.error http.stdlib
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers delete
+				request>uri regexp `\?.*|[MmQq][Tt]-[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{6}\b|[^/?]*[^a-z/?-][^/?]*` `[removed]`
+				error regexp `\[[0-9A-Fa-f:.]+(?:%[^\]]*)?\](?::\d+)?|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f.]{1,15}|\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?` `[address]`
+				errorVerbose regexp `\[[0-9A-Fa-f:.]+(?:%[^\]]*)?\](?::\d+)?|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f.]{1,15}|\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?` `[address]`
+				request>remote_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>client_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+			}
+		}
+	}
+
+	# In these two the message itself is the network's error text, which can hold the visitor's address ("read tcp a->b: connection
+	# reset by peer"), and no filter reaches the message: it is left out. Status, place in Caddy's code and path stay.
+	log failures {
+		output stderr
+		include http.log.error http.stdlib
+		format filter {
+			wrap json {
+				message_key ""
+			}
+			fields {
+				request>headers delete
+				resp_headers delete
+				request>uri regexp `\?.*|[MmQq][Tt]-[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{6}\b|[^/?]*[^a-z/?-][^/?]*` `[removed]`
+				error regexp `\[[0-9A-Fa-f:.]+(?:%[^\]]*)?\](?::\d+)?|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f.]{1,15}|\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?` `[address]`
+				errorVerbose regexp `\[[0-9A-Fa-f:.]+(?:%[^\]]*)?\](?::\d+)?|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f.]{1,15}|\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?` `[address]`
+				request>remote_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>client_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+			}
+		}
+	}
+}
+
 {$SITE_ADDRESS} {
 	encode zstd gzip
+
+	# Task 24.1: the access log, one JSON line a request. No header of the request or of the response is written, whatever its
+	# name, but for the three log_append lines below. In the address, the query string and every segment with anything but
+	# lowercase letters and hyphens (ids, tokens), or shaped like a booking or quote reference, become "[removed]"; the visitor's address loses its last part.
+	# A full file (20 MB) is put aside and ten are kept. One over 30 days old is deleted only when another is put aside or
+	# Caddy starts, so with little traffic lines last longer (guide).
+	# Rules: scripts/check-deploy-config.mjs; CI runs both files (scripts/check-caddy.sh).
+	log {
+		output file /data/logs/access.log {
+			roll_size 20MiB
+			roll_keep 10
+			roll_keep_for 720h
+		}
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers delete
+				request>uri regexp `\?.*|[MmQq][Tt]-[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{6}\b|[^/?]*[^a-z/?-][^/?]*` `[removed]`
+				error regexp `\[[0-9A-Fa-f:.]+(?:%[^\]]*)?\](?::\d+)?|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f.]{1,15}|\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?` `[address]`
+				errorVerbose regexp `\[[0-9A-Fa-f:.]+(?:%[^\]]*)?\](?::\d+)?|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f.]{1,15}|\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?` `[address]`
+				request>remote_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>client_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+			}
+		}
+	}
+
+	# The only headers logged: the reference the customer sees and the API's log has, what kind of answer it was, and whether
+	# the web app had the page ready.
+	log_append request_id {http.response.header.X-Request-Id}
+	log_append content_type {http.response.header.Content-Type}
+	log_append page_cache {http.response.header.X-Nextjs-Cache}
 
 	@media {
 		method GET HEAD
@@ -55,5 +148,8 @@
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		-Server
+		# Next.js says here which address it served, query string included. No browser code reads it (X-Nextjs-Rewritten-Path
+		# and -Query, which the client router does read, are left).
+		-X-Middleware-Rewrite
 	}
 }

@@ -5,6 +5,7 @@ import type { AccountSecurityView } from '@mt/shared';
 import { api, type ApiResult } from '@/lib/api-client';
 import { t, lp } from '@/lib/i18n';
 import { Field, Status } from '../auth/field';
+import { serverFailureText } from '@/lib/unanswered';
 
 interface Action {
   (): Promise<ApiResult>;
@@ -71,7 +72,7 @@ export function useCustomerStepUp() {
       window.location.assign(lp('/account/sign-in'));
       return;
     }
-    setError(r.status === 429 ? t('account.security.stepUp.tooMany') : t('account.security.stepUp.invalid'));
+    setError(r.status === 429 ? t('account.security.stepUp.tooMany') : serverFailureText(r.status) ?? t('account.security.stepUp.invalid'));
   }
 
   async function sendCode() {

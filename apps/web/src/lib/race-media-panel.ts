@@ -1,5 +1,6 @@
 import { IMAGE_LICENCES, MEDIA_ACCEPTED_TYPES, MEDIA_MAX_BYTES } from '@mt/shared';
 import { MEDIA_REFRESH_PATH } from './media-refresh-path';
+import { announceReference } from './error-reference';
 
 // Task 15.2b (plan docs/plans/15.2-race-media.md, section 7): the logic behind the race "Images and video" section of the
 // panel. Kept apart from the components so the rules (what blocks an image, which version comes next, how an error reads)
@@ -133,6 +134,7 @@ export function uploadImage(raceId: string, file: File, opts: UploadOptions = {}
       } catch {
         body = {};
       }
+      announceReference(xhr.status, body);
       resolve({ status: xhr.status, body });
     };
     xhr.onerror = () => resolve({ status: 0, body: {} });

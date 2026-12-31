@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, takeFragmentToken } from '@/lib/api-client';
 import { t, lp } from '@/lib/i18n';
 import { Status } from '../auth/field';
+import { serverFailureText } from '@/lib/unanswered';
 
 /**
  * Reads the token from the URL fragment and only uses it up when the person presses the button, so a mail scanner
@@ -13,6 +14,7 @@ import { Status } from '../auth/field';
 export function AlertConfirm() {
   const [token, setToken] = useState<string | null>(null);
   const [state, setState] = useState<'checking' | 'ready' | 'done' | 'invalid'>('checking');
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const tk = takeFragmentToken();
@@ -22,7 +24,10 @@ export function AlertConfirm() {
 
   async function confirm() {
     const r = await api('/alerts/confirm', { method: 'POST', body: { token } });
-    setState(r.status === 200 ? 'done' : 'invalid');
+    // The link may be perfectly good when it is the server that failed (task 24.1).
+    const failure = serverFailureText(r.status);
+    setError(failure);
+    if (!failure) setState(r.status === 200 ? 'done' : 'invalid');
   }
 
   if (state === 'checking') return <p role="status">{t('alerts.confirm.checking')}</p>;
@@ -36,8 +41,11 @@ export function AlertConfirm() {
     );
   }
   return (
-    <button className="btn" type="button" onClick={confirm}>
-      {t('alerts.confirm.button')}
-    </button>
+    <div className="stack">
+      <Status message={error} />
+      <button className="btn" type="button" onClick={confirm}>
+        {t('alerts.confirm.button')}
+      </button>
+    </div>
   );
 }
