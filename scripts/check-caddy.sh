@@ -4,12 +4,50 @@
 #   check-caddy.sh --live <network>  serves the stack of that Docker network (web:3000, api:4000) through each one, sends
 #                                    requests full of made-up personal values, and reads what Caddy logged
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 image=$(sed -nE 's/^ {4}image: (caddy:[A-Za-z0-9._-]+(@sha256:[0-9a-f]{64})?)$/\1/p' deploy/docker-compose.prod.yml)
 [ -n "$image" ] || { echo "no caddy image in deploy/docker-compose.prod.yml" >&2; exit 1; }
 mode="${1:-}"; network="${2:-}"
 name=mt-caddy-check
 fail() { echo "check-caddy: $1" >&2; exit 1; }
+
+site=http://localhost:18080
+email=jane.citizen@example.com
+session=cs_0123456789abcdef0123456789abcdef
+token=aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-xyz
+booking=MT-ABC123
+id=0c0d3f4e-6a51-4c4b-9d0f-24f1a2b3c4d5
+
+# What is asserted about the logs, apart from Docker: check-caddy.test.mjs sources this file and calls these.
+clean() { # <what> <log>
+  local value
+  for value in jane citizen example.com "$session" "$token" "$booking" "$id" aB3_ rewrit Referer; do
+    if grep -iF -- "$value" <<<"$2" >&2; then fail "$1 holds \"$value\""; fi
+  done
+}
+# Prints what matters of the logs in $own and $log: every line about the broken requests, and how each one ended.
+show_broken() {
+  echo "-- Caddy's own log, broken requests:"; grep -E '"logger":"http\.(log\.error|stdlib|handlers)' <<<"$own" | tail -20 || true
+  echo "-- access log, answers by method and status:"; ends
+}
+ends() { sed -nE 's/.*"method":"([A-Z]+)".*"uri":"\/(account|races)".*"status":([0-9]+).*/\1 \3/p' <<<"$log" | sort | uniq -c | tr '\n' ';'; echo; }
+check_control() { # reads $own and $visitor: without the rules the address comes out
+  local field
+  for field in msg error; do
+    grep -qE "\"$field\":\"[^\"]*$visitor" <<<"$own" || { show_broken >&2; fail "the broken connections do not bring the address out in \"$field\": this check proves nothing"; }
+  done
+}
+check_broken() { # <Caddyfile>; reads $own, $log and $visitor
+  local file="$1"
+  if grep -F -- "$visitor" <<<"$own"$'\n'"$log" >&2; then fail "$file: a log holds the visitor's address"; fi
+  grep -qE '"error":"[^"]*\[address\]' <<<"$own" || { show_broken >&2; fail "$file: no error text with its address removed"; }
+  # No pipe into grep -q: with pipefail, a reader that stops at its first match kills the writer of the pipe on a large log,
+  # and the pipeline fails although the line is there. Both conditions are on one line of the log, in either order.
+  grep -qE '"logger":"http\.log\.error.*"status":50[0-9]|"status":50[0-9].*"logger":"http\.log\.error' <<<"$own" || { show_broken >&2; fail "$file: the broken request is not in Caddy's own log"; }
+  if grep -E '"logger":"http\.(log\.error|stdlib)' <<<"$own" | grep '"msg"' >&2; then fail "$file: a failure is written with its message"; fi
+}
+# Sourced (by the test): the definitions only, nothing is run.
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
 
 if [ "$mode" != --live ]; then
   for file in Caddyfile Caddyfile.staging; do
@@ -25,12 +63,6 @@ upstream=mt-caddy-upstream; broken=mt-caddy-broken; breaker=mt-caddy-breaker; co
 node_image=marathon-trips-web
 chmod 644 "$control"
 trap 'docker rm -f "$name" "$upstream" "$breaker" >/dev/null 2>&1 || true; docker network rm "$broken" >/dev/null 2>&1 || true; rm -f "$control"' EXIT
-site=http://localhost:18080
-email=jane.citizen@example.com
-session=cs_0123456789abcdef0123456789abcdef
-token=aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-xyz
-booking=MT-ABC123
-id=0c0d3f4e-6a51-4c4b-9d0f-24f1a2b3c4d5
 
 start() { # <path of the Caddyfile> <docker network>
   docker rm -f "$name" >/dev/null 2>&1 || true
@@ -56,23 +88,11 @@ visit() {
   ask "/api/account/bookings/$booking?email=$email"
   ask "/$email"
 }
-clean() { # <what> <log>
-  local value
-  for value in jane citizen example.com "$session" "$token" "$booking" "$id" aB3_ rewrit Referer; do
-    if grep -iF -- "$value" <<<"$2" >&2; then fail "$1 holds \"$value\""; fi
-  done
-}
 
 read_logs() {
   own=$(docker logs "$name" 2>&1)
   log=$(docker exec "$name" cat /data/logs/access.log)
 }
-# Prints what matters of the logs in $own and $log: every line about the broken requests, and how each one ended.
-show_broken() {
-  echo "-- Caddy's own log, broken requests:"; grep -E '"logger":"http\.(log\.error|stdlib|handlers)' <<<"$own" | tail -20 || true
-  echo "-- access log, answers by method and status:"; ends
-}
-ends() { sed -nE 's/.*"method":"([A-Z]+)".*"uri":"\/(account|races)".*"status":([0-9]+).*/\1 \3/p' <<<"$log" | sort | uniq -c | tr '\n' ';'; echo; }
 # Breaks connections half-way from $breaker, whose address is $visitor, until both kinds are in Caddy's own log: a line that
 # matches <posts> and one that matches <gets>. Which error Caddy sees first is a race of Go's HTTP server: a reset gives the
 # reader of the body a network error and cancels the request at the same time. If the cancellation wins, Caddy calls it
@@ -110,15 +130,10 @@ visitor=$(docker exec "$breaker" node /reset.cjs address)
 # First without the rules, to know that these requests do bring the address out, in the message and in the error field.
 sed -E '/message_key ""/d; /^\t+error(Verbose)? regexp /d' deploy/Caddyfile > "$control"
 break_off "$control" "\"msg\":\"[^\"]*$visitor.*\"method\":\"POST\"" "\"method\":\"GET\".*\"error\":\"[^\"]*$visitor"
-for field in msg error; do
-  grep -qE "\"$field\":\"[^\"]*$visitor" <<<"$own" || { show_broken >&2; fail "the broken connections do not bring the address out in \"$field\": this check proves nothing"; }
-done
+check_control
 for file in Caddyfile Caddyfile.staging; do
   break_off "$PWD/deploy/$file" '"logger":"http\.log\.error.*("method":"POST".*"status":50[0-9]|"status":50[0-9].*"method":"POST")' '"method":"GET".*"error":"[^"]*\[address\]'
-  if grep -F -- "$visitor" <<<"$own"$'\n'"$log" >&2; then fail "$file: a log holds the visitor's address"; fi
-  grep -qE '"error":"[^"]*\[address\]' <<<"$own" || { show_broken >&2; fail "$file: no error text with its address removed"; }
-  grep -E '"logger":"http\.log\.error' <<<"$own" | grep -qE '"status":50[0-9]' || { show_broken >&2; fail "$file: the broken request is not in Caddy's own log"; }
-  if grep -E '"logger":"http\.(log\.error|stdlib)' <<<"$own" | grep '"msg"' >&2; then fail "$file: a failure is written with its message"; fi
+  check_broken "$file"
   echo "== $file, broken connections: ok"
 done
 

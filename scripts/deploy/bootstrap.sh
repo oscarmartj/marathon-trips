@@ -127,8 +127,8 @@ wait_healthy() {
   say "Waiting for db, api, web and caddy (up to ${WAIT_SECONDS}s)..."
   while [ "$waited" -lt "$WAIT_SECONDS" ]; do
     out="$(compose ps --format '{{.Service}}={{.State}}/{{.Health}}' 2>/dev/null || true)"
-    if printf '%s\n' "$out" | grep -q '^db=running/healthy$' && printf '%s\n' "$out" | grep -q '^api=running/healthy$' \
-      && printf '%s\n' "$out" | grep -q '^web=running/healthy$' && printf '%s\n' "$out" | grep -q '^caddy=running/'; then
+    if grep -q '^db=running/healthy$' <<<"$out" && grep -q '^api=running/healthy$' <<<"$out" \
+      && grep -q '^web=running/healthy$' <<<"$out" && grep -q '^caddy=running/' <<<"$out"; then
       say "All services are healthy."; return 0
     fi
     sleep 5; waited=$((waited + 5))
