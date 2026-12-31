@@ -1,4 +1,6 @@
-import { isStorableText, type PublicGalleryItem, type PublicImage } from '@mt/shared';
+import type { PublicGalleryItem, PublicImage } from '@mt/shared';
+// The subpath, not the barrel: this file is part of the package builder's browser bundle.
+import { isStorableText } from '@mt/shared/text';
 import { currentLocale } from './i18n';
 import { apiBase } from './api-proxy';
 
