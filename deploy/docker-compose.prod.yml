@@ -20,17 +20,30 @@ services:
       timeout: 3s
       retries: 30
 
+  # Task 24.3: applies the database migrations as mt_owner, once, and exits. "up" runs it before the API; a failure stays
+  # here to be read (docs/deploy/guide.md, "Si falla la migración"). The only service of the running stack with that role.
+  # Same image as the API: after changing the code, build before "run" (guide, "Actualizaciones").
+  migrate:
+    build: { context: .., dockerfile: docker/Dockerfile, target: api, args: { WEB_ORIGIN: "${WEB_ORIGIN:?set the public https:// address}" } }
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+    working_dir: /app/apps/api
+    command: ["pnpm", "exec", "prisma", "migrate", "deploy"]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://mt_owner:${MT_OWNER_PASSWORD:?}@db:5432/marathon_trips
+
   api:
     # WEB_ORIGIN is passed to the api build too so both targets share one cached build of the web app.
     build: { context: .., dockerfile: docker/Dockerfile, target: api, args: { WEB_ORIGIN: "${WEB_ORIGIN:?set the public https:// address}" } }
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
     environment:
       APP_ENV: production
       API_PORT: "4000"
       DATABASE_URL: postgresql://mt_app:${MT_APP_PASSWORD:?}@db:5432/marathon_trips
-      MIGRATION_DATABASE_URL: postgresql://mt_owner:${MT_OWNER_PASSWORD:?}@db:5432/marathon_trips
       WEB_ORIGIN: ${WEB_ORIGIN:?set the public https:// address}
       # The web container is the only proxy in front of the API (private network address).
       TRUST_PROXY: uniquelocal

@@ -2,10 +2,12 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { loadConfig } from './platform/config/config';
+import { assertSchemaVersion } from './platform/database/schema-version';
 import { configureApp } from './platform/http/configure-app';
 
 async function bootstrap(): Promise<void> {
   const config = loadConfig(); // throws before anything starts if APP_ENV or DATABASE_URL is missing
+  await assertSchemaVersion(config); // one line and exit 1 when the schema is behind (task 24.3)
   const app = await NestFactory.create(AppModule);
   configureApp(app, config);
   app.enableShutdownHooks();
