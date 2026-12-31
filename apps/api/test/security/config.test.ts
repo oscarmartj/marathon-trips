@@ -7,10 +7,21 @@ import { loadConfig } from '../../src/platform/config/config';
 const key = () => randomBytes(32).toString('base64url');
 const good = () => ({
   APP_ENV: 'production', DATABASE_URL: 'postgresql://mt_app:x@db:5432/marathon_trips', WEB_ORIGIN: 'https://trips.example.com',
+  API_BASE_URL: 'https://trips.example.com/api',
   EMAIL_HASH_KEY: key(), FILE_SIGNING_KEY: key(), AUTH_HMAC_KEY: key(), APP_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
   TRUST_PROXY: 'uniquelocal',
 });
 const refused = (env: Record<string, string>, name: string) => expect(() => loadConfig(env)).toThrow(new RegExp(`check .*${name}`));
+const ADDRESS_LINE = 'Refusing to start: SITE_ADDRESS must be the host name only (no https://, no trailing dot or slash, one name) and WEB_ORIGIN must be https:// followed by that same name (API_BASE_URL is built from SITE_ADDRESS)';
+const message = (env: Record<string, string>): string => {
+  try {
+    loadConfig(env);
+    return '';
+  } catch (e) {
+    return (e as Error).message;
+  }
+};
+const badAddress = (env: Record<string, string>) => expect(message(env), env.API_BASE_URL).toBe(ADDRESS_LINE);
 
 describe('production configuration refusals (S-05)', () => {
   it('a complete production configuration loads, and no error ever shows a value', () => {
@@ -52,12 +63,84 @@ describe('production configuration refusals (S-05)', () => {
   });
 
   it('refuses a web origin that is not https', () => {
-    refused({ ...good(), WEB_ORIGIN: 'http://trips.example.com' }, 'WEB_ORIGIN');
+    badAddress({ ...good(), WEB_ORIGIN: 'http://trips.example.com' });
+    // With no API_BASE_URL at all, nothing but the web origin's own check names WEB_ORIGIN.
+    const { API_BASE_URL: _omit, ...without } = good();
+    refused({ ...without, WEB_ORIGIN: 'http://trips.example.com' }, 'WEB_ORIGIN');
+  });
+
+  it.each(['production', 'staging'])('refuses both addresses in http:// in %s', (APP_ENV) => {
+    badAddress({ ...good(), APP_ENV, WEB_ORIGIN: 'http://trips.example.com', API_BASE_URL: 'http://trips.example.com/api' });
+  });
+
+  it('refuses an API_BASE_URL that is not an address in development', () => {
+    refused({ APP_ENV: 'development', DATABASE_URL: 'postgresql://x', API_BASE_URL: 'not an address' }, 'API_BASE_URL');
+  });
+
+  it.each(['production', 'staging'])('refuses a missing, empty or plain-http API_BASE_URL in %s (links sent in mail are built from it)', (APP_ENV) => {
+    const { API_BASE_URL: _omit, ...without } = good();
+    refused({ ...without, APP_ENV }, 'API_BASE_URL');
+    refused({ ...good(), APP_ENV, API_BASE_URL: '' }, 'API_BASE_URL');
+    badAddress({ ...good(), APP_ENV, API_BASE_URL: 'http://trips.example.com/api' });
+    badAddress({ ...good(), APP_ENV, API_BASE_URL: 'http://localhost:4000' });
+    expect(loadConfig({ ...good(), APP_ENV }).API_BASE_URL).toBe('https://trips.example.com/api');
+  });
+
+  it.each(['production', 'staging'])('refuses an API_BASE_URL with a query, a fragment, a trailing slash, another origin or another path in %s', (APP_ENV) => {
+    for (const API_BASE_URL of [
+      'https://trips.example.com/api?x=1', 'https://trips.example.com/api?', 'https://trips.example.com/api#x', 'https://trips.example.com/api/',
+      'https://other.example.com/api', 'https://trips.example.com:8443/api', 'https://trips.example.com', 'https://trips.example.com/other',
+    ]) badAddress({ ...good(), APP_ENV, API_BASE_URL });
+  });
+
+  // What the compose files make of the env file: API_BASE_URL is https://${SITE_ADDRESS}/api.
+  const deployed = (SITE_ADDRESS: string, WEB_ORIGIN: string) => ({ ...good(), WEB_ORIGIN, API_BASE_URL: `https://${SITE_ADDRESS}/api` });
+
+  it.each([
+    ['with https://', 'https://trips.example.com', 'https://trips.example.com'],
+    ['with http://', 'http://trips.example.com', 'https://trips.example.com'],
+    ['with a trailing dot', 'trips.example.com.', 'https://trips.example.com'],
+    ['with a trailing slash', 'trips.example.com/', 'https://trips.example.com'],
+    ['with two names', 'trips.example.com, www.trips.example.com', 'https://trips.example.com'],
+    ['with two names and no space', 'trips.example.com,www.trips.example.com', 'https://trips.example.com'],
+    ['different from WEB_ORIGIN', 'www.trips.example.com', 'https://trips.example.com'],
+    ['right, with a plain-http WEB_ORIGIN', 'trips.example.com', 'http://trips.example.com'],
+  ])('a SITE_ADDRESS %s is refused with one line naming what to edit', (_name, site, origin) => {
+    badAddress(deployed(site, origin));
+    badAddress({ ...deployed(site, origin), APP_ENV: 'staging' });
+  });
+
+  it.each([
+    ['trips.example.com', 'https://trips.example.com/'], ['www.trips.example.com', 'https://www.trips.example.com'], ['TRIPS.example.com', 'https://trips.example.com'],
+    ['trips.example.com:443', 'https://trips.example.com'], ['trips.example.com:8443', 'https://trips.example.com:8443'], ['1.2.3.4.sslip.io', 'https://1.2.3.4.sslip.io'],
+    ['m\u00e1laga.example.com', 'https://m\u00e1laga.example.com'],
+  ])('a SITE_ADDRESS %s with WEB_ORIGIN %s starts', (site, origin) => {
+    expect(message(deployed(site, origin))).toBe('');
+  });
+
+  it('the address line names other bad variables too, without repeating WEB_ORIGIN or showing a value', () => {
+    const env = { ...deployed('a b', 'http://trips.example.com'), AUTH_HMAC_KEY: 'short-secret' };
+    const line = message({ ...deployed('www.trips.example.com', 'http://trips.example.com'), TRUST_PROXY: 'true' });
+    expect(line).toBe(`${ADDRESS_LINE}; also check TRUST_PROXY`);
+    expect(message(env)).not.toContain('short-secret');
+  });
+
+  it('MEDIA_PROCESSING: compose passes it empty (on by default), and "off" switches uploads off', () => {
+    expect(loadConfig({ ...good(), MEDIA_PROCESSING: '' }).MEDIA_PROCESSING).toBe('on');
+    expect(loadConfig({ ...good(), MEDIA_PROCESSING: 'off' }).MEDIA_PROCESSING).toBe('off');
+    refused({ ...good(), MEDIA_PROCESSING: 'no' }, 'MEDIA_PROCESSING');
   });
 
   it('development keeps its defaults, http://localhost and TRUST_PROXY=true', () => {
     const c = loadConfig({ APP_ENV: 'development', DATABASE_URL: 'postgresql://x', TRUST_PROXY: 'true' });
     expect(c.WEB_ORIGIN).toBe('http://localhost:3000');
     expect(c.TRUST_PROXY).toBe(true);
+    expect(c.API_BASE_URL).toBe('http://localhost:4000');
+  });
+
+  it('a limit passed empty by compose means "not set": the default applies', () => {
+    const empty = { API_KEY_RATE_LIMIT_PER_MINUTE: '', API_KEY_FAILED_PER_MINUTE: '', BOOKING_REQUESTS_PER_HOUR_PER_USER: '', BOOKING_REQUESTS_PER_HOUR_PER_IP: '' };
+    expect(loadConfig({ ...good(), ...empty })).toMatchObject({ API_KEY_RATE_LIMIT_PER_MINUTE: 120, API_KEY_FAILED_PER_MINUTE: 30, BOOKING_REQUESTS_PER_HOUR_PER_USER: 10, BOOKING_REQUESTS_PER_HOUR_PER_IP: 30 });
+    refused({ ...good(), API_KEY_RATE_LIMIT_PER_MINUTE: '0' }, 'API_KEY_RATE_LIMIT_PER_MINUTE');
   });
 });

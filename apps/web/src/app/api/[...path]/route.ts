@@ -1,5 +1,5 @@
 import { isUploadRoute, proxyUpload } from '@/lib/upload-proxy';
-import { BodyTooLarge, apiBase, apiUrl, forwardHeaders, proxyError, readCappedBody, responseHeaders, trustedHops } from '@/lib/api-proxy';
+import { BodyTooLarge, apiBase, apiUrl, forwardHeaders, forwardsLocation, proxyError, readCappedBody, responseHeaders, trustedHops } from '@/lib/api-proxy';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +25,7 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
     // Task 8.5 (S-09): an unreachable API is a fixed 502, not an unhandled error page.
     return proxyError(502, 'api_unavailable', 'The service is not available right now. Try again soon.');
   }
-  return new Response(res.body, { status: res.status, headers: responseHeaders(res) });
+  return new Response(res.body, { status: res.status, headers: responseHeaders(res, { location: forwardsLocation(req.method, path) }) });
 }
 
 export { proxy as GET, proxy as POST, proxy as PUT, proxy as PATCH, proxy as DELETE };

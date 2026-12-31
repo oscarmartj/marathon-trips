@@ -31,7 +31,7 @@ describe('loadConfig platform settings', () => {
   });
 });
 
-const authKeys = { APP_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'), AUTH_HMAC_KEY: 'h'.repeat(40), WEB_ORIGIN: 'https://www.example.test' };
+const authKeys = { APP_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'), AUTH_HMAC_KEY: 'h'.repeat(40), WEB_ORIGIN: 'https://www.example.test', API_BASE_URL: 'https://www.example.test/api' };
 const prodKeys = { EMAIL_HASH_KEY: 'k'.repeat(40), FILE_SIGNING_KEY: 'f'.repeat(40) };
 
 describe('loadConfig auth settings (task 0.3)', () => {
