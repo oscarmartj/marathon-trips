@@ -150,7 +150,7 @@ Los demás no hacen falta para vender y se encienden solo si quieres esa funció
 
 Restaura la última copia del depósito en una base y un directorio **desechables** y compara. No toca la web:
 
-1. Trae la copia: `rclone copyto b2:example-bucket/marathon-trips/<paquete>.tar.enc /tmp/<paquete>.tar.enc` (y su `.sha256` al lado, si quieres la comprobación extra) o usa la del volumen `backups`.
+1. Trae la copia con el `rclone` de la imagen de copias: `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml --profile tools run --rm -T --entrypoint rclone -v /tmp:/restore backup copyto b2:example-bucket/marathon-trips/<paquete>.tar.enc /restore/<paquete>.tar.enc` (queda en `/tmp`; trae igual su `.sha256`, si quieres la comprobación extra) o usa la del volumen `backups`.
 2. `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml --profile tools run --rm --entrypoint bash -e PGUSER=postgres -e PGPASSWORD="$POSTGRES_ADMIN_PASSWORD" -v /tmp:/restore backup /scripts/backup/verify-restore.sh /restore/<paquete>.tar.enc`
 3. Debe terminar con `verify-restore: ok`. Si termina con error, **la copia no vale**: no la borres, investiga y haz otra.
 
@@ -164,7 +164,7 @@ Sigue los pasos en orden. En las órdenes, `DC` abrevia `docker compose --env-fi
 
 **Qué no se puede recuperar.** Todo lo que se introdujo entre la copia y el desastre y no está en una pasarela de pago: solicitudes de reserva, clientes nuevos, cambios hechos en el panel, documentos subidos, transferencias anotadas, bajas de correo y rebotes. Los números correlativos (por ejemplo, de recibos) también retroceden y pueden repetirse. Solo se puede reconstruir a mano desde tus correos, el banco y los paneles de las pasarelas.
 
-**Si se pierde el disco**, se pierden también los **borrados de datos personales y las retiradas de imágenes hechos después de la última copia**: las listas solo llegan hasta esa copia, y el registro de la API vive en el contenedor y desaparece con él. No hay forma de saber después qué personas o qué imágenes eran, así que vuelven como estaban. Valorar las consecuencias (obligaciones de privacidad, una queja de un fotógrafo) es cosa tuya. Por eso conviene hacer una copia a mano justo después de cada borrado o retirada.
+**Si se pierde el disco**, se pierden también los **borrados de datos personales y las retiradas de imágenes hechos después de la última copia**: las listas solo llegan hasta esa copia, y el registro de la API vive en el contenedor y desaparece con él. Se pierden igual las **bajas de correo y los rebotes** de ese hueco: esas personas vuelven a constar como suscritas. No hay forma de saber después qué personas o qué imágenes eran, así que vuelven como estaban. Valorar las consecuencias (obligaciones de privacidad, una queja de un fotógrafo) es cosa tuya. Por eso conviene hacer una copia a mano justo después de cada borrado o retirada.
 
 Hay dos casos y los pasos son los mismos salvo donde se indica: **el mismo servidor** (el disco sigue ahí) y **un servidor nuevo** (se perdió el anterior; es para lo que se guardan las copias fuera).
 
@@ -215,13 +215,14 @@ Hay dos casos y los pasos son los mismos salvo donde se indica: **el mismo servi
    <!-- restore-access-sql -->
    ```sql
    UPDATE users SET status = 'disabled' WHERE kind = 'staff' AND email = 'persona@example.test';
+   UPDATE api_keys SET "revokedAt" = now(), "revokeReason" = 'owner_disabled' WHERE "ownerUserId" = (SELECT id FROM users WHERE kind = 'staff' AND email = 'persona@example.test') AND "revokedAt" IS NULL;
    DELETE FROM user_roles WHERE "userId" = (SELECT id FROM users WHERE kind = 'staff' AND email = 'persona@example.test') AND "roleId" = (SELECT id FROM roles WHERE key = 'nombre_del_rol');
    DELETE FROM role_permissions WHERE "roleId" = (SELECT id FROM roles WHERE key = 'nombre_del_rol') AND "permissionKey" = 'nombre.del.permiso';
    UPDATE api_keys SET "revokedAt" = now(), "revokeReason" = 'manual' WHERE prefix = 'prefijo_de_la_clave' AND "revokedAt" IS NULL;
    UPDATE provider_accounts SET status = 'paused', "pauseReasonCode" = 'staff' WHERE "displayName" = 'Nombre de la cuenta' AND status = 'active';
    UPDATE webhook_subscriptions SET enabled = false, "disabledReason" = 'manual' WHERE url LIKE 'https://receptor.example.test/%';
    ```
-   Las líneas son, por orden: desactivar a una persona, quitarle un rol, quitar un permiso a un rol, revocar una clave de API, pausar una cuenta de pasarela cuyas credenciales cambiaron (las nuevas se ponen en el paso 9) y desactivar un webhook. Si alguien había tenido que reiniciar su contraseña o su autenticador: `DC exec api pnpm api:cli staff:reset --email <correo>`. Si el motivo del desastre fue una intrusión, cambia además todas las claves y contraseñas.
+   Las líneas son, por orden: desactivar a una persona, revocar sus claves de API (si no, vuelven a valer al reactivarla), quitarle un rol, quitar un permiso a un rol, revocar una clave de API, pausar una cuenta de pasarela cuyas credenciales cambiaron (las nuevas se ponen en el paso 9) y desactivar un webhook. Si alguien había tenido que reiniciar su contraseña o su autenticador: `DC exec api pnpm api:cli staff:reset --email <correo>`. Si el motivo del desastre fue una intrusión, cambia además todas las claves y contraseñas.
 8. **Repite los borrados y las retiradas** con las listas más nuevas, y también con las de la base viva o el registro si las tienes (`DC cp` y la misma orden; repetirlas no hace daño):
    ```
    DC exec api pnpm api:cli privacy:erasures-reapply /tmp/erasures.json
@@ -245,8 +246,9 @@ Hay dos casos y los pasos son los mismos salvo donde se indica: **el mismo servi
     DC exec api pnpm api:cli mail:discard-queued --before <hora> --apply
     ```
     La primera solo cuenta y dice de cuándo es el correo más antiguo y el más nuevo. Con `--kind <clave>` (repetible) se limita a unos tipos. Nunca toca correo creado después de restaurar. Un recordatorio descartado no se vuelve a enviar; un enlace de entrada se puede pedir otra vez. En el panel salen como "Not sent (discarded after a restore)". Si la base no anota la hora (se restauró sin `restore.sh`), añade `--restored-at <hora>`, mira las fechas que enseña la primera orden y, si son las esperadas, añade `--i-have-checked-the-time` junto a `--apply`.
-12. **Enciende las tareas.** Borra `JOBS_WORKERS=off` (o pon `on`), `DC up -d`, `DC exec api pnpm api:cli maintenance:off`. Lo que quede en cola se ejecuta entonces, y lo vencido caduca. Comprueba `GET /admin/system/status`, pon la línea de la copia en el cron (en un servidor nuevo, como en "Copia") y haz una copia a mano.
-13. **Avisa a los clientes afectados**, a mano: quienes tengan que repetir una solicitud o un pago, y quienes recibieron algo que ya no consta. No hay envío en bloque para esto. Las bajas de correo del hueco se perdieron: revísalas antes de encender automatizaciones de marketing. Anota lo ocurrido. **No borres los archivos de listas de `/tmp` mientras algún borrado salga como `NOT erased` o como `unmatched` sin comprobar**; cuando todos estén resueltos, borra esos archivos y `marathon_trips_old` (contiene datos que habías borrado).
+12. **Antes de encender las tareas, apaga las automatizaciones.** En **Feature switches** (`/admin/flags`) apaga `module.automations`. Viene encendido, y la copia trae como concedido el consentimiento de quien se dio de baja en el hueco: una regla de marketing podría escribirle. Con el interruptor apagado los eventos se quedan retenidos. Déjalo así hasta que decidas qué hacer con las reglas de marketing; al encenderlo se procesa lo retenido.
+13. **Enciende las tareas.** Borra `JOBS_WORKERS=off` (o pon `on`), `DC up -d`, `DC exec api pnpm api:cli maintenance:off`. Lo que quede en cola se ejecuta entonces, y lo vencido caduca. Comprueba `GET /admin/system/status`, pon la línea de la copia en el cron (en un servidor nuevo, como en "Copia") y haz una copia a mano.
+14. **Avisa a los clientes afectados**, a mano: quienes tengan que repetir una solicitud o un pago, y quienes recibieron algo que ya no consta. No hay envío en bloque para esto. Las bajas de correo del hueco se perdieron y no se pueden consultar. Anota lo ocurrido. **No borres los archivos de listas de `/tmp` mientras algún borrado salga como `NOT erased` o como `unmatched` sin comprobar**; cuando todos estén resueltos, borra esos archivos y `marathon_trips_old` (contiene datos que habías borrado).
 
 #### Arrancar sin tareas en segundo plano (después de restaurar)
 

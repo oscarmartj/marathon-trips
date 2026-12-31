@@ -155,18 +155,21 @@ describe("the guide's statements for closing access before the web is up", () =>
     const [role] = await t.prisma.userRole.findMany({ where: { userId: staff.id }, select: { role: { select: { key: true, permissions: { select: { permissionKey: true } } } } } });
     const permission = role!.role.permissions[0]!.permissionKey;
     const prefix = 'aaaabbbbcccc';
-    const key = await t.prisma.apiKey.create({ data: { name: 'guide', prefix, secretHash: 'x', scopes: ['bookings.booking.read'], ownerUserId: staff.id, expiresAt: new Date(Date.now() + 86_400_000) }, select: { id: true } });
+    const theirs = await t.prisma.apiKey.create({ data: { name: 'theirs', prefix: 'ddddeeeeffff', secretHash: 'x', scopes: ['bookings.booking.read'], ownerUserId: staff.id, expiresAt: new Date(Date.now() + 86_400_000) }, select: { id: true } });
+    const other = await createStaff(t);
+    const key = await t.prisma.apiKey.create({ data: { name: 'guide', prefix, secretHash: 'x', scopes: ['bookings.booking.read'], ownerUserId: other.id, expiresAt: new Date(Date.now() + 86_400_000) }, select: { id: true } });
     const gateway = await t.prisma.providerAccount.findFirstOrThrow({ where: { status: 'active' }, select: { id: true, displayName: true } });
     const hook = await t.prisma.webhookSubscription.create({ data: { id: randomUUID(), description: 'guide', url: 'https://receptor.example.test/in', eventTypes: ['booking.requested'], secretCiphertext: 'x', keyVersion: 1, createdById: staff.id }, select: { id: true } });
     const own = block.replaceAll('persona@example.test', staff.email).replaceAll('nombre_del_rol', role!.role.key).replaceAll('nombre.del.permiso', permission)
       .replaceAll('prefijo_de_la_clave', prefix).replaceAll('Nombre de la cuenta', gateway.displayName);
-    expect(own.trim().split('\n')).toHaveLength(6);
+    expect(own.trim().split('\n')).toHaveLength(7);
     psql(database, `SET ROLE mt_owner;\n${own}`);
     expect(psql(database, `SELECT status FROM users WHERE id = '${staff.id}'`)).toBe('disabled');
     expect((await signedIn()).status).toBe(401);
     expect(await t.prisma.userRole.count({ where: { userId: staff.id } })).toBe(0);
     expect(psql(database, `SELECT count(*) FROM role_permissions p JOIN roles r ON r.id = p."roleId" WHERE r.key = '${role!.role.key}' AND p."permissionKey" = '${permission}'`)).toBe('0');
     expect((await t.prisma.apiKey.findUniqueOrThrow({ where: { id: key.id } })).revokedAt).not.toBeNull();
+    expect((await t.prisma.apiKey.findUniqueOrThrow({ where: { id: theirs.id } })).revokeReason).toBe('owner_disabled');
     expect((await t.prisma.providerAccount.findUniqueOrThrow({ where: { id: gateway.id } })).status).toBe('paused');
     expect((await t.prisma.webhookSubscription.findUniqueOrThrow({ where: { id: hook.id } })).enabled).toBe(false);
     // Put back what later tests pay through.
