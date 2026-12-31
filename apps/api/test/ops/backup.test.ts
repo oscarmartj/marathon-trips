@@ -114,6 +114,15 @@ describe('backup and restore (task 8.6)', { timeout: SLOW }, () => {
     expect(scalar(db, "SELECT has_schema_privilege('mt_app', 'public', 'CREATE')")).toBe('f');
     expect(scalar(db, `SELECT has_database_privilege('mt_app', '${db}', 'CREATE')`)).toBe('f');
     expect(scalar(db, "SELECT has_schema_privilege('mt_app', 'pgboss', 'CREATE')")).toBe('f');
+    // Task 24.7: the extensions stay with the owner role, so that a later migration can update them on a restored database.
+    const owners = "SELECT string_agg(extname || ':' || pg_get_userbyid(extowner), ',' ORDER BY extname) FROM pg_extension WHERE extname <> 'plpgsql'";
+    const expected = ['btree_gist', 'citext', 'pg_trgm', 'unaccent'].map((e) => `${e}:mt_owner`).join(',');
+    expect(scalar(src, owners)).toBe(expected);
+    expect(scalar(db, owners)).toBe(expected);
+    for (const extension of ['btree_gist', 'citext', 'pg_trgm', 'unaccent']) {
+      const update = psql(db, `SET ROLE mt_owner; ALTER EXTENSION ${extension} UPDATE`);
+      expect(update.code, update.err).toBe(0);
+    }
   });
 
   it('backup_is_consistent_while_the_site_is_writing', () => {

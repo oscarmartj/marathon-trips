@@ -31,6 +31,13 @@ services:
       API_PORT: "4000"
       DATABASE_URL: postgresql://mt_app:${MT_APP_PASSWORD:?}@db:5432/marathon_trips
       MIGRATION_DATABASE_URL: postgresql://mt_owner:${MT_OWNER_PASSWORD:?}@db:5432/marathon_trips
+      # Task 24.7: the API's public address (the web app serves the API under /api); links in mail are built from it.
+      API_BASE_URL: https://${SITE_ADDRESS:?set the domain name, without https://}/api
+      # Limits (deploy/production.env.example). Empty means the API's own default.
+      API_KEY_RATE_LIMIT_PER_MINUTE: ${API_KEY_RATE_LIMIT_PER_MINUTE:-}
+      API_KEY_FAILED_PER_MINUTE: ${API_KEY_FAILED_PER_MINUTE:-}
+      BOOKING_REQUESTS_PER_HOUR_PER_USER: ${BOOKING_REQUESTS_PER_HOUR_PER_USER:-}
+      BOOKING_REQUESTS_PER_HOUR_PER_IP: ${BOOKING_REQUESTS_PER_HOUR_PER_IP:-}
       WEB_ORIGIN: ${WEB_ORIGIN:?set the public https:// address}
       # The web container is the only proxy in front of the API (private network address).
       TRUST_PROXY: uniquelocal

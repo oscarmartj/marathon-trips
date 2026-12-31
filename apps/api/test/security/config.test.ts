@@ -7,6 +7,7 @@ import { loadConfig } from '../../src/platform/config/config';
 const key = () => randomBytes(32).toString('base64url');
 const good = () => ({
   APP_ENV: 'production', DATABASE_URL: 'postgresql://mt_app:x@db:5432/marathon_trips', WEB_ORIGIN: 'https://trips.example.com',
+  API_BASE_URL: 'https://trips.example.com/api',
   EMAIL_HASH_KEY: key(), FILE_SIGNING_KEY: key(), AUTH_HMAC_KEY: key(), APP_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
   TRUST_PROXY: 'uniquelocal',
 });
@@ -55,9 +56,25 @@ describe('production configuration refusals (S-05)', () => {
     refused({ ...good(), WEB_ORIGIN: 'http://trips.example.com' }, 'WEB_ORIGIN');
   });
 
+  it.each(['production', 'staging'])('refuses a missing, empty or plain-http API_BASE_URL in %s (links sent in mail are built from it)', (APP_ENV) => {
+    const { API_BASE_URL: _omit, ...without } = good();
+    refused({ ...without, APP_ENV }, 'API_BASE_URL');
+    refused({ ...good(), APP_ENV, API_BASE_URL: '' }, 'API_BASE_URL');
+    refused({ ...good(), APP_ENV, API_BASE_URL: 'http://trips.example.com/api' }, 'API_BASE_URL');
+    refused({ ...good(), APP_ENV, API_BASE_URL: 'http://localhost:4000' }, 'API_BASE_URL');
+    expect(loadConfig({ ...good(), APP_ENV }).API_BASE_URL).toBe('https://trips.example.com/api');
+  });
+
   it('development keeps its defaults, http://localhost and TRUST_PROXY=true', () => {
     const c = loadConfig({ APP_ENV: 'development', DATABASE_URL: 'postgresql://x', TRUST_PROXY: 'true' });
     expect(c.WEB_ORIGIN).toBe('http://localhost:3000');
     expect(c.TRUST_PROXY).toBe(true);
+    expect(c.API_BASE_URL).toBe('http://localhost:4000');
+  });
+
+  it('a limit passed empty by compose means "not set": the default applies', () => {
+    const empty = { API_KEY_RATE_LIMIT_PER_MINUTE: '', API_KEY_FAILED_PER_MINUTE: '', BOOKING_REQUESTS_PER_HOUR_PER_USER: '', BOOKING_REQUESTS_PER_HOUR_PER_IP: '' };
+    expect(loadConfig({ ...good(), ...empty })).toMatchObject({ API_KEY_RATE_LIMIT_PER_MINUTE: 120, API_KEY_FAILED_PER_MINUTE: 30, BOOKING_REQUESTS_PER_HOUR_PER_USER: 10, BOOKING_REQUESTS_PER_HOUR_PER_IP: 30 });
+    refused({ ...good(), API_KEY_RATE_LIMIT_PER_MINUTE: '0' }, 'API_KEY_RATE_LIMIT_PER_MINUTE');
   });
 });
