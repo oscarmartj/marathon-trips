@@ -158,8 +158,15 @@ export class ErasureService {
     this.logger.log(`privacy.account.erased ${userId}`);
   }
 
-  /** Completed erasures (customer and account ids only): the list to re-apply after restoring a backup (plan 2.11). */
+  /**
+   * Completed erasures (customer and account ids only): the list to re-apply after restoring a backup (plan 2.11). The
+   * account of an erased customer comes with it (task 24.4): an older backup may hold the account and not the customer.
+   */
   async erasedIds(): Promise<Array<{ customerId: string | null; userId: string | null; completedAt: Date | null }>> {
-    return this.prisma.privacyRequest.findMany({ where: { kind: 'erasure', status: 'completed' }, select: { customerId: true, userId: true, completedAt: true }, orderBy: { completedAt: 'asc' } });
+    const rows = await this.prisma.privacyRequest.findMany({
+      where: { kind: 'erasure', status: 'completed' }, orderBy: { completedAt: 'asc' },
+      select: { customerId: true, userId: true, completedAt: true, customer: { select: { userId: true } } },
+    });
+    return rows.map(({ customer, ...r }) => ({ ...r, userId: r.userId ?? customer?.userId ?? null }));
   }
 }

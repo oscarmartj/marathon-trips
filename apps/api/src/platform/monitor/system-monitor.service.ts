@@ -99,6 +99,8 @@ export class SystemMonitorService {
 
     const reasons: string[] = [];
     if (maintenance) reasons.push('maintenance_on');
+    // Task 24.4: nothing is sent, expired or reminded while the jobs are off (after a restore, for instance).
+    if (this.config.JOBS_WORKERS !== 'on') reasons.push('jobs_paused');
     for (const q of queues) {
       if ((q.oldestWaitingSeconds ?? 0) > MONITOR_LIMITS.queueWaitingSeconds) reasons.push(`queue_backlog:${q.name}`);
       if (q.failedLast24h > 0) reasons.push(`queue_failed:${q.name}`);
