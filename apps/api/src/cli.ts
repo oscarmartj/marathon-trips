@@ -313,12 +313,9 @@ async function runErasuresReapply(file: string | undefined, print: (line: string
     print('Usage: privacy:erasures-reapply <file from privacy:erasures-list>');
     return 2;
   }
-  const { readFileSync } = await import('node:fs');
-  let list: Array<{ customerId: string | null; userId: string | null }>;
-  try {
-    list = JSON.parse(readFileSync(file, 'utf8')) as typeof list;
-    if (!Array.isArray(list)) throw new Error('not a list');
-  } catch {
+  const { erasureList, readList } = await import('./restore/lists');
+  const list = readList(file, erasureList);
+  if (!list) {
     print('The file is not a list from privacy:erasures-list');
     return 2;
   }
