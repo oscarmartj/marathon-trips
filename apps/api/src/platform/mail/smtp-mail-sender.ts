@@ -23,29 +23,35 @@ const MESSAGE_COMMANDS = new Set(['RCPT TO', 'DATA']);
 
 /**
  * Enhanced status codes that, on a recipient or message reply, are still about us: policy and authentication (5.7.x),
- * a bad sender address (5.1.7, 5.1.8) and our quotas (5.4.5, 5.5.3). Any other 5xx there is about this message, a full
- * mailbox (5.2.2) included.
+ * a bad sender address (5.1.7, 5.1.8) and our quotas (5.4.5, 5.5.3). 5.7.1 is among them whatever its text says: servers
+ * word a refusal of our host, sign-in or limits in too many ways to tell it from a policy of the recipient.
  */
 const ABOUT_US = /^5\.(7\.\d+|1\.[78]|4\.5|5\.3)$/;
+
 /**
- * Task 24.13: 5.7.1 to a recipient is their policy or ours refused (our host, sign-in, permissions, limits, reputation),
- * and no list of the ways a server says the second is complete. So it is theirs only when the reply speaks of them and not
- * of us. Everything else, no text at all included, stays ours and is retried: an outage of our account is never hidden.
+ * Task 24.13: a full mailbox (5.2.2) is the recipient's only when the reply shows it. It states the state of a mailbox, or
+ * says nothing but that a quota is used up, and no word of it can be about our own account. Anything else is ours.
  */
-const SPEAKS_OF_THEM = /recipient|addressee|mailbox|\baddress\b|delivery not authori[sz]ed, message refused|unknown user|no such user|\buser\b.*\b(unknown|not found|does not exist|not accept)/i;
-const SPEAKS_OF_US = /relay|not local|\bsend|\bfrom\b|\b(you|your|our|we)\b|client|\bhost|helo|ehlo|server|service|submi|permission|credential|log(ged)? ?in|password|unauthori[sz]ed|verif|authenticat|\bauth\b|account|quota|limit|\brate\b|too many|credits?\b|trial|suspend|domain|\bspf\b|dkim|dmarc|block|blacklist|reputation|spamhaus|\bip\b/i;
-/** A full mailbox (5.2.2) is the recipient's, unless the reply is about a quota of ours. */
-const OUR_QUOTA = /\bsend|daily|monthly|hourly|submi|\brate\b|account|\bcredits?\b|messages? (quota|limit|rate|count)|too many messages/i;
+const A_MAILBOX = /mailbox|inbox|storage|\bdisk\b/i;
+const IS_FULL = /\bfull\b|\bover quota\b|\bquota exceeded\b|\bout of space\b|\bexceeded storage\b/i;
+const NOTHING_BUT_QUOTA = /^(quota exceeded|over quota)\.?$/i;
+const MAY_BE_OURS = /\byou\b|\byours?\b|send|daily|weekly|monthly|hourly|per (day|hour|minute)|\bmessages?\b|submission|outbound|relay|\brate\b|\bplan\b|account|credit|trial|subscription/i;
+
+function theirMailboxIsFull(response: string): boolean {
+  const text = response
+    .replace(/^\d{3}[ -](\d\.\d{1,3}\.\d{1,3})?/gm, ' ')
+    .replace(/\s+/g, ' ').trim()
+    // What Postfix puts before any refusal of its recipient stage: the address, then these words.
+    .replace(/^(<[^<>\s]*>:? ?)?(recipient address rejected: ?)?/i, '')
+    // Gmail's words for a recipient's full mailbox call it an account.
+    .replace(/(email )?account that you tried to reach/i, 'mailbox');
+  return !MAY_BE_OURS.test(text) && (NOTHING_BUT_QUOTA.test(text) || (A_MAILBOX.test(text) && IS_FULL.test(text)));
+}
 
 /** Whether a 5xx on the recipient or the message is nevertheless about us. The reply is only matched, never kept. */
-function aboutUs(command: string, response: string): boolean {
+function aboutUs(response: string): boolean {
   const enhanced = /^\d{3}[ -](\d\.\d{1,3}\.\d{1,3})/.exec(response)?.[1] ?? '';
-  // Addresses are cut out first: a word in one says nothing about the reply.
-  const text = response.replace(/<[^>]*>|\S+@\S+/g, ' ');
-  // Gmail's words for a recipient's full mailbox call it an account.
-  if (enhanced === '5.2.2') return OUR_QUOTA.test(text.replace(/account that you tried to reach/i, ' '));
-  if (enhanced === '5.7.1' && command === 'RCPT TO') return SPEAKS_OF_US.test(text) || !SPEAKS_OF_THEM.test(text);
-  return ABOUT_US.test(enhanced);
+  return enhanced === '5.2.2' ? !theirMailboxIsFull(response) : ABOUT_US.test(enhanced);
 }
 
 /** `bodyLeft`: the message itself had been handed to the connection when it failed. */
@@ -55,7 +61,7 @@ export function classifySmtpError(err: unknown, bodyLeft = false): SmtpFailureRe
   if (e.code === 'EAUTH' || e.code === 'ENOAUTH' || SIGN_IN_REPLIES.has(reply)) return 'smtp_setup';
   if (reply >= 400 && reply < 500) return 'smtp_temporary';
   if (reply >= 500) {
-    return MESSAGE_COMMANDS.has(e.command ?? '') && !aboutUs(e.command ?? '', e.response ?? '') ? 'smtp_refused' : 'smtp_setup';
+    return MESSAGE_COMMANDS.has(e.command ?? '') && !aboutUs(e.response ?? '') ? 'smtp_refused' : 'smtp_setup';
   }
   // No reply after the message left: the server may have taken it, so sending again could make a second copy.
   if (bodyLeft) return 'smtp_unconfirmed';

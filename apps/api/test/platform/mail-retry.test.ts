@@ -14,7 +14,7 @@ import { PrismaService } from '../../src/platform/database/prisma.service';
 import { EventsService } from '../../src/platform/events/events.service';
 import type { MailMessage } from '../../src/platform/mail/mail-sender';
 import { MailService } from '../../src/platform/mail/mail.service';
-import { SmtpMailSender } from '../../src/platform/mail/smtp-mail-sender';
+import { SmtpMailSender, classifySmtpError } from '../../src/platform/mail/smtp-mail-sender';
 import { MailTemplateRegistry } from '../../src/platform/mail/templates';
 import { SystemMonitorService } from '../../src/platform/monitor/system-monitor.service';
 import { STATE_HEADERS, TestApp, makeApp, uniqueEmail } from '../support/auth';
@@ -936,63 +936,83 @@ describe('whose refusal a permanent reply is (task 24.13)', () => {
   };
 
   it.each([
-    // the recipient's mailbox or the recipient's side
-    ['RCPT TO', '552 5.2.2 mailbox full', 'smtp_refused'],
-    ['RCPT TO', '552 5.2.2 quota exceeded', 'smtp_refused'],
-    ['RCPT TO', '552 5.2.2 The email account that you tried to reach is over quota', 'smtp_refused'],
-    ['end', '552 5.2.2 <b@example.test> mailbox full', 'smtp_refused'],
-    ['RCPT TO', '550 5.7.1 Delivery not authorised, message refused', 'smtp_refused'],
-    ['RCPT TO', '550 5.7.1 <b@sender.example.test>: Recipient address rejected: Access denied', 'smtp_refused'],
     ['RCPT TO', '550 5.2.1 mailbox disabled', 'smtp_refused'],
     ['RCPT TO', '550 5.1.1 unknown user', 'smtp_refused'],
     ['DATA', '554 5.6.0 bad content', 'smtp_refused'],
-    // our account, our sender or our quota
     ['MAIL FROM', '550 5.7.1 sender domain not verified', 'smtp_setup'],
-    ['MAIL FROM', '552 5.2.2 quota exceeded', 'smtp_setup'],
+    ['MAIL FROM', '552 5.2.2 mailbox full', 'smtp_setup'],
     ['MAIL FROM', '550 5.1.1 unknown user', 'smtp_setup'],
-    ['RCPT TO', '550 5.7.1 Relaying denied', 'smtp_setup'],
-    ['RCPT TO', '550 5.7.1 Unable to relay', 'smtp_setup'],
-    ['RCPT TO', '550 5.7.1 Sender domain is not verified', 'smtp_setup'],
-    ['RCPT TO', '550 5.7.1 Client was not authenticated', 'smtp_setup'],
-    ['RCPT TO', '550 5.7.1 Your account is suspended', 'smtp_setup'],
-    ['RCPT TO', '550 5.7.1 Daily sending limit exceeded', 'smtp_setup'],
-    ['RCPT TO', '550 5.7.1 Service unavailable, client host blocked using a blocklist', 'smtp_setup'],
-    ['RCPT TO', '550 5.2.2 sending quota exceeded', 'smtp_setup'],
     ['RCPT TO', '550 5.7.26 unauthenticated', 'smtp_setup'],
     ['RCPT TO', '535 5.7.8 bad credentials', 'smtp_setup'],
     ['RCPT TO', '550 5.4.5 daily sending quota exceeded', 'smtp_setup'],
-    ['DATA', '554 5.7.1 rejected by policy', 'smtp_setup'],
-    ['end', '554 5.7.1 rejected by policy', 'smtp_setup'],
   ] as const)('%s %s', async (stage, reply, reason) => {
     expect(await reasonFor(stage, reply)).toBe(reason);
   });
 
-  // 5.7.1 is the recipient's only when the reply speaks of them and not of us; anything else, no text included, is ours.
-  const OURS_571 = [
-    '554 5.7.1 <host.example.test[192.0.2.1]>: Client host rejected: Access denied',
-    '554 5.7.1 Client host rejected: cannot find your hostname', '554 5.7.1 Helo command rejected', '554 5.7.1 Host rejected',
-    '550 5.7.1 Access denied', '550 5.7.1 Unauthorized', '550 5.7.1 Not authorised', '550 5.7.1 Invalid credentials',
-    '550 5.7.1 Invalid user credentials', '550 5.7.1 Please log in first', '550 5.7.1 Client does not have permissions to submit to this server',
-    '550 5.7.1 Trial expired', '550 5.7.1 Insufficient credits', '550 5.7.1 Service disabled', '550 5.7.1', '550 5.7.1 ',
-    '550 5.7.1 Message rate exceeded', '550 5.7.1 Too many messages today', '550 5.7.1 Sender address rejected: not owned by user',
-    '550 5.7.1 <mailbox@example.test>: Sender address rejected', '550 5.7.1 You are not allowed to send to this recipient',
-    '550 5.7.1 User not local; relaying denied', '550 5.7.1 something nobody has seen before',
-  ];
-  const OUR_QUOTA = [
-    '552 5.2.2 Daily message quota exceeded', '552 5.2.2 Your account is over its monthly quota', '552 5.2.2 Submission quota exceeded for this account',
-    '552 5.2.2 Monthly quota exceeded', '552 5.2.2 Message quota exceeded', '552 5.2.2 Rate limit: quota exceeded', '552 5.2.2 Account quota exceeded',
-    '552 5.2.2 Too many messages, quota exceeded',
-  ];
-  it.each((['MAIL FROM', 'RCPT TO', 'DATA', 'end'] as const).flatMap((stage) => [...OURS_571, ...OUR_QUOTA].map((reply) => [stage, reply] as const)))(
-    'ours at %s: %s', async (stage, reply) => {
-      expect(await reasonFor(stage, reply)).toBe('smtp_setup');
-    });
+  const STAGES = ['MAIL FROM', 'RCPT TO', 'DATA', 'end'] as const;
+  /** The reply as it is, and as Postfix words a refusal from its recipient stage, whoever it is really about. */
+  const bothWays = (reply: string) => [reply, reply.replace(/^(\d{3} \d\.\d\.\d+) ?/, '$1 <b@example.test>: Recipient address rejected: ')];
+  const cases = <S extends string>(stages: readonly S[], replies: readonly string[]) => stages.flatMap((stage) => replies.flatMap(bothWays).map((reply) => [stage, reply] as const));
 
-  it.each([
-    '550 5.7.1 Recipient address rejected', '550 5.7.1 The mailbox does not accept this kind of message', '550 5.7.1 No such user here',
-    '550 5.7.1 <b@example.test>: user unknown', '552 5.2.2 mailbox full', '552 5.2.2 Over quota',
-  ])("the recipient's at RCPT TO: %s", async (reply) => {
-    expect(await reasonFor('RCPT TO', reply)).toBe('smtp_refused');
+  // 5.7.1 is ours whatever it says: a server words our refusals too many ways to tell them from the recipient's.
+  const ANY_571 = [
+    'Client host rejected: Access denied', 'Client host rejected: cannot find your hostname', 'Helo command rejected', 'Host rejected',
+    'Access denied', 'Unauthorized', 'Not authorised', 'Not authorized', 'Authorization required', 'Invalid credentials', 'Invalid user credentials',
+    'Please log in first', 'Client does not have permissions to submit to this server', 'Trial expired', 'Subscription expired', 'Payment overdue',
+    'Insufficient credits', 'Service disabled', 'Throttled', 'no reverse DNS', 'PTR record missing', 'listed in RBL', 'TLS required',
+    'Message rate exceeded', 'Too many messages today', 'Maximum number of recipients per day reached', 'Daily recipients exceeded',
+    'recipient not authorized', 'API user not found', 'Sender address rejected: not owned by user', 'You are not allowed to send to this recipient',
+    'User not local; relaying denied', 'Relaying denied', 'Unable to relay', 'Sender domain is not verified', 'Client was not authenticated',
+    'Your account is suspended', 'Daily sending limit exceeded', 'Service unavailable, client host blocked using a blocklist', 'rejected by policy',
+    'Delivery not authorised, message refused', 'recipient does not accept this message', 'The mailbox does not accept this kind of message',
+    'No such user here', 'user unknown', 'something nobody has seen before', 'Rejected, see https://example.test/why?s=sender@our.example.test',
+  ].map((text) => `550 5.7.1 ${text}`).concat('550 5.7.1', '550 5.7.1 <host.example.test[192.0.2.1]>: Client host rejected', '550 5.7.1 <mailbox@example.test>: Sender address rejected');
+
+  it.each(cases(STAGES, ANY_571))('ours at %s: %s', async (stage, reply) => {
+    expect(await reasonFor(stage, reply)).toBe('smtp_setup');
+  });
+
+  it('ours for any text at all after 5.7.1', () => {
+    const words = ['recipient', 'mailbox', 'address', 'user', 'unknown', 'rejected', 'denied', 'refused', 'full', 'quota', 'exceeded', 'delivery', 'not', 'authorised', 'message', 'policy', '<b@example.test>:', 'Recipient address rejected:', ':', '5.2.2'];
+    let seed = 24_13;
+    const next = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+    for (let i = 0; i < 2000; i += 1) {
+      const response = `550 5.7.1 ${Array.from({ length: next(8) }, () => words[next(words.length)]).join(' ')}`;
+      for (const command of ['MAIL FROM', 'RCPT TO', 'DATA']) expect(classifySmtpError({ responseCode: 550, command, response }), `${command} ${response}`).toBe('smtp_setup');
+    }
+  });
+
+  // 5.2.2 is the recipient's only when it states the state of their mailbox, or says nothing but that a quota is used up.
+  const THEIR_MAILBOX = [
+    'mailbox full', 'Mailbox is full', 'Inbox is full', 'Mailbox over quota', 'mailbox quota exceeded', 'The mailbox has exceeded storage',
+    'Insufficient storage, mailbox out of space', 'Disk full', 'quota exceeded', 'Over quota', 'Quota exceeded.',
+    'The email account that you tried to reach is over quota',
+  ].map((text) => `552 5.2.2 ${text}`);
+  const NOT_SHOWN_TO_BE_THEIRS = [
+    'Daily message quota exceeded', 'Your account is over its monthly quota', 'Submission quota exceeded for this account', 'Monthly quota exceeded',
+    'Message quota exceeded', 'Rate limit: quota exceeded', 'Account quota exceeded', 'Too many messages, quota exceeded', 'sending quota exceeded',
+    'You are over quota', 'Your quota exceeded', 'Weekly quota exceeded', 'Quota of 500 per day exceeded', 'Hourly quota exceeded',
+    'Outbound quota exceeded', 'Relay quota exceeded', 'Plan quota exceeded', 'Email quota exceeded', 'Trial quota exceeded',
+    'Subscription over quota', 'Credit quota exceeded', 'Sender mailbox full', 'Your mailbox is full', 'Mailbox full, daily limit reached',
+    'The email account that you tried to reach is disabled', 'mailbox unavailable', 'something nobody has seen before',
+  ].map((text) => `552 5.2.2 ${text}`).concat('552 5.2.2');
+
+  it.each(cases(['RCPT TO', 'DATA', 'end'] as const, THEIR_MAILBOX))("the recipient's at %s: %s", async (stage, reply) => {
+    expect(await reasonFor(stage, reply)).toBe('smtp_refused');
+  });
+  it.each([...cases(STAGES, NOT_SHOWN_TO_BE_THEIRS), ...cases(['MAIL FROM'] as const, THEIR_MAILBOX)])('ours at %s: %s', async (stage, reply) => {
+    expect(await reasonFor(stage, reply)).toBe('smtp_setup');
+  });
+
+  it('a booking email refused with a 5.7.1 worded as the recipient\'s stays queued, with its retry stored', async () => {
+    const b = await requested();
+    const { id } = await bookingEmail(b.reference, 'crm.booking_requested');
+    await dropJobs(id);
+    smtp.behaviour.refuse = { command: 'RCPT TO', reply: `550 5.7.1 <${b.to}>: Recipient address rejected: Throttled` };
+    await attempt(id);
+    expect(await row(id)).toMatchObject({ status: 'queued', attempts: 1, failureReason: 'smtp_setup' });
+    expect((await row(id)).error).not.toContain(b.to);
+    expect(await jobsOf(id)).toHaveLength(1);
   });
 
   it('a booking email that our own host restriction turns away stays queued, to be tried again', async () => {
@@ -1005,7 +1025,7 @@ describe('whose refusal a permanent reply is (task 24.13)', () => {
     expect(await jobsOf(id)).toHaveLength(1);
   });
 
-  it.each(['552 5.2.2 mailbox full', '550 5.7.1 recipient does not accept this message'])(
+  it.each(['552 5.2.2 mailbox full', '552 5.2.2 Recipient address rejected: mailbox full'])(
     'an email refused with %s is not retried, and nothing about the address is logged', async (reply) => {
       const b = await requested();
       const { id } = await bookingEmail(b.reference, 'crm.booking_requested');
