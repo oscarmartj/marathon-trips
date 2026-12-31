@@ -1,5 +1,7 @@
 'use client';
 
+import { announceReference } from './error-reference';
+
 /** Browser calls to the API through the same-origin proxy, with the CSRF header the API requires (plan 4.1). */
 export interface ApiResult<T = Record<string, unknown>> {
   status: number;
@@ -22,6 +24,7 @@ export async function api<T = Record<string, unknown>>(path: string, init: { met
     if (init.signal?.aborted) throw e;
     body = {};
   }
+  announceReference(res.status, body);
   return { status: res.status, body: body as ApiResult<T>['body'] };
 }
 

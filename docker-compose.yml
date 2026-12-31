@@ -2,7 +2,9 @@
 # Passwords here are development-only and not secrets.
 name: marathon-trips
 services:
+  # Task 24.1: every service limits its log (Docker's own has no limit): five files of 20 MB at most.
   db:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     image: postgres:16
     environment:
       POSTGRES_PASSWORD: postgres_dev
@@ -17,6 +19,7 @@ services:
       retries: 30
 
   mail:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     image: axllent/mailpit:latest
     ports: ["1025:1025", "8025:8025"]
     healthcheck:
@@ -25,16 +28,29 @@ services:
       timeout: 3s
       retries: 10
 
+  # Applies the migrations as mt_owner and exits (task 24.3); the API waits for it and has no owner credentials.
+  migrate:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
+    build: { context: ., dockerfile: docker/Dockerfile, target: api }
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+    working_dir: /app/apps/api
+    command: ["pnpm", "exec", "prisma", "migrate", "deploy"]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://mt_owner:mt_owner_dev@db:5432/marathon_trips
+
   api:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     build: { context: ., dockerfile: docker/Dockerfile, target: api }
     depends_on:
       db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       mail: { condition: service_healthy }
     environment:
       APP_ENV: development
       API_PORT: "4000"
       DATABASE_URL: postgresql://mt_app:mt_app_dev@db:5432/marathon_trips
-      MIGRATION_DATABASE_URL: postgresql://mt_owner:mt_owner_dev@db:5432/marathon_trips
       SMTP_HOST: mail
       SMTP_PORT: "1025"
       WEB_ORIGIN: http://localhost:3000
@@ -50,6 +66,7 @@ services:
       start_period: 20s
 
   web:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     build: { context: ., dockerfile: docker/Dockerfile, target: web }
     depends_on:
       api: { condition: service_healthy }

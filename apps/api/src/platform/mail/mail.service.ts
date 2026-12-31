@@ -4,6 +4,7 @@ import type { AppConfig } from '../config/config';
 import { emailHash, sha256Hex, unsubscribeToken } from '../crypto/hmac';
 import { bossDb } from '../database/boss-db';
 import { APP_CONFIG, PrismaService } from '../database/prisma.service';
+import { traces } from '../errors/error-trace';
 import { AppError, formatSafeError, safeError } from '../errors/safe-error';
 import { JobsService } from '../jobs/jobs.service';
 import { QUEUES } from '../jobs/queues';
@@ -229,7 +230,7 @@ export class MailService {
     try {
       await this.prisma.$transaction(async (tx) => template.delivery?.afterLateSend?.(this.deliveryContext(tx, email, true)));
     } catch (err) {
-      this.logger.error(`email ${email.id} was sent late; the step after it failed: ${safeError(err).code}`);
+      traces.write((line) => this.logger.error(line), 'late email follow-up failed', { emailId: email.id }, err);
     }
   }
 
@@ -261,7 +262,11 @@ export class MailService {
     // Someone else has the email now (or it is gone): this run has nothing to record.
     if (!recorded) return 'noop';
     this.logger.warn(`email ${id} failed: ${info.code} (${reason})`);
-    if (failed) return 'failed';
+    if (failed) {
+      // The job ends well, so JobsService writes nothing about this last failure (task 24.1).
+      traces.write((line) => this.logger.error(line), 'email failed', { emailId: id, attempt: attempts }, err);
+      return 'failed';
+    }
     if (wait !== undefined) throw new RetryScheduled(info.code, info.message);
     throw err;
   }

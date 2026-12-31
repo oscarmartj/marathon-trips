@@ -1,4 +1,5 @@
 import type { BookingTravellersView, TravellerDetailsInput, TravellerView } from '@mt/shared';
+import { isUnconfirmed } from './unanswered';
 
 // Task 11.4: the details body is checked here by hand (the same rules as the shared package's strict schema, travellerDetailsSchema), because
 // importing the schema would put the validation library in the browser bundle of every customer page that links here. travellers.test.ts
@@ -94,6 +95,7 @@ export function toDetailsBody(form: DetailsForm, runner: boolean): FormResult {
 
 /** Message key (under account.travellers.errors) for an answer of the save and remove routes. */
 export function saveErrorKey(status: number, code: string | undefined): string {
+  if (isUnconfirmed(code)) return 'outcomeUnconfirmed';
   if (status === 409 && code === 'travellers_not_editable') return 'notEditable';
   if (status === 401 || status === 404) return 'notFound';
   if (status === 422) return code === 'invalid_date_of_birth' ? 'dateOfBirth' : 'rejected';

@@ -5,6 +5,7 @@ import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
 import { type Meta, type QueryState, errText, maybe, queryBody } from './shared';
+import { announceReference } from '@/lib/error-reference';
 
 interface CsvError {
   row: number;
@@ -49,6 +50,7 @@ export function CsvTools({ meta, query, onImported, endpoints }: { meta: Meta; q
       } catch {
         body = {};
       }
+      announceReference(res.status, body);
       setMessage({ text: errText({ status: res.status, body }), tone: 'error' });
       return;
     }

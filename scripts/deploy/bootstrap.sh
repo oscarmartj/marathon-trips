@@ -207,6 +207,6 @@ MT_OWNER_PASSWORD="$(env_value MT_OWNER_PASSWORD)" MT_APP_PASSWORD="$(env_value 
   compose exec -T -e MT_OWNER_PASSWORD -e MT_APP_PASSWORD db psql -q -U postgres -v ON_ERROR_STOP=1 -d postgres -f /db-init-prod.sql >/dev/null
 
 say "Building and starting everything (the first build takes several minutes)..."
-compose up -d --build
+compose up -d --build || die "the stack did not start. If the migrate step failed, read: docker compose --env-file deploy/$env_name.env ${compose_files[*]} logs migrate (docs/deploy/guide.md, \"Si falla la migración\")"
 wait_healthy
 next_steps

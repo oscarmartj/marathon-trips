@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { accountsOf, differenceLabel, differenceRecord, entityLabel, runStatusLabel, sideText } from '@/lib/reconciliation-panel';
 import type { DifferenceRow, RunRecords, RunRow } from '@/lib/reconciliation-panel';
 import { Section, useLoad } from './catalogue/kit';
-import { useStepUp } from './step-up';
+import { errorMessage, useStepUp } from './step-up';
 
 type Message = { text: string; tone: 'error' | 'info' } | null;
 
@@ -40,6 +40,7 @@ export function ReconciliationPanel({ canOpenBookings = false }: { canOpenBookin
       else if (r.status === 409) setMessage({ text: t('admin.reconciliation.running'), tone: 'error' });
       else if (r.status === 429) setMessage({ text: t('admin.reconciliation.tooMany'), tone: 'error' });
       else if (r.status === 403 && code === 'step_up_required') setMessage({ text: t('admin.reconciliation.stepUpCancelled'), tone: 'error' });
+      else if (r.status >= 500) setMessage({ text: errorMessage(r), tone: 'error' });
       else setMessage({ text: t('admin.reconciliation.forbidden'), tone: 'error' });
       await reload();
     } finally {
