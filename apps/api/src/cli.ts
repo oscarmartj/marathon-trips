@@ -346,7 +346,7 @@ async function runErasuresReapply(file: string | undefined, print: (line: string
       } catch (e) {
         traceCommandFailure('privacy:erasures-reapply', e);
         failed++;
-        print(`${id}: NOT erased (${e instanceof Error ? (e as { code?: string }).code ?? e.message : 'failed'}); decide by hand`);
+        print(`${id}: NOT erased (${errorTrace(e).code}); decide by hand`);
       }
     }
     return failed > 0 ? 1 : 0;
@@ -390,9 +390,6 @@ async function runRestoreReport(erasuresFile: string | undefined, retirementsFil
     }));
     lines.forEach((l) => print(l));
     return 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }
@@ -470,9 +467,6 @@ async function runDiscardQueuedMail(args: string[], print: (line: string) => voi
       ? `${r.total} queued email(s) from before ${cutOff.toISOString()} discarded.`
       : `Dry run: ${r.total} queued email(s) from before ${cutOff.toISOString()} would be discarded. Nothing was changed; add --apply to discard them.`);
     return 0;
-  } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
-    return 1;
   } finally {
     await app.close();
   }

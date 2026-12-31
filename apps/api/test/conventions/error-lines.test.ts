@@ -185,7 +185,6 @@ describe('every error class of the application', () => {
 describe('every console command', () => {
   /** `runCli` is where a failed command ends. These catches are the only others, and each says why it may be silent. */
   const REFUSALS = [
-    "cli.ts print('The file is not a list from privacy:erasures-list')",
     "cli.ts print('The file is not a list from media:retirements-list')",
   ];
 
