@@ -45,9 +45,14 @@ test('race_form_links_country_city_zone_and_creates_the_first_edition', async ({
   expect((await zone.locator('option').allTextContents()).filter((z) => !z.startsWith('Australia/') && !z.startsWith('Antarctica/') && !z.startsWith('Select'))).toEqual([]);
 
   // The country select is reachable by keyboard type-ahead; a country with one zone preselects it and clears the city.
+  // One letter, twice (Jamaica, then Japan): a browser starts a new search when a second passes between two keys, so a
+  // typed word ends elsewhere on a busy machine, while the next "j" is Japan with or without that pause.
   await city.fill('Somewhere');
   await country.focus();
-  await page.keyboard.type('Japan');
+  await page.keyboard.press('j');
+  await expect(country).toHaveValue('JM');
+  await expect(city).toHaveValue('');
+  await page.keyboard.press('j');
   await expect(country).toHaveValue('JP');
   await expect(zone).toHaveValue('Asia/Tokyo');
   await expect(city).toHaveValue('');
