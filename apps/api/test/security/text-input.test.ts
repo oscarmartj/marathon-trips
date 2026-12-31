@@ -108,8 +108,8 @@ describe('text in the address of a request', () => {
     expect(other).toEqual([]);
   });
 
-  it('refuses the catalogue search with the usual error shape', async () => {
-    const res = await t.http().get('/catalogue/races?q=%00');
+  it('answers with the usual error shape', async () => {
+    const res = await t.http().get('/content/faqs?locale=%00');
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ code: 'invalid_text', message: expect.any(String) });
   });
