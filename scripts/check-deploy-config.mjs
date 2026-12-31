@@ -8,7 +8,7 @@ import { join, dirname, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Splits the text under "services:" into { name: block text } by two-space indentation. */
-function serviceBlocks(compose) {
+export function serviceBlocks(compose) {
   const blocks = {};
   let inServices = false;
   let current = null;
@@ -194,7 +194,7 @@ export function checkLogging(compose, label, inherited = []) {
 const mounts = (block) => [...(block ?? '').matchAll(/^\s+-\s+([^\s:]+):([^\s:]+)(:ro)?\s*$/gm)].map((m) => ({ source: m[1], target: m[2], ro: !!m[3] }));
 
 /** Task 21.2: the mail catchers in common use; none may be part of production. */
-const CAPTURE_MAILBOX = /mailpit|mailhog|maildev|mailcatcher/i;
+export const CAPTURE_MAILBOX = /mailpit|mailhog|maildev|mailcatcher/i;
 /** A `ports` key, quoted or not. */
 const PORTS_KEY = /^\s+["']?ports["']?\s*:/m;
 const uncommented = (text) => text.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
@@ -348,10 +348,10 @@ export function checkDevCompose(compose) {
 }
 
 /** Task 24.3: owner and administrator credentials, in any of the spellings the compose files use. */
-const OWNER_CREDENTIALS = /MIGRATION_DATABASE_URL|\bmt_owner\b|MT_OWNER_PASSWORD|POSTGRES_ADMIN_PASSWORD/;
-const OWNER_ONLY = /MIGRATION_DATABASE_URL|\bmt_owner\b|MT_OWNER_PASSWORD/;
+export const OWNER_CREDENTIALS = /MIGRATION_DATABASE_URL|\bmt_owner\b|MT_OWNER_PASSWORD|POSTGRES_ADMIN_PASSWORD/;
+export const OWNER_ONLY = /MIGRATION_DATABASE_URL|\bmt_owner\b|MT_OWNER_PASSWORD/;
 /** The one-shot migration step and the opt-in backup are the only services that act as the owner. */
-const OWNER_SERVICES = ['migrate', 'backup'];
+export const OWNER_SERVICES = ['migrate', 'backup'];
 /** Quoted scalars and comments, matched from left to right so that neither is read inside the other. */
 const QUOTED_OR_COMMENT = /(?<=^|[\s:[{,-])(?:"(?:\\.|[^"\\\n])*"|'[^'\n]*')|(?<=^|\s)#.*/gm;
 /** An anchor or alias where a YAML value can start (its own line, after "-", ":", "[", "{", "," or a tag), or a merge key. */
@@ -384,7 +384,7 @@ function checkOwnerReach(compose, services, label) {
 /** Keys that could bring in variables, or replace what runs, from outside the block that is checked. */
 const outsideKey = (block, keys) => new RegExp(`^ {4}["']?(${keys})["']?\\s*:`, 'm').exec(uncommented(block))?.[1];
 /** The keys of a block's "environment:" map. */
-const environmentKeys = (block) => (/^ {4}environment:[ \t]*\n((?: {6}.*\n?|\s*\n)*)/m.exec(block)?.[1] ?? '')
+export const environmentKeys = (block) => (/^ {4}environment:[ \t]*\n((?: {6}.*\n?|\s*\n)*)/m.exec(block)?.[1] ?? '')
   .split('\n').map((l) => /^ {6}([\w-]+):/.exec(l)?.[1]).filter(Boolean);
 
 /** Task 24.3: the API container serves; it does not migrate, and it checks the schema before anything else. */
@@ -429,7 +429,8 @@ export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   for (const [name, block] of Object.entries(s)) {
     if (name !== 'caddy' && PORTS_KEY.test(block)) errors.push(`service "${name}" publishes ports; only caddy may`);
     const image = value(block, 'image');
-    if (image && (!image.includes(':') || image.endsWith(':latest'))) errors.push(`service "${name}" image "${image}" is not pinned to a tag`);
+    const tagged = image?.split('@')[0]; // task 24.8: a digest after the tag does not excuse the tag
+    if (image && (!tagged.includes(':') || tagged.endsWith(':latest'))) errors.push(`service "${name}" image "${image}" is not pinned to a tag`);
   }
   if (!/80:80/.test(s.caddy) || !/443:443/.test(s.caddy)) errors.push('caddy must publish 80 and 443');
   if (/4000/.test(s.caddy)) errors.push('caddy must not reach the API directly');

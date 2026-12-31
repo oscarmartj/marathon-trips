@@ -1,0 +1,14 @@
+[
+  {
+    "package": "effect",
+    "advisory": "GHSA-7589-6fvf-x4pw",
+    "reason": "Slow matching in Schema.TemplateLiteral on untrusted input. effect comes only with the Prisma CLI (@prisma/config pins 3.20.0 exactly), which reads our own prisma.config.ts and never decodes a visitor's input; the API does not import it. A fixed version needs a new Prisma release or an override outside its range.",
+    "reviewBy": "2027-02-26"
+  },
+  {
+    "package": "mysql2",
+    "advisory": "GHSA-f763-mv98-7rv9",
+    "reason": "SQL injection under a MySQL server mode. There is no MySQL here: the database is PostgreSQL through @prisma/adapter-pg, and mysql2 comes only with the Prisma CLI (pinned 3.24.4 exactly). A fixed version needs a new Prisma release or an override outside its range.",
+    "reviewBy": "2027-02-26"
+  }
+]
