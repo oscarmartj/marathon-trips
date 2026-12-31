@@ -67,7 +67,7 @@ El buzón guarda como mucho 200 mensajes y se vacía al recrear el contenedor. Q
 2. **Docker.** Instala Docker Engine y el plugin Compose desde el repositorio oficial de Docker (https://docs.docker.com/engine/install/ubuntu/). Comprueba `docker compose version`.
 3. **DNS.** Crea un registro `A` del dominio hacia la IP estática. Caddy no podrá obtener el certificado hasta que resuelva.
 4. **Código.** `git clone` del repositorio en `/opt/marathon-trips` y `git checkout` de la etiqueta o commit que se despliega (anota cuál).
-5. **Variables.** `cp deploy/production.env.example deploy/production.env`, `chmod 600 deploy/production.env` y rellena todo. Genera cada secreto con `openssl rand -base64 32`; `APP_ENCRYPTION_KEY` debe ser exactamente base64 de 32 bytes. Las tres contraseñas de la base van dentro de una URL: usa `openssl rand -base64 32 | tr -d '\n=' | tr '+/' '-_'` para que no lleven `/` ni `+` (el script de arranque rápido ya lo hace). **Guarda una copia de estas claves fuera del servidor** (gestor de contraseñas): perder `APP_ENCRYPTION_KEY` deja ilegibles los secretos TOTP ya guardados. `WEB_ORIGIN` es `https://` + `SITE_ADDRESS`; se usa al construir la imagen de la web (canónicas, Open Graph, hreflang y JSON-LD de las páginas estáticas) y al ejecutarla, así que fíjala antes del primer `up --build` y, si la cambias, reconstruye con `up -d --build`. Nunca `localhost` ni `http://`. **Idiomas (12.1):** no hay variable. `es-ES` está apagado por defecto y lo enciende o apaga un owner en el panel (`/admin/settings/languages`, con el código del autenticador), sin reconstruir nada: la web lo ve al momento (si la purga falla, en 30 s el proxy y el mapa del sitio, y las páginas ya generadas en un minuto más su primera visita). Enciéndelo solo tras la revisión por un hablante nativo. Si un `production.env` antiguo aún tiene una línea `ENABLED_LOCALES`, ya no hace nada (`--env-file` solo rellena las variables que nombra el compose, y el compose ya no la nombra): bórrala para no confundirte.
+5. **Variables.** `cp deploy/production.env.example deploy/production.env`, `chmod 600 deploy/production.env` y rellena todo. Genera cada secreto con `openssl rand -base64 32`; `APP_ENCRYPTION_KEY` debe ser exactamente base64 de 32 bytes. Las tres contraseñas de la base van dentro de una URL: usa `openssl rand -base64 32 | tr -d '\n=' | tr '+/' '-_'` para que no lleven `/` ni `+` (el script de arranque rápido ya lo hace). **Guarda una copia de estas claves fuera del servidor** (gestor de contraseñas): perder `APP_ENCRYPTION_KEY` deja ilegibles los secretos TOTP ya guardados. `WEB_ORIGIN` es `https://` + `SITE_ADDRESS`; se usa al construir la imagen de la web (canónicas, Open Graph, hreflang y JSON-LD de las páginas estáticas) y al ejecutarla, así que fíjala antes del primer `up --build` y, si la cambias, reconstruye con `up -d --build`. Nunca `localhost` ni `http://`. La dirección pública de la API (`API_BASE_URL`) no se escribe: el compose pone `https://SITE_ADDRESS/api`, y de ella sale la baja en un clic del correo de marketing; fuera de desarrollo la API no arranca sin una `https://`. Los límites de `production.env.example` llegan a la API (vacíos: su valor por defecto); se aplican con `up -d`. **Idiomas (12.1):** no hay variable. `es-ES` está apagado por defecto y lo enciende o apaga un owner en el panel (`/admin/settings/languages`, con el código del autenticador), sin reconstruir nada: la web lo ve al momento (si la purga falla, en 30 s el proxy y el mapa del sitio, y las páginas ya generadas en un minuto más su primera visita). Enciéndelo solo tras la revisión por un hablante nativo. Si un `production.env` antiguo aún tiene una línea `ENABLED_LOCALES`, ya no hace nada (`--env-file` solo rellena las variables que nombra el compose, y el compose ya no la nombra): bórrala para no confundirte.
 6. **Base de datos.** Arranca solo la base y crea los roles con las contraseñas reales (no las `_dev`):
    `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml up -d db`
    `set -a; . deploy/production.env; set +a` (carga las contraseñas en tu shell, sin escribirlas en comandos)
@@ -201,7 +201,7 @@ Hay dos casos y los pasos son los mismos salvo donde se indica: **el mismo servi
      DC --profile tools run --rm --entrypoint bash -e PGUSER=postgres -e PGPASSWORD="$POSTGRES_ADMIN_PASSWORD" -v /tmp:/restore backup /scripts/backup/restore.sh /restore/<paquete>.tar.enc --database marathon_trips_restored --files-dir /restore/files
    )
    ```
-   Termina con `restore ok ... row counts match`, y la base anota a qué hora se restauró. Si la base destino es la viva, el script exige además `--replace --i-know-this-replaces-live-data`: úsalo solo con un paquete ya comprobado.
+   Termina con `restore ok ... row counts match`, y la base anota a qué hora se restauró. Las extensiones de la base quedan del rol `mt_owner`; si sale `not owned by mt_owner`, una migración futura no podría actualizar esa extensión: habría que actualizarla a mano como `postgres`. Si la base destino es la viva, el script exige además `--replace --i-know-this-replaces-live-data`: úsalo solo con un paquete ya comprobado.
 4. **Apaga las tareas en segundo plano** (apartado "Arrancar sin tareas en segundo plano"): escribe `JOBS_WORKERS=off` en `deploy/production.env`.
 5. **Cambia las bases, cierra sesiones y arranca solo la API.** La web sigue parada: nadie puede entrar todavía.
    ```
@@ -383,26 +383,28 @@ dc() { docker compose --env-file deploy/production.env -f deploy/docker-compose.
 2. **Anota la versión actual:** `git describe --tags --always`. Es a la que volverías.
 3. **Trae la nueva:** `git fetch && git checkout <nueva etiqueta>`.
 4. **Construye:** `dc build`. Nada cambia todavía en la web. No lo saltes: sin construir, `migrate` ejecutaría las migraciones de la versión anterior.
-5. **Ensaya en una copia restaurada** (apartado "Ensayar antes").
-6. **Para la web:** `dc exec api pnpm api:cli maintenance:on` y después `dc stop web api`.
-7. **Segunda copia, con la web ya parada:** `dc --profile tools run --rm backup` (solo necesita la base). **No sigas si no termina en `backup: ok`.** Anota el nombre del paquete que escribe esa línea (`mt-backup-...tar.enc`): es la copia a la que volverías, porque la del paso 1 no tiene las reservas ni los pagos escritos desde entonces. No te fíes de "la última": la copia diaria puede ejecutarse después de un fallo.
+5. **Comprueba la configuración**, todavía con la web en marcha: `dc run --rm --no-deps api pnpm api:cli config:check`. Lee las variables como las leerá la API nueva, sin conectar con nada. Bien: `Configuration ok` y `echo $?` dice `0`. Mal: una línea que empieza por `Refusing to start` o `Invalid configuration` y dice qué revisar (por ejemplo, `SITE_ADDRESS` es solo el nombre, sin `https://`, y `WEB_ORIGIN` es `https://` + ese nombre). **No sigas**: corrige `deploy/production.env` (en staging, `deploy/staging.env`), si cambiaste `WEB_ORIGIN` repite `dc build`, y repite la comprobación. Si `SITE_ADDRESS` tiene hoy dos nombres, deja solo uno: Caddy solo atiende los que estén ahí, así que desde el siguiente `up` el otro deja de servirse; redirígelo antes desde fuera de este servidor o asume que dejará de responder.
+6. **Ensaya en una copia restaurada** (apartado "Ensayar antes").
+7. **Para la web:** `dc exec api pnpm api:cli maintenance:on` y después `dc stop web api`.
+8. **Segunda copia, con la web ya parada:** `dc --profile tools run --rm backup` (solo necesita la base). **No sigas si no termina en `backup: ok`.** Anota el nombre del paquete que escribe esa línea (`mt-backup-...tar.enc`): es la copia a la que volverías, porque la del paso 1 no tiene las reservas ni los pagos escritos desde entonces. No te fíes de "la última": la copia diaria puede ejecutarse después de un fallo.
    - **Si la copia falla**, no ejecutes `up` (migraría sin esta copia). Arregla la copia y repítela, o vuelve a la versión anterior ("Volver a la versión anterior", caso "No se aplicó ninguna migración").
-   - **En staging sin copias configuradas** esta orden siempre termina con error. Como en el paso 1, puedes seguir sin copia **solo si puedes perder los datos**; si no puedes, configura antes las copias y no sigas. Sin copia tampoco hay ensayo (paso 5), y si la migración falla la salida puede ser empezar de cero (`dc down -v`, que **destruye los datos**). En producción no hay excepción.
-8. **Migra:** `dc run --rm migrate` y lee el resultado. `echo $?` justo después debe decir `0`, y el texto debe acabar indicando que las migraciones se han aplicado o que no había ninguna pendiente. Si no, ve a "Si falla la migración" y **no sigas**.
-9. **Arranca:** `dc up -d`. Vuelve a ejecutar `migrate` (no hace nada) y después arranca la API y la web.
-10. **Comprueba:** `dc ps` con todo `healthy`, `dc logs --tail 50 api` sin `Refusing to start`, y entra en `/admin`. Luego `dc exec api pnpm api:cli maintenance:off`.
+   - **En staging sin copias configuradas** esta orden siempre termina con error. Como en el paso 1, puedes seguir sin copia **solo si puedes perder los datos**; si no puedes, configura antes las copias y no sigas. Sin copia tampoco hay ensayo (paso 6), y si la migración falla la salida puede ser empezar de cero (`dc down -v`, que **destruye los datos**). En producción no hay excepción.
+9. **Migra:** `dc run --rm migrate` y lee el resultado. `echo $?` justo después debe decir `0`, y el texto debe acabar indicando que las migraciones se han aplicado o que no había ninguna pendiente. Si no, ve a "Si falla la migración" y **no sigas**.
+10. **Arranca:** `dc up -d`. Vuelve a ejecutar `migrate` (no hace nada) y después arranca la API y la web.
+11. **Comprueba:** `dc ps` con todo `healthy`, `dc logs --tail 50 api` sin `Refusing to start`, y entra en `/admin`. Luego `dc exec api pnpm api:cli maintenance:off`.
 
 Si alguien ejecuta `dc up -d --build` sin seguir estos pasos: se construye, `migrate` aplica lo pendiente (sin copia previa) y arranca la API; si la migración falla, la API nueva no arranca y lo más probable es que la web también quede caída, porque Compose suele quitar antes los contenedores anteriores (no probado aquí). Tras reiniciar el servidor, Docker arranca los contenedores sin mirar el orden: la API puede reiniciarse varias veces con esa misma línea en el registro hasta que la base responde; si la línea dice que la base va atrasada o que hay una migración sin resolver, no se arregla sola.
 
 ### Ensayar antes en una copia restaurada
 
-Hazlo siempre antes del paso 6: una migración puede fallar con los datos reales aunque en pruebas vaya bien. `verify-restore.sh` restaura una copia en una base desechable, pero la borra al terminar; para el ensayo usa `restore.sh`, que la deja. Con el código nuevo ya construido (paso 4):
+Hazlo siempre antes del paso 7: una migración puede fallar con los datos reales aunque en pruebas vaya bien. `verify-restore.sh` restaura una copia en una base desechable, pero la borra al terminar; para el ensayo usa `restore.sh`, que la deja. Con el código nuevo ya construido (paso 4):
 
 Pega el bloque entero, **con los paréntesis**: lo que se carga o se exporta dentro desaparece al cerrarlos. Sin ellos, las variables de `production.env` quedarían en la terminal, y en Compose lo que hay en la terminal manda sobre `--env-file`: un cambio posterior en el archivo (por ejemplo `JOBS_WORKERS=off` tras restaurar) no tendría efecto en esa terminal.
 
 ```bash
 (
   set -a; . deploy/production.env; set +a   # staging: deploy/staging.env
+  dc run --rm --no-deps api pnpm api:cli config:check &&   # paso 5
   # El paquete de la copia del paso 1, traído a /tmp como en "Probar la restauración".
   dc --profile tools run --rm --entrypoint bash -e PGUSER=postgres -e PGPASSWORD="$POSTGRES_ADMIN_PASSWORD" -v /tmp:/restore \
     backup /scripts/backup/restore.sh /restore/<paquete>.tar.enc --database marathon_trips_rehearsal --files-dir /tmp/rehearsal-files &&
@@ -430,7 +432,7 @@ Qué pasa: `migrate` termina con error y Prisma deja esa migración marcada como
 dc exec db psql -U postgres -d marathon_trips -x -c "SELECT migration_name, started_at, logs FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL"
 ```
 
-**Si no sale ninguna fila**, la migración no llegó a empezar (lo habitual: no pudo conectar, o la contraseña de `mt_owner` no es la de `deploy/production.env`; en staging, `deploy/staging.env`). Lee el error de la orden, arregla la causa y repite `dc run --rm migrate`; **no uses `resolve`**. Cuando termine bien, sigue con los pasos 9 y 10.
+**Si no sale ninguna fila**, la migración no llegó a empezar (lo habitual: no pudo conectar, o la contraseña de `mt_owner` no es la de `deploy/production.env`; en staging, `deploy/staging.env`). Lee el error de la orden, arregla la causa y repite `dc run --rm migrate`; **no uses `resolve`**. Cuando termine bien, sigue con los pasos 10 y 11.
 
 La columna `logs` guarda el error. Puede citar datos de la base: no la pegues en ningún sitio público. Si se cortó a medias (se apagó el servidor, se cerró la orden), `logs` puede estar vacía.
 
@@ -448,13 +450,13 @@ dc exec db psql -U postgres -c "SELECT pid, state, left(query, 80) FROM pg_stat_
 |---|---|---|
 | **Nada** de la migración (lo normal tras un error) | `dc run --rm migrate pnpm exec prisma migrate resolve --rolled-back <nombre>` | "No se aplicó": se volverá a intentar |
 | **Todo** (se cortó después de aplicarse, antes de anotarlo) | `dc run --rm migrate pnpm exec prisma migrate resolve --applied <nombre>` | "Ya está": no se repetirá |
-| **Una parte** | Ninguna | No marques nada: restaura el paquete anotado en el paso 7 ("Restaurar de verdad"), o pide ayuda |
+| **Una parte** | Ninguna | No marques nada: restaura el paquete anotado en el paso 8 ("Restaurar de verdad"), o pide ayuda |
 
 `--applied` sobre una migración que no está entera deja la base rota sin aviso: ante la duda, no lo uses.
 
 **5. Sigue por uno de estos caminos:**
 
-- **La causa está arreglada** (faltaba espacio en disco, se cortó, o hay una versión corregida): si hay versión nueva, `git checkout` y `dc build`; después `dc run --rm migrate` y los pasos 9 y 10. Con el mismo código y los mismos datos, un error de datos volverá a fallar.
+- **La causa está arreglada** (faltaba espacio en disco, se cortó, o hay una versión corregida): si hay versión nueva, `git checkout` y `dc build`; después `dc run --rm migrate` y los pasos 10 y 11. Con el mismo código y los mismos datos, un error de datos volverá a fallar.
 - **No hay arreglo todavía:** vuelve a la versión anterior (abajo).
 
 ### Volver a la versión anterior
@@ -469,7 +471,7 @@ git ls-tree --name-only <versión anterior> apps/api/prisma/migrations/
 ```
 
 - **No se aplicó ninguna migración que la versión anterior no tenga:** es seguro. `git checkout <versión anterior> && dc build && dc up -d`, comprueba y quita el modo mantenimiento.
-- **Se aplicó alguna:** las migraciones no se deshacen solas. **No es seguro** si la migración quita o renombra una tabla o columna, añade una columna obligatoria sin valor por defecto, endurece una restricción o un disparador, o añade un tipo de valor que ya se haya guardado: el código viejo no puede funcionar así. Solo si la migración únicamente **añade** cosas opcionales puede el código viejo seguir (la API avisa con `The database is ahead of this version` y arranca). Si no lo tienes claro, trátalo como no seguro: restaura el paquete anotado en el paso 7 ("Restaurar de verdad", con el código anterior ya construido; se pierde lo escrito desde esa copia, y como se hizo en modo mantenimiento, apágalo al terminar) o espera a una versión corregida.
+- **Se aplicó alguna:** las migraciones no se deshacen solas. **No es seguro** si la migración quita o renombra una tabla o columna, añade una columna obligatoria sin valor por defecto, endurece una restricción o un disparador, o añade un tipo de valor que ya se haya guardado: el código viejo no puede funcionar así. Solo si la migración únicamente **añade** cosas opcionales puede el código viejo seguir (la API avisa con `The database is ahead of this version` y arranca). Si no lo tienes claro, trátalo como no seguro: restaura el paquete anotado en el paso 8 ("Restaurar de verdad", con el código anterior ya construido; se pierde lo escrito desde esa copia, y como se hizo en modo mantenimiento, apágalo al terminar) o espera a una versión corregida.
 
 - **Sistema:** `sudo apt full-upgrade` cada mes y reinicio si lo pide el kernel.
 - **Migración 0069 (tarea 24.9):** la API conserva solo los permisos que usa en las tablas que no son datos de la aplicación. Se aplica sola con las demás; no hay nada que hacer.

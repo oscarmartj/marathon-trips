@@ -15,6 +15,8 @@ const base = { command: null, entrypoint: null, logging, networks: { default: nu
 const built = (target) => ({ context: ROOT, dockerfile: 'docker/Dockerfile', target, args: { WEB_ORIGIN: d('WEB_ORIGIN') } });
 const same = (...names) => Object.fromEntries(names.map((n) => [n, d(n)]));
 
+const LIMITS = ['API_KEY_RATE_LIMIT_PER_MINUTE', 'API_KEY_FAILED_PER_MINUTE', 'BOOKING_REQUESTS_PER_HOUR_PER_USER', 'BOOKING_REQUESTS_PER_HOUR_PER_IP', 'MEDIA_PROCESSING'];
+
 function production() {
   return structuredClone({
     name: 'marathon-trips-prod',
@@ -27,6 +29,8 @@ function production() {
         environment: {
           APP_ENV: 'production', API_PORT: '4000', DATABASE_URL: `postgresql://mt_app:${d('MT_APP_PASSWORD')}@db:5432/marathon_trips`,
           TRUST_PROXY: 'uniquelocal', COOKIE_SECURE: 'true', FILE_STORAGE_DIR: '/data/files', PUBLIC_MEDIA_DIR: '/data/public-media', BACKUP_STATUS_FILE: '/backups/last-backup.json',
+          API_BASE_URL: `https://${d('SITE_ADDRESS')}/api`,
+          ...same(...LIMITS),
           ...same('WEB_ORIGIN', 'EMAIL_HASH_KEY', 'FILE_SIGNING_KEY', 'APP_ENCRYPTION_KEY', 'AUTH_HMAC_KEY', 'MAIL_MODE', 'MAIL_FROM', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_TLS', 'SMTP_USER', 'SMTP_PASSWORD', 'JOBS_WORKERS'),
         },
         volumes: [vol('filedata', '/data/files'), vol('publicmedia', '/data/public-media'), vol('backups', '/backups', { read_only: true })] },
@@ -48,7 +52,7 @@ function production() {
 
 function staging() {
   const c = JSON.parse(JSON.stringify(production()).replaceAll('marathon-trips-prod', 'marathon-trips-staging'));
-  Object.assign(c.services.api.environment, { APP_ENV: 'staging', API_BASE_URL: `https://${d('SITE_ADDRESS')}/api`, MAIL_MODE: 'catch', SMTP_HOST: 'mail', SMTP_PORT: '1025', SMTP_TLS: 'none', SMTP_USER: '', SMTP_PASSWORD: '', WEBHOOK_DEV_ALLOWLIST: d('WEBHOOK_DEV_ALLOWLIST') });
+  Object.assign(c.services.api.environment, { APP_ENV: 'staging', MAIL_MODE: 'catch', SMTP_HOST: 'mail', SMTP_PORT: '1025', SMTP_TLS: 'none', SMTP_USER: '', SMTP_PASSWORD: '', WEBHOOK_DEV_ALLOWLIST: d('WEBHOOK_DEV_ALLOWLIST') });
   c.services.api.networks = { default: null, mailbox: null };
   c.services.caddy.volumes[0] = bind('/repo/deploy/Caddyfile.staging', '/etc/caddy/Caddyfile');
   c.services.mail = { ...base, image: 'axllent/mailpit:v1.34.0', restart: 'unless-stopped', environment: { MP_MAX_MESSAGES: '200' }, networks: { mailbox: null } };
@@ -87,8 +91,15 @@ test('an environment holds its listed variables, from their listed sources, and 
   assert.match(after((s) => (s.web.environment.ENABLED_LOCALES = 'en-AU')), /ENABLED_LOCALES/);
   assert.match(after((s) => (s.api.environment.SMTP_HOST = d('SMTP_HOST')), 'staging'), /api SMTP_HOST/);
   assert.match(after((s) => (s.web.environment.WEB_TRUSTED_PROXY_HOPS = '0')), /HOPS/);
-  // The address and limits of task 24.7 may be there, from their own variables only.
-  assert.equal(after((s) => Object.assign(s.api.environment, { API_BASE_URL: `https://${d('SITE_ADDRESS')}/api`, MEDIA_PROCESSING: d('MEDIA_PROCESSING') })), '');
+});
+
+test('the public address and the settings of task 24.7 are required, each from its own source', () => {
+  for (const target of ['production', 'staging']) {
+    for (const name of ['API_BASE_URL', ...LIMITS]) {
+      assert.match(after((s) => delete s.api.environment[name], target), new RegExp(`api is missing ${name}`), `${target} ${name}`);
+      assert.match(after((s) => (s.api.environment[name] = 'written-down'), target), new RegExp(`api ${name} is not the allowed value`), `${target} ${name}`);
+    }
+  }
   assert.match(after((s) => (s.api.environment.API_BASE_URL = 'http://localhost/api')), /api API_BASE_URL/);
 });
 
@@ -153,8 +164,7 @@ test('the list of variables matches the compose files, so a new one is noticed h
     for (const [name, listed] of Object.entries(allowedEnvironment(target))) {
       const written = [...new Set(blocks.flatMap((b) => environmentKeys(b[name] ?? '')))];
       for (const key of Object.keys(listed)) assert.ok(written.includes(key), `${target} ${name}: ${key} is listed and not in the compose files`);
-      const optional = /^(API_BASE_URL|API_KEY_|BOOKING_REQUESTS_|MEDIA_PROCESSING)/;
-      for (const key of written) assert.ok(key in listed || (name === 'api' && optional.test(key)), `${target} ${name}: ${key} is in the compose files and not listed`);
+      for (const key of written) assert.ok(key in listed, `${target} ${name}: ${key} is in the compose files and not listed`);
     }
   }
 });

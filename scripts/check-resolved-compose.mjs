@@ -35,12 +35,15 @@ export function allowedEnvironment(target) {
       DATABASE_URL: `postgresql://mt_app:${dummy('MT_APP_PASSWORD')}@db:5432/marathon_trips`,
       TRUST_PROXY: 'uniquelocal',
       COOKIE_SECURE: 'true',
+      // Task 24.7: the public address (links in mail) and the settings the env file may change. All required.
+      API_BASE_URL: PUBLIC_API,
+      ...from('API_KEY_RATE_LIMIT_PER_MINUTE', 'API_KEY_FAILED_PER_MINUTE', 'BOOKING_REQUESTS_PER_HOUR_PER_USER', 'BOOKING_REQUESTS_PER_HOUR_PER_IP', 'MEDIA_PROCESSING'),
       ...from('WEB_ORIGIN', 'EMAIL_HASH_KEY', 'FILE_SIGNING_KEY', 'APP_ENCRYPTION_KEY', 'AUTH_HMAC_KEY', 'MAIL_FROM', 'JOBS_WORKERS'),
       FILE_STORAGE_DIR: '/data/files',
       PUBLIC_MEDIA_DIR: '/data/public-media',
       BACKUP_STATUS_FILE: '/backups/last-backup.json',
       ...(staging
-        ? { API_BASE_URL: PUBLIC_API, MAIL_MODE: 'catch', SMTP_HOST: 'mail', SMTP_PORT: '1025', SMTP_TLS: 'none', SMTP_USER: '', SMTP_PASSWORD: '', ...from('WEBHOOK_DEV_ALLOWLIST') }
+        ? { MAIL_MODE: 'catch', SMTP_HOST: 'mail', SMTP_PORT: '1025', SMTP_TLS: 'none', SMTP_USER: '', SMTP_PASSWORD: '', ...from('WEBHOOK_DEV_ALLOWLIST') }
         : from('MAIL_MODE', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_TLS', 'SMTP_USER', 'SMTP_PASSWORD')),
     },
     web: { API_BASE_URL: 'http://api:4000', WEB_ORIGIN: dummy('WEB_ORIGIN'), WEB_TRUSTED_PROXY_HOPS: oneHopTo5 },
@@ -53,14 +56,6 @@ export function allowedEnvironment(target) {
     ...(staging ? { mail: { MP_MAX_MESSAGES: '200' } } : {}),
   };
 }
-
-/** Variables a service may have or lack (the public address and limits that task 24.7 passes to the API). */
-const OPTIONAL = {
-  api: {
-    API_BASE_URL: PUBLIC_API,
-    ...Object.fromEntries(['API_KEY_RATE_LIMIT_PER_MINUTE', 'API_KEY_FAILED_PER_MINUTE', 'BOOKING_REQUESTS_PER_HOUR_PER_USER', 'BOOKING_REQUESTS_PER_HOUR_PER_IP', 'MEDIA_PROCESSING'].map((n) => [n, dummy(n)])),
-  },
-};
 
 const volume = (source, target, readOnly = false) => ({ type: 'volume', source, target, readOnly });
 const bind = (source, target) => ({ type: 'bind', source, target, readOnly: true });
@@ -87,10 +82,9 @@ const has = (object, key) => Object.hasOwn(object, key);
 function checkEnvironment(name, service, target) {
   const errors = [];
   const allowed = allowedEnvironment(target)[name] ?? {};
-  const optional = OPTIONAL[name] ?? {};
   const env = service.environment ?? {};
   for (const [key, value] of Object.entries(env)) {
-    const expected = has(allowed, key) ? allowed[key] : has(optional, key) ? optional[key] : undefined;
+    const expected = has(allowed, key) ? allowed[key] : undefined;
     const text = String(value);
     if (expected === undefined) errors.push(`${name} has a variable that is not on its list: ${key}`);
     else if (typeof expected === 'function' ? !expected(text) : text !== expected) errors.push(`${name} ${key} is not the allowed value or does not come from its variable`);
