@@ -6,6 +6,7 @@
 // importing the schemas would put the validation library in the browser bundle of every customer page that links here.
 // amendments.test.ts compares both checks with the schemas.
 import type { CustomerAmendmentPreview, StaffAmendmentPreview } from '@mt/shared';
+import { isUnconfirmed } from './unanswered';
 
 // Limits mirrored from @mt/shared (schemas/amendments.ts, schemas/pricing.ts and schemas/catalogue.ts); amendments.test.ts compares them.
 const MAX_ROOMS = 20;
@@ -173,7 +174,7 @@ const KNOWN_ERRORS = new Set([
 ]);
 
 /** The message key for an error code of the change routes; anything else reads as a generic failure. */
-export const amendmentErrorKey = (code: string | undefined): string => `amendments.errors.${code && KNOWN_ERRORS.has(code) ? code : 'generic'}`;
+export const amendmentErrorKey = (code: string | undefined): string => `amendments.errors.${isUnconfirmed(code) ? 'outcomeUnconfirmed' : code && KNOWN_ERRORS.has(code) ? code : 'generic'}`;
 
 /** A signed amount of minor units as the API sent it, split into its sign and its absolute digits (no arithmetic). */
 export function signOf(amount: string): { negative: boolean; abs: string } {

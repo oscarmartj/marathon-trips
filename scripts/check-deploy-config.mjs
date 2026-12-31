@@ -31,18 +31,23 @@ const value = (block, key) => {
 /**
  * Task 15.2a: a small Caddyfile reader that understands nested braces (one directive per line, "{" at the end of an
  * opening line, "}" alone on a closing line, as our files are written). Returns the handle blocks with their full bodies,
- * the named matchers, and the blocks written directly at site level.
+ * the named matchers, and the blocks written directly at site level. Task 24.1: the blocks of the global options (a lone "{"
+ * before the site) are apart, in globalBlocks.
  */
 export function parseCaddyfile(text) {
   const lines = text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
   const handles = [];
   const matchers = {};
   const siteBlocks = [];
+  const globalBlocks = [];
+  let inGlobal = false;
   let depth = 0;
   let current = null;
   for (const line of lines) {
     const opens = line.endsWith('{');
     const closes = line === '}';
+    if (depth === 0) inGlobal = line === '{';
+    const blocks = inGlobal ? globalBlocks : siteBlocks;
     if (depth === 1 && !current) {
       if (closes) { depth--; continue; }
       const h = /^handle(?:\s+(\S+))?\s*\{$/.exec(line);
@@ -51,7 +56,7 @@ export function parseCaddyfile(text) {
       else if (m && opens) current = { kind: 'matcher', name: m[1], body: [] };
       else if (m) { matchers[m[1]] = m[2]; continue; }
       else if (opens) current = { kind: 'block', name: line.replace(/\s*\{$/, ''), body: [] };
-      else { siteBlocks.push({ name: line, body: [] }); continue; }
+      else { blocks.push({ name: line, body: '' }); continue; }
       depth++;
       continue;
     }
@@ -61,7 +66,7 @@ export function parseCaddyfile(text) {
         const body = current.body.join('\n');
         if (current.kind === 'handle') handles.push({ matcher: current.matcher, body });
         else if (current.kind === 'matcher') matchers[current.name] = body;
-        else siteBlocks.push({ name: current.name, body });
+        else blocks.push({ name: current.name, body });
         current = null;
       } else if (current) current.body.push(line);
       continue;
@@ -69,7 +74,7 @@ export function parseCaddyfile(text) {
     if (opens) depth++;
     if (current) current.body.push(line);
   }
-  return { handles, matchers, siteBlocks };
+  return { handles, matchers, siteBlocks, globalBlocks };
 }
 
 const UUID_RE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -118,6 +123,71 @@ export function checkCaddyMedia(caddyfile, label) {
   const other = handles.find((h) => /^respond\s+404$/m.test(h.body));
   if (!other || !/^path\s+\/media\s+\/media\/\*$/.test(matchers[other.matcher] ?? '')) errors.push(`${label}: every other /media address must answer 404 (path /media /media/* -> respond 404)`);
   return errors;
+}
+
+/**
+ * Task 24.1: the filter of both Caddy logs. Written once and compared whole, so a field cannot be dropped or added by
+ * accident. All headers go, both ways: deleting them by name would let the next one through (Next.js repeats the address, with
+ * its query string, in headers of its own). In the address, the query string goes, and so does every segment with anything
+ * but lowercase letters and hyphens: the words of our routes stay, and ids, references and tokens, of any length, do not. A
+ * booking or quote reference typed in lowercase goes by its shape (BOOKING_REFERENCE_PATTERN, QUOTE_REFERENCE_PATTERN).
+ */
+/** Any IPv4 or IPv6 address, with its port if it has one, in the text of a network error. */
+const ADDRESSES = '`\\[[0-9A-Fa-f:.]+(?:%[^\\]]*)?\\](?::\\d+)?|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f.]{1,15}|\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d+)?`';
+const LOG_FILTER = [
+  'format filter {', 'wrap json', 'fields {',
+  'request>headers delete', 'resp_headers delete',
+  'request>uri regexp `\\?.*|[MmQq][Tt]-[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{6}\\b|[^/?]*[^a-z/?-][^/?]*` `[removed]`',
+  `error regexp ${ADDRESSES} \`[address]\``, `errorVerbose regexp ${ADDRESSES} \`[address]\``,
+  'request>remote_ip ip_mask {', 'ipv4 24', 'ipv6 48', '}', 'request>client_ip ip_mask {', 'ipv4 24', 'ipv6 48', '}',
+  '}', '}',
+].join('\n');
+/** Loggers whose message is an error text with addresses in it. No filter reaches a message, so theirs is not written. */
+const NO_MESSAGE = 'http.log.error http.stdlib';
+const FAILURES_FILTER = LOG_FILTER.replace('wrap json\n', 'wrap json {\nmessage_key ""\n}\n');
+/** The headers that are logged, one by one. Each is ours or a fixed word, never something a visitor wrote. */
+const LOGGED_HEADERS = [
+  'log_append request_id {http.response.header.X-Request-Id}',
+  'log_append content_type {http.response.header.Content-Type}',
+  'log_append page_cache {http.response.header.X-Nextjs-Cache}',
+];
+const ACCESS_LOG_FILE = ['output file /data/logs/access.log {', 'roll_size 20MiB', 'roll_keep 10', 'roll_keep_for 720h', '}'].join('\n');
+
+export function checkCaddyLogs(caddyfile, label) {
+  const errors = [];
+  const { siteBlocks, globalBlocks } = parseCaddyfile(caddyfile);
+  const isLog = (b) => /^log(\s|$)/.test(b.name);
+  const access = siteBlocks.filter(isLog);
+  if (access.length !== 1 || access[0].name !== 'log') errors.push(`${label}: the site must have one access log, and only one`);
+  else {
+    if (!access[0].body.startsWith(`${ACCESS_LOG_FILE}\n`)) errors.push(`${label}: the access log must be a file with roll_size 20MiB, roll_keep 10 and roll_keep_for 720h`);
+    if (access[0].body.slice(access[0].body.indexOf('format')) !== LOG_FILTER) errors.push(`${label}: the access log must have the log filter of check-deploy-config.mjs, exactly`);
+  }
+  const own = globalBlocks.filter(isLog);
+  if (own.map((b) => b.name).join() !== 'log default,log failures') errors.push(`${label}: the global options must set the default log and the failures log, and only them`);
+  else {
+    if (own[0].body !== `output stderr\nexclude ${NO_MESSAGE}\n${LOG_FILTER}`) errors.push(`${label}: the default log must go to stderr, leave out ${NO_MESSAGE} and have the log filter of check-deploy-config.mjs, exactly`);
+    if (own[1].body !== `output stderr\ninclude ${NO_MESSAGE}\n${FAILURES_FILTER}`) errors.push(`${label}: the failures log must go to stderr, take ${NO_MESSAGE} and have the log filter without the message, exactly`);
+  }
+  const live = uncommented(caddyfile);
+  const word = /^\s*(log_credentials|log_skip|skip_log|log_name|debug)\b/m.exec(live)?.[1];
+  if (word) errors.push(`${label}: ${word} is not allowed (it changes what the logs hold)`);
+  const appended = live.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('log_append'));
+  if (appended.join('\n') !== LOGGED_HEADERS.join('\n')) errors.push(`${label}: log_append may only add the headers listed in check-deploy-config.mjs`);
+  const headers = siteBlocks.filter((b) => b.name === 'header').flatMap((b) => b.body.split('\n'));
+  if (!headers.includes('-X-Middleware-Rewrite')) errors.push(`${label}: the site must drop X-Middleware-Rewrite from responses (it repeats the address)`);
+  return errors;
+}
+
+/** Task 24.1: json-file with a size of at most 100 MB and at most 10 files, on every service (or on those that set it). */
+export function checkLogging(compose, label, inherited = []) {
+  return Object.entries(serviceBlocks(compose)).flatMap(([name, block]) => {
+    const lines = uncommented(block).split('\n').filter((l) => /^ {4}["']?logging["']?\s*:/.test(l));
+    if (lines.length === 0 && inherited.includes(name)) return [];
+    const m = /^ {4}logging: \{ driver: json-file, options: \{ max-size: "(\d+)m", max-file: "(\d+)" \} \}$/.exec(lines[0] ?? '');
+    const ok = lines.length === 1 && m && Number(m[1]) >= 1 && Number(m[1]) <= 100 && Number(m[2]) >= 1 && Number(m[2]) <= 10;
+    return ok ? [] : [`${label}: service "${name}" must limit its log (logging: json-file with max-size up to 100m and max-file up to 10)`];
+  });
 }
 
 /** Task 15.2a: a service's volume lines ("- name:/path[:ro]"). */
@@ -343,6 +413,7 @@ export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   if (/_dev\b|postgres_dev/.test(compose)) errors.push('development passwords appear in the production compose file');
   // Task 15.2a: the public image volume. Caddy reads it (read-only) and nothing else of ours; the API writes it.
   errors.push(...checkCaddyMedia(caddyfile, 'Caddyfile'));
+  errors.push(...checkCaddyLogs(caddyfile, 'Caddyfile'), ...checkLogging(compose, 'docker-compose.prod.yml'));
   const caddyMounts = mounts(s.caddy);
   const pub = caddyMounts.filter((m) => m.source === 'publicmedia');
   if (pub.length !== 1 || !pub[0].ro || pub[0].target !== '/srv/public') errors.push('caddy must mount publicmedia read-only at /srv/public');
@@ -423,6 +494,8 @@ export function checkStagingConfig(stagingCompose, stagingCaddyfile) {
   if (!/request_body\s*\{[^}]*max_size\s+\d+(kB|KB|MB)/.test(stagingCaddyfile)) errors.push('Caddyfile.staging must set request_body max_size');
   // Task 15.2a: the same media and body-limit rules as production; the override never widens Caddy's volumes.
   errors.push(...checkCaddyMedia(stagingCaddyfile, 'Caddyfile.staging'));
+  // Services of the production compose inherit its limits; one that only staging has needs its own.
+  errors.push(...checkCaddyLogs(stagingCaddyfile, 'Caddyfile.staging'), ...checkLogging(stagingCompose, 'docker-compose.staging.yml', ['api', 'caddy']));
   if (mounts(s.caddy).some((m) => ['filedata', 'backups', 'dbdata'].includes(m.source) || (m.source === 'publicmedia' && !m.ro))) errors.push('staging caddy must not mount filedata, backups or dbdata, nor publicmedia writable');
   return errors;
 }
@@ -438,6 +511,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     readFileSync(join(root, 'deploy/docker-compose.staging.yml'), 'utf8'),
     readFileSync(join(root, 'deploy/Caddyfile.staging'), 'utf8'),
   ));
+  errors.push(...checkLogging(readFileSync(join(root, 'docker-compose.yml'), 'utf8'), 'docker-compose.yml'));
   errors.push(...checkApiEntrypoint(readFileSync(join(root, 'scripts/api-entrypoint.sh'), 'utf8')));
   errors.push(...checkDockerignore(readFileSync(join(root, '.dockerignore'), 'utf8')));
   // BuildKit would read "<Dockerfile>.dockerignore" instead of .dockerignore, bypassing the rules above.

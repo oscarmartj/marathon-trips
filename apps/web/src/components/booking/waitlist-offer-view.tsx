@@ -13,6 +13,7 @@ import type { CancellationPolicyPublicView } from '@mt/shared';
 import { CancellationPolicyTerms } from '@/components/cancellation/policy-terms';
 import { policyRef } from '@/lib/cancellation';
 import { formatStands } from './quote-view';
+import { isUnconfirmed } from '@/lib/unanswered';
 
 export interface WaitlistEntryView {
   id: string;
@@ -30,6 +31,7 @@ export interface WaitlistEntryView {
 }
 
 const errorKey = (status: number, code?: string): string => {
+  if (isUnconfirmed(code)) return 'common.unconfirmed';
   if (status === 401) return 'waitlist.offer.errors.signedOut';
   if (code === 'offer_no_longer_open' || code === 'entry_not_open') return 'waitlist.offer.errors.closed';
   if (code === 'catalogue_changed') return 'waitlist.offer.errors.changed';

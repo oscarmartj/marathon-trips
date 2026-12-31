@@ -83,7 +83,7 @@ const ERROR_RESPONSES: Json = {
     headers: { 'Retry-After': { schema: { type: 'integer', minimum: 1 } } },
     content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
   },
-  Error: { description: 'Any other error, including 409 conflicts and 503 during maintenance.', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+  Error: { description: 'Any other error, including 409 conflicts, 503 during maintenance and 503 when an outcome could not be confirmed.', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
 };
 
 const ERROR_SCHEMAS: Json = {
@@ -93,6 +93,7 @@ const ERROR_SCHEMAS: Json = {
     properties: {
       code: { type: 'string', description: 'A fixed machine-readable code, for example `not_found` or `step_up_required`.' },
       message: { type: 'string', description: 'A fixed English sentence; never a value from the request.' },
+      requestId: { type: 'string', description: 'Only with `unexpected_error` and `outcome_unconfirmed`: quote it when you report the problem.' },
     },
     additionalProperties: true,
   },
@@ -110,7 +111,8 @@ const ERROR_SCHEMAS: Json = {
 const INTRO = [
   'Every error is JSON with a fixed `code` and `message` (and sometimes fixed details such as ids). Validation errors (422)',
   'list the failing field paths, never their values. Common codes: `unauthenticated` (401), `forbidden` and `step_up_required`',
-  '(403), `not_found` (404), `validation_failed` (422), `rate_limited` (429, with Retry-After), `unexpected_error` (500).',
+  '(403), `not_found` (404), `validation_failed` (422), `rate_limited` (429, with Retry-After), `unexpected_error` (500),',
+  '`outcome_unconfirmed` (503, with Retry-After: the operation may or may not have been done, so check before sending it again).',
   '',
   'API keys are created by staff in the panel and sent as `Authorization: Bearer <key>`. A key acts only on the operations',
   'its scopes allow, never on customer or sign-in operations, and never together with a session cookie (400',

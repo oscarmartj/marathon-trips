@@ -1,7 +1,8 @@
-import { Global, Inject, Injectable, Module, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
+import { Global, Inject, Injectable, Module, OnApplicationBootstrap, OnApplicationShutdown, OnModuleDestroy } from '@nestjs/common';
 import { loadConfig } from './config/config';
 import type { AppConfig } from './config/config';
 import { APP_CONFIG, PrismaService } from './database/prisma.service';
+import { traces } from './errors/error-trace';
 import { AccessGuard } from './access/access.guard';
 import { AccessService } from './access/access.service';
 import { PermissionRegistry } from './access/permissions';
@@ -42,7 +43,7 @@ export const QUEUE_DEFS = Symbol('QUEUE_DEFS');
 
 /** Starts pg-boss, registers the workers and runs the outbox poller. Nothing else in the API starts jobs. */
 @Injectable()
-class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
+class PlatformLifecycle implements OnApplicationBootstrap, OnApplicationShutdown, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -75,6 +76,11 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
 
   async onModuleDestroy(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
+  }
+
+  /** Last of all, when no request or job is left: the count of traces withheld in this minute is not lost (task 24.1). */
+  onApplicationShutdown(): void {
+    traces.flush();
   }
 }
 

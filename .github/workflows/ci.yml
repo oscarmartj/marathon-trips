@@ -313,6 +313,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      # Task 24.1: a Caddyfile Caddy does not understand would take the site down at the next deployment.
+      - name: Both Caddyfiles are valid (the image production runs)
+        run: bash scripts/check-caddy.sh
       - name: docker compose up (db, mail, api and web must become healthy)
         run: docker compose up --build --wait --wait-timeout 600
       # compose_up_smoke_has_demo_data (0.fix-2): the seed ran, the demo owner can sign in through the web proxy, and
@@ -321,6 +324,8 @@ jobs:
         run: |
           docker compose logs --no-color api > "$RUNNER_TEMP/api.log"
           node scripts/check-compose-demo-data.mjs --logs "$RUNNER_TEMP/api.log" --base http://localhost:3000
+      - name: Caddy in front of the running stack logs no value a visitor sent
+        run: bash scripts/check-caddy.sh --live marathon-trips_default
       # Task 24.3: migrations are a one-shot service, and the API has no owner credentials.
       - name: The migrate step ran once and succeeded, and the API has no owner address
         run: |

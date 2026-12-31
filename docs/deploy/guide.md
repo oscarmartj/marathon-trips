@@ -232,6 +232,30 @@ Una copia trae la base como estaba: correos en cola, eventos de las pasarelas si
 - **Claves de API:** nunca pueden usar una acción con paso reforzado.
 - **Auditoría:** toda acción autorizada por el código de entrada del owner en lugar de un código reciente lleva `_context.stepUp: session_mfa` en su entrada del registro, tanto si el paso reforzado lo pide la ruta como si lo comprueba el servicio por dentro (por ejemplo, cambiar un ajuste financiero, publicar un campo personalizado o una automatización que hace algo con paso reforzado). Sin esa marca, la acción se confirmó con un código de los últimos 5 minutos o no necesitaba paso reforzado.
 
+## Cuando un cliente avisa de un error (tarea 24.1)
+
+1. **Pídele la referencia.** Ante un fallo inesperado, la web enseña abajo "If you contact us about this problem, give us this reference:" y un código. Si no lo apuntó, pídele la hora y qué estaba haciendo. No le pidas contraseñas, códigos ni datos de tarjeta.
+2. **Busca el fallo en el registro de la API** (en `staging`, con `deploy/staging.env` y añadiendo `-f deploy/docker-compose.staging.yml`):
+   `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml logs --no-log-prefix api | grep <referencia>`
+   Sin referencia: `... logs --no-log-prefix --since 2h api | grep 'unhandled error'`.
+3. **Lee la línea.** `route` es la ruta que falló, `error` y `code` el tipo de fallo y `stack` los archivos y líneas (los de `apps/api/dist` son los compilados). No lleva nombres, correos ni nada que escribiera el cliente. Pásala entera a quien vaya a arreglarlo. Si la referencia no aparece, busca `traces withheld` a esa hora: de un mismo fallo se escriben como máximo 5 líneas por minuto (60 entre todos) y esa línea dice cuántas faltan y nombra hasta diez de los fallos.
+4. **Si pone `"status":503`**, la base de datos no respondió a tiempo y al cliente se le dijo que no se pudo confirmar: **mira en el panel si se hizo** antes de repetirlo. Si salen muchas, el servidor va corto.
+5. **La petición en Caddy**, con la misma referencia (hora, respuesta y duración). En la dirección, `[removed]` ocupa el lugar de la consulta y de cada tramo que no sea una palabra de la ruta:
+   `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml exec caddy grep <referencia> /data/logs/access.log`
+   Lo anterior está en la misma carpeta, comprimido (`zcat /data/logs/access-*.gz | grep <referencia>`).
+
+**Los fallos del propio Caddy** (la web no responde, una conexión se corta) están en `... logs caddy`, con la ruta, el estado y el punto del código de Caddy (`err_trace`), pero **sin el texto del error**: puede llevar la IP completa del visitante y Caddy no deja filtrarlo. Si el estado es 502 o 504, mira si `web` está `healthy` y su registro.
+
+Los fallos de las tareas en segundo plano salen con `grep 'job failed'` (cola, trabajo e intento). Cada contenedor guarda como máximo 100 MB de registro; al recrearlo (`up -d` tras un cambio) se empieza de cero.
+
+**Cuánto dura el registro de acceso.** Al llegar a 20 MB, el archivo se aparta; se guardan diez. Los apartados de más de 30 días se borran, pero **solo cuando se aparta otro o al arrancar Caddy**, y el archivo en uso no caduca: con poco tráfico puede haber líneas de hace meses. Para borrar todo lo que hay (Caddy crea otro al arrancar; la web se corta unos segundos):
+
+`docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml exec caddy sh -c 'rm -f /data/logs/access*' && docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml restart caddy`
+
+**Antes de aplicar un cambio en el Caddyfile, valídalo** (CI ya lo hace en cada PR con `scripts/check-caddy.sh`; con un archivo que no entiende, Caddy no arranca y la web queda fuera). Desde la raíz del repositorio; en `staging`, con `Caddyfile.staging`:
+
+`docker run --rm -e SITE_ADDRESS=example.com -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile`
+
 ## Si alguien del personal no puede entrar (tarea 22.4)
 
 - **Alguien de fuera no puede bloquear una cuenta.** Los fallos de contraseña hacen esperar solo a la dirección que falla (una IPv4 o un /64 de IPv6), nunca a la cuenta. Esto depende de que la API vea la IP real: si todo el sitio llega con la misma (sección "Obligatorio: IP real del cliente"), los fallos de otro vuelven a hacer esperar a todos.

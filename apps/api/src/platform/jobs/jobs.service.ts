@@ -3,6 +3,7 @@ import { PgBoss } from 'pg-boss';
 import type { Db, Job } from 'pg-boss';
 import { AppConfig } from '../config/config';
 import { APP_CONFIG } from '../database/prisma.service';
+import { traces } from '../errors/error-trace';
 import { AppError, SafeJobError, safeError } from '../errors/safe-error';
 import { assertIdentifiersOnly } from '../guards/no-personal-data';
 import { DAILY_JOBS, QUEUE_LIST, QueueDef } from './queues';
@@ -51,8 +52,8 @@ export class JobsService implements OnModuleDestroy {
       max: 5,
       application_name: 'marathon-trips-api',
     });
-    // Errors from pg-boss can quote values; log only the safe form.
-    boss.on('error', (err: unknown) => this.logger.error(safeError(err).code));
+    // Errors from pg-boss can quote values; log only the safe form and where they come from (task 24.1).
+    boss.on('error', (err: unknown) => traces.write((line) => this.logger.error(line), 'pg-boss error', {}, err));
     try {
       await boss.start();
       await this.assertQueues(boss);
@@ -84,13 +85,17 @@ export class JobsService implements OnModuleDestroy {
     return this.b.send(queue.name, parsed, options);
   }
 
-  /** Runs the handler for each job. A failure is rethrown as a SafeJobError so pg-boss stores a code, not values. */
+  /**
+   * Runs the handler for each job. A failure is rethrown as a SafeJobError so pg-boss stores a code, not values. The log
+   * line says which job, which attempt and where it failed (task 24.1), never the job's data.
+   */
   async work<T extends object>(queue: QueueDef, handler: (data: T, job: Job<T>) => Promise<void>, pollingIntervalSeconds = 2): Promise<void> {
     await this.b.work<T>(queue.name, { batchSize: 1, pollingIntervalSeconds }, async (jobs: Job<T>[]) => {
       for (const job of jobs) {
         try {
           await handler(job.data, job);
         } catch (err) {
+          traces.write((line) => this.logger.error(line), 'job failed', { queue: queue.name, jobId: job.id, attempt: job.retryCount + 1 }, err);
           throw new SafeJobError(safeError(err));
         }
       }
