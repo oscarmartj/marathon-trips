@@ -8,7 +8,7 @@ services:
   # Task 24.1: every service limits its log (Docker's own has no limit): five files of 20 MB at most.
   db:
     logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
-    image: postgres:16
+    image: postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set in deploy/production.env}
@@ -109,7 +109,7 @@ services:
 
   caddy:
     logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
-    image: caddy:2
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     depends_on:
       web: { condition: service_healthy }

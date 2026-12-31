@@ -62,7 +62,10 @@ describe('weekly workflow file', () => {
   // Parsed for real: a file GitHub would reject as invalid YAML (9.fix-1) must fail here, not only on the first Sunday.
   const wf = parse(text, { strict: true, uniqueKeys: true }) as Workflow;
   const sandbox = wf.jobs?.sandbox;
-  const secretRef = /^\$\{\{ secrets\.(\w+) \}\}$/;
+  // Task 24.8: a secret reaches only the matrix leg of the adapter whose sandbox subject reads it (empty in the others).
+  const secretRef = /^\$\{\{ matrix\.adapter == '(\w+)' && secrets\.(\w+) \|\| '' \}\}$/;
+  /** Each sandbox subject file and the adapter key of its matrix leg. */
+  const LEG_OF: Record<string, string> = { 'airwallex.ts': 'airwallex', 'eway.ts': 'eway', 'paypal.ts': 'paypal', 'pin.ts': 'pin_payments', 'stripe.ts': 'stripe', 'stripe-bnpl.ts': 'stripe_bnpl' };
 
   it('is valid YAML with a plan job and a sandbox job', () => {
     expect(wf.jobs).toBeDefined();
@@ -102,16 +105,22 @@ describe('weekly workflow file', () => {
     const dir = resolve(__dirname, 'subjects');
     const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !/(-fake|-certs)\.ts$|^(index|simulator)\.ts$/.test(f));
     expect(files.length).toBeGreaterThanOrEqual(6);
-    const wanted = new Set<string>();
-    for (const f of files) for (const m of readFileSync(resolve(dir, f), 'utf8').matchAll(/\b[A-Z][A-Z0-9_]*?_(?:SANDBOX|TEST)_[A-Z0-9_]+\b/g)) wanted.add(m[0]);
-    for (const known of ['STRIPE_SANDBOX_SECRET_KEY', 'STRIPE_BNPL_SANDBOX_SECRET_KEY', 'AIRWALLEX_SANDBOX_CLIENT_ID', 'PIN_TEST_SECRET_KEY', 'EWAY_SANDBOX_API_KEY']) expect(wanted, known).toContain(known);
+    expect(files.sort()).toEqual(Object.keys(LEG_OF).sort());
+    const wanted = new Map<string, string>();
+    for (const f of files) for (const m of readFileSync(resolve(dir, f), 'utf8').matchAll(/\b[A-Z][A-Z0-9_]*?_(?:SANDBOX|TEST)_[A-Z0-9_]+\b/g)) wanted.set(m[0], LEG_OF[f] as string);
+    for (const known of ['STRIPE_SANDBOX_SECRET_KEY', 'STRIPE_BNPL_SANDBOX_SECRET_KEY', 'AIRWALLEX_SANDBOX_CLIENT_ID', 'PIN_TEST_SECRET_KEY', 'EWAY_SANDBOX_API_KEY']) expect([...wanted.keys()], known).toContain(known);
     const env = sandbox?.env ?? {};
-    for (const name of [...wanted].sort()) {
+    for (const [name, leg] of [...wanted].sort()) {
       // A file input is a base64 secret written to a file by the "Write file inputs" step, which exports the path as NAME.
-      const direct = secretRef.exec(String(env[name] ?? ''))?.[1];
-      const file = secretRef.exec(String(env[`B64_${name}`] ?? ''))?.[1];
-      expect(direct === name || file === `${name}_B64`, `${name} is not passed from secrets.${name}`).toBe(true);
+      const direct = secretRef.exec(String(env[name] ?? ''));
+      const file = secretRef.exec(String(env[`B64_${name}`] ?? ''));
+      expect(direct?.[2] === name || file?.[2] === `${name}_B64`, `${name} is not passed from secrets.${name}`).toBe(true);
+      expect((direct ?? file)?.[1], `${name} must go to the ${leg} leg only`).toBe(leg);
       if (file) expect(sandbox?.steps?.find((st) => st.name?.startsWith('Write file inputs'))?.run, name).toContain(name);
+    }
+    // And nothing else in the job is a secret.
+    for (const [name, value] of Object.entries(env)) {
+      if (String(value).includes('secrets')) expect(wanted.has(name.replace(/^B64_/, '')), name).toBe(true);
     }
   });
 });

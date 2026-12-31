@@ -5,7 +5,7 @@ services:
   # Task 24.1: every service limits its log (Docker's own has no limit): five files of 20 MB at most.
   db:
     logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
-    image: postgres:16
+    image: postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
     environment:
       POSTGRES_PASSWORD: postgres_dev
     volumes:
@@ -20,7 +20,7 @@ services:
 
   mail:
     logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
-    image: axllent/mailpit:latest
+    image: axllent/mailpit:v1.34.0
     ports: ["1025:1025", "8025:8025"]
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
