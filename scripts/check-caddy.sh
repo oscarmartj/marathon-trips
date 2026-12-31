@@ -41,7 +41,9 @@ check_broken() { # <Caddyfile>; reads $own, $log and $visitor
   local file="$1"
   if grep -F -- "$visitor" <<<"$own"$'\n'"$log" >&2; then fail "$file: a log holds the visitor's address"; fi
   grep -qE '"error":"[^"]*\[address\]' <<<"$own" || { show_broken >&2; fail "$file: no error text with its address removed"; }
-  grep -E '"logger":"http\.log\.error' <<<"$own" | grep -qE '"status":50[0-9]' || { show_broken >&2; fail "$file: the broken request is not in Caddy's own log"; }
+  # No pipe into grep -q: with pipefail, a reader that stops at its first match kills the writer of the pipe on a large log,
+  # and the pipeline fails although the line is there. Both conditions are on one line of the log, in either order.
+  grep -qE '"logger":"http\.log\.error.*"status":50[0-9]|"status":50[0-9].*"logger":"http\.log\.error' <<<"$own" || { show_broken >&2; fail "$file: the broken request is not in Caddy's own log"; }
   if grep -E '"logger":"http\.(log\.error|stdlib)' <<<"$own" | grep '"msg"' >&2; then fail "$file: a failure is written with its message"; fi
 }
 # Sourced (by the test): the definitions only, nothing is run.

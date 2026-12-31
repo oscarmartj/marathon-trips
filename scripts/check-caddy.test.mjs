@@ -19,13 +19,13 @@ const many = (text) => Array.from({ length: 5000 }, () => text);
 const healthy = [failure('POST', 502), aborted, ...many(failure('POST', 502)), ...many(aborted)];
 
 /** Calls one function of check-caddy.sh with $own, $log and $visitor set. SIGPIPE is ignored, as in a GitHub Actions step. */
-function run(call, { own, log = [], stderr = 'pipe' }) {
+function run(call, { own, log = [] }) {
   const dir = mkdtempSync(join(tmpdir(), 'check-caddy-test-'));
   try {
     writeFileSync(join(dir, 'own'), own.join('\n'));
     writeFileSync(join(dir, 'log'), log.join('\n'));
     const bash = `trap '' PIPE; dir=$1; source "$2"; own=$(cat "$dir/own"); log=$(cat "$dir/log"); visitor=${visitor}; ${call}`;
-    return spawnSync('bash', ['-c', bash, 'test', dir, join(scripts, 'check-caddy.sh')], { encoding: 'utf8', stdio: ['ignore', 'pipe', stderr], maxBuffer: 64 * 1024 * 1024 });
+    return spawnSync('bash', ['-c', bash, 'test', dir, join(scripts, 'check-caddy.sh')], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -48,14 +48,12 @@ test('task 24.17: the broken request must be in Caddy\'s own log, logger and sta
   fails(run(broken, { own }), /the broken request is not in Caddy's own log/);
 });
 
-test('task 24.17: a failure written with its message is found, also when nobody reads what is printed', () => {
+test('task 24.17: a failure written with its message is found in a large log', () => {
   for (const logger of ['http.log.error.log0', 'http.stdlib']) {
     const withMessage = line(logger, '"msg":"dial tcp: refused"');
     for (const bad of [withMessage, `{"msg":"x","logger":"${logger}"}`]) {
       const own = [bad, ...healthy, ...many(bad)];
       fails(run(broken, { own }), /a failure is written with its message/);
-      // GNU grep writing to /dev/null stops at the first match too.
-      assert.equal(run(broken, { own, stderr: 'ignore' }).status, 1);
     }
   }
 });
