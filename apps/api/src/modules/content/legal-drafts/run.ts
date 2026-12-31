@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../../app.module';
 import { loadConfig } from '../../../platform/config/config';
 import { PrismaService } from '../../../platform/database/prisma.service';
+import { traceCommandFailure } from '../../../platform/errors/console-failure';
 import { ContentService } from '../content.service';
 import { LegalDraftError, createLegalDrafts } from './create-drafts';
 import { formatEffectiveDate, legalDrafts } from './index';
@@ -37,7 +38,10 @@ export async function runLegalDrafts(print: (line: string) => void = console.log
   } catch (e) {
     if (e instanceof LegalDraftError && e.code === 'legal_draft_invalid') print(`Failed on ${e.slug}: ${e.code}. Nothing was written.`);
     else if (e instanceof LegalDraftError) print(`Failed on ${e.slug}: ${e.code}. Nothing was written for that page; run the command again to see which pages exist.`);
-    else print(e instanceof Error ? `Failed: ${(e as { code?: string }).code ?? e.name}` : 'Failed');
+    else {
+      traceCommandFailure('content:legal-drafts', e);
+      print(e instanceof Error ? `Failed: ${(e as { code?: string }).code ?? e.name}` : 'Failed');
+    }
     return 1;
   } finally {
     await app.close();

@@ -16,6 +16,8 @@ import { CardSessionsService } from './modules/payments/core/card-sessions/card-
 import { TEST_ADAPTER_ENVS } from './modules/payments/core/gateway';
 import { STRIPE_TEST_KEY, STRIPE_WEBHOOK_SECRET } from './modules/payments/core/accounts.service';
 import { AppError } from './platform/errors/safe-error';
+import { traceCommandFailure } from './platform/errors/console-failure';
+import { conflict, notFound } from './platform/http/api-error';
 
 /**
  * Console commands for the people who run the server (plan 4.2): the first owner is created here, and an owner who lost
@@ -50,6 +52,18 @@ import { AppError } from './platform/errors/safe-error';
  * The maintenance commands exist for the moment nobody can sign in to the panel (task 8.6); they are audited as "system".
  */
 export async function runCli(argv: string[], print: (line: string) => void = console.log): Promise<number> {
+  try {
+    return await dispatch(argv, print);
+  } catch (e) {
+    // What no command catches, such as a failure to start: it must not end the process without a word. Only a known
+    // command gets far enough to throw, so the name is one of ours.
+    traceCommandFailure(argv[0]!, e);
+    print(e instanceof Error ? e.message : 'Failed');
+    return 1;
+  }
+}
+
+async function dispatch(argv: string[], print: (line: string) => void): Promise<number> {
   const [command, ...rest] = argv;
   const flag = (name: string) => rest.includes(`--${name}`);
   const value = (name: string) => {
@@ -89,10 +103,10 @@ export async function runCli(argv: string[], print: (line: string) => void = con
     const link = await prisma.$transaction(async (tx) => {
       const existing = await tx.user.findUnique({ where: { kind_email: { kind: 'staff', email: email.data } }, select: { id: true } });
       if (command === 'staff:reset') {
-        if (!existing) throw new Error('No staff account with that email');
+        if (!existing) throw notFound('staff_not_found', 'No staff account with that email');
         return staff.resetCredentials(tx, existing.id, SYSTEM_ACTOR, null);
       }
-      if (existing) throw new Error('A staff account with that email already exists; use staff:reset');
+      if (existing) throw conflict('staff_exists', 'A staff account with that email already exists; use staff:reset');
       const user = await tx.user.create({ data: { kind: 'staff', email: email.data }, select: { id: true, kind: true, status: true } });
       const roleKeys: string[] = [];
       if (flag('owner')) {
@@ -110,6 +124,7 @@ export async function runCli(argv: string[], print: (line: string) => void = con
     print(link.url);
     return 0;
   } catch (e) {
+    traceCommandFailure(command, e);
     print(e instanceof Error ? e.message : 'Failed');
     return 1;
   } finally {
@@ -129,6 +144,7 @@ async function runMaintenance(command: 'maintenance:on' | 'maintenance:off' | 'm
     print(`Maintenance mode is ${(await flags.isEnabled(FLAGS.maintenance)) ? 'ON' : 'off'}`);
     return 0;
   } catch (e) {
+    traceCommandFailure(command, e);
     print(e instanceof Error ? e.message : 'Failed');
     return 1;
   } finally {
@@ -156,6 +172,7 @@ async function runSimulatorAccount(name: string | undefined, print: (line: strin
     print(created.webhookUrl);
     return 0;
   } catch (e) {
+    traceCommandFailure('payments:simulator-account', e);
     print(e instanceof Error ? e.message : 'Failed');
     return 1;
   } finally {
@@ -181,6 +198,7 @@ async function runCardSessionBind(ref: string | undefined, transaction: string |
     print(`Card session bound; it is now ${r.status}. The booking's payment is recorded on its next read.`);
     return 0;
   } catch (e) {
+    traceCommandFailure('payments:card-session-bind', e);
     print(e instanceof Error ? e.message : 'Failed');
     return 1;
   } finally {
@@ -201,6 +219,7 @@ async function runManualAccount(name: string | undefined, print: (line: string) 
     print(`Bank transfer account ${created.id} created (test mode).`);
     return 0;
   } catch (e) {
+    traceCommandFailure('payments:manual-account', e);
     print(e instanceof Error ? e.message : 'Failed');
     return 1;
   } finally {
@@ -238,6 +257,7 @@ export async function runStripeTestAccount(name: string | undefined, print: (lin
     print(created.webhookUrl);
     return 0;
   } catch (e) {
+    traceCommandFailure('payments:stripe-test-account', e);
     print(e instanceof AppError ? e.message : 'Failed');
     return 1;
   } finally {
@@ -277,6 +297,7 @@ async function runCustomerTwoFactorReset(rawEmail: string | undefined, cancel: b
       : `Two-step verification of user ${r.userId} will be removed at ${r.dueAt.toISOString()} unless they sign in with it first. The account has been emailed.`);
     return 0;
   } catch (e) {
+    traceCommandFailure('customer:2fa-reset', e);
     print(e instanceof Error ? e.message : 'Failed');
     return 1;
   } finally {
@@ -294,6 +315,7 @@ async function runErasuresList(print: (line: string) => void): Promise<number> {
     print(JSON.stringify(rows.map((r) => ({ customerId: r.customerId, userId: r.userId, completedAt: r.completedAt?.toISOString() ?? null }))));
     return 0;
   } catch (e) {
+    traceCommandFailure('privacy:erasures-list', e);
     print(e instanceof Error ? e.message : 'Failed');
     return 1;
   } finally {
@@ -335,6 +357,7 @@ async function runErasuresReapply(file: string | undefined, print: (line: string
           print(`${row.userId}: account erased again`);
         }
       } catch (e) {
+        traceCommandFailure('privacy:erasures-reapply', e);
         failed++;
         print(`${row.customerId ?? row.userId}: NOT erased (${e instanceof Error ? (e as { code?: string }).code ?? e.message : 'failed'}); decide by hand`);
       }
@@ -356,6 +379,7 @@ async function runClaimsReport(print: (line: string) => void): Promise<number> {
     for (const r of rows) print(`${r.model} ${r.id} ${r.field} "${r.word}"`);
     return 0;
   } catch (e) {
+    traceCommandFailure('claims:report', e);
     print(e instanceof Error ? e.message : 'Failed');
     return 1;
   } finally {
@@ -381,6 +405,7 @@ async function runMediaRebuild(raceId: string | undefined, print: (line: string)
     for (const id of r.missing) print(`${id}: master file missing (restore the files backup, then run again)`);
     return r.missing.length > 0 ? 1 : 0;
   } catch (e) {
+    traceCommandFailure('media:rebuild', e);
     print(e instanceof Error ? e.message : 'Failed');
     return 1;
   } finally {
@@ -394,6 +419,7 @@ async function runMediaRetirementsList(print: (line: string) => void): Promise<n
     print(JSON.stringify(await assets.retirementsList()));
     return 0;
   } catch (e) {
+    traceCommandFailure('media:retirements-list', e);
     print(e instanceof Error ? e.message : 'Failed');
     return 1;
   } finally {
@@ -423,6 +449,7 @@ async function runMediaRetirementsReapply(file: string | undefined, print: (line
     for (const r of results) print(`${r.id}: ${r.result.replace(/_/g, ' ')}`);
     return 0;
   } catch (e) {
+    traceCommandFailure('media:retirements-reapply', e);
     print(e instanceof Error ? e.message : 'Failed');
     return 1;
   } finally {
@@ -447,6 +474,7 @@ async function runMediaTakedown(imageId: string | undefined, reason: string | un
     print('Run media:retirements-list again and keep the file with the server files (docs/deploy/guide.md).');
     return 0;
   } catch (e) {
+    traceCommandFailure('media:takedown', e);
     print(e instanceof Error ? e.message : 'Failed');
     return 1;
   } finally {
