@@ -90,3 +90,9 @@ export async function lockForSale(tx: Tx, packageId: string): Promise<{ editionI
   if (p.saleStatus !== 'draft') await assertEditionTakesSales(tx, p.editionId);
   return p;
 }
+
+/** Task 24.2: whether the package is open for sale right now, for a notice that says so and may be sent late. */
+export async function packageIsOpen(tx: Tx, packageId: string): Promise<boolean> {
+  const p = await tx.package.findUnique({ where: { id: packageId }, select: { saleStatus: true, deletedAt: true, edition: { select: EDITION_SALE_SELECT } } });
+  return !!p && !p.deletedAt && effectiveSaleStatus(p.edition, p.saleStatus as SaleStatus) === 'open';
+}

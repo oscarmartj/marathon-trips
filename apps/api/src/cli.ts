@@ -15,7 +15,8 @@ import { ProviderAccountsService } from './modules/payments';
 import { CardSessionsService } from './modules/payments/core/card-sessions/card-sessions.service';
 import { TEST_ADAPTER_ENVS } from './modules/payments/core/gateway';
 import { STRIPE_TEST_KEY, STRIPE_WEBHOOK_SECRET } from './modules/payments/core/accounts.service';
-import { AppError } from './platform/errors/safe-error';
+import { AppError, safeError } from './platform/errors/safe-error';
+import { BulkOutcome, MailAdminService } from './platform/mail/mail-admin.service';
 
 /**
  * Console commands for the people who run the server (plan 4.2): the first owner is created here, and an owner who lost
@@ -36,6 +37,12 @@ import { AppError } from './platform/errors/safe-error';
  *   pnpm api:cli media:retirements-reapply media-retirements.json
  *   pnpm api:cli media:takedown --image <image id> --reason "<complaint>"
  *   pnpm api:cli claims:report
+ *   pnpm api:cli mail:retry-failed --since <date or date and time> [--dry-run] [--kind <kind>]...
+ *   pnpm api:cli restore:report [--erasures erasures.json] [--retirements media-retirements.json]
+ *   pnpm api:cli mail:discard-queued --before <time> [--kind <template key>]... [--restored-at <time>] [--i-have-checked-the-time] [--apply]
+ *
+ * restore:report and mail:discard-queued (task 24.4) also belong to a restore (docs/deploy/guide.md): what to look at
+ * before the background jobs are switched on, and the old queued mail that must not go out. Both are audited as "system".
  *
  * The media commands (task 15.2a) belong to a restore (docs/deploy/guide.md): the public image area is derived data, so
  * after a restore run media:retirements-reapply with the list kept beside the server files, then media:rebuild.
@@ -46,6 +53,10 @@ import { AppError } from './platform/errors/safe-error';
  *
  * claims:report (task 22.5) only reads: it lists the stored texts that say "official", "accredited" or "guaranteed" where
  * that claim is not switched on, so that staff can correct them. The website already leaves them out.
+ *
+ * mail:retry-failed (task 24.2) sends again what failed since then, after a mail outage, with the same checks as the panel's
+ * "send again". It prints counts by kind and reason, never an address, and is audited as "system". It leaves to staff what
+ * the mail server refused, what may already have arrived, and the kinds nobody can classify unless named with --kind.
  *
  * The maintenance commands exist for the moment nobody can sign in to the panel (task 8.6); they are audited as "system".
  */
@@ -69,9 +80,12 @@ export async function runCli(argv: string[], print: (line: string) => void = con
   if (command === 'media:retirements-reapply') return runMediaRetirementsReapply(rest[0], print);
   if (command === 'media:takedown') return runMediaTakedown(value('image'), value('reason'), print);
   if (command === 'claims:report') return runClaimsReport(print);
+  if (command === 'mail:retry-failed') return runMailRetryFailed(value('since'), flag('dry-run'), rest.flatMap((a, i) => (a === '--kind' && rest[i + 1] ? [rest[i + 1]!] : [])), print);
+  if (command === 'restore:report') return runRestoreReport(value('erasures'), value('retirements'), flag('erasures'), flag('retirements'), print);
+  if (command === 'mail:discard-queued') return runDiscardQueuedMail(rest, print);
   if (command === 'content:legal-drafts') return (await import('./modules/content/legal-drafts/run')).runLegalDrafts(print);
   if (command !== 'staff:create' && command !== 'staff:reset') {
-    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report');
+    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report | mail:retry-failed --since <date> [--dry-run] [--kind <kind>]... | restore:report [--erasures <file>] [--retirements <file>] | mail:discard-queued --before <time> [--kind <key>] [--restored-at <time>] [--i-have-checked-the-time] [--apply]');
     return 2;
   }
   const email = emailSchema.safeParse(value('email'));
@@ -111,6 +125,37 @@ export async function runCli(argv: string[], print: (line: string) => void = con
     return 0;
   } catch (e) {
     print(e instanceof Error ? e.message : 'Failed');
+    return 1;
+  } finally {
+    await app.close();
+  }
+}
+
+const SKIPPED_BECAUSE: Partial<Record<BulkOutcome, string>> = {
+  skipped_refused: 'the mail server refused that message; send it from the panel once the address is put right',
+  skipped_unconfirmed: 'it may already have arrived; check, then send it from the panel',
+  skipped_staff_decides: 'nobody can tell whether it is still worth sending; add --kind <kind> to include that kind',
+};
+
+async function runMailRetryFailed(since: string | undefined, dryRun: boolean, kinds: string[], print: (line: string) => void): Promise<number> {
+  // A date alone is that day from its start in the business time zone (Australia/Brisbane, UTC+10 all year).
+  const usable = since && /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/.test(since);
+  const from = usable ? new Date(since.includes('T') ? since : `${since}T00:00:00+10:00`) : null;
+  if (!from || Number.isNaN(from.getTime())) {
+    print('Usage: mail:retry-failed --since <YYYY-MM-DD or ISO date and time with offset> [--dry-run] [--kind <kind>]...');
+    return 2;
+  }
+  process.env.JOBS_WORKERS = 'off';
+  loadConfig();
+  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
+  try {
+    const counts = await app.get(MailAdminService).retryFailed(SYSTEM_ACTOR, from, dryRun, kinds);
+    print(`${dryRun ? 'Dry run, nothing changed. ' : ''}Emails failed since ${from.toISOString()}: ${counts.reduce((n, c) => n + c.count, 0)}`);
+    for (const c of counts) print(`${c.templateKey} ${c.reason} ${c.outcome}: ${c.count}`);
+    for (const outcome of new Set(counts.map((c) => c.outcome))) if (SKIPPED_BECAUSE[outcome]) print(`${outcome}: ${SKIPPED_BECAUSE[outcome]}`);
+    return counts.some((c) => c.outcome === 'error') ? 1 : 0;
+  } catch (e) {
+    print(safeError(e).code);
     return 1;
   } finally {
     await app.close();
@@ -306,12 +351,9 @@ async function runErasuresReapply(file: string | undefined, print: (line: string
     print('Usage: privacy:erasures-reapply <file from privacy:erasures-list>');
     return 2;
   }
-  const { readFileSync } = await import('node:fs');
-  let list: Array<{ customerId: string | null; userId: string | null }>;
-  try {
-    list = JSON.parse(readFileSync(file, 'utf8')) as typeof list;
-    if (!Array.isArray(list)) throw new Error('not a list');
-  } catch {
+  const { erasureList, readList } = await import('./restore/lists');
+  const list = readList(file, erasureList);
+  if (!list) {
     print('The file is not a list from privacy:erasures-list');
     return 2;
   }
@@ -323,20 +365,32 @@ async function runErasuresReapply(file: string | undefined, print: (line: string
     const { ErasureService } = await import('./modules/privacy');
     const erasure = app.get(ErasureService);
     const prisma = app.get(PrismaService);
+    const { erasureState, isUnmatched } = await import('./restore/erasure-state');
     for (const row of list) {
+      const id = row.customerId ?? row.userId;
       try {
-        if (row.customerId) {
-          if (!(await prisma.customer.findUnique({ where: { id: row.customerId }, select: { id: true } }))) continue; // not in this backup
-          const r = await erasure.erase(row.customerId, SYSTEM_ACTOR);
-          print(`${row.customerId}: ${r.alreadyErased ? 'already erased' : 'erased again'}`);
-        } else if (row.userId) {
-          if (!(await prisma.user.findUnique({ where: { id: row.userId }, select: { id: true } }))) continue;
-          await erasure.eraseAccount(row.userId, SYSTEM_ACTOR);
-          print(`${row.userId}: account erased again`);
+        const state = await erasureState(prisma, row);
+        if (isUnmatched(state)) {
+          failed++;
+          print(`${id}: unmatched (nothing with this id in this database), so not confirmed erased; see docs/deploy/guide.md`);
+          continue;
         }
+        let done = false;
+        if (row.customerId && state.customer === 'live') {
+          await erasure.erase(row.customerId, SYSTEM_ACTOR);
+          print(`${row.customerId}: erased again`);
+          done = true;
+        }
+        // Looked at again: erasing the customer takes its account with it when the two are linked in this database.
+        if (row.userId && (await erasureState(prisma, row)).account === 'live') {
+          await erasure.eraseAccount(row.userId, SYSTEM_ACTOR);
+          print(row.customerId ? `${row.customerId}: account ${row.userId} erased again` : `${row.userId}: account erased again`);
+          done = true;
+        }
+        if (!done) print(`${id}: already erased`);
       } catch (e) {
         failed++;
-        print(`${row.customerId ?? row.userId}: NOT erased (${e instanceof Error ? (e as { code?: string }).code ?? e.message : 'failed'}); decide by hand`);
+        print(`${id}: NOT erased (${e instanceof Error ? (e as { code?: string }).code ?? e.message : 'failed'}); decide by hand`);
       }
     }
     return failed > 0 ? 1 : 0;
@@ -354,6 +408,115 @@ async function runClaimsReport(print: (line: string) => void): Promise<number> {
     if (rows.length === 0) print('No text uses a claim word that is not switched on.');
     else print(`${rows.length} text(s) use a claim word that is not switched on (record, id, field, word):`);
     for (const r of rows) print(`${r.model} ${r.id} ${r.field} "${r.word}"`);
+    return 0;
+  } catch (e) {
+    print(e instanceof Error ? e.message : 'Failed');
+    return 1;
+  } finally {
+    await app.close();
+  }
+}
+
+async function runRestoreReport(erasuresFile: string | undefined, retirementsFile: string | undefined, wantsErasures: boolean, wantsRetirements: boolean, print: (line: string) => void): Promise<number> {
+  const { erasureList, retirementList, readList } = await import('./restore/lists');
+  const erasures = erasuresFile ? readList(erasuresFile, erasureList) : null;
+  const retirements = retirementsFile ? readList(retirementsFile, retirementList) : null;
+  if ((wantsErasures && !erasures) || (wantsRetirements && !retirements)) {
+    print('Usage: restore:report [--erasures <erasures.json>] [--retirements <media-retirements.json>] (a file given could not be read as that list)');
+    return 2;
+  }
+  process.env.JOBS_WORKERS = 'off';
+  loadConfig();
+  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
+  try {
+    const { restoreReport } = await import('./restore/report');
+    const prisma = app.get(PrismaService);
+    const lines = await restoreReport(prisma, { erasures: erasures ?? undefined, retirements: retirements ?? undefined });
+    await prisma.$transaction((tx) => app.get(AuditService).record(tx, {
+      actor: SYSTEM_ACTOR, action: 'platform.restore.reported', entityType: 'System', entityId: '00000000-0000-0000-0000-000000000000',
+    }));
+    lines.forEach((l) => print(l));
+    return 0;
+  } catch (e) {
+    print(e instanceof Error ? e.message : 'Failed');
+    return 1;
+  } finally {
+    await app.close();
+  }
+}
+
+/** A time with its zone, such as 2031-03-04T05:00:00Z or ...+10:00: without one it would mean the server's own zone. */
+const zonedTime = (text: string | undefined): Date | null => {
+  if (!text || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/.test(text)) return null;
+  const d = new Date(text);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
+async function runDiscardQueuedMail(args: string[], print: (line: string) => void): Promise<number> {
+  const usage = 'Usage: mail:discard-queued --before <time with zone, such as 2031-03-04T05:00:00+10:00> [--kind <template key>]... [--restored-at <time>] [--i-have-checked-the-time] [--apply]';
+  const kinds: string[] = [];
+  let before: string | undefined;
+  let restored: string | undefined;
+  let apply = false;
+  let checked = false;
+  // Every argument is understood or nothing happens: a mistyped --kind must never widen what is discarded.
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    const next = args[i + 1];
+    if (a === '--apply') apply = true;
+    else if (a === '--i-have-checked-the-time') checked = true;
+    else if (a === '--before' && next && before === undefined) before = args[++i];
+    else if (a === '--restored-at' && next && restored === undefined) restored = args[++i];
+    else if (a === '--kind' && next && /^[a-z][a-z0-9_.-]{0,79}$/i.test(next)) kinds.push(args[++i]!);
+    else {
+      print(usage);
+      return 2;
+    }
+  }
+  const cutOff = zonedTime(before);
+  const given = zonedTime(restored);
+  if (!cutOff || (restored !== undefined && !given)) {
+    print(usage);
+    return 2;
+  }
+  const { discardQueuedMail, discardRefusal } = await import('./restore/discard-mail');
+  // Read before this process switches its own workers off: the question is how the API beside it was started.
+  const refusal = discardRefusal(process.env);
+  if (refusal) {
+    print(refusal);
+    return 1;
+  }
+  loadConfig();
+  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
+  try {
+    const prisma = app.get(PrismaService);
+    const { restoredAt } = await import('./restore/restored-at');
+    const recorded = await restoredAt(prisma);
+    // The recorded time cannot be moved later by hand: the older of the two wins.
+    const restore = recorded && given ? new Date(Math.min(recorded.getTime(), given.getTime())) : (recorded ?? given);
+    if (!restore) {
+      print('This database has no record of when it was restored. Pass --restored-at <time of the restore>; nothing was changed.');
+      return 1;
+    }
+    if (restore.getTime() > Date.now()) {
+      print('The time of the restore is in the future; nothing was changed.');
+      return 1;
+    }
+    if (cutOff.getTime() > restore.getTime()) {
+      print(`--before is after the restore (${restore.toISOString()}): mail created since is never discarded. Nothing was changed.`);
+      return 1;
+    }
+    if (apply && !recorded && !checked) {
+      print('This database has no record of when it was restored, so the time given is all there is. Run it without --apply, check the times it prints, then add --i-have-checked-the-time; nothing was changed.');
+      return 1;
+    }
+    const r = await discardQueuedMail(prisma, app.get(AuditService), { before: cutOff, kinds, apply });
+    for (const k of r.kinds) print(`  ${k.kind}: ${k.count}`);
+    if (r.oldest && r.newest) print(`Oldest created ${r.oldest.toISOString()}, newest created ${r.newest.toISOString()}.`);
+    print(apply
+      ? `${r.total} queued email(s) from before ${cutOff.toISOString()} discarded.`
+      : `Dry run: ${r.total} queued email(s) from before ${cutOff.toISOString()} would be discarded. Nothing was changed; add --apply to discard them.`);
+    if (r.beingSent) print(`${r.beingSent} more left queued: a send claimed them in the last few minutes. Run this again in 5 minutes, before switching the background jobs on.`);
     return 0;
   } catch (e) {
     print(e instanceof Error ? e.message : 'Failed');
@@ -444,7 +607,7 @@ async function runMediaTakedown(imageId: string | undefined, reason: string | un
     const { RaceMediaService } = await import('./modules/catalogue/race-media.service');
     const r = await app.get(RaceMediaService, { strict: false }).takedownById(SYSTEM_ACTOR, imageId, reason.trim().slice(0, 500));
     print(`Taken down ${r.id}; removed from: ${r.detached.join(', ') || 'nothing'}. Public files deleted; browsers and crawlers may keep cached copies.`);
-    print('Run media:retirements-list again and keep the file with the server files (docs/deploy/guide.md).');
+    print('The next backup stores the new list of retirements; run one now to have it off the server (docs/deploy/guide.md).');
     return 0;
   } catch (e) {
     print(e instanceof Error ? e.message : 'Failed');

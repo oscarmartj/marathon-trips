@@ -8,7 +8,7 @@ import { SettingsService } from '../flags/flags.service';
 import { JobsService } from '../jobs/jobs.service';
 import { QUEUES } from '../jobs/queues';
 import { MAIL_NOT_SENDABLE, MAIL_SKIPPED, MailService } from '../mail/mail.service';
-import { MailTemplateRegistry, type RenderContext, type RenderedMail } from '../mail/templates';
+import { MailTemplateRegistry, staleAfter, type RenderContext, type RenderedMail } from '../mail/templates';
 import { MONITOR_ALERT_MESSAGES } from './monitor-alert.messages';
 import { MONITOR_ALERT_SETTING, SystemMonitorService } from './system-monitor.service';
 
@@ -42,7 +42,8 @@ export class MonitorAlertService {
     @Inject(SettingsService) settings: SettingsService,
   ) {
     settings.define(MONITOR_ALERT_SETTING, z.boolean(), 1, { description: 'Email the owners, at most once a day, when the system monitor needs attention' });
-    templates.register({ ...MONITOR_ALERT_TEMPLATE, render: (ctx) => this.render(ctx) });
+    // Task 24.2: after a day the next one says it better; the reasons are read again at every send.
+    templates.register({ ...MONITOR_ALERT_TEMPLATE, render: (ctx) => this.render(ctx), delivery: { isStale: staleAfter(24) } });
   }
 
   async startWorkers(): Promise<void> {

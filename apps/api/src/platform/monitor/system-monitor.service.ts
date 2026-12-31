@@ -80,7 +80,8 @@ export class SystemMonitorService {
       this.prisma.eventDelivery.groupBy({ by: ['status'], where: { status: { in: ['pending', 'failed'] } }, _count: { _all: true } }),
       this.prisma.outboundEmail.count({ where: { status: 'queued' } }),
       this.prisma.outboundEmail.aggregate({ where: { status: 'queued' }, _min: { createdAt: true } }),
-      this.prisma.outboundEmail.count({ where: { status: 'failed', updatedAt: { gt: day } } }),
+      // Task 24.2: an email that expired after failed attempts never went out either.
+      this.prisma.outboundEmail.count({ where: { updatedAt: { gt: day }, OR: [{ status: 'failed' }, { status: 'expired', failureReason: { not: 'stale' } }] } }),
       this.flags.isEnabled(FLAGS.maintenance),
       this.backupState(now),
       this.webhookState(now, day),
@@ -99,6 +100,8 @@ export class SystemMonitorService {
 
     const reasons: string[] = [];
     if (maintenance) reasons.push('maintenance_on');
+    // Task 24.4: nothing is sent, expired or reminded while the jobs are off (after a restore, for instance).
+    if (this.config.JOBS_WORKERS !== 'on') reasons.push('jobs_paused');
     for (const q of queues) {
       if ((q.oldestWaitingSeconds ?? 0) > MONITOR_LIMITS.queueWaitingSeconds) reasons.push(`queue_backlog:${q.name}`);
       if (q.failedLast24h > 0) reasons.push(`queue_failed:${q.name}`);

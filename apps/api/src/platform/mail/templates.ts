@@ -3,7 +3,7 @@ import type { Prisma } from '../../generated/prisma/client';
 import { AppError } from '../errors/safe-error';
 
 export interface RenderContext {
-  /** The send step's transaction. Mint one-time tokens here: the token and its hash commit (or roll back) with the send. */
+  /** A short transaction before the send. What is written here is rolled back; see `MailDelivery.minted`. */
   tx: Prisma.TransactionClient;
   email: {
     /** Task 12.2: the key the email was queued with (a template registered for a prefix renders several keys). */
@@ -24,7 +24,53 @@ export interface RenderedMail {
   revision?: number;
 }
 
+/** Task 24.2: the email a delivery rule is asked about. */
+export interface QueuedMail {
+  id: string;
+  templateKey: string;
+  relatedEntityType: string | null;
+  relatedEntityId: string | null;
+  createdAt: Date;
+}
+
+export interface DeliveryContext {
+  tx: Prisma.TransactionClient;
+  email: QueuedMail;
+  now: Date;
+  /** A retry, a resend, or long after it was queued: what the email says may no longer be true. */
+  late: boolean;
+}
+
+/** Task 24.2: what may happen to this kind of email when it cannot go out at once. */
+export interface MailDelivery {
+  /**
+   * Nobody can tell how urgent it is (its wording is staff's): a temporary failure gets the quick retries only, not the
+   * hours-long ones, and the console order leaves it to staff unless its kind is named.
+   */
+  staffDecides?: true;
+  /**
+   * For a template whose `render` writes something, such as the hash of a one-time token. Rendering happens in a part of
+   * the transaction that is rolled back; this is asked right after it, and returns the write to make once the message is
+   * with the mail server (or may be). A template that writes and does not declare it loses the write.
+   */
+  minted?(ctx: DeliveryContext): Promise<(tx: Prisma.TransactionClient) => Promise<unknown>>;
+  /** true: what a new send would need is already used up (a payment link that has its token). */
+  cannotResend?(ctx: DeliveryContext): Promise<boolean>;
+  /** Asked before every send and resend. true: too late to be of use; marked `expired` and never sent. */
+  isStale(ctx: DeliveryContext): Promise<boolean>;
+  /** After a late email has been handed to the mail server, in a transaction of its own. A failure is only logged. */
+  afterLateSend?(ctx: DeliveryContext): Promise<void>;
+  /** A reference staff know the email's subject by, such as a booking reference. Never an address or a name. */
+  reference?(tx: Prisma.TransactionClient, email: QueuedMail): Promise<string | null>;
+}
+
+const HOUR_MS = 3_600_000;
+export const staleAfter = (hours: number) => async ({ email, now }: DeliveryContext): Promise<boolean> => now.getTime() - email.createdAt.getTime() > hours * HOUR_MS;
+/** For a template that declares nothing: conservative. Every registered template declares its own (a test checks). */
+export const DEFAULT_DELIVERY: MailDelivery = { isStale: staleAfter(24) };
+
 export interface MailTemplate {
+  delivery?: MailDelivery;
   key: string;
   version: number;
   /** Builds the message from ids at send time. The result is never stored; only its SHA-256 is. */
@@ -57,6 +103,11 @@ export class MailTemplateRegistry {
     if ([...this.prefixes.keys()].some((p) => p.startsWith(prefix) || prefix.startsWith(p))) throw new AppError('mail_template_duplicate', `Prefix ${prefix} overlaps a registered prefix`);
     if ([...this.templates.values()].some((x) => x.key.startsWith(prefix))) throw new AppError('mail_template_overlap', `A registered template falls under ${prefix}`);
     this.prefixes.set(prefix, t);
+  }
+
+  /** Every registered template, the prefix ones included. */
+  all(): MailTemplate[] {
+    return [...this.templates.values(), ...this.prefixes.values()];
   }
 
   get(key: string, version: number): MailTemplate | undefined {

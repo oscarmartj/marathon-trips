@@ -9,6 +9,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { runTransaction } from '../../platform/database/transaction';
 import { conflict, notFound } from '../../platform/http/api-error';
 import { jsonOf } from './support';
+import { panelEmailStatus } from '../../restore/email-status';
 
 const SUMMARY = { id: true, givenName: true, familyName: true, email: true, countryOfResidence: true, source: true, createdAt: true } as const;
 
@@ -69,7 +70,7 @@ export class CustomerAdminService {
       }),
       this.prisma.outboundEmail.findMany({
         where: { customerId: id }, orderBy: { createdAt: 'desc' }, take: 100,
-        select: { id: true, templateKey: true, subject: true, status: true, sentAt: true, createdAt: true },
+        select: { id: true, templateKey: true, subject: true, status: true, error: true, sentAt: true, createdAt: true },
       }),
       this.prisma.alertSubscription.findMany({
         where: { OR: [{ customerId: id }, { email: c.email }] }, orderBy: { createdAt: 'desc' }, take: 50,
@@ -77,7 +78,7 @@ export class CustomerAdminService {
       }),
     ]);
     const { userId, ...contact } = c;
-    return jsonOf({ ...contact, signedUp: userId !== null, bookings, quotes, emails, alerts });
+    return jsonOf({ ...contact, signedUp: userId !== null, bookings, quotes, emails: emails.map(({ error, ...e }) => ({ ...e, status: panelEmailStatus({ status: e.status, error }) })), alerts });
   }
 
   async create(actor: AuditActor, body: z.infer<typeof createCustomerSchema>) {

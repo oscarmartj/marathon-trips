@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Prisma } from '../../src/generated/prisma/client';
 import { CustomerTwoFactorService, RESET_WAIT_MS } from '../../src/platform/auth/customer-two-factor.service';
 import { AuthMaintenanceService } from '../../src/platform/auth/auth-maintenance.service';
 import { totpAad } from '../../src/platform/auth/second-factor';
@@ -24,6 +25,47 @@ const resetCodeCap = (email: string) => t.prisma.$executeRaw`UPDATE outbound_ema
 const ctxOf = (log: { changes: unknown }) => (log.changes as { _context?: Record<string, unknown> })._context;
 const sessionRow = (cookie: string) => sessionIdOf(t, cookie).then((id) => t.prisma.session.findUniqueOrThrow({ where: { id } }));
 
+/** A signed-in customer with the email step-up done and a secret waiting to be confirmed. */
+async function pendingSetup() {
+  const c = await signInCustomer(t);
+  const cookie = await emailStepUp(t, c.cookie, c.email);
+  const setup = await post('/account/security/two-factor/setup', cookie);
+  expect(setup.status).toBe(200);
+  return { ...c, cookie, secret: setup.body.secret as string };
+}
+
+async function factorOf(userId: string) {
+  const u = await t.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  return {
+    enabled: u.totpEnabledAt !== null,
+    secret: u.totpSecretCiphertext && t.box.decrypt(u.totpSecretCiphertext, u.totpKeyVersion!, totpAad(userId)),
+    recoveryCodes: await t.prisma.recoveryCode.count({ where: { userId } }),
+  };
+}
+
+type Reply = { status: number; body: Record<string, unknown>; headers: Record<string, unknown> };
+
+/** Takes a lock, starts `first` and waits until it is stuck behind it, then the same for `second`, then lets both go. */
+async function inOrder(lock: (tx: Prisma.TransactionClient) => PromiseLike<unknown>, first: () => PromiseLike<Reply>, second: () => PromiseLike<Reply>): Promise<[Reply, Reply]> {
+  const racing: Array<Promise<Reply>> = [];
+  await t.prisma.$transaction(async (tx) => {
+    const [holder] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+    await lock(tx);
+    for (const start of [first, second]) {
+      racing.push(Promise.resolve(start().then((r) => r)));
+      await vi.waitFor(async () => {
+        const [row] = await t.prisma.$queryRaw<Array<{ n: number }>>`
+          WITH RECURSIVE stuck AS (
+            SELECT pid FROM pg_stat_activity WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
+            UNION SELECT a.pid FROM pg_stat_activity a JOIN stuck s ON s.pid = ANY(pg_blocking_pids(a.pid))
+          ) SELECT count(*)::int AS n FROM stuck`;
+        expect(row!.n).toBe(racing.length);
+      }, { timeout: 4000, interval: 20 });
+    }
+  }, { timeout: 15_000 });
+  return Promise.all(racing) as Promise<[Reply, Reply]>;
+}
+
 async function customerWithTwoFactor() {
   const c = await signInCustomer(t);
   const on = await enableTwoFactor(t, c);
@@ -42,7 +84,7 @@ describe('turning two-step verification on', () => {
     expect((await post('/account/security/two-factor/setup', cookie)).status).toBe(200);
   });
 
-  it('F2: setup is off with the flag off, refused once on (409), and never replaces an active secret in a race', async () => {
+  it('F2: setup is off with the flag off', async () => {
     const c = await signInCustomer(t);
     const cookie = await emailStepUp(t, c.cookie, c.email);
     await setTwoFactorFlag(t, false);
@@ -52,26 +94,70 @@ describe('turning two-step verification on', () => {
     } finally {
       await setTwoFactorFlag(t, true);
     }
-    const setup = await post('/account/security/two-factor/setup', cookie);
-    const secret = setup.body.secret as string;
-    // Barrier: the user's row is held while a confirm and another setup start; both then race for it.
-    type R = { status: number; body: Record<string, unknown>; headers: Record<string, unknown> };
-    let racing: Promise<[R, R]> | null = null;
-    await t.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${c.userId}::uuid FOR UPDATE`;
-      racing = Promise.all([post('/account/security/two-factor/confirm', cookie, { code: totpCode(secret) }).then((r) => r as R), post('/account/security/two-factor/setup', cookie).then((r) => r as R)]);
-      await new Promise((r) => setTimeout(r, 300));
-    });
-    const [confirm, second] = await racing!;
-    const u = await t.prisma.user.findUniqueOrThrow({ where: { id: c.userId } });
+  });
+
+  // Task 24.15: a confirm and another setup overlap. Each forced order holds a database lock until both requests wait.
+  it('F2: a setup that writes first replaces the pending secret, and the waiting confirm is refused', async () => {
+    const c = await pendingSetup();
+    const [second, confirm] = await inOrder(
+      (tx) => tx.$queryRaw`SELECT id FROM users WHERE id = ${c.userId}::uuid FOR UPDATE`,
+      () => post('/account/security/two-factor/setup', c.cookie),
+      () => post('/account/security/two-factor/confirm', c.cookie, { code: totpCode(c.secret) }),
+    );
+    expect(second.status).toBe(200);
+    expect([confirm.status, confirm.body.code]).toEqual([422, 'invalid_code']);
+    const secret = second.body.secret as string;
+    expect(await factorOf(c.userId)).toEqual({ enabled: false, secret, recoveryCodes: 0 });
+    const ok = await post('/account/security/two-factor/confirm', c.cookie, { code: totpCode(secret) });
+    expect(ok.status).toBe(200);
+    expect(await factorOf(c.userId)).toEqual({ enabled: true, secret, recoveryCodes: 10 });
+  });
+
+  it('F2: a setup that passed its step-up check before the confirm committed answers 409 and replaces nothing', async () => {
+    const c = await pendingSetup();
+    // The confirm stops at the recovery codes, holding the user's row with the factor not yet committed.
+    const [confirm, second] = await inOrder(
+      (tx) => tx.$executeRaw`LOCK TABLE recovery_codes IN EXCLUSIVE MODE`,
+      () => post('/account/security/two-factor/confirm', c.cookie, { code: totpCode(c.secret) }),
+      () => post('/account/security/two-factor/setup', c.cookie),
+    );
+    expect(confirm.status).toBe(200);
+    expect([second.status, second.body.code]).toEqual([409, 'two_factor_already_enabled']);
+    expect(await factorOf(c.userId)).toEqual({ enabled: true, secret: c.secret, recoveryCodes: 10 });
+  });
+
+  it('F2: a setup after the confirm needs the second factor in this session, and only then answers 409', async () => {
+    const c = await pendingSetup();
+    const confirm = await post('/account/security/two-factor/confirm', c.cookie, { code: totpCode(c.secret) });
+    expect(confirm.status).toBe(200);
+    let cookie = customerCookie(confirm)!;
+    const stale = await post('/account/security/two-factor/setup', c.cookie);
+    expect([stale.status, stale.body.code]).toEqual([401, 'unauthenticated']);
+    // Turning it on is not a step-up with the second factor (only /auth/customer/step-up is).
+    expect((await sessionRow(cookie)).mfaVerifiedAt).toBeNull();
+    const early = await post('/account/security/two-factor/setup', cookie);
+    expect([early.status, early.body.code]).toEqual([403, 'step_up_required']);
+    cookie = await totpStepUp(t, cookie, c.userId, c.secret);
+    const late = await post('/account/security/two-factor/setup', cookie);
+    expect([late.status, late.body.code]).toEqual([409, 'two_factor_already_enabled']);
+    expect(await factorOf(c.userId)).toEqual({ enabled: true, secret: c.secret, recoveryCodes: 10 });
+  });
+
+  it('F2: whichever of a confirm and a setup wins, one secret is left and an active one is never replaced', async () => {
+    const c = await pendingSetup();
+    const [confirm, second] = await Promise.all([
+      post('/account/security/two-factor/confirm', c.cookie, { code: totpCode(c.secret) }),
+      post('/account/security/two-factor/setup', c.cookie),
+    ]);
     if (confirm.status === 200) {
-      expect(second.status).toBe(409);
-      expect(t.box.decrypt(u.totpSecretCiphertext!, u.totpKeyVersion!, totpAad(c.userId))).toBe(secret);
+      // The setup was refused: by the update itself, by the step-up check, or because the cookie was already replaced.
+      expect(['409 two_factor_already_enabled', '403 step_up_required', '401 unauthenticated']).toContain(`${second.status} ${second.body.code}`);
+      expect(await factorOf(c.userId)).toEqual({ enabled: true, secret: c.secret, recoveryCodes: 10 });
     } else {
+      expect([confirm.status, confirm.body.code]).toEqual([422, 'invalid_code']);
       expect(second.status).toBe(200);
-      expect(u.totpEnabledAt).toBeNull();
+      expect(await factorOf(c.userId)).toEqual({ enabled: false, secret: second.body.secret, recoveryCodes: 0 });
     }
-    if (u.totpEnabledAt) expect((await post('/account/security/two-factor/setup', customerCookie(confirm) ?? cookie)).body.code).toBe('two_factor_already_enabled');
   });
 
   it('F3, F35: a wrong code changes nothing and costs an attempt; a right one gives the attempt back', async () => {

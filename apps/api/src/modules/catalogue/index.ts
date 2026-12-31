@@ -16,7 +16,7 @@ export { LIVE_SALE_STATUSES, packageVisibility } from './transitions';
 // Task 21.4: whether something can be sold, decided in one place from the edition and the package.
 export {
   EDITION_CLOSED, EDITION_SALE_SELECT, SELLING_EDITION, assertEditionNotCancelled, assertEditionTakesSales, editionCalledOff, editionClosed, editionTakesPayment, editionTakesSales,
-  effectiveSaleStatus, lockEditionCalledOff, lockEditionTakesPayment, lockEditionTakesSales, lockForSale,
+  effectiveSaleStatus, packageIsOpen, lockEditionCalledOff, lockEditionTakesPayment, lockEditionTakesSales, lockForSale,
 } from './sellability';
 export type { EditionSaleFacts } from './sellability';
 export { EditionDatesHooks, EditionStatusHooks } from './open-gates';
