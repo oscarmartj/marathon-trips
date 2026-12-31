@@ -4596,19 +4596,21 @@
       "sendName": "Send again: {kind}, {about}",
       "confirmTitle": "Send this email again?",
       "confirmBody": "It is checked again first: nothing goes to a blocked address, and nothing goes out after its deadline.",
+      "confirmBodyBeforeRestore": "This email is from before the system was restored from a backup, so it may already have been delivered. Send it only if you have checked, or if a second copy does no harm.",
       "tooLate": "Too late to send",
       "results": {
         "queued": "The email is waiting to be sent.",
         "expired": "Not sent: it is too late for this email to be of use.",
         "suppressed": "Not sent: this address cannot be emailed.",
         "not_failed": "This email had already been dealt with.",
-        "link_issued": "Not sent: the link in the first message may be in use. Send a new payment link from the booking."
+        "link_issued": "Not sent: the link in the first message may be in use. Send a new payment link from the booking.",
+        "before_restore": "Not sent: it is from before a restore and may already have been delivered. Check, then send it again from the list."
       },
       "reasons": {
         "smtp_unreachable": "The mail server did not answer",
         "smtp_temporary": "The mail server said to try later, for too long",
         "smtp_setup": "The mail server refused our account",
-        "smtp_refused": "The mail server refused this message",
+        "smtp_refused": "The address or the message was refused",
         "mail_not_sendable": "It can no longer be sent as it is",
         "send_error": "It could not be prepared",
         "stale": "Its deadline passed",
@@ -5264,7 +5266,8 @@
         "live_payment": "Cannot erase yet: a payment is still in progress.",
         "refund_may_be_due": "Cannot erase yet: a closed booking has money paid that may need to be refunded."
       },
-      "ownerOnly": "Only an owner can do this."
+      "ownerOnly": "Only an owner can do this.",
+      "mailInFlight": "Not erased yet: an email to this customer is being sent right now. Try again in a few minutes."
     },
     "routing": {
       "title": "Routing rules",

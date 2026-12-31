@@ -8,11 +8,13 @@ import { DISCARDED_AFTER_RESTORE, discardQueuedMail } from '../../src/restore/di
 import { AuditService, SYSTEM_ACTOR } from '../../src/platform/audit/audit.service';
 import { tokenHash } from '../../src/platform/auth/tokens';
 import { TasksService } from '../../src/platform/common/tasks/tasks.service';
+import { ConsentService } from '../../src/modules/privacy/consent.service';
+import { TRANSACTION_RETRIES } from '../../src/platform/database/transaction';
 import { PrismaService } from '../../src/platform/database/prisma.service';
 import { EventsService } from '../../src/platform/events/events.service';
 import type { MailMessage } from '../../src/platform/mail/mail-sender';
 import { MailService } from '../../src/platform/mail/mail.service';
-import { SmtpMailSender } from '../../src/platform/mail/smtp-mail-sender';
+import { SmtpMailSender, classifySmtpError } from '../../src/platform/mail/smtp-mail-sender';
 import { MailTemplateRegistry } from '../../src/platform/mail/templates';
 import { SystemMonitorService } from '../../src/platform/monitor/system-monitor.service';
 import { STATE_HEADERS, TestApp, makeApp, uniqueEmail } from '../support/auth';
@@ -682,7 +684,7 @@ describe('an email that expires while the mail server will not take it', () => {
 });
 
 describe('when the result of a send cannot be recorded', () => {
-  it('the attempts still run out', async () => {
+  it('at most two extra copies go out, then staff are told it may have arrived (task 24.13)', async () => {
     const { id, to } = await signInLink();
     const template = t.app.get(MailTemplateRegistry).get('auth.magic_link', 1)!;
     const broken = vi.spyOn(template.delivery!, 'minted').mockResolvedValue(async () => { throw new Error('boom'); });
@@ -695,8 +697,21 @@ describe('when the result of a send cannot be recorded', () => {
     } finally {
       broken.mockRestore();
     }
-    expect(receivedBy(to)).toHaveLength(14);
-    expect(await row(id)).toMatchObject({ status: 'failed', attempts: 14, failureReason: 'smtp_unconfirmed' });
+    expect(receivedBy(to)).toHaveLength(3);
+    expect(await row(id)).toMatchObject({ status: 'failed', attempts: 3, failureReason: 'smtp_unconfirmed' });
+    expect((await mailStaff.get('/admin/mail/failed?reason=smtp_unconfirmed')).body.items).toContainEqual(expect.objectContaining({ id, status: 'failed' }));
+  });
+
+  it('a failure that is recorded in between does not start the count of copies again', async () => {
+    const { id, to } = await signInLink();
+    await unrecorded(id);
+    await lapseClaim(id);
+    smtp.behaviour.down = true;
+    await attempt(id);
+    smtp.behaviour.down = false;
+    for (let i = 0; i < 6; i += 1) await unrecorded(id);
+    expect(receivedBy(to)).toHaveLength(3);
+    expect(await row(id)).toMatchObject({ status: 'failed', failureReason: 'smtp_unconfirmed' });
   });
 
   it('a run that failed before claiming does not take another run’s claim', async () => {
@@ -722,6 +737,320 @@ describe('when the result of a send cannot be recorded', () => {
     }
     expect(await row(id)).toMatchObject({ status: 'sent', claimedUntil: null });
     expect(receivedBy(to)).toHaveLength(1);
+  });
+});
+
+/** One run whose message goes and whose result is then never recorded, as when the process dies or the database is lost. */
+async function unrecorded(id: string) {
+  const template = t.app.get(MailTemplateRegistry).get('auth.magic_link', 1)!;
+  const broken = vi.spyOn(template.delivery!, 'minted').mockResolvedValue(async () => { throw new Error('boom'); });
+  try {
+    await lapseClaim(id);
+    await attempt(id);
+  } finally {
+    broken.mockRestore();
+  }
+}
+const lapseClaim = (id: string) => t.prisma.outboundEmail.updateMany({ where: { id, claimedUntil: { not: null } }, data: { claimedUntil: new Date(Date.now() - 1000) } });
+
+describe('an abandoned send that is then too late (task 24.13)', () => {
+  const unconfirmed = { status: 'failed', failureReason: 'smtp_unconfirmed', claimedUntil: null };
+  const monitorFailed = async () => (await t.app.get(SystemMonitorService).status()).mail.failedLast24h;
+
+  it('is recorded as not confirmed, not as too late, and the monitor counts it', async () => {
+    const { id, to } = await signInLink();
+    const counted = await monitorFailed();
+    await unrecorded(id);
+    await lapseClaim(id);
+    await lapseToken(id);
+    expect(await attempt(id)).toBe('failed');
+    expect(receivedBy(to)).toHaveLength(1);
+    expect(await row(id)).toMatchObject(unconfirmed);
+    expect(await monitorFailed()).toBe(counted + 1);
+    // "Send again" finds it too late: it still may have arrived.
+    expect((await mailStaff.post(`/admin/mail/${id}/resend`, {})).body.result).toBe('expired');
+    expect(await row(id)).toMatchObject(unconfirmed);
+  });
+
+  it('stays so after a later attempt that did record its failure', async () => {
+    const { id } = await signInLink();
+    await unrecorded(id);
+    await lapseClaim(id);
+    smtp.behaviour.down = true;
+    await attempt(id);
+    smtp.behaviour.down = false;
+    expect(await row(id)).toMatchObject({ status: 'queued', failureReason: 'smtp_unreachable' });
+    await lapseToken(id);
+    expect(await attempt(id)).toBe('failed');
+    expect(await row(id)).toMatchObject(unconfirmed);
+  });
+
+  it('a later refusal does not hide that the first copy may have arrived', async () => {
+    const { id } = await signInLink();
+    await unrecorded(id);
+    await lapseClaim(id);
+    smtp.behaviour.refuse = { command: 'RCPT TO', reply: '550 5.1.1 unknown user' };
+    expect(await attempt(id)).toBe('failed');
+    expect(await row(id)).toMatchObject(unconfirmed);
+  });
+});
+
+describe('sending again an email that may have arrived (task 24.13)', () => {
+  const unconfirmed = { status: 'failed', failureReason: 'smtp_unconfirmed' };
+  async function sentAgain() {
+    const { id, to } = await signInLink();
+    await dropJobs(id);
+    await acceptedTooLate(() => attempt(id));
+    expect(await row(id)).toMatchObject(unconfirmed);
+    expect((await mailStaff.post(`/admin/mail/${id}/resend`, {})).body.result).toBe('queued');
+    return { id, to };
+  }
+
+  it('is not later called too late when it expires before leaving', async () => {
+    const { id } = await sentAgain();
+    await lapseToken(id);
+    expect(await attempt(id)).toBe('failed');
+    expect(await row(id)).toMatchObject(unconfirmed);
+  });
+
+  it('nor after failed attempts, nor after a refusal', async () => {
+    const outage = await sentAgain();
+    smtp.behaviour.down = true;
+    await attempt(outage.id);
+    smtp.behaviour.down = false;
+    await lapseToken(outage.id);
+    expect(await attempt(outage.id)).toBe('failed');
+    expect(await row(outage.id)).toMatchObject(unconfirmed);
+    const refusal = await sentAgain();
+    smtp.behaviour.refuse = { command: 'RCPT TO', reply: '550 5.1.1 unknown user' };
+    expect(await attempt(refusal.id)).toBe('failed');
+    expect(await row(refusal.id)).toMatchObject(unconfirmed);
+  });
+
+  it('has its full count of copies again, and is forgotten once it is sent', async () => {
+    const { id, to } = await sentAgain();
+    const had = receivedBy(to).length;
+    for (let i = 0; i < 6; i += 1) await unrecorded(id);
+    expect(receivedBy(to)).toHaveLength(had + 3);
+    expect((await mailStaff.post(`/admin/mail/${id}/resend`, {})).body.result).toBe('queued');
+    expect(await attempt(id)).toBe('sent');
+    expect(await row(id)).toMatchObject({ status: 'sent', error: null });
+  });
+});
+
+describe('an erasure and a send meeting (task 24.13)', () => {
+  const erasure = () => t.app.get(ErasureService);
+  async function queued() {
+    const c = await linkedCustomer(t);
+    const { id } = await mail().enqueue({ to: c.client.email, templateKey: 'auth.customer_two_factor_enabled', templateVersion: 1, locale: 'en-AU', dedupeKey: `test:24.13:erase:${c.customerId}`, customerId: c.customerId });
+    return { ...c, id, to: c.client.email };
+  }
+  const erased = async (customerId: string) => (await t.prisma.customer.findUniqueOrThrow({ where: { id: customerId } })).anonymisedAt !== null;
+
+  it('a send that claims between the wait and the lock is waited for too', async () => {
+    const c = await queued();
+    const had = receivedBy(c.to).length;
+    let sending: Promise<unknown> | undefined;
+    const hook = vi.spyOn(erasureHooks, 'afterLocks').mockImplementationOnce(async () => {
+      smtp.behaviour.acceptDelayMs = 2000;
+      sending = attempt(c.id);
+      await vi.waitFor(() => expect(receivedBy(c.to)).toHaveLength(had + 1), { timeout: 4000, interval: 50 });
+    });
+    try {
+      await erasure().erase(c.customerId, SYSTEM_ACTOR);
+    } finally {
+      hook.mockRestore();
+    }
+    expect(await sending).toBe('sent');
+    expect(await erased(c.customerId)).toBe(true);
+    expect((await row(c.id)).status).toBe('sent');
+  });
+
+  it('does not deadlock with a send whose message needs a row the erasure holds', async () => {
+    const c = await queued();
+    const template = t.app.get(MailTemplateRegistry).get('auth.customer_two_factor_enabled', 1)!;
+    const render = template.render.bind(template);
+    const locking = vi.spyOn(template, 'render').mockImplementationOnce(async (context) => {
+      await context.tx.$queryRaw`SELECT id FROM customers WHERE id = ${c.customerId}::uuid FOR SHARE`;
+      return render(context);
+    });
+    let sending: Promise<unknown> | undefined;
+    const hook = vi.spyOn(erasureHooks, 'afterLocks').mockImplementationOnce(async () => {
+      sending = attempt(c.id);
+      await vi.waitFor(async () => {
+        const [w] = await t.prisma.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        expect(w!.n).toBeGreaterThan(0);
+      }, { timeout: 3000, interval: 50 });
+    });
+    const deadlocks = TRANSACTION_RETRIES.deadlock;
+    try {
+      await erasure().erase(c.customerId, SYSTEM_ACTOR);
+      expect(await sending).toBe('sent');
+    } finally {
+      hook.mockRestore();
+      locking.mockRestore();
+    }
+    expect(TRANSACTION_RETRIES.deadlock).toBe(deadlocks);
+    expect(await erased(c.customerId)).toBe(true);
+  });
+
+  it('a send job that runs while an erasure holds the row is not lost when the erasure rolls back', async () => {
+    const c = await queued();
+    await dropJobs(c.id);
+    const had = receivedBy(c.to).length;
+    let meanwhile: unknown;
+    const failing = vi.spyOn(t.app.get(ConsentService), 'withdrawForErasure').mockImplementationOnce(async () => {
+      meanwhile = await attempt(c.id);
+      throw new Error('boom');
+    });
+    try {
+      await expect(erasure().erase(c.customerId, SYSTEM_ACTOR)).rejects.toThrow('boom');
+    } finally {
+      failing.mockRestore();
+    }
+    expect(meanwhile).toBe('noop');
+    expect(await erased(c.customerId)).toBe(false);
+    expect(await jobsOf(c.id)).toHaveLength(1);
+    expect(await attempt(c.id)).toBe('sent');
+    expect(await attempt(c.id)).toBe('noop');
+    expect(receivedBy(c.to)).toHaveLength(had + 1);
+  });
+
+  it('an email that may have arrived is not recorded as never sent, after a later recorded failure either', async () => {
+    const c = await queued();
+    await t.prisma.outboundEmail.update({ where: { id: c.id }, data: { claimedUntil: new Date(Date.now() - 1000), attempts: 1 } });
+    smtp.behaviour.down = true;
+    await attempt(c.id);
+    smtp.behaviour.down = false;
+    await erasure().erase(c.customerId, SYSTEM_ACTOR);
+    expect(await row(c.id)).toMatchObject({ status: 'failed', failureReason: 'smtp_unconfirmed' });
+  });
+});
+
+describe('whose refusal a permanent reply is (task 24.13)', () => {
+  const reasonFor = async (stage: 'MAIL FROM' | 'RCPT TO' | 'DATA' | 'end', reply: string) => {
+    if (stage === 'end') smtp.behaviour.finalReply = reply;
+    else smtp.behaviour.refuse = { command: stage, reply };
+    const err = await sender.send({ from: 'a@example.test', to: 'b@example.test', subject: 's', text: 't' }).then(() => null, (e: { reason?: string }) => e);
+    return err?.reason;
+  };
+
+  it.each([
+    ['RCPT TO', '550 5.2.1 mailbox disabled', 'smtp_refused'],
+    ['RCPT TO', '550 5.1.1 unknown user', 'smtp_refused'],
+    ['DATA', '554 5.6.0 bad content', 'smtp_refused'],
+    ['MAIL FROM', '550 5.7.1 sender domain not verified', 'smtp_setup'],
+    ['MAIL FROM', '552 5.2.2 mailbox full', 'smtp_setup'],
+    ['MAIL FROM', '550 5.1.1 unknown user', 'smtp_setup'],
+    ['RCPT TO', '550 5.7.26 unauthenticated', 'smtp_setup'],
+    ['RCPT TO', '535 5.7.8 bad credentials', 'smtp_setup'],
+    ['RCPT TO', '550 5.4.5 daily sending quota exceeded', 'smtp_setup'],
+  ] as const)('%s %s', async (stage, reply, reason) => {
+    expect(await reasonFor(stage, reply)).toBe(reason);
+  });
+
+  const STAGES = ['MAIL FROM', 'RCPT TO', 'DATA', 'end'] as const;
+  /** The reply as it is, and as Postfix words a refusal from its recipient stage, whoever it is really about. */
+  const bothWays = (reply: string) => [reply, reply.replace(/^(\d{3} \d\.\d\.\d+) ?/, '$1 <b@example.test>: Recipient address rejected: ')];
+  const cases = <S extends string>(stages: readonly S[], replies: readonly string[]) => stages.flatMap((stage) => replies.flatMap(bothWays).map((reply) => [stage, reply] as const));
+
+  // 5.7.1 is ours whatever it says: a server words our refusals too many ways to tell them from the recipient's.
+  const ANY_571 = [
+    'Client host rejected: Access denied', 'Client host rejected: cannot find your hostname', 'Helo command rejected', 'Host rejected',
+    'Access denied', 'Unauthorized', 'Not authorised', 'Not authorized', 'Authorization required', 'Invalid credentials', 'Invalid user credentials',
+    'Please log in first', 'Client does not have permissions to submit to this server', 'Trial expired', 'Subscription expired', 'Payment overdue',
+    'Insufficient credits', 'Service disabled', 'Throttled', 'no reverse DNS', 'PTR record missing', 'listed in RBL', 'TLS required',
+    'Message rate exceeded', 'Too many messages today', 'Maximum number of recipients per day reached', 'Daily recipients exceeded',
+    'recipient not authorized', 'API user not found', 'Sender address rejected: not owned by user', 'You are not allowed to send to this recipient',
+    'User not local; relaying denied', 'Relaying denied', 'Unable to relay', 'Sender domain is not verified', 'Client was not authenticated',
+    'Your account is suspended', 'Daily sending limit exceeded', 'Service unavailable, client host blocked using a blocklist', 'rejected by policy',
+    'Delivery not authorised, message refused', 'recipient does not accept this message', 'The mailbox does not accept this kind of message',
+    'No such user here', 'user unknown', 'something nobody has seen before', 'Rejected, see https://example.test/why?s=sender@our.example.test',
+  ].map((text) => `550 5.7.1 ${text}`).concat('550 5.7.1', '550 5.7.1 <host.example.test[192.0.2.1]>: Client host rejected', '550 5.7.1 <mailbox@example.test>: Sender address rejected');
+
+  it.each(cases(STAGES, ANY_571))('ours at %s: %s', async (stage, reply) => {
+    expect(await reasonFor(stage, reply)).toBe('smtp_setup');
+  });
+
+  it('ours for any text at all after 5.7.1', () => {
+    const words = ['recipient', 'mailbox', 'address', 'user', 'unknown', 'rejected', 'denied', 'refused', 'full', 'quota', 'exceeded', 'delivery', 'not', 'authorised', 'message', 'policy', '<b@example.test>:', 'Recipient address rejected:', ':', '5.2.2'];
+    let seed = 24_13;
+    const next = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+    for (let i = 0; i < 2000; i += 1) {
+      const response = `550 5.7.1 ${Array.from({ length: next(8) }, () => words[next(words.length)]).join(' ')}`;
+      for (const command of ['MAIL FROM', 'RCPT TO', 'DATA']) expect(classifySmtpError({ responseCode: 550, command, response }), `${command} ${response}`).toBe('smtp_setup');
+    }
+  });
+
+  // 5.2.2 is the recipient's only when the whole reply is a known full-mailbox sentence.
+  const THEIR_MAILBOX = [
+    'mailbox full', 'Mailbox is full', 'Inbox is full', 'Mailbox over quota', 'mailbox quota exceeded', 'The mailbox has exceeded storage',
+    "The recipient's mailbox has exceeded storage limit", 'The email account that you tried to reach is over quota',
+    'The email account that you tried to reach is over quota. Please direct the recipient to https://support.google.com/mail/?p=OverQuotaPerm d9443c01a7336 - gsmtp',
+  ].map((text) => `552 5.2.2 ${text}`);
+  const NOT_SHOWN_TO_BE_THEIRS = [
+    'Daily message quota exceeded', 'Your account is over its monthly quota', 'Submission quota exceeded for this account', 'Monthly quota exceeded',
+    'Message quota exceeded', 'Rate limit: quota exceeded', 'Account quota exceeded', 'Too many messages, quota exceeded', 'sending quota exceeded',
+    'You are over quota', 'Your quota exceeded', 'Weekly quota exceeded', 'Quota of 500 per day exceeded', 'Hourly quota exceeded',
+    'Outbound quota exceeded', 'Relay quota exceeded', 'Plan quota exceeded', 'Email quota exceeded', 'Trial quota exceeded',
+    'Subscription over quota', 'Credit quota exceeded', 'Sender mailbox full', 'Your mailbox is full', 'Mailbox full, daily limit reached',
+    'The email account that you tried to reach is disabled', 'mailbox unavailable', 'something nobody has seen before',
+    'Disk full', 'Insufficient storage, mailbox out of space', 'quota exceeded', 'Over quota', 'Quota exceeded.',
+    'Mailbox quota exceeded, 500 per hour', 'Mailbox full, retry tomorrow', 'Mailbox over quota for this SMTP login',
+    'Authenticated mailbox is full', 'SMTP user mailbox over quota', 'Client mailbox full', 'From mailbox full', 'API key mailbox full',
+    'Domain storage full', 'Tenant storage quota exceeded', 'Organisation storage is full', 'Licence storage exceeded', 'Customer mailbox full',
+  ].map((text) => `552 5.2.2 ${text}`).concat('552 5.2.2');
+
+  it.each(cases(['RCPT TO', 'DATA', 'end'] as const, THEIR_MAILBOX))("the recipient's at %s: %s", async (stage, reply) => {
+    expect(await reasonFor(stage, reply)).toBe('smtp_refused');
+  });
+  it.each([...cases(STAGES, NOT_SHOWN_TO_BE_THEIRS), ...cases(['MAIL FROM'] as const, THEIR_MAILBOX)])('ours at %s: %s', async (stage, reply) => {
+    expect(await reasonFor(stage, reply)).toBe('smtp_setup');
+  });
+
+  it('a booking email refused with a 5.7.1 worded as the recipient\'s stays queued, with its retry stored', async () => {
+    const b = await requested();
+    const { id } = await bookingEmail(b.reference, 'crm.booking_requested');
+    await dropJobs(id);
+    smtp.behaviour.refuse = { command: 'RCPT TO', reply: `550 5.7.1 <${b.to}>: Recipient address rejected: Throttled` };
+    await attempt(id);
+    expect(await row(id)).toMatchObject({ status: 'queued', attempts: 1, failureReason: 'smtp_setup' });
+    expect((await row(id)).error).not.toContain(b.to);
+    expect(await jobsOf(id)).toHaveLength(1);
+  });
+
+  it('a booking email that our own host restriction turns away stays queued, to be tried again', async () => {
+    const b = await requested();
+    const { id } = await bookingEmail(b.reference, 'crm.booking_requested');
+    await dropJobs(id);
+    smtp.behaviour.refuse = { command: 'RCPT TO', reply: '554 5.7.1 <host.example.test[192.0.2.1]>: Client host rejected: Access denied' };
+    await attempt(id);
+    expect(await row(id)).toMatchObject({ status: 'queued', failureReason: 'smtp_setup' });
+    expect(await jobsOf(id)).toHaveLength(1);
+  });
+
+  it.each(['552 5.2.2 mailbox full', '552 5.2.2 Recipient address rejected: mailbox full'])(
+    'an email refused with %s is not retried, and nothing about the address is logged', async (reply) => {
+      const b = await requested();
+      const { id } = await bookingEmail(b.reference, 'crm.booking_requested');
+      await dropJobs(id);
+      smtp.behaviour.refuse = { command: 'RCPT TO', reply: `${reply.slice(0, 9)} <${b.to}> ${reply.slice(10)}` };
+      expect(await attempt(id)).toBe('failed');
+      expect(await row(id)).toMatchObject({ status: 'failed', attempts: 1, failureReason: 'smtp_refused' });
+      expect((await row(id)).error).not.toContain(b.to);
+      expect(await jobsOf(id)).toHaveLength(0);
+    });
+});
+
+describe('an impossible date given to the console order (task 24.13)', () => {
+  const year = new Date().getFullYear() - 1;
+  it.each([`${year}-02-30`, `${year}-04-31`, `${year}-02-30T00:00:00+10:00`, `${year}-06-10T24:00:00Z`, `${year}-13-01`])('refuses %s', async (since) => {
+    const res = await run(['--since', since, '--dry-run']);
+    expect(res.code, res.out).toBe(2);
+  });
+  it('takes the last day of a month, and says which zone a bare date means', async () => {
+    expect((await run(['--since', `${year}-04-30`, '--dry-run'])).code).toBe(0);
+    expect((await run([])).out).toContain('00:00 in Brisbane');
   });
 });
 
@@ -843,5 +1172,21 @@ describe('mail discarded after a restore (task 24.4)', () => {
     await t.prisma.outboundEmail.update({ where: { id }, data: { claimedUntil: new Date(Date.now() - 1000) } });
     expect((await discard()).beingSent).toBe(0);
     expect(await row(id)).toMatchObject({ status: 'suppressed', error: DISCARDED_AFTER_RESTORE });
+  });
+});
+
+describe('a database restored without restore.sh (task 24.13)', () => {
+  it('takes the cut-off the discard order audited: older failed mail needs the confirmation', async () => {
+    const old = await signInLink();
+    smtp.behaviour.refuse = { command: 'RCPT TO', reply: '550 5.1.1 unknown user' };
+    expect(await attempt(old.id)).toBe('failed');
+    delete smtp.behaviour.refuse;
+    await signInLink();
+    const cutOff = new Date().toISOString();
+    const lines: string[] = [];
+    expect(await runCli(['mail:discard-queued', '--before', cutOff, '--restored-at', cutOff, '--kind', 'auth.magic_link', '--i-have-checked-the-time', '--apply'], (l) => lines.push(l))).toBe(0);
+    expect((await mailStaff.post(`/admin/mail/${old.id}/resend`, {})).body.result).toBe('before_restore');
+    expect((await row(old.id)).status).toBe('failed');
+    expect((await mailStaff.post(`/admin/mail/${old.id}/resend`, { confirmBeforeRestore: true })).body.result).toBe('queued');
   });
 });

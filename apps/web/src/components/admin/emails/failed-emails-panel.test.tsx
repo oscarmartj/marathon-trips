@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { FailedEmailsControls, FailedEmailsPanel, FailedEmailsTable, confirmBody, listPath, type FailedEmail } from './failed-emails-panel';
+import { FailedEmailsControls, FailedEmailsPanel, FailedEmailsTable, confirmBody, listPath, resendBody, type FailedEmail } from './failed-emails-panel';
 
 // Task 24.2: the failed emails screen. Sending end to end is covered by apps/api/test/platform/mail-retry.test.ts.
 const row = (over: Partial<FailedEmail>): FailedEmail => ({ id: 'e1', templateKey: 'crm.booking_approved', status: 'failed', reason: 'smtp_unreachable', reference: 'BK-ABC123', customerId: 'c1', failedAt: new Date().toISOString(), ...over });
@@ -33,6 +33,17 @@ describe('failed emails', () => {
     expect(confirmBody('smtp_unconfirmed')).toContain('may already have it');
     expect(confirmBody('smtp_unreachable')).not.toContain('may already have it');
     expect(render([row({ reason: 'smtp_unconfirmed' })])).toContain('It may have arrived');
+  });
+
+  it('for one from before a restore, warns that it may have been delivered and sends the confirmation (task 24.13)', () => {
+    expect(confirmBody('mail_not_sendable', true)).toContain('may already have been delivered');
+    expect(confirmBody('mail_not_sendable', false)).not.toContain('may already');
+    expect(resendBody(row({ beforeRestore: true }))).toEqual({ confirmBeforeRestore: true });
+    expect(resendBody(row({}))).toEqual({});
+  });
+
+  it('says that a refusal may be the address (task 24.13)', () => {
+    expect(render([row({ reason: 'smtp_refused' })])).toContain('The address or the message was refused');
   });
 
   it('can be narrowed to one reason and paged', () => {
