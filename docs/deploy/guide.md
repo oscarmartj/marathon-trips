@@ -193,7 +193,36 @@ Una copia trae la base como estaba: correos en cola, eventos de las pasarelas si
 
 ## Monitor del sistema y modo mantenimiento (tarea 8.6)
 
-- **Monitor:** `GET /admin/system/status` (permiso `platform.system.read`; el rol de propietario lo tiene). Devuelve el estado de la base, cada cola de tareas (esperando, activas, fallidas en 24 h, antigüedad de la más antigua), eventos pendientes y fallidos, correos en cola y fallidos, y la última copia (`ok`, `stale` si pasa de 26 h, `unknown` si no hay archivo). `status` es `ok` o `attention`, con `reasons` en códigos fijos (`queue_backlog:mail.send`, `mail_failed`, `backup_stale`...). Solo cuentas, edades y nombres de cola: nunca direcciones ni datos de trabajos. Aún no hay pantalla en el panel; hasta entonces, con la sesión del panel abierta, se consulta en el navegador `https://<dominio>/api/admin/system/status`. Para avisos externos, un servicio de vigilancia gratuito puede comprobar `https://<dominio>/` (solo dice que la web responde: el monitor exige sesión, y `/api/health` de la web tampoco mira la base).
+- **Monitor:** `GET /admin/system/status` (permiso `platform.system.read`; el rol de propietario lo tiene). Devuelve el estado de la base, cada cola de tareas (esperando, activas, fallidas en 24 h, antigüedad de la más antigua), eventos pendientes y fallidos, correos en cola y fallidos, y la última copia (`ok`, `stale` si pasa de 26 h, `unknown` si no hay archivo). `status` es `ok` o `attention`, con `reasons` en códigos fijos (`queue_backlog:mail.send`, `mail_failed`, `backup_stale`...). Solo cuentas, edades y nombres de cola: nunca direcciones ni datos de trabajos. En el panel se ven los códigos en **Ajustes (`/admin/settings`), sección «System monitor»**; el detalle completo, con la sesión del panel abierta, en `https://<dominio>/api/admin/system/status`.
+- **Vigilancia externa (tarea 24.6).** A un servicio de vigilancia se le da **`https://<dominio>/api/uptime`**: `200` si la web, la API y la base responden, `503` si la API o la base no. No uses `/api/health`: solo dice que el proceso web está en pie (es lo que Docker pregunta a ese contenedor). En modo mantenimiento `/api/uptime` sigue en `200`. `GET /health` de la API (interno) responde `503` si la base no contesta en 2 s.
+- **Aviso por correo (tarea 24.6).** Cada hora, si el estado es `attention`, se envía a cada propietario activo un correo con los códigos y el enlace a `/admin/settings`, como máximo uno al día (día de Brisbane); si al ir a enviarse todo está bien, está apagado o falla el envío, ese día no se da por avisado. Se apaga en **Ajustes (`/admin/settings`), sección «System monitor», botón «Turn off the email»** (permiso `platform.setting.manage`; por defecto encendido). Sigue las reglas de correo: en producción solo llega con `MAIL_MODE=live`; en staging y desarrollo, solo a la lista permitida. Si la API o la base están caídas no puede enviar nada: para eso está la vigilancia externa.
+- **Tareas diarias (tarea 24.6).** `dailyJobs` muestra cuándo terminó bien por última vez la limpieza de sesiones (`auth.maintenance`), la comprobación del libro (`payments.ledger`) y la conciliación (`payments.reconciliation`). Una ejecución perdida porque la API estaba parada se hace una vez al arrancar (desde el segundo arranque con esta versión).
+
+| Código | Qué significa | Qué hacer |
+|---|---|---|
+| `maintenance_on` | El modo mantenimiento está encendido. | Apágalo cuando termines (`maintenance:off`). |
+| `queue_backlog:<cola>` | Un trabajo espera hace más de 5 minutos. | `docker compose ... logs api`; comprueba `JOBS_WORKERS=on` y reinicia `api`. |
+| `queue_failed:<cola>` | Trabajos fallidos en las últimas 24 h. | Busca el código del error en los registros de `api`. |
+| `job_overdue:<cola>` | Una tarea diaria no ha terminado bien en 26 h. | Ver «Tarea diaria atrasada», debajo de la tabla. |
+| `events_pending_old` | Eventos sin repartir hace más de 5 minutos. | Registros de `api`; reinícialo. |
+| `event_deliveries_failed` | Un evento no se pudo entregar a su destino interno. | Registros de `api`; avisa a quien mantenga el código. |
+| `mail_queued_old` | Correos en cola hace más de 10 minutos. | Comprueba el proveedor SMTP y la cola `mail.send`. |
+| `mail_failed` | Correos fallidos en las últimas 24 h. | Sección "Correo (SMTP)": credenciales, remitente, proveedor. |
+| `webhook_deliveries_failed` | Webhooks salientes fallidos en 24 h. | Panel de integraciones: revisa el destino. |
+| `webhooks_auto_disabled` | Un webhook saliente se desactivó tras 50 fallos. | Arregla el destino y reactívalo en el panel. |
+| `alert_no_recipient` | El aviso está encendido y no hay propietario activo. | Crea o reactiva un propietario, o apaga el aviso (Ajustes, sección «System monitor»). |
+| `backup_unknown` | (Producción) no hay registro de ninguna copia. | Haz una copia y programa el `cron` (sección de copias). |
+| `backup_stale` | La última copia buena tiene más de 26 h. | Ejecuta la copia a mano y mira su error. |
+| `backup_not_offsite` | (Producción y staging) la última copia quedó solo en el servidor, o su registro no lo dice. | Configura `BACKUP_REMOTE_KIND` y el destino, y copia de nuevo. |
+| `backup_not_encrypted` | (Producción y staging) la última copia no está cifrada, o su registro no lo dice. | Configura la frase de cifrado y copia de nuevo. |
+| `client_ip_private` | (Producción) llegan peticiones sin la IP real del cliente. | Sección "IP real del cliente": `TRUST_PROXY` y `WEB_TRUSTED_PROXY_HOPS`. |
+
+**Tarea diaria atrasada (`job_overdue:`).**
+
+- **La API o las tareas estaban paradas a su hora** (servidor apagado, `JOBS_WORKERS=off`): enciéndelas; al arrancar `api` se hace la ejecución perdida, una vez.
+- **La tarea se ejecutó y falló:** reiniciar **no** la repite. Vuelve a ejecutarse en su próxima hora programada (UTC: `auth.maintenance` 03:17, `payments.ledger` 17:40, `payments.reconciliation` 18:10). Mira el código del error con `docker compose ... exec db psql -U postgres -d marathon_trips -c "SELECT name, completed_on, output FROM pgboss.job WHERE state = 'failed' ORDER BY completed_on DESC LIMIT 10"` y los registros de `api`, y corrige la causa.
+- **Conciliación:** puedes lanzarla a mano en el panel, **Money › Reconciliation**, botón «Run now for …» (pide el código del autenticador). Sirve para revisar las cuentas ya, pero el código sigue hasta que la ejecución programada termine bien. La comprobación del libro y la limpieza no tienen ejecución manual.
+
 - **Modo mantenimiento:** con el interruptor `platform.maintenance` encendido (panel de interruptores, auditado, o por línea de comandos), todo responde `503` con `Retry-After: 120`, salvo `GET /health`, el inicio de sesión del personal y la API del panel (`/admin/*`), para que el personal pueda ver el monitor y apagarlo. Las tareas en segundo plano siguen funcionando. Si nadie puede entrar al panel: `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml exec api pnpm api:cli maintenance:on` (también `maintenance:off` y `maintenance:status`). La web pública todavía no tiene una página propia de mantenimiento: los visitantes verán su pantalla de error genérica mientras dure; para un aviso bonito, la mejora es una página estática en Caddy.
 
 ## Código del autenticador en el panel (paso reforzado)
@@ -202,6 +231,30 @@ Una copia trae la base como estaba: correos en cola, eventos de las pasarelas si
 - **Owner:** si **entró con un código del autenticador**, ese código vale durante toda la sesión (12 h como máximo, 2 h sin actividad), salvo en las acciones críticas, que siempre piden un código de los últimos 5 minutos: gestionar personal y roles (`access.user.manage`, `access.role.manage`), crear o revocar claves de API (`integrations.apiKey.manage`), cuentas de pasarela y sus credenciales (`payments.providerAccount.manage`, `payments.providerAccount.manageCredentials`), los datos de cobro que ven los clientes en transferencia y PayID (`payments.method.manage`), el destino de un reembolso manual (`payments.refund.confirmManual`) y borrar los datos personales de un cliente (`privacy.customer.erase`). Cuenta solo cómo **entró** la sesión: si entró con un código de recuperación, no tiene la exención en toda su vida, aunque después confirme con un código del autenticador (ese código vale 5 minutos, como para los demás). Las sesiones abiertas antes de este cambio tampoco la tienen: hay que volver a entrar. Si pierde el rol de owner, en la petición siguiente se le pide código como a los demás. Decisión de Oscar del 2026-12-06 (tarea fix-owner-step-up).
 - **Claves de API:** nunca pueden usar una acción con paso reforzado.
 - **Auditoría:** toda acción autorizada por el código de entrada del owner en lugar de un código reciente lleva `_context.stepUp: session_mfa` en su entrada del registro, tanto si el paso reforzado lo pide la ruta como si lo comprueba el servicio por dentro (por ejemplo, cambiar un ajuste financiero, publicar un campo personalizado o una automatización que hace algo con paso reforzado). Sin esa marca, la acción se confirmó con un código de los últimos 5 minutos o no necesitaba paso reforzado.
+
+## Cuando un cliente avisa de un error (tarea 24.1)
+
+1. **Pídele la referencia.** Ante un fallo inesperado, la web enseña abajo "If you contact us about this problem, give us this reference:" y un código. Si no lo apuntó, pídele la hora y qué estaba haciendo. No le pidas contraseñas, códigos ni datos de tarjeta.
+2. **Busca el fallo en el registro de la API** (en `staging`, con `deploy/staging.env` y añadiendo `-f deploy/docker-compose.staging.yml`):
+   `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml logs --no-log-prefix api | grep <referencia>`
+   Sin referencia: `... logs --no-log-prefix --since 2h api | grep 'unhandled error'`.
+3. **Lee la línea.** `route` es la ruta que falló, `error` y `code` el tipo de fallo y `stack` los archivos y líneas (los de `apps/api/dist` son los compilados). No lleva nombres, correos ni nada que escribiera el cliente. Pásala entera a quien vaya a arreglarlo. Si la referencia no aparece, busca `traces withheld` a esa hora: de un mismo fallo se escriben como máximo 5 líneas por minuto (60 entre todos) y esa línea dice cuántas faltan y nombra hasta diez de los fallos.
+4. **Si pone `"status":503`**, la base de datos no respondió a tiempo y al cliente se le dijo que no se pudo confirmar: **mira en el panel si se hizo** antes de repetirlo. Si salen muchas, el servidor va corto.
+5. **La petición en Caddy**, con la misma referencia (hora, respuesta y duración). En la dirección, `[removed]` ocupa el lugar de la consulta y de cada tramo que no sea una palabra de la ruta:
+   `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml exec caddy grep <referencia> /data/logs/access.log`
+   Lo anterior está en la misma carpeta, comprimido (`zcat /data/logs/access-*.gz | grep <referencia>`).
+
+**Los fallos del propio Caddy** (la web no responde, una conexión se corta) están en `... logs caddy`, con la ruta, el estado y el punto del código de Caddy (`err_trace`), pero **sin el texto del error**: puede llevar la IP completa del visitante y Caddy no deja filtrarlo. Si el estado es 502 o 504, mira si `web` está `healthy` y su registro.
+
+Los fallos de las tareas en segundo plano salen con `grep 'job failed'` (cola, trabajo e intento). Cada contenedor guarda como máximo 100 MB de registro; al recrearlo (`up -d` tras un cambio) se empieza de cero.
+
+**Cuánto dura el registro de acceso.** Al llegar a 20 MB, el archivo se aparta; se guardan diez. Los apartados de más de 30 días se borran, pero **solo cuando se aparta otro o al arrancar Caddy**, y el archivo en uso no caduca: con poco tráfico puede haber líneas de hace meses. Para borrar todo lo que hay (Caddy crea otro al arrancar; la web se corta unos segundos):
+
+`docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml exec caddy sh -c 'rm -f /data/logs/access*' && docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml restart caddy`
+
+**Antes de aplicar un cambio en el Caddyfile, valídalo** (CI ya lo hace en cada PR con `scripts/check-caddy.sh`; con un archivo que no entiende, Caddy no arranca y la web queda fuera). Desde la raíz del repositorio; en `staging`, con `Caddyfile.staging`:
+
+`docker run --rm -e SITE_ADDRESS=example.com -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile`
 
 ## Si alguien del personal no puede entrar (tarea 22.4)
 

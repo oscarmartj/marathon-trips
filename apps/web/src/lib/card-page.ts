@@ -2,6 +2,7 @@
 // @mt/shared, so the validation library stays out of the browser bundle. The page shows the amount the API returns and
 // posts only the gateway's single-use card token; card details exist only inside the gateway's iframes.
 import type { CardSessionFailure } from '@mt/shared';
+import { isUnconfirmed } from './unanswered';
 
 /** The same shape as CARD_SESSION_REF_PATTERN in @mt/shared (a test keeps them equal). */
 export const CARD_SESSION_REF = /^cs_[0-9a-f]{32}$/;
@@ -21,6 +22,7 @@ export function cardSubmitBody(ref: string, cardToken: string): { ref: string; c
 
 /** Message key (under cardPage.errors) for an answer of the card-session routes. */
 export function cardPageErrorKey(status: number, code: string | undefined): string {
+  if (isUnconfirmed(code)) return 'outcomeUnconfirmed';
   if (status === 404) return 'notFound';
   if (status === 409) return code === 'booking_payment_under_review' ? 'underReview' : code === 'edition_closed' ? 'bookingClosed' : 'notOpen';
   if (status === 422) return 'invalid';

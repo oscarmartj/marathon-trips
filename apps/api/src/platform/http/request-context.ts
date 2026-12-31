@@ -9,12 +9,12 @@ export interface ApiRequest extends Request {
   stepUp?: 'fresh_code' | 'session_mfa';
 }
 
-const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
-
-/** Gives every request an id (kept from X-Request-Id when it looks like one) and the API's fixed security headers. */
+/**
+ * Gives every request an id and the API's fixed security headers. The id is always ours: one sent as X-Request-Id is
+ * ignored, so nobody can choose what the logs, the audit trail and the reference a customer quotes say (task 24.1).
+ */
 export function requestContext(req: Request, res: Response, next: NextFunction): void {
-  const incoming = req.header('x-request-id');
-  const id = incoming && REQUEST_ID.test(incoming) ? incoming : randomUUID();
+  const id = randomUUID();
   (req as ApiRequest).requestId = id;
   res.setHeader('X-Request-Id', id);
   res.setHeader('X-Content-Type-Options', 'nosniff');

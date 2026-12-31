@@ -1,6 +1,7 @@
 // Pure helpers of the trip results, cash forecast and accountant export panels (task 6.6). Amounts are digit strings from
 // the API: they are formatted, never added up here.
 import { t } from './i18n-admin';
+import { isUnconfirmed } from './unanswered';
 
 export const EXPORT_DATASETS = ['trip_result', 'ledger', 'supplier_payments'] as const;
 export type ExportDataset = (typeof EXPORT_DATASETS)[number];
@@ -18,7 +19,7 @@ export function exportErrorMessage(r: { status: number; body: { code?: string } 
   if (code && (EXPORT_ERROR_CODES as readonly string[]).includes(code)) return t(`admin.tripResults.export.errors.${code}`);
   if (r.status === 422) return t('admin.tripResults.export.errors.validation_failed');
   if (r.status === 403) return t('admin.common.forbidden');
-  return t('admin.common.error');
+  return t(isUnconfirmed(code) ? 'admin.common.unconfirmed' : 'admin.common.error');
 }
 
 /** A forecast query from the filter's dates; empty dates are left out. */
