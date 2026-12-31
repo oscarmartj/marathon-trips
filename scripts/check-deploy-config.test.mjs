@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { NOT_CONFIGURABLE, checkConfigVariables, checkDeployConfig, checkDevCompose, checkDockerignore, checkStagingConfig, configVariables, inBuildContext } from './check-deploy-config.mjs';
+import { NOT_CONFIGURABLE, checkApiEntrypoint, checkConfigVariables, checkDeployConfig, checkDevCompose, checkDockerignore, checkStagingConfig, configVariables, inBuildContext } from './check-deploy-config.mjs';
 
 const compose = readFileSync(new URL('../deploy/docker-compose.prod.yml', import.meta.url), 'utf8');
 const caddy = readFileSync(new URL('../deploy/Caddyfile', import.meta.url), 'utf8');
@@ -387,12 +387,112 @@ test('staging must pass JOBS_WORKERS, on unless the env file says otherwise', ()
   assert.match(stagingProblems(stagingCompose.replace(WORKERS_LINE, '      JOBS_WORKERS: "off"\n')), /JOBS_WORKERS/);
 });
 
+// Task 24.3: migrations run in a one-shot service; the API has no owner credentials and waits for it.
+const entrypoint = readFileSync(new URL('./api-entrypoint.sh', import.meta.url), 'utf8');
+const devCompose = readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8');
+const migrateService = /\n {2}migrate:\n[\s\S]*?(?=\n {2}api:\n)/;
+
+test('task 24.3: the migrate service exists, runs once, and holds the owner address and nothing else', () => {
+  assert.ok(migrateService.test(compose));
+  assert.match(problems(compose.replace(migrateService, '')), /service "migrate" is missing/);
+  assert.match(problems(changed('restart: "no"', 'restart: unless-stopped', compose)), /migrate restart must be "no"/);
+  assert.match(problems(changed('    restart: "no"\n', '', compose)), /migrate restart must be "no"/);
+  assert.match(problems(changed('["pnpm", "exec", "prisma", "migrate", "deploy"]', '["pnpm", "exec", "prisma", "migrate", "dev"]', compose)), /migrate command/);
+  assert.match(problems(changed('      MIGRATION_DATABASE_URL: postgresql://mt_owner:', '      OTHER_URL: postgresql://mt_owner:', compose)), /migrate environment/);
+  assert.match(problems(changed('    working_dir: /app/apps/api\n', '    working_dir: /app/apps/api\n    env_file: production.env\n', compose)), /migrate must not use env_file/);
+  assert.match(problems(changed('    working_dir: /app/apps/api\n', '    working_dir: /app/apps/api\n    profiles: ["tools"]\n', compose)), /migrate must not use profiles/);
+  assert.match(problems(changed('      MIGRATION_DATABASE_URL: postgresql://mt_owner:', '      AUTH_HMAC_KEY: x\n      MIGRATION_DATABASE_URL: postgresql://mt_owner:', compose)), /migrate environment/);
+});
+
+test('task 24.3: the API and the web app never get owner or administrator credentials', () => {
+  for (const line of ['MIGRATION_DATABASE_URL: x', 'PGUSER: mt_owner', 'OWNER: ${MT_OWNER_PASSWORD:?}', 'ADMIN: ${POSTGRES_ADMIN_PASSWORD:?}']) {
+    assert.match(problems(changed('      API_PORT: "4000"\n', `      API_PORT: "4000"\n      ${line}\n`, compose)), /api must not have owner/, line);
+    assert.match(problems(changed('      API_BASE_URL: http://api:4000\n', `      API_BASE_URL: http://api:4000\n      ${line}\n`, compose)), /web must not have owner/, line);
+    assert.match(stagingProblems(changed('      MAIL_MODE: catch\n', `      MAIL_MODE: catch\n      ${line}\n`, stagingCompose)), /staging api must not have owner/, line);
+  }
+  assert.match(problems(changed('      API_PORT: "4000"\n', '      API_PORT: "4000"\n    env_file: production.env\n', compose)), /api must not use env_file/);
+});
+
+test('task 24.3: the API waits for the migrate step to succeed, and staging cannot change either', () => {
+  const wait = '      migrate: { condition: service_completed_successfully }\n';
+  assert.match(problems(changed(wait, '', compose)), /api must depend on migrate/);
+  assert.match(problems(changed(wait, '      migrate: { condition: service_started }\n', compose)), /api must depend on migrate/);
+  assert.match(stagingProblems(changed('  api:\n', '  api:\n    depends_on: !reset []\n', stagingCompose)), /staging api must not use depends_on/);
+  assert.match(stagingProblems(changed('  api:\n', '  api:\n    command: ["x"]\n', stagingCompose)), /staging api must not use command/);
+  assert.match(stagingProblems(`${stagingCompose}  migrate:\n    restart: always\n`), /must not change service "migrate"/);
+});
+
+test('task 24.3: the API container does not migrate, and checks the schema before the seed', () => {
+  assert.deepEqual(checkApiEntrypoint(entrypoint), []);
+  assert.match(checkApiEntrypoint(changed('set -euo pipefail\n', 'set -euo pipefail\npnpm exec prisma migrate deploy\n', entrypoint)).join(), /must not migrate/);
+  assert.match(checkApiEntrypoint(changed('node dist/platform/database/check-schema.js\n', '', entrypoint)).join(), /check the schema/);
+});
+
+test('task 24.3: the development compose has the same one-shot step', () => {
+  assert.match(devCompose, /\n {2}migrate:\n[\s\S]*?restart: "no"[\s\S]*?MIGRATION_DATABASE_URL:/);
+  assert.match(devCompose, /migrate: \{ condition: service_completed_successfully \}/);
+  assert.equal(devCompose.match(/MIGRATION_DATABASE_URL/g).length, 1);
+});
+
+test('task 24.3: no anchors or merge keys, which would carry variables into a service from outside its block', () => {
+  const api = '      API_PORT: "4000"\n';
+  for (const line of ['      <<: *owner\n', '      SOMETHING: *owner\n', '      SOMETHING: &owner x\n']) {
+    assert.match(problems(changed(api, `${api}${line}`, compose)), /anchors, aliases or merge keys/, line);
+    assert.match(stagingProblems(changed('      MAIL_MODE: catch\n', `      MAIL_MODE: catch\n${line}`, stagingCompose)), /anchors, aliases or merge keys/, line);
+  }
+  assert.match(problems(changed('services:\n', 'x-owner: &owner\n  MIGRATION_DATABASE_URL: x\nservices:\n', compose)), /anchors, aliases or merge keys/);
+  assert.match(problems(changed('    environment:\n      APP_ENV: production\n      API_PORT', '    environment: *owner\n      APP_ENV: production\n      API_PORT', compose)), /anchors, aliases or merge keys/);
+});
+
+test('task 24.3: no service but migrate and backup has owner credentials or an env file', () => {
+  const caddyEnv = '      SITE_ADDRESS: ${SITE_ADDRESS:?set the domain name, without https://}\n';
+  for (const line of ['X: ${MT_OWNER_PASSWORD:?}', 'PGUSER: mt_owner', 'MIGRATION_DATABASE_URL: x', 'ADMIN: ${POSTGRES_ADMIN_PASSWORD:?}']) {
+    assert.match(problems(changed(caddyEnv, `${caddyEnv}      ${line}\n`, compose)), /caddy must not have owner/, line);
+  }
+  assert.match(problems(changed('      POSTGRES_PASSWORD:', '      X: ${MT_OWNER_PASSWORD:?}\n      POSTGRES_PASSWORD:', compose)), /db must not have owner/);
+  const caddyFile = '      - ../deploy/Caddyfile:/etc/caddy/Caddyfile:ro\n';
+  for (const mount of ['../deploy/production.env:/run/x:ro', './production.env:/run/x', '../.env:/run/x', '../deploy:/srv/deploy:ro', '..:/srv/repo']) {
+    assert.match(problems(changed(caddyFile, `${caddyFile}      - ${mount}\n`, compose)), /caddy must not mount an env file/, mount);
+    assert.match(problems(changed('      - filedata:/data/files\n      - publicmedia', `      - filedata:/data/files\n      - ${mount}\n      - publicmedia`, compose)), /api must not mount an env file/, mount);
+  }
+  assert.match(problems(changed(caddyFile, `${caddyFile}      - type: bind\n        source: ../deploy/production.env\n        target: /run/x\n`, compose)), /caddy must not mount an env file/);
+  assert.match(problems(changed(caddyEnv, `${caddyEnv}    env_file: production.env\n`, compose)), /caddy must not use env_file/);
+  const stagingFile = '      - ../deploy/Caddyfile.staging:/etc/caddy/Caddyfile:ro\n';
+  assert.match(stagingProblems(changed(stagingFile, `${stagingFile}      - ../deploy/staging.env:/run/x:ro\n`, stagingCompose)), /caddy must not mount an env file/);
+  assert.match(stagingProblems(changed(stagingFile, `${stagingFile}    environment:\n      X: \${MT_OWNER_PASSWORD:?}\n`, stagingCompose)), /caddy must not have owner/);
+});
+
+test('task 24.3: no service extends another, and no file declares secrets, configs or includes', () => {
+  for (const service of ['db', 'migrate', 'api', 'web', 'caddy', 'backup']) {
+    assert.match(problems(changed(`\n  ${service}:\n`, `\n  ${service}:\n    extends: { service: migrate }\n`, compose)), new RegExp(`${service} must not use extends`), service);
+  }
+  for (const service of ['api', 'caddy', 'mail']) {
+    assert.match(stagingProblems(changed(`\n  ${service}:\n`, `\n  ${service}:\n    extends: { service: migrate }\n`, stagingCompose)), new RegExp(`${service} must not use extends`), service);
+  }
+  for (const key of ['secrets', 'configs', 'include']) {
+    for (const top of [`${key}:\n  x:\n    file: x\n`, `"${key}":\n  - x\n`]) {
+      assert.match(problems(`${compose}${top}`), new RegExp(`no top-level ${key}`), top);
+      assert.match(stagingProblems(`${stagingCompose}${top}`), new RegExp(`no top-level ${key}`), top);
+    }
+  }
+});
+
+test('task 24.3: an anchor or alias is refused wherever a value can be written', () => {
+  const api = '      API_PORT: "4000"\n';
+  for (const lines of ['      X: # a note\n        *owner\n', '      X: # a note\n        &owner y\n', '      X: !!str &owner y\n', '      X: [a, *owner]\n', '      - *owner\n', '      "X": *owner\n']) {
+    assert.match(problems(changed(api, `${api}${lines}`, compose)), /anchors, aliases or merge keys/, lines);
+  }
+  // Text that only looks like one stays accepted: comments, quoted strings and an ampersand or asterisk inside a value.
+  for (const line of ['      # see *owner and &owner\n', '      X: "a: *owner && b"\n', "      X: 'a &b' # *c\n", '      X: fish & chips * 2\n']) {
+    assert.deepEqual(checkDeployConfig(changed(api, `${api}${line}`, compose), caddy, dockerfile), [], line);
+  }
+});
+
 // Task 24.7: the public address of the API, the variables of config.ts and the development compose.
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const config = read('apps/api/src/platform/config/config.ts');
 const prodExample = read('deploy/production.env.example');
 const stagingExample = read('deploy/staging.env.example');
-const devCompose = read('docker-compose.yml');
 const variableProblems = (over = {}) => checkConfigVariables({ config, prod: compose, staging: stagingCompose, prodExample, stagingExample, ...over }).join('|');
 
 const API_BASE_LINE = /^ {6}API_BASE_URL: https:\/\/\$\{SITE_ADDRESS:\?[^}]*\}\/api\n/m;
