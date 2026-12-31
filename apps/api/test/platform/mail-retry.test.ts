@@ -982,11 +982,11 @@ describe('whose refusal a permanent reply is (task 24.13)', () => {
     }
   });
 
-  // 5.2.2 is the recipient's only when it states the state of their mailbox, or says nothing but that a quota is used up.
+  // 5.2.2 is the recipient's only when the whole reply is a known full-mailbox sentence.
   const THEIR_MAILBOX = [
     'mailbox full', 'Mailbox is full', 'Inbox is full', 'Mailbox over quota', 'mailbox quota exceeded', 'The mailbox has exceeded storage',
-    'Insufficient storage, mailbox out of space', 'Disk full', 'quota exceeded', 'Over quota', 'Quota exceeded.',
-    'The email account that you tried to reach is over quota',
+    "The recipient's mailbox has exceeded storage limit", 'The email account that you tried to reach is over quota',
+    'The email account that you tried to reach is over quota. Please direct the recipient to https://support.google.com/mail/?p=OverQuotaPerm d9443c01a7336 - gsmtp',
   ].map((text) => `552 5.2.2 ${text}`);
   const NOT_SHOWN_TO_BE_THEIRS = [
     'Daily message quota exceeded', 'Your account is over its monthly quota', 'Submission quota exceeded for this account', 'Monthly quota exceeded',
@@ -995,6 +995,10 @@ describe('whose refusal a permanent reply is (task 24.13)', () => {
     'Outbound quota exceeded', 'Relay quota exceeded', 'Plan quota exceeded', 'Email quota exceeded', 'Trial quota exceeded',
     'Subscription over quota', 'Credit quota exceeded', 'Sender mailbox full', 'Your mailbox is full', 'Mailbox full, daily limit reached',
     'The email account that you tried to reach is disabled', 'mailbox unavailable', 'something nobody has seen before',
+    'Disk full', 'Insufficient storage, mailbox out of space', 'quota exceeded', 'Over quota', 'Quota exceeded.',
+    'Mailbox quota exceeded, 500 per hour', 'Mailbox full, retry tomorrow', 'Mailbox over quota for this SMTP login',
+    'Authenticated mailbox is full', 'SMTP user mailbox over quota', 'Client mailbox full', 'From mailbox full', 'API key mailbox full',
+    'Domain storage full', 'Tenant storage quota exceeded', 'Organisation storage is full', 'Licence storage exceeded', 'Customer mailbox full',
   ].map((text) => `552 5.2.2 ${text}`).concat('552 5.2.2');
 
   it.each(cases(['RCPT TO', 'DATA', 'end'] as const, THEIR_MAILBOX))("the recipient's at %s: %s", async (stage, reply) => {
@@ -1114,7 +1118,7 @@ describe('what a 5xx on the recipient or the message is about', () => {
     return err?.reason;
   };
 
-  it.each(['550 5.7.1 sender domain not verified', '550 5.5.3 too many', '550 5.4.5 daily sending quota exceeded', '553 5.1.7 bad sender address', '550-5.7.26 unauthenticated\r\n550 5.7.26 see policy'])(
+  it.each(['550 5.7.1 sender domain not verified', '552 5.2.2 quota exceeded', '550 5.5.3 too many', '550 5.4.5 daily sending quota exceeded', '553 5.1.7 bad sender address', '550-5.7.26 unauthenticated\r\n550 5.7.26 see policy'])(
     'our account: %s', async (reply) => {
       expect(await reasonFor({ refuse: { command: 'RCPT TO', reply } })).toBe('smtp_setup');
     });

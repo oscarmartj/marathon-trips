@@ -29,13 +29,11 @@ const MESSAGE_COMMANDS = new Set(['RCPT TO', 'DATA']);
 const ABOUT_US = /^5\.(7\.\d+|1\.[78]|4\.5|5\.3)$/;
 
 /**
- * Task 24.13: a full mailbox (5.2.2) is the recipient's only when the reply shows it. It states the state of a mailbox, or
- * says nothing but that a quota is used up, and no word of it can be about our own account. Anything else is ours.
+ * Task 24.13: a full mailbox (5.2.2) is the recipient's only when the reply shows it: the whole reply is a known
+ * full-mailbox sentence, and no word of it can be about our own account. With any addition it is ours.
  */
-const A_MAILBOX = /mailbox|inbox|storage|\bdisk\b/i;
-const IS_FULL = /\bfull\b|\bover quota\b|\bquota exceeded\b|\bout of space\b|\bexceeded storage\b/i;
-const NOTHING_BUT_QUOTA = /^(quota exceeded|over quota)\.?$/i;
 const MAY_BE_OURS = /\byou\b|\byours?\b|send|daily|weekly|monthly|hourly|per (day|hour|minute)|\bmessages?\b|submission|outbound|relay|\brate\b|\bplan\b|account|credit|trial|subscription/i;
+const THEIR_FULL_MAILBOX = /^(?:(?:the )?(?:recipient(?:'s)? )?(?:mailbox|inbox)(?: is| has)? (?:full|over quota|quota exceeded|exceeded storage(?: limit)?|out of (?:space|storage(?: space)?)))\.?(?: please direct the recipient to https:\/\/support\.google\.com\/\S+(?: \S+)? - gsmtp)?$/i;
 
 function theirMailboxIsFull(response: string): boolean {
   const text = response
@@ -45,7 +43,7 @@ function theirMailboxIsFull(response: string): boolean {
     .replace(/^(<[^<>\s]*>:? ?)?(recipient address rejected: ?)?/i, '')
     // Gmail's words for a recipient's full mailbox call it an account.
     .replace(/(email )?account that you tried to reach/i, 'mailbox');
-  return !MAY_BE_OURS.test(text) && (NOTHING_BUT_QUOTA.test(text) || (A_MAILBOX.test(text) && IS_FULL.test(text)));
+  return !MAY_BE_OURS.test(text) && THEIR_FULL_MAILBOX.test(text);
 }
 
 /** Whether a 5xx on the recipient or the message is nevertheless about us. The reply is only matched, never kept. */
