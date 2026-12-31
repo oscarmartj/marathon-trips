@@ -4,6 +4,7 @@ import type { CheckoutTermsView, ManualInstructionsView, PaymentPlanView } from 
 import { CheckoutForm } from '@/components/checkout/checkout-form';
 import { TransferInstructions } from '@/components/checkout/transfer-instructions';
 import { PaymentReturn } from '@/components/checkout/payment-return';
+import PaymentReturnPage from './[locale]/payments/return/page';
 import { RequestConfirmation, type RequestView } from '@/components/booking/request-confirmation';
 
 const plan = (over: Partial<PaymentPlanView> = {}): PaymentPlanView => ({
@@ -133,5 +134,16 @@ describe('bank transfer instructions (task 3.4)', () => {
     expect(open).toContain('Payment reference');
     const none = text(renderToStaticMarkup(<CheckoutForm plan={plan()} initialTerms={terms()} />));
     expect(none).not.toContain('Payment reference');
+  });
+});
+
+describe('the payment page with no booking (task 24.14)', () => {
+  it.each([undefined, 'x', ['MT-4YRAQQ', 'MT-4YRAQQ']])('with ref=%j: says to check before paying again, and leads to the account and to us', async (ref) => {
+    const html = renderToStaticMarkup(await PaymentReturnPage({ searchParams: Promise.resolve({ ref }) }));
+    expect(text(html)).toContain('We could not show this payment');
+    expect(text(html)).toContain('If you have just paid, the payment may have gone through. Check your booking before you pay again.');
+    expect(html).toContain('href="/account"');
+    expect(html).not.toContain('/account/sign-in');
+    expect(text(html)).toContain('Need help? Contact us: hello@tabisorun.com');
   });
 });

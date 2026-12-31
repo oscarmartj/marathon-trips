@@ -8,7 +8,7 @@ services:
   # Task 24.1: every service limits its log (Docker's own has no limit): five files of 20 MB at most.
   db:
     logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
-    image: postgres:16
+    image: postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set in deploy/production.env}
@@ -48,6 +48,15 @@ services:
       APP_ENV: production
       API_PORT: "4000"
       DATABASE_URL: postgresql://mt_app:${MT_APP_PASSWORD:?}@db:5432/marathon_trips
+      # Task 24.7: the API's public address (the web app serves the API under /api); links in mail are built from it.
+      API_BASE_URL: https://${SITE_ADDRESS:?set the domain name, without https://}/api
+      # Limits (deploy/production.env.example). Empty means the API's own default.
+      API_KEY_RATE_LIMIT_PER_MINUTE: ${API_KEY_RATE_LIMIT_PER_MINUTE:-}
+      API_KEY_FAILED_PER_MINUTE: ${API_KEY_FAILED_PER_MINUTE:-}
+      BOOKING_REQUESTS_PER_HOUR_PER_USER: ${BOOKING_REQUESTS_PER_HOUR_PER_USER:-}
+      BOOKING_REQUESTS_PER_HOUR_PER_IP: ${BOOKING_REQUESTS_PER_HOUR_PER_IP:-}
+      # Image uploads, on unless the env file says "off".
+      MEDIA_PROCESSING: ${MEDIA_PROCESSING:-}
       WEB_ORIGIN: ${WEB_ORIGIN:?set the public https:// address}
       # The web container is the only proxy in front of the API (private network address).
       TRUST_PROXY: uniquelocal
@@ -109,7 +118,7 @@ services:
 
   caddy:
     logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
-    image: caddy:2
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     depends_on:
       web: { condition: service_healthy }

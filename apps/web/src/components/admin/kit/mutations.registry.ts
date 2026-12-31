@@ -217,6 +217,7 @@ export const MUTATIONS: readonly Mutation[] = [
   { key: 'POST /admin/tables/Task/bulk {action=:action}', kind: 'confirmed', what: 'Apply a bulk action to selected tasks (may delete or cancel them)' },
   { key: 'POST /admin/tables/Task/views', kind: 'safe', note: 'saves a view of the task table' },
   { key: 'POST /admin/tasks', kind: 'safe', note: 'creates a task' },
+  { key: 'POST /admin/mail/:id/resend', kind: 'confirmed', what: 'Send a failed email to its recipient again' },
   { key: 'POST /admin/templates/:channel', kind: 'safe', note: 'saves a new draft revision' },
   { key: 'POST /admin/templates/:channel/:id/activate', kind: 'confirmed', what: 'Put a template revision into use (the one in use is archived for good)' },
   { key: 'POST /admin/templates/:channel/:id/archive', kind: 'confirmed', what: 'Take a template revision out of use (archived for good)' },

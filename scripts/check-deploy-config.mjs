@@ -8,7 +8,7 @@ import { join, dirname, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Splits the text under "services:" into { name: block text } by two-space indentation. */
-function serviceBlocks(compose) {
+export function serviceBlocks(compose) {
   const blocks = {};
   let inServices = false;
   let current = null;
@@ -194,7 +194,7 @@ export function checkLogging(compose, label, inherited = []) {
 const mounts = (block) => [...(block ?? '').matchAll(/^\s+-\s+([^\s:]+):([^\s:]+)(:ro)?\s*$/gm)].map((m) => ({ source: m[1], target: m[2], ro: !!m[3] }));
 
 /** Task 21.2: the mail catchers in common use; none may be part of production. */
-const CAPTURE_MAILBOX = /mailpit|mailhog|maildev|mailcatcher/i;
+export const CAPTURE_MAILBOX = /mailpit|mailhog|maildev|mailcatcher/i;
 /** A `ports` key, quoted or not. */
 const PORTS_KEY = /^\s+["']?ports["']?\s*:/m;
 const uncommented = (text) => text.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
@@ -271,11 +271,87 @@ export function checkDockerignore(dockerignore) {
 /** Task 23.1: the env file can switch the background work off (after a restore); left alone, it is on. */
 const WORKERS_SWITCH = '${JOBS_WORKERS:-on}';
 
+/** Task 24.7: the API's public address in production and staging. */
+const PUBLIC_API_URL = /^https:\/\/\$\{SITE_ADDRESS:\?[^}]*\}\/api$/;
+
+/** Task 24.7: what config.ts reads and the deployment deliberately does not pass to the API container, with why. */
+export const NOT_CONFIGURABLE = {
+  MAIL_DEV_ALLOWLIST: 'only filters mail outside production; staging keeps the default test domains on purpose',
+  FILE_MAX_BYTES: 'fixed product limit, in step with the request body limits of the web proxy and Caddy',
+  MEDIA_MAX_BYTES: 'fixed product limit, in step with the upload limit of the web proxy and Caddy',
+  PUBLIC_MEDIA_BASE_URL: 'must stay /media, the path Caddy serves',
+  MEDIA_UPLOADS_PER_10_MIN: 'built-in default',
+  APP_ENCRYPTION_KEY_VERSION: 'only one key is read, so changing the version alone would break stored secrets',
+  AUTH_RATE_LIMIT_PER_MINUTE: 'security limit kept at its tested default',
+  AUTH_SIGN_IN_ATTEMPTS_PER_HOUR_PER_CLIENT: 'security limit kept at its tested default',
+  WEBHOOK_DEV_ALLOWLIST: 'ignored in production; the staging override passes it',
+  PAYMENT_ATTEMPTS_PER_HOUR_PER_USER: 'security limit kept at its tested default',
+  PAYMENT_ATTEMPTS_PER_HOUR_PER_IP: 'security limit kept at its tested default',
+  PAYMENT_WEBHOOKS_PER_MINUTE_PER_IP: 'security limit kept at its tested default',
+  CARD_SUBMITS_PER_10_MIN_PER_IP: 'card testing limit kept at its tested default',
+  CARD_AUTHENTICATED_PER_10_MIN_PER_IP: 'card testing limit kept at its tested default',
+  CARD_DECLINES_PER_HOUR_PER_ACCOUNT: 'built-in default',
+  EVENTS_POLL_MS: 'internal tuning, built-in default',
+};
+
+/** The variable names of the schema in apps/api/src/platform/config/config.ts. */
+export function configVariables(source) {
+  const schema = /const configSchema = z\.object\(\{\n([\s\S]*?)\n\}\);/.exec(source)?.[1] ?? '';
+  return [...schema.matchAll(/^ {2}([A-Z][A-Z0-9_]*):/gm)].map((m) => m[1]);
+}
+
+const offered = (example) => [...new Set([...example.matchAll(/^(?:#\s*)?([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]))];
+
+/**
+ * Task 24.7: every variable config.ts reads is passed to the API by the deployment or listed above, and every variable an
+ * env example offers is used by the compose files (so that setting it does something).
+ */
+export function checkConfigVariables({ config, prod, staging, prodExample, stagingExample }) {
+  const errors = [];
+  const names = configVariables(config);
+  if (names.length === 0) return ['no variables found in the schema of config.ts'];
+  const passed = new Set([...environmentKeys(serviceBlocks(prod).api), ...environmentKeys(serviceBlocks(staging).api)]);
+  const inProduction = new Set(environmentKeys(serviceBlocks(prod).api));
+  for (const name of names) {
+    const listed = Object.hasOwn(NOT_CONFIGURABLE, name);
+    if (inProduction.has(name) && listed) errors.push(`${name} is passed to the api and also listed as not configurable`);
+    if (!inProduction.has(name) && !listed) errors.push(`${name} (config.ts) is neither passed to the api in production nor listed in NOT_CONFIGURABLE`);
+  }
+  for (const name of Object.keys(NOT_CONFIGURABLE)) if (!names.includes(name) && passed.has(name)) errors.push(`${name} is listed but not read`);
+  for (const [example, text, composes] of [['production.env.example', prodExample, [prod]], ['staging.env.example', stagingExample, [prod, staging]]]) {
+    const live = composes.map(uncommented).join('\n');
+    for (const name of offered(text)) {
+      if (!new RegExp(`\\$\\{${name}[:}?-]`).test(live)) errors.push(`${example} offers ${name}, which no compose file passes on`);
+    }
+  }
+  return errors;
+}
+
+/** Task 24.7: the development compose (public passwords, no TLS) publishes on this machine only. */
+export function checkDevCompose(compose) {
+  const errors = [];
+  for (const [name, block] of Object.entries(serviceBlocks(compose))) {
+    const live = uncommented(block);
+    if (/^\s+network_mode:\s*["']?host\b/m.test(live)) errors.push(`docker-compose.yml: service "${name}" uses the host network`);
+    if (!PORTS_KEY.test(live)) continue;
+    // Inline list or block list of quoted "127.0.0.1:host:container" strings; any other form is refused.
+    const inline = /^ {4}ports:[ \t]*\[([^\]]*)\][ \t]*$/m.exec(live)?.[1];
+    const list = /^ {4}ports:[ \t]*\n((?: {6,}.*(?:\n|$))+)/m.exec(live)?.[1];
+    const entries = inline !== undefined
+      ? inline.split(',').map((e) => e.trim()).filter(Boolean)
+      : (list ?? '').split('\n').filter((l) => l.trim()).map((l) => l.trim().replace(/^-\s*/, ''));
+    if (entries.length === 0 || !entries.every((e) => /^["']?127\.0\.0\.1:\d+:\d+(\/tcp)?["']?$/.test(e))) {
+      errors.push(`docker-compose.yml: service "${name}" must publish its ports on 127.0.0.1 only`);
+    }
+  }
+  return errors;
+}
+
 /** Task 24.3: owner and administrator credentials, in any of the spellings the compose files use. */
-const OWNER_CREDENTIALS = /MIGRATION_DATABASE_URL|\bmt_owner\b|MT_OWNER_PASSWORD|POSTGRES_ADMIN_PASSWORD/;
-const OWNER_ONLY = /MIGRATION_DATABASE_URL|\bmt_owner\b|MT_OWNER_PASSWORD/;
+export const OWNER_CREDENTIALS = /MIGRATION_DATABASE_URL|\bmt_owner\b|MT_OWNER_PASSWORD|POSTGRES_ADMIN_PASSWORD/;
+export const OWNER_ONLY = /MIGRATION_DATABASE_URL|\bmt_owner\b|MT_OWNER_PASSWORD/;
 /** The one-shot migration step and the opt-in backup are the only services that act as the owner. */
-const OWNER_SERVICES = ['migrate', 'backup'];
+export const OWNER_SERVICES = ['migrate', 'backup'];
 /** Quoted scalars and comments, matched from left to right so that neither is read inside the other. */
 const QUOTED_OR_COMMENT = /(?<=^|[\s:[{,-])(?:"(?:\\.|[^"\\\n])*"|'[^'\n]*')|(?<=^|\s)#.*/gm;
 /** An anchor or alias where a YAML value can start (its own line, after "-", ":", "[", "{", "," or a tag), or a merge key. */
@@ -308,7 +384,7 @@ function checkOwnerReach(compose, services, label) {
 /** Keys that could bring in variables, or replace what runs, from outside the block that is checked. */
 const outsideKey = (block, keys) => new RegExp(`^ {4}["']?(${keys})["']?\\s*:`, 'm').exec(uncommented(block))?.[1];
 /** The keys of a block's "environment:" map. */
-const environmentKeys = (block) => (/^ {4}environment:[ \t]*\n((?: {6}.*\n?|\s*\n)*)/m.exec(block)?.[1] ?? '')
+export const environmentKeys = (block) => (/^ {4}environment:[ \t]*\n((?: {6}.*\n?|\s*\n)*)/m.exec(block)?.[1] ?? '')
   .split('\n').map((l) => /^ {6}([\w-]+):/.exec(l)?.[1]).filter(Boolean);
 
 /** Task 24.3: the API container serves; it does not migrate, and it checks the schema before anything else. */
@@ -353,7 +429,8 @@ export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   for (const [name, block] of Object.entries(s)) {
     if (name !== 'caddy' && PORTS_KEY.test(block)) errors.push(`service "${name}" publishes ports; only caddy may`);
     const image = value(block, 'image');
-    if (image && (!image.includes(':') || image.endsWith(':latest'))) errors.push(`service "${name}" image "${image}" is not pinned to a tag`);
+    const tagged = image?.split('@')[0]; // task 24.8: a digest after the tag does not excuse the tag
+    if (image && (!tagged.includes(':') || tagged.endsWith(':latest'))) errors.push(`service "${name}" image "${image}" is not pinned to a tag`);
   }
   if (!/80:80/.test(s.caddy) || !/443:443/.test(s.caddy)) errors.push('caddy must publish 80 and 443');
   if (/4000/.test(s.caddy)) errors.push('caddy must not reach the API directly');
@@ -371,6 +448,7 @@ export function checkDeployConfig(compose, caddyfile, dockerfile = null) {
   if (!/backups:\/backups:ro\b/.test(s.api)) errors.push('api must mount the backups volume read-only');
   if (/filedata:\/data\/files:ro/.test(s.api)) errors.push('api must be able to write uploaded files');
   if (value(s.api, 'APP_ENV') !== 'production') errors.push('api APP_ENV must be production');
+  if (!PUBLIC_API_URL.test(value(s.api, 'API_BASE_URL') ?? '')) errors.push('api API_BASE_URL must be https://${SITE_ADDRESS:?...}/api');
   if (value(s.api, 'JOBS_WORKERS') !== WORKERS_SWITCH) errors.push(`api JOBS_WORKERS must be passed as ${WORKERS_SWITCH}`);
   // Task 21.2: no capture mailbox in production (it would hold customers' sign-in links), and the SMTP settings come from
   // the env file. An unset host stays empty, so that the API can refuse live mail without one.
@@ -478,7 +556,7 @@ export function checkStagingConfig(stagingCompose, stagingCaddyfile) {
   if (trust !== null && (!trust || trust === 'false' || trust === 'true')) errors.push('staging api TRUST_PROXY must name the web container\'s network (not false or true)');
   if (s.web !== undefined) errors.push('staging override must not change the web service');
   // A webhook URL a gateway can reach: the API's public address is the https site address plus /api.
-  if (!/^https:\/\/\$\{SITE_ADDRESS:\?[^}]*\}\/api$/.test(value(s.api, 'API_BASE_URL') ?? '')) errors.push('staging api API_BASE_URL must be https://${SITE_ADDRESS:?...}/api');
+  if (!PUBLIC_API_URL.test(value(s.api, 'API_BASE_URL') ?? '')) errors.push('staging api API_BASE_URL must be https://${SITE_ADDRESS:?...}/api');
   if (/(localhost|127\.0\.0\.1)/.test(live) || /http:\/\//.test(live)) errors.push('staging override must not use localhost or http:// addresses');
   if (/_dev\b|postgres_dev/.test(live)) errors.push('development passwords appear in the staging override');
   if (!s.caddy || !/\.\.\/deploy\/Caddyfile\.staging:\/etc\/caddy\/Caddyfile:ro\b/.test(s.caddy)) errors.push('staging caddy must mount deploy/Caddyfile.staging read-only over /etc/caddy/Caddyfile');
@@ -514,6 +592,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   errors.push(...checkLogging(readFileSync(join(root, 'docker-compose.yml'), 'utf8'), 'docker-compose.yml'));
   errors.push(...checkApiEntrypoint(readFileSync(join(root, 'scripts/api-entrypoint.sh'), 'utf8')));
   errors.push(...checkDockerignore(readFileSync(join(root, '.dockerignore'), 'utf8')));
+  const read = (path) => readFileSync(join(root, path), 'utf8');
+  errors.push(...checkConfigVariables({
+    config: read('apps/api/src/platform/config/config.ts'),
+    prod: read('deploy/docker-compose.prod.yml'), staging: read('deploy/docker-compose.staging.yml'),
+    prodExample: read('deploy/production.env.example'), stagingExample: read('deploy/staging.env.example'),
+  }));
+  errors.push(...checkDevCompose(read('docker-compose.yml')));
   // BuildKit would read "<Dockerfile>.dockerignore" instead of .dockerignore, bypassing the rules above.
   for (const file of ['docker/Dockerfile.dockerignore', 'docker/backup.Dockerfile.dockerignore']) {
     if (existsSync(join(root, file))) errors.push(`${file} must not exist: it would replace .dockerignore`);

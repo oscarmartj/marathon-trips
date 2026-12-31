@@ -778,6 +778,8 @@
     "bookingStatus": "Estado de la reserva",
     "invalidTitle": "No hemos podido mostrar este pago",
     "invalidBody": "Abre tu reserva desde el enlace de tu correo, o inicia sesión y búscala en tu cuenta.",
+    "invalidPaid": "Si acabas de pagar, puede que el pago se haya hecho. Comprueba tu reserva antes de volver a pagar.",
+    "contact": "¿Necesitas ayuda? Escríbenos: {contact}.",
     "signedOut": "Tu sesión ha terminado. Inicia sesión para ver este pago.",
     "signIn": "Inicia sesión para continuar",
     "network": "No hemos podido conectar con nuestro servidor. Comprueba tu conexión e inténtalo de nuevo.",

@@ -60,7 +60,15 @@ export function forwardHeaders(incoming: Headers, trustedHops: number): Headers 
   return out;
 }
 
-export function responseHeaders(res: Response): Headers {
+/**
+ * Task 24.7: opening a marketing email's unsubscribe address is answered with a redirect to the confirmation page, so this
+ * one route passes `Location` on. The API's only other redirect, the way back from card authentication, never gets here:
+ * `card-return.ts` answers it with an address of its own (task 24.14).
+ */
+export const forwardsLocation = (method: string, segments: readonly string[]): boolean =>
+  (method === 'GET' || method === 'HEAD') && segments.length === 2 && segments[0] === 'unsubscribe';
+
+export function responseHeaders(res: Response, { location = false }: { location?: boolean } = {}): Headers {
   const out = new Headers();
   const pdf = (res.headers.get('content-type') ?? '').toLowerCase().startsWith('application/pdf');
   for (const name of FORWARD_RESPONSE_HEADERS) {
@@ -70,6 +78,8 @@ export function responseHeaders(res: Response): Headers {
     const v = res.headers.get(name);
     if (v !== null) out.set(name, v);
   }
+  const target = location ? res.headers.get('location') : null;
+  if (target !== null) out.set('location', target);
   for (const c of res.headers.getSetCookie()) out.append('set-cookie', c);
   return out;
 }

@@ -200,10 +200,14 @@ describe('an unhandled error in a request', () => {
     failWith(conflict('some_conflict', 'Fixed text'));
     const handled = await call();
     expect([handled.status, handled.body]).toEqual([409, { code: 'some_conflict', message: 'Fixed text' }]);
-    failWith(new AppError('internal_code', 'Fixed text'));
-    const app = await call();
-    expect([app.status, app.body]).toEqual([500, { code: 'unexpected_error', message: 'An unexpected error occurred' }]);
     expect(output()).toBe('');
+  });
+
+  it('an AppError that is not an ApiError is unexpected too: its own code in the line, and a reference (task 24.11)', async () => {
+    failWith(new AppError('internal_code', 'Fixed text'));
+    const res = await call();
+    expect([res.status, res.body]).toEqual([500, { code: 'unexpected_error', message: 'An unexpected error occurred', requestId: idOf(res) }]);
+    expect(entries('unhandled error')).toEqual([expect.objectContaining({ error: 'AppError', code: 'internal_code' })]);
   });
 
   describe('a body the parser refuses is the caller’s mistake: its own 4xx, no line, no reference', () => {

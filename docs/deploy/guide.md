@@ -67,7 +67,7 @@ El buzón guarda como mucho 200 mensajes y se vacía al recrear el contenedor. Q
 2. **Docker.** Instala Docker Engine y el plugin Compose desde el repositorio oficial de Docker (https://docs.docker.com/engine/install/ubuntu/). Comprueba `docker compose version`.
 3. **DNS.** Crea un registro `A` del dominio hacia la IP estática. Caddy no podrá obtener el certificado hasta que resuelva.
 4. **Código.** `git clone` del repositorio en `/opt/marathon-trips` y `git checkout` de la etiqueta o commit que se despliega (anota cuál).
-5. **Variables.** `cp deploy/production.env.example deploy/production.env`, `chmod 600 deploy/production.env` y rellena todo. Genera cada secreto con `openssl rand -base64 32`; `APP_ENCRYPTION_KEY` debe ser exactamente base64 de 32 bytes. Las tres contraseñas de la base van dentro de una URL: usa `openssl rand -base64 32 | tr -d '\n=' | tr '+/' '-_'` para que no lleven `/` ni `+` (el script de arranque rápido ya lo hace). **Guarda una copia de estas claves fuera del servidor** (gestor de contraseñas): perder `APP_ENCRYPTION_KEY` deja ilegibles los secretos TOTP ya guardados. `WEB_ORIGIN` es `https://` + `SITE_ADDRESS`; se usa al construir la imagen de la web (canónicas, Open Graph, hreflang y JSON-LD de las páginas estáticas) y al ejecutarla, así que fíjala antes del primer `up --build` y, si la cambias, reconstruye con `up -d --build`. Nunca `localhost` ni `http://`. **Idiomas (12.1):** no hay variable. `es-ES` está apagado por defecto y lo enciende o apaga un owner en el panel (`/admin/settings/languages`, con el código del autenticador), sin reconstruir nada: la web lo ve al momento (si la purga falla, en 30 s el proxy y el mapa del sitio, y las páginas ya generadas en un minuto más su primera visita). Enciéndelo solo tras la revisión por un hablante nativo. Si un `production.env` antiguo aún tiene una línea `ENABLED_LOCALES`, ya no hace nada (`--env-file` solo rellena las variables que nombra el compose, y el compose ya no la nombra): bórrala para no confundirte.
+5. **Variables.** `cp deploy/production.env.example deploy/production.env`, `chmod 600 deploy/production.env` y rellena todo. Genera cada secreto con `openssl rand -base64 32`; `APP_ENCRYPTION_KEY` debe ser exactamente base64 de 32 bytes. Las tres contraseñas de la base van dentro de una URL: usa `openssl rand -base64 32 | tr -d '\n=' | tr '+/' '-_'` para que no lleven `/` ni `+` (el script de arranque rápido ya lo hace). **Guarda una copia de estas claves fuera del servidor** (gestor de contraseñas): perder `APP_ENCRYPTION_KEY` deja ilegibles los secretos TOTP ya guardados. `WEB_ORIGIN` es `https://` + `SITE_ADDRESS`; se usa al construir la imagen de la web (canónicas, Open Graph, hreflang y JSON-LD de las páginas estáticas) y al ejecutarla, así que fíjala antes del primer `up --build` y, si la cambias, reconstruye con `up -d --build`. Nunca `localhost` ni `http://`. La dirección pública de la API (`API_BASE_URL`) no se escribe: el compose pone `https://SITE_ADDRESS/api`, y de ella sale la baja en un clic del correo de marketing; fuera de desarrollo la API no arranca sin una `https://`. Los límites de `production.env.example` llegan a la API (vacíos: su valor por defecto); se aplican con `up -d`. **Idiomas (12.1):** no hay variable. `es-ES` está apagado por defecto y lo enciende o apaga un owner en el panel (`/admin/settings/languages`, con el código del autenticador), sin reconstruir nada: la web lo ve al momento (si la purga falla, en 30 s el proxy y el mapa del sitio, y las páginas ya generadas en un minuto más su primera visita). Enciéndelo solo tras la revisión por un hablante nativo. Si un `production.env` antiguo aún tiene una línea `ENABLED_LOCALES`, ya no hace nada (`--env-file` solo rellena las variables que nombra el compose, y el compose ya no la nombra): bórrala para no confundirte.
 6. **Base de datos.** Arranca solo la base y crea los roles con las contraseñas reales (no las `_dev`):
    `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml up -d db`
    `set -a; . deploy/production.env; set +a` (carga las contraseñas en tu shell, sin escribirlas en comandos)
@@ -90,6 +90,10 @@ Lo contratas tú; el repositorio no crea cuentas ni incluye claves. Con los dato
 | `MAIL_MODE` | `live` para enviar de verdad (solo cuenta con `APP_ENV=production`) |
 
 Con `MAIL_MODE=live`, la API no arranca si falta host, usuario o contraseña, si `SMTP_TLS` es `none` o si `MAIL_FROM` está vacío o usa un dominio reservado (`example.test`, `example.com`...); el registro dice qué variable, nunca su valor. El certificado del servidor se verifica siempre. Si un envío falla, la fila del correo guarda `smtp_send_failed` y el monitor lo cuenta. Comprueba el envío pidiendo un enlace de entrada a una dirección tuya, con `auth.customer_sign_in` encendido (ver "Primer arranque: interruptores").
+
+### Después de una caída del proveedor de correo (tarea 24.2)
+
+Cada correo se reintenta solo durante unas 12 horas si el servidor no responde, contesta «prueba más tarde» (4xx) o rechaza nuestra cuenta: cualquier 5xx al saludar, al entrar o sobre el remitente (MAIL FROM), y sobre el destinatario o el mensaje los códigos de política, autenticación, remitente o cuota (5.7.x, 5.1.7, 5.1.8, 5.2.2, 5.4.5, 5.5.3). No se reintenta: cualquier otro 5xx sobre el destinatario o el mensaje (`smtp_refused`), ni lo que quizá ya llegó (`smtp_unconfirmed`). Si tu proveedor rechaza la cuenta o el dominio con otro código, quedará como `smtp_refused`: arregla la cuenta y reenvíalo desde la lista del panel, uno a uno. Los avisos automáticos y plantillas propias solo tienen 5 intentos en unos minutos, y los enlaces y códigos de acceso solo mientras valen: si caducan sin haber salido quedan como `expired` con el motivo del fallo y el monitor los cuenta en `mail_failed`. Una caída corta no pide nada. La entrega es «al menos una vez»: en casos raros (el proceso se reinicia justo al enviar) alguien puede recibir un correo repetido. Si la caída duró más, o el monitor muestra `mail_failed`: arregla la causa y vuelve a enviar lo fallido. Primero mira qué se haría, sin cambiar nada: `docker compose --env-file deploy/production.env -f deploy/docker-compose.prod.yml exec api pnpm api:cli mail:retry-failed --since <AAAA-MM-DD del inicio> --dry-run` (una fecha sola empieza a las 00:00 de Brisbane; también admite fecha y hora con zona, y la orden imprime el instante usado); si cuadra, repítelo sin `--dry-run`. No sale nada fuera de plazo (quedan como `expired`) ni a direcciones bloqueadas. La orden deja sin tocar, y dice por qué: lo que el proveedor rechazó (`smtp_refused`); lo que quizá ya llegó (`smtp_unconfirmed`: el servidor dejó de contestar después de recibirlo); y los avisos automáticos y plantillas propias, salvo que nombres cada tipo con `--kind <tipo>`. Todo eso se revisa en el panel, en «Failed emails» (se puede filtrar por motivo). Un enlace de pago que quizá llegó no se reenvía: manda uno nuevo desde la reserva. El permiso (`platform.mail.resend`) lo tiene el propietario; dáselo en «Roles» a quien lleve las comunicaciones. Si una aprobación llegó tarde, aparece una tarea para alargar el plazo de esa reserva.
 
 ## Obligatorio: IP real del cliente y puerto 4000 (de `docs/done/0.3.md`)
 
@@ -197,7 +201,7 @@ Hay dos casos y los pasos son los mismos salvo donde se indica: **el mismo servi
      DC --profile tools run --rm --entrypoint bash -e PGUSER=postgres -e PGPASSWORD="$POSTGRES_ADMIN_PASSWORD" -v /tmp:/restore backup /scripts/backup/restore.sh /restore/<paquete>.tar.enc --database marathon_trips_restored --files-dir /restore/files
    )
    ```
-   Termina con `restore ok ... row counts match`, y la base anota a qué hora se restauró. Si la base destino es la viva, el script exige además `--replace --i-know-this-replaces-live-data`: úsalo solo con un paquete ya comprobado.
+   Termina con `restore ok ... row counts match`, y la base anota a qué hora se restauró. Las extensiones de la base quedan del rol `mt_owner`; si sale `not owned by mt_owner`, una migración futura no podría actualizar esa extensión: habría que actualizarla a mano como `postgres`. Si la base destino es la viva, el script exige además `--replace --i-know-this-replaces-live-data`: úsalo solo con un paquete ya comprobado.
 4. **Apaga las tareas en segundo plano** (apartado "Arrancar sin tareas en segundo plano"): escribe `JOBS_WORKERS=off` en `deploy/production.env`.
 5. **Cambia las bases, cierra sesiones y arranca solo la API.** La web sigue parada: nadie puede entrar todavía.
    ```
@@ -251,7 +255,7 @@ Hay dos casos y los pasos son los mismos salvo donde se indica: **el mismo servi
     DC exec api pnpm api:cli mail:discard-queued --before <hora>
     DC exec api pnpm api:cli mail:discard-queued --before <hora> --apply
     ```
-    La primera solo cuenta y dice de cuándo es el correo más antiguo y el más nuevo. Con `--kind <clave>` (repetible) se limita a unos tipos. Nunca toca correo creado después de restaurar. Un recordatorio descartado no se vuelve a enviar; un enlace de entrada se puede pedir otra vez. En el panel salen como "Not sent (discarded after a restore)". Si la base no anota la hora (se restauró sin `restore.sh`), añade `--restored-at <hora>`, mira las fechas que enseña la primera orden y, si son las esperadas, añade `--i-have-checked-the-time` junto a `--apply`.
+    La primera solo cuenta y dice de cuándo es el correo más antiguo y el más nuevo. Con `--kind <clave>` (repetible) se limita a unos tipos. Nunca toca correo creado después de restaurar. Si avisa de que deja correos porque hay un envío en curso, repítela pasados 5 minutos. Tampoco reenvíes a ciegas los fallidos o caducados anteriores a la restauración ("Send again" o `mail:retry-failed`): quizá ya se enviaron después de la copia. Un recordatorio descartado no se vuelve a enviar; un enlace de entrada se puede pedir otra vez. En el panel salen como "Not sent (discarded after a restore)". Si la base no anota la hora (se restauró sin `restore.sh`), añade `--restored-at <hora>`, mira las fechas que enseña la primera orden y, si son las esperadas, añade `--i-have-checked-the-time` junto a `--apply`.
 12. **Antes de encender las tareas, apaga las automatizaciones.** En **Feature switches** (`/admin/flags`) apaga `module.automations`. Viene encendido, y la copia trae como concedido el consentimiento de quien se dio de baja en el hueco: una regla de marketing podría escribirle. Con el interruptor apagado los eventos se quedan retenidos. Déjalo así hasta que decidas qué hacer con las reglas de marketing; al encenderlo se procesa lo retenido.
 13. **Enciende las tareas.** Borra `JOBS_WORKERS=off` (o pon `on`), `DC up -d` (ejecuta `migrate` con el código construido; la API no arranca si la base va atrasada), `DC exec api pnpm api:cli maintenance:off`. Lo que quede en cola se ejecuta entonces, y lo vencido caduca. Comprueba `GET /admin/system/status`, pon la línea de la copia en el cron (en un servidor nuevo, como en "Copia") y haz una copia a mano.
 14. **Avisa a los clientes afectados**, a mano: quienes tengan que repetir una solicitud o un pago, y quienes recibieron algo que ya no consta. No hay envío en bloque para esto. Las bajas de correo del hueco se perdieron y no se pueden consultar. Anota lo ocurrido. **No borres los archivos de listas de `/tmp` mientras algún borrado salga como `NOT erased` o como `unmatched` sin comprobar**; cuando todos estén resueltos, borra esos archivos y `marathon_trips_old` (contiene datos que habías borrado).
@@ -284,7 +288,7 @@ Una copia trae la base como estaba: correos en cola, eventos de las pasarelas si
 | `events_pending_old` | Eventos sin repartir hace más de 5 minutos. | Registros de `api`; reinícialo. |
 | `event_deliveries_failed` | Un evento no se pudo entregar a su destino interno. | Registros de `api`; avisa a quien mantenga el código. |
 | `mail_queued_old` | Correos en cola hace más de 10 minutos. | Comprueba el proveedor SMTP y la cola `mail.send`. |
-| `mail_failed` | Correos fallidos en las últimas 24 h. | Sección "Correo (SMTP)": credenciales, remitente, proveedor. |
+| `mail_failed` | Correos fallidos en las últimas 24 h, incluidos los que caducaron sin poder salir. | Sección "Correo (SMTP)": credenciales, remitente, proveedor. Después, "Después de una caída del proveedor de correo". |
 | `webhook_deliveries_failed` | Webhooks salientes fallidos en 24 h. | Panel de integraciones: revisa el destino. |
 | `webhooks_auto_disabled` | Un webhook saliente se desactivó tras 50 fallos. | Arregla el destino y reactívalo en el panel. |
 | `alert_no_recipient` | El aviso está encendido y no hay propietario activo. | Crea o reactiva un propietario, o apaga el aviso (Ajustes, sección «System monitor»). |
@@ -323,7 +327,7 @@ Una copia trae la base como estaba: correos en cola, eventos de las pasarelas si
 
 **Los fallos del propio Caddy** (la web no responde, una conexión se corta) están en `... logs caddy`, con la ruta, el estado y el punto del código de Caddy (`err_trace`), pero **sin el texto del error**: puede llevar la IP completa del visitante y Caddy no deja filtrarlo. Si el estado es 502 o 504, mira si `web` está `healthy` y su registro.
 
-Los fallos de las tareas en segundo plano salen con `grep 'job failed'` (cola, trabajo e intento). Cada contenedor guarda como máximo 100 MB de registro; al recrearlo (`up -d` tras un cambio) se empieza de cero.
+Los fallos de las tareas en segundo plano salen con `grep 'job failed'` (cola, trabajo e intento). Una orden de consola (`api:cli`) que falla escribe en su misma pantalla una línea `command failed` con `command`, `error`, `code` y `stack`; no queda en el registro del contenedor, así que cópiala de ahí. Cada contenedor guarda como máximo 100 MB de registro; al recrearlo (`up -d` tras un cambio) se empieza de cero.
 
 **Cuánto dura el registro de acceso.** Al llegar a 20 MB, el archivo se aparta; se guardan diez. Los apartados de más de 30 días se borran, pero **solo cuando se aparta otro o al arrancar Caddy**, y el archivo en uso no caduca: con poco tráfico puede haber líneas de hace meses. Para borrar todo lo que hay (Caddy crea otro al arrancar; la web se corta unos segundos):
 
@@ -379,26 +383,28 @@ dc() { docker compose --env-file deploy/production.env -f deploy/docker-compose.
 2. **Anota la versión actual:** `git describe --tags --always`. Es a la que volverías.
 3. **Trae la nueva:** `git fetch && git checkout <nueva etiqueta>`.
 4. **Construye:** `dc build`. Nada cambia todavía en la web. No lo saltes: sin construir, `migrate` ejecutaría las migraciones de la versión anterior.
-5. **Ensaya en una copia restaurada** (apartado "Ensayar antes").
-6. **Para la web:** `dc exec api pnpm api:cli maintenance:on` y después `dc stop web api`.
-7. **Segunda copia, con la web ya parada:** `dc --profile tools run --rm backup` (solo necesita la base). **No sigas si no termina en `backup: ok`.** Anota el nombre del paquete que escribe esa línea (`mt-backup-...tar.enc`): es la copia a la que volverías, porque la del paso 1 no tiene las reservas ni los pagos escritos desde entonces. No te fíes de "la última": la copia diaria puede ejecutarse después de un fallo.
+5. **Comprueba la configuración**, todavía con la web en marcha: `dc run --rm --no-deps api pnpm api:cli config:check`. Lee las variables como las leerá la API nueva, sin conectar con nada. Bien: `Configuration ok` y `echo $?` dice `0`. Mal: una línea que empieza por `Refusing to start` o `Invalid configuration` y dice qué revisar (por ejemplo, `SITE_ADDRESS` es solo el nombre, sin `https://`, y `WEB_ORIGIN` es `https://` + ese nombre). **No sigas**: corrige `deploy/production.env` (en staging, `deploy/staging.env`), si cambiaste `WEB_ORIGIN` repite `dc build`, y repite la comprobación. Si `SITE_ADDRESS` tiene hoy dos nombres, deja solo uno: Caddy solo atiende los que estén ahí, así que desde el siguiente `up` el otro deja de servirse; redirígelo antes desde fuera de este servidor o asume que dejará de responder.
+6. **Ensaya en una copia restaurada** (apartado "Ensayar antes").
+7. **Para la web:** `dc exec api pnpm api:cli maintenance:on` y después `dc stop web api`.
+8. **Segunda copia, con la web ya parada:** `dc --profile tools run --rm backup` (solo necesita la base). **No sigas si no termina en `backup: ok`.** Anota el nombre del paquete que escribe esa línea (`mt-backup-...tar.enc`): es la copia a la que volverías, porque la del paso 1 no tiene las reservas ni los pagos escritos desde entonces. No te fíes de "la última": la copia diaria puede ejecutarse después de un fallo.
    - **Si la copia falla**, no ejecutes `up` (migraría sin esta copia). Arregla la copia y repítela, o vuelve a la versión anterior ("Volver a la versión anterior", caso "No se aplicó ninguna migración").
-   - **En staging sin copias configuradas** esta orden siempre termina con error. Como en el paso 1, puedes seguir sin copia **solo si puedes perder los datos**; si no puedes, configura antes las copias y no sigas. Sin copia tampoco hay ensayo (paso 5), y si la migración falla la salida puede ser empezar de cero (`dc down -v`, que **destruye los datos**). En producción no hay excepción.
-8. **Migra:** `dc run --rm migrate` y lee el resultado. `echo $?` justo después debe decir `0`, y el texto debe acabar indicando que las migraciones se han aplicado o que no había ninguna pendiente. Si no, ve a "Si falla la migración" y **no sigas**.
-9. **Arranca:** `dc up -d`. Vuelve a ejecutar `migrate` (no hace nada) y después arranca la API y la web.
-10. **Comprueba:** `dc ps` con todo `healthy`, `dc logs --tail 50 api` sin `Refusing to start`, y entra en `/admin`. Luego `dc exec api pnpm api:cli maintenance:off`.
+   - **En staging sin copias configuradas** esta orden siempre termina con error. Como en el paso 1, puedes seguir sin copia **solo si puedes perder los datos**; si no puedes, configura antes las copias y no sigas. Sin copia tampoco hay ensayo (paso 6), y si la migración falla la salida puede ser empezar de cero (`dc down -v`, que **destruye los datos**). En producción no hay excepción.
+9. **Migra:** `dc run --rm migrate` y lee el resultado. `echo $?` justo después debe decir `0`, y el texto debe acabar indicando que las migraciones se han aplicado o que no había ninguna pendiente. Si no, ve a "Si falla la migración" y **no sigas**.
+10. **Arranca:** `dc up -d`. Vuelve a ejecutar `migrate` (no hace nada) y después arranca la API y la web.
+11. **Comprueba:** `dc ps` con todo `healthy`, `dc logs --tail 50 api` sin `Refusing to start`, y entra en `/admin`. Luego `dc exec api pnpm api:cli maintenance:off`.
 
 Si alguien ejecuta `dc up -d --build` sin seguir estos pasos: se construye, `migrate` aplica lo pendiente (sin copia previa) y arranca la API; si la migración falla, la API nueva no arranca y lo más probable es que la web también quede caída, porque Compose suele quitar antes los contenedores anteriores (no probado aquí). Tras reiniciar el servidor, Docker arranca los contenedores sin mirar el orden: la API puede reiniciarse varias veces con esa misma línea en el registro hasta que la base responde; si la línea dice que la base va atrasada o que hay una migración sin resolver, no se arregla sola.
 
 ### Ensayar antes en una copia restaurada
 
-Hazlo siempre antes del paso 6: una migración puede fallar con los datos reales aunque en pruebas vaya bien. `verify-restore.sh` restaura una copia en una base desechable, pero la borra al terminar; para el ensayo usa `restore.sh`, que la deja. Con el código nuevo ya construido (paso 4):
+Hazlo siempre antes del paso 7: una migración puede fallar con los datos reales aunque en pruebas vaya bien. `verify-restore.sh` restaura una copia en una base desechable, pero la borra al terminar; para el ensayo usa `restore.sh`, que la deja. Con el código nuevo ya construido (paso 4):
 
 Pega el bloque entero, **con los paréntesis**: lo que se carga o se exporta dentro desaparece al cerrarlos. Sin ellos, las variables de `production.env` quedarían en la terminal, y en Compose lo que hay en la terminal manda sobre `--env-file`: un cambio posterior en el archivo (por ejemplo `JOBS_WORKERS=off` tras restaurar) no tendría efecto en esa terminal.
 
 ```bash
 (
   set -a; . deploy/production.env; set +a   # staging: deploy/staging.env
+  dc run --rm --no-deps api pnpm api:cli config:check &&   # paso 5
   # El paquete de la copia del paso 1, traído a /tmp como en "Probar la restauración".
   dc --profile tools run --rm --entrypoint bash -e PGUSER=postgres -e PGPASSWORD="$POSTGRES_ADMIN_PASSWORD" -v /tmp:/restore \
     backup /scripts/backup/restore.sh /restore/<paquete>.tar.enc --database marathon_trips_rehearsal --files-dir /tmp/rehearsal-files &&
@@ -412,6 +418,10 @@ Pega el bloque entero, **con los paréntesis**: lo que se carga o se exporta den
 
 La última línea debe decir `ensayo: 0`. Si dice otra cosa, la web sigue como estaba: no actualices, vuelve a la versión anterior (`git checkout <la anotada> && dc build`) y guarda el error. Al terminar, borra la copia, que tiene datos de clientes: `dc exec db psql -U postgres -c "DROP DATABASE marathon_trips_rehearsal WITH (FORCE)"`.
 
+### Actualizaciones de seguridad (tarea 24.8)
+
+CI falla si una dependencia de producción tiene un aviso alto o crítico sin excepción vigente (`scripts/audit-exceptions.json`). Dependabot solo abre PR de seguridad, y **nada se fusiona solo: los revisas y fusionas tú (Oscar)**; para que funcione, activa una vez «Dependabot alerts» y «Dependabot security updates» en los ajustes del repositorio. Las acciones de GitHub (fijadas por commit) y las imágenes base (fijadas por digest) no esperes que se actualicen solas: hay que renovar esas referencias a mano de vez en cuando y, al desplegar, reconstruir con `dc build`.
+
 ## Si falla la migración
 
 Qué pasa: `migrate` termina con error y Prisma deja esa migración marcada como fallida. Mientras siga así **no aplica ninguna**, y la API nueva no arranca (`Refusing to start: migration <nombre> failed...`). Repetir la orden o reiniciar no lo arregla. Las migraciones anteriores a la fallida de esa misma actualización **sí quedan aplicadas**.
@@ -422,7 +432,7 @@ Qué pasa: `migrate` termina con error y Prisma deja esa migración marcada como
 dc exec db psql -U postgres -d marathon_trips -x -c "SELECT migration_name, started_at, logs FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL"
 ```
 
-**Si no sale ninguna fila**, la migración no llegó a empezar (lo habitual: no pudo conectar, o la contraseña de `mt_owner` no es la de `deploy/production.env`; en staging, `deploy/staging.env`). Lee el error de la orden, arregla la causa y repite `dc run --rm migrate`; **no uses `resolve`**. Cuando termine bien, sigue con los pasos 9 y 10.
+**Si no sale ninguna fila**, la migración no llegó a empezar (lo habitual: no pudo conectar, o la contraseña de `mt_owner` no es la de `deploy/production.env`; en staging, `deploy/staging.env`). Lee el error de la orden, arregla la causa y repite `dc run --rm migrate`; **no uses `resolve`**. Cuando termine bien, sigue con los pasos 10 y 11.
 
 La columna `logs` guarda el error. Puede citar datos de la base: no la pegues en ningún sitio público. Si se cortó a medias (se apagó el servidor, se cerró la orden), `logs` puede estar vacía.
 
@@ -440,13 +450,13 @@ dc exec db psql -U postgres -c "SELECT pid, state, left(query, 80) FROM pg_stat_
 |---|---|---|
 | **Nada** de la migración (lo normal tras un error) | `dc run --rm migrate pnpm exec prisma migrate resolve --rolled-back <nombre>` | "No se aplicó": se volverá a intentar |
 | **Todo** (se cortó después de aplicarse, antes de anotarlo) | `dc run --rm migrate pnpm exec prisma migrate resolve --applied <nombre>` | "Ya está": no se repetirá |
-| **Una parte** | Ninguna | No marques nada: restaura el paquete anotado en el paso 7 ("Restaurar de verdad"), o pide ayuda |
+| **Una parte** | Ninguna | No marques nada: restaura el paquete anotado en el paso 8 ("Restaurar de verdad"), o pide ayuda |
 
 `--applied` sobre una migración que no está entera deja la base rota sin aviso: ante la duda, no lo uses.
 
 **5. Sigue por uno de estos caminos:**
 
-- **La causa está arreglada** (faltaba espacio en disco, se cortó, o hay una versión corregida): si hay versión nueva, `git checkout` y `dc build`; después `dc run --rm migrate` y los pasos 9 y 10. Con el mismo código y los mismos datos, un error de datos volverá a fallar.
+- **La causa está arreglada** (faltaba espacio en disco, se cortó, o hay una versión corregida): si hay versión nueva, `git checkout` y `dc build`; después `dc run --rm migrate` y los pasos 10 y 11. Con el mismo código y los mismos datos, un error de datos volverá a fallar.
 - **No hay arreglo todavía:** vuelve a la versión anterior (abajo).
 
 ### Volver a la versión anterior
@@ -461,7 +471,7 @@ git ls-tree --name-only <versión anterior> apps/api/prisma/migrations/
 ```
 
 - **No se aplicó ninguna migración que la versión anterior no tenga:** es seguro. `git checkout <versión anterior> && dc build && dc up -d`, comprueba y quita el modo mantenimiento.
-- **Se aplicó alguna:** las migraciones no se deshacen solas. **No es seguro** si la migración quita o renombra una tabla o columna, añade una columna obligatoria sin valor por defecto, endurece una restricción o un disparador, o añade un tipo de valor que ya se haya guardado: el código viejo no puede funcionar así. Solo si la migración únicamente **añade** cosas opcionales puede el código viejo seguir (la API avisa con `The database is ahead of this version` y arranca). Si no lo tienes claro, trátalo como no seguro: restaura el paquete anotado en el paso 7 ("Restaurar de verdad", con el código anterior ya construido; se pierde lo escrito desde esa copia, y como se hizo en modo mantenimiento, apágalo al terminar) o espera a una versión corregida.
+- **Se aplicó alguna:** las migraciones no se deshacen solas. **No es seguro** si la migración quita o renombra una tabla o columna, añade una columna obligatoria sin valor por defecto, endurece una restricción o un disparador, o añade un tipo de valor que ya se haya guardado: el código viejo no puede funcionar así. Solo si la migración únicamente **añade** cosas opcionales puede el código viejo seguir (la API avisa con `The database is ahead of this version` y arranca). Si no lo tienes claro, trátalo como no seguro: restaura el paquete anotado en el paso 8 ("Restaurar de verdad", con el código anterior ya construido; se pierde lo escrito desde esa copia, y como se hizo en modo mantenimiento, apágalo al terminar) o espera a una versión corregida.
 
 - **Sistema:** `sudo apt full-upgrade` cada mes y reinicio si lo pide el kernel.
 - **Migración 0069 (tarea 24.9):** la API conserva solo los permisos que usa en las tablas que no son datos de la aplicación. Se aplica sola con las demás; no hay nada que hacer.
