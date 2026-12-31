@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkApiEntrypoint, checkDeployConfig, checkDockerignore, checkLogging, checkStagingConfig, inBuildContext } from './check-deploy-config.mjs';
+import { NOT_CONFIGURABLE, checkApiEntrypoint, checkConfigVariables, checkDeployConfig, checkDevCompose, checkDockerignore, checkLogging, checkStagingConfig, configVariables, inBuildContext } from './check-deploy-config.mjs';
 
 const compose = readFileSync(new URL('../deploy/docker-compose.prod.yml', import.meta.url), 'utf8');
 const caddy = readFileSync(new URL('../deploy/Caddyfile', import.meta.url), 'utf8');
@@ -487,6 +487,63 @@ test('task 24.3: an anchor or alias is refused wherever a value can be written',
   for (const line of ['      # see *owner and &owner\n', '      X: "a: *owner && b"\n', "      X: 'a &b' # *c\n", '      X: fish & chips * 2\n']) {
     assert.deepEqual(checkDeployConfig(changed(api, `${api}${line}`, compose), caddy, dockerfile), [], line);
   }
+});
+
+// Task 24.7: the public address of the API, the variables of config.ts and the development compose.
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const config = read('apps/api/src/platform/config/config.ts');
+const prodExample = read('deploy/production.env.example');
+const stagingExample = read('deploy/staging.env.example');
+const variableProblems = (over = {}) => checkConfigVariables({ config, prod: compose, staging: stagingCompose, prodExample, stagingExample, ...over }).join('|');
+
+const API_BASE_LINE = /^ {6}API_BASE_URL: https:\/\/\$\{SITE_ADDRESS:\?[^}]*\}\/api\n/m;
+
+test('production must give the API its public https address', () => {
+  assert.match(compose, API_BASE_LINE);
+  assert.match(problems(compose.replace(API_BASE_LINE, '')), /API_BASE_URL/);
+  for (const bad of ['http://localhost:4000', 'http://api:4000', 'https://${SITE_ADDRESS}/api', '${API_BASE_URL:-}']) {
+    assert.match(problems(compose.replace(API_BASE_LINE, `      API_BASE_URL: ${bad}\n`)), /API_BASE_URL/, bad);
+  }
+});
+
+test('every variable of config.ts is passed by the deployment or listed as not configurable', () => {
+  const names = configVariables(config);
+  for (const name of ['APP_ENV', 'API_BASE_URL', 'API_KEY_RATE_LIMIT_PER_MINUTE', 'EVENTS_POLL_MS']) assert.ok(names.includes(name), name);
+  assert.equal(variableProblems(), '');
+  const added = config.replace('  APP_ENV: appEnvSchema,', '  APP_ENV: appEnvSchema,\n  A_NEW_SETTING: z.string(),');
+  assert.match(variableProblems({ config: added }), /A_NEW_SETTING/);
+  for (const [name, reason] of Object.entries(NOT_CONFIGURABLE)) {
+    assert.ok(names.includes(name), `${name} is listed but config.ts no longer reads it`);
+    assert.ok(reason.length > 10, name);
+  }
+});
+
+test('a variable both listed and passed, and a limit no longer passed, fail', () => {
+  const passed = compose.replace('      API_PORT: "4000"\n', '      API_PORT: "4000"\n      EVENTS_POLL_MS: "500"\n');
+  assert.match(variableProblems({ prod: passed }), /EVENTS_POLL_MS/);
+  assert.match(variableProblems({ prod: compose.replace(/^ {6}API_KEY_RATE_LIMIT_PER_MINUTE: .*\n/m, '') }), /API_KEY_RATE_LIMIT_PER_MINUTE/);
+});
+
+test('every variable the deploy env examples offer reaches a container', () => {
+  assert.match(variableProblems({ prodExample: `${prodExample}\nNOBODY_READS_THIS=1\n` }), /production\.env\.example offers NOBODY_READS_THIS/);
+  assert.match(variableProblems({ stagingExample: `${stagingExample}\n# NOR_THIS=1\n` }), /staging\.env\.example offers NOR_THIS/);
+});
+
+test('the development compose publishes nothing on all interfaces', () => {
+  assert.deepEqual(checkDevCompose(devCompose), []);
+  const bad = (from, to) => checkDevCompose(devCompose.replace(from, to)).join('|');
+  assert.match(bad('"127.0.0.1:5432:5432"', '"5432:5432"'), /db/);
+  assert.match(bad('"127.0.0.1:3000:3000"', '"0.0.0.0:3000:3000"'), /web/);
+  assert.match(bad('"127.0.0.1:8025:8025"', '8025'), /mail/);
+  assert.match(bad('    ports: ["127.0.0.1:3000:3000"]\n', '    ports:\n      - "3000:3000"\n'), /web/);
+  assert.match(bad('    ports: ["127.0.0.1:3000:3000"]\n', '    ports:\n      - target: 3000\n        published: 3000\n'), /web/);
+  assert.match(bad('    ports: ["127.0.0.1:3000:3000"]\n', '    network_mode: host\n'), /web/);
+});
+
+test('the image processing off switch reaches the API from the env file', () => {
+  assert.ok(!Object.hasOwn(NOT_CONFIGURABLE, 'MEDIA_PROCESSING'));
+  assert.match(compose, /^ {6}MEDIA_PROCESSING: \$\{MEDIA_PROCESSING:-\}$/m);
+  for (const example of [prodExample, stagingExample]) assert.match(example, /^# MEDIA_PROCESSING=off$/m);
 });
 
 // Task 24.1: access log and bounded logs. Neither Caddy nor Docker runs here: these rules stand in for them, and the deploy
