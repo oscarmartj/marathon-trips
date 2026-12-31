@@ -179,11 +179,19 @@ describe('where a redirect may lead', () => {
     '//elsewhere.example', '/\\elsewhere.example', '\\\\elsewhere.example', '/a\\b', '/%5Celsewhere.example', '/%2Felsewhere.example', '/a//b', '/.//elsewhere.example', '/a/../b', '/a/%2e%2e/b',
     'http://elsewhere.example', 'HTTP://elsewhere.example', 'javascript:alert(1)', 'data:text/html,x', 'ftp://elsewhere.example', 'https:elsewhere.example', 'https:/elsewhere.example', 'https:///elsewhere.example',
     'https://', 'https://name:word@elsewhere.example', 'https://name@elsewhere.example', 'https://@elsewhere.example', 'https://elsewhere.example\\@other.example', 'https://else where.example',
-    '/a\u0000b', '/a\u0001b', '/a\tb', '/a\nb', '/a%0d%0ab', 'https://elsewhere.example/\u0001', 'elsewhere.example', '', '/100%',
+    '/a\u0001b', '/a\tb', '/a\nb', '/a%0d%0ab', 'https://elsewhere.example/\u0001', 'elsewhere.example', '', '/100%',
   ];
   it.each(REFUSED)('refuses %j', async (to) => {
     const from = old();
     expect((await editor.create(from, to)).status).toBe(422);
+    expect(await stored(from)).toBe(0);
+  });
+
+  // Task 24.12: a NUL character is refused for every route before the redirect's own rules.
+  it('refuses a NUL character as text that cannot be accepted', async () => {
+    const from = old();
+    const res = await editor.create(from, '/a\u0000b');
+    expect([res.status, res.body.code]).toEqual([400, 'invalid_text']);
     expect(await stored(from)).toBe(0);
   });
 

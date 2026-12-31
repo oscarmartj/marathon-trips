@@ -389,6 +389,7 @@ git ls-tree --name-only <versión anterior> apps/api/prisma/migrations/
 - **Se aplicó alguna:** las migraciones no se deshacen solas. **No es seguro** si la migración quita o renombra una tabla o columna, añade una columna obligatoria sin valor por defecto, endurece una restricción o un disparador, o añade un tipo de valor que ya se haya guardado: el código viejo no puede funcionar así. Solo si la migración únicamente **añade** cosas opcionales puede el código viejo seguir (la API avisa con `The database is ahead of this version` y arranca). Si no lo tienes claro, trátalo como no seguro: restaura el paquete anotado en el paso 8 ("Restaurar de verdad", con el código anterior ya construido; se pierde lo escrito desde esa copia, y como se hizo en modo mantenimiento, apágalo al terminar) o espera a una versión corregida.
 
 - **Sistema:** `sudo apt full-upgrade` cada mes y reinicio si lo pide el kernel.
+- **Migración 0069 (tarea 24.9):** la API conserva solo los permisos que usa en las tablas que no son datos de la aplicación. Se aplica sola con las demás; no hay nada que hacer.
 
 ### Imágenes construidas antes de la tarea 21.1: reconstruir y borrar
 
