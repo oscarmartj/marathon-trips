@@ -1,0 +1,32 @@
+# Task 24.8: security updates only (open-pull-requests-limit: 0 turns version updates off). Dependabot opens pull requests
+# and nothing merges on its own. It does nothing until "Dependabot alerts" and "Dependabot security updates" are switched on
+# in the repository settings (docs/deploy/guide.md, "Actualizaciones de seguridad").
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      docker-security:
+        applies-to: security-updates
+        patterns: ["*"]

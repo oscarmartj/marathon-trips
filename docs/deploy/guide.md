@@ -418,6 +418,10 @@ Pega el bloque entero, **con los paréntesis**: lo que se carga o se exporta den
 
 La última línea debe decir `ensayo: 0`. Si dice otra cosa, la web sigue como estaba: no actualices, vuelve a la versión anterior (`git checkout <la anotada> && dc build`) y guarda el error. Al terminar, borra la copia, que tiene datos de clientes: `dc exec db psql -U postgres -c "DROP DATABASE marathon_trips_rehearsal WITH (FORCE)"`.
 
+### Actualizaciones de seguridad (tarea 24.8)
+
+CI falla si una dependencia de producción tiene un aviso alto o crítico sin excepción vigente (`scripts/audit-exceptions.json`). Dependabot solo abre PR de seguridad, y **nada se fusiona solo: los revisas y fusionas tú (Oscar)**; para que funcione, activa una vez «Dependabot alerts» y «Dependabot security updates» en los ajustes del repositorio. Las acciones de GitHub (fijadas por commit) y las imágenes base (fijadas por digest) no esperes que se actualicen solas: hay que renovar esas referencias a mano de vez en cuando y, al desplegar, reconstruir con `dc build`.
+
 ## Si falla la migración
 
 Qué pasa: `migrate` termina con error y Prisma deja esa migración marcada como fallida. Mientras siga así **no aplica ninguna**, y la API nueva no arranca (`Refusing to start: migration <nombre> failed...`). Repetir la orden o reiniciar no lo arregla. Las migraciones anteriores a la fallida de esa misma actualización **sí quedan aplicadas**.
