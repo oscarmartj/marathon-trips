@@ -28,7 +28,7 @@ export const listPath = (reason: string, page: number): string => `/admin/mail/f
 export const confirmBody = (reason: string | null, beforeRestore = false): string =>
   t(beforeRestore ? 'admin.failedEmails.confirmBodyBeforeRestore' : reason === 'smtp_unconfirmed' ? 'admin.failedEmails.confirmBodyUnconfirmed' : 'admin.failedEmails.confirmBody');
 /** Task 24.13: confirming the warning above is what lets the API send one from before a restore. */
-export const resendBody = (m: Pick<FailedEmail, 'beforeRestore'>): { confirmBeforeRestore?: true } => (m.beforeRestore ? { confirmBeforeRestore: true } : {});
+export const resendBody = (m: FailedEmail): { confirmBeforeRestore?: true } => (m.beforeRestore ? { confirmBeforeRestore: true } : {});
 
 export function FailedEmailsControls({ reason, page, pageSize, total, onReason, onPage }: { reason: string; page: number; pageSize: number; total: number; onReason: (reason: string) => void; onPage: (page: number) => void }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
