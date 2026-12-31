@@ -30,6 +30,19 @@ export function isCustomerErasedError(err: unknown): boolean {
   return /MT409|customer_erased/.test(text);
 }
 
+/**
+ * Task 24.1: true only when Prisma ran out of time, waiting for a connection to start a transaction or because the
+ * transaction expired before a query or its commit. One code (P2028) covers every transaction-manager error, including
+ * faults of ours such as a query on a committed transaction, so the text decides too: its last line, because the lines
+ * before it can quote source and arguments. The operations are those the installed runtime names. If Prisma words it differently one day, the answer is a 500 again and
+ * test/platform/error-traces.test.ts, which provokes real timeouts, fails.
+ */
+export function isTransactionTimeout(err: unknown): boolean {
+  if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== 'P2028') return false;
+  const last = err.message.slice(err.message.lastIndexOf('\n') + 1);
+  return /^Transaction API error: (?:Unable to start a transaction in the given time\.|A (?:query|batch query|commit|rollback|start) cannot be executed on an expired transaction\.)/.test(last);
+}
+
 export interface RunTransactionOptions {
   isolationLevel?: Prisma.TransactionIsolationLevel;
   /** Including the first. Default 3 (plan 0.1, 6.3). */

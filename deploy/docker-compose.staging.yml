@@ -15,6 +15,7 @@ name: marathon-trips-staging
 networks:
   mailbox:
 services:
+  # Task 24.1: every service limits its log (the others inherit it; Docker's own has no limit): five files of 20 MB at most.
   api:
     environment:
       APP_ENV: staging
@@ -32,6 +33,7 @@ services:
       JOBS_WORKERS: ${JOBS_WORKERS:-on}
     networks: [default, mailbox]
   mail:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     image: axllent/mailpit:v1.34.0
     restart: unless-stopped
     environment:

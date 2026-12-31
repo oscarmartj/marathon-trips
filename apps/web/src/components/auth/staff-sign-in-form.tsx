@@ -4,13 +4,14 @@ import { useState, type FormEvent } from 'react';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n';
 import { Field, Status } from './field';
+import { isUnconfirmed } from '@/lib/unanswered';
 
 const errorText = (status: number, code?: string): string => {
   if (status === 429) return t('auth.staff.rateLimited');
   if (code === 'invalid_credentials') return t('auth.staff.invalidCredentials');
   if (code === 'invalid_code') return t('auth.staff.invalidCode');
   if (code === 'mfa_expired') return t('auth.staff.expired');
-  return t('auth.staff.error');
+  return isUnconfirmed(code) ? t('common.unconfirmed') : t('auth.staff.error');
 };
 
 /** Password, then the authenticator code (or a recovery code). No session exists until the second step succeeds. */

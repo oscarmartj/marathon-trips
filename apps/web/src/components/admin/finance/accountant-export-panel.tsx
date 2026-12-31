@@ -6,6 +6,7 @@ import { t } from '@/lib/i18n-admin';
 import { Field, Status } from '../../auth/field';
 import { Section } from '../catalogue/kit';
 import { useStepUp } from '../step-up';
+import { announceReference } from '@/lib/error-reference';
 
 /** The accountant's files (task 6.6). The server builds the file, audits it and asks for a fresh code; this only downloads it. */
 export function AccountantExportPanel() {
@@ -27,7 +28,11 @@ export function AccountantExportPanel() {
       const res = await fetch('/api/admin/payments/exports/accountant', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-MT-CSRF': '1' }, body: JSON.stringify(body),
       });
-      if (!res.ok) return { status: res.status, body: (await res.json().catch(() => ({}))) as { code?: string } };
+      if (!res.ok) {
+        const refused = (await res.json().catch(() => ({}))) as { code?: string };
+        announceReference(res.status, refused);
+        return { status: res.status, body: refused };
+      }
       const blob = await res.blob();
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
