@@ -5,7 +5,7 @@ import { AppModule } from './app.module';
 import { OWNER_ROLE } from './platform/access/access.service';
 import { SYSTEM_ACTOR, AuditService } from './platform/audit/audit.service';
 import { StaffAuthService } from './platform/auth/staff-auth.service';
-import { loadConfig } from './platform/config/config';
+import { ConfigRefusalError, loadConfig } from './platform/config/config';
 import { PrismaService } from './platform/database/prisma.service';
 import { FLAGS } from './platform/flags/flag-registry';
 import { FlagsAdminService } from './platform/flags/flags-admin.service';
@@ -154,7 +154,9 @@ function runConfigCheck(print: (line: string) => void): number {
   try {
     loadConfig();
   } catch (e) {
-    print(e instanceof Error ? e.message : 'Failed');
+    // A refusal is this order's answer (task 24.7); anything else is a failure and ends where they all do (runCli).
+    if (!(e instanceof ConfigRefusalError)) throw e;
+    print(e.message);
     return 1;
   }
   print('Configuration ok: the API would start with these variables.');
