@@ -22,9 +22,9 @@ jobs:
       keys: ${{ steps.plan.outputs.keys }}
       count: ${{ steps.plan.outputs.count }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -69,38 +69,39 @@ jobs:
       APP_ENV: ci
       SANDBOX_ADAPTER: ${{ matrix.adapter }}
       # Repository secrets, empty when unset (the suite then fails its credential check before any network call).
-      STRIPE_SANDBOX_SECRET_KEY: ${{ secrets.STRIPE_SANDBOX_SECRET_KEY }}
-      STRIPE_SANDBOX_WEBHOOK_SECRET: ${{ secrets.STRIPE_SANDBOX_WEBHOOK_SECRET }}
-      STRIPE_BNPL_SANDBOX_SECRET_KEY: ${{ secrets.STRIPE_BNPL_SANDBOX_SECRET_KEY }}
-      STRIPE_BNPL_SANDBOX_WEBHOOK_SECRET: ${{ secrets.STRIPE_BNPL_SANDBOX_WEBHOOK_SECRET }}
-      PAYPAL_SANDBOX_CLIENT_ID: ${{ secrets.PAYPAL_SANDBOX_CLIENT_ID }}
-      PAYPAL_SANDBOX_CLIENT_SECRET: ${{ secrets.PAYPAL_SANDBOX_CLIENT_SECRET }}
-      PAYPAL_SANDBOX_WEBHOOK_ID: ${{ secrets.PAYPAL_SANDBOX_WEBHOOK_ID }}
-      PAYPAL_SANDBOX_BUYER_EMAIL: ${{ secrets.PAYPAL_SANDBOX_BUYER_EMAIL }}
-      PAYPAL_SANDBOX_BUYER_PASSWORD: ${{ secrets.PAYPAL_SANDBOX_BUYER_PASSWORD }}
-      PIN_TEST_SECRET_KEY: ${{ secrets.PIN_TEST_SECRET_KEY }}
-      PIN_TEST_PUBLISHABLE_KEY: ${{ secrets.PIN_TEST_PUBLISHABLE_KEY }}
-      PIN_TEST_WEBHOOK_KEY: ${{ secrets.PIN_TEST_WEBHOOK_KEY }}
-      PIN_TEST_CARD_PAY: ${{ secrets.PIN_TEST_CARD_PAY }}
-      PIN_TEST_CARD_DECLINE: ${{ secrets.PIN_TEST_CARD_DECLINE }}
-      EWAY_SANDBOX_API_KEY: ${{ secrets.EWAY_SANDBOX_API_KEY }}
-      EWAY_SANDBOX_API_PASSWORD: ${{ secrets.EWAY_SANDBOX_API_PASSWORD }}
-      EWAY_SANDBOX_PUBLIC_KEY: ${{ secrets.EWAY_SANDBOX_PUBLIC_KEY }}
-      AIRWALLEX_SANDBOX_CLIENT_ID: ${{ secrets.AIRWALLEX_SANDBOX_CLIENT_ID }}
-      AIRWALLEX_SANDBOX_API_KEY: ${{ secrets.AIRWALLEX_SANDBOX_API_KEY }}
-      AIRWALLEX_SANDBOX_WEBHOOK_SECRET: ${{ secrets.AIRWALLEX_SANDBOX_WEBHOOK_SECRET }}
-      AIRWALLEX_SANDBOX_CARD_PAY: ${{ secrets.AIRWALLEX_SANDBOX_CARD_PAY }}
-      AIRWALLEX_SANDBOX_CARD_DECLINE: ${{ secrets.AIRWALLEX_SANDBOX_CARD_DECLINE }}
+      # Task 24.8: each matrix leg gets only the secrets of its own adapter; in every other leg they are empty.
+      STRIPE_SANDBOX_SECRET_KEY: ${{ matrix.adapter == 'stripe' && secrets.STRIPE_SANDBOX_SECRET_KEY || '' }}
+      STRIPE_SANDBOX_WEBHOOK_SECRET: ${{ matrix.adapter == 'stripe' && secrets.STRIPE_SANDBOX_WEBHOOK_SECRET || '' }}
+      STRIPE_BNPL_SANDBOX_SECRET_KEY: ${{ matrix.adapter == 'stripe_bnpl' && secrets.STRIPE_BNPL_SANDBOX_SECRET_KEY || '' }}
+      STRIPE_BNPL_SANDBOX_WEBHOOK_SECRET: ${{ matrix.adapter == 'stripe_bnpl' && secrets.STRIPE_BNPL_SANDBOX_WEBHOOK_SECRET || '' }}
+      PAYPAL_SANDBOX_CLIENT_ID: ${{ matrix.adapter == 'paypal' && secrets.PAYPAL_SANDBOX_CLIENT_ID || '' }}
+      PAYPAL_SANDBOX_CLIENT_SECRET: ${{ matrix.adapter == 'paypal' && secrets.PAYPAL_SANDBOX_CLIENT_SECRET || '' }}
+      PAYPAL_SANDBOX_WEBHOOK_ID: ${{ matrix.adapter == 'paypal' && secrets.PAYPAL_SANDBOX_WEBHOOK_ID || '' }}
+      PAYPAL_SANDBOX_BUYER_EMAIL: ${{ matrix.adapter == 'paypal' && secrets.PAYPAL_SANDBOX_BUYER_EMAIL || '' }}
+      PAYPAL_SANDBOX_BUYER_PASSWORD: ${{ matrix.adapter == 'paypal' && secrets.PAYPAL_SANDBOX_BUYER_PASSWORD || '' }}
+      PIN_TEST_SECRET_KEY: ${{ matrix.adapter == 'pin_payments' && secrets.PIN_TEST_SECRET_KEY || '' }}
+      PIN_TEST_PUBLISHABLE_KEY: ${{ matrix.adapter == 'pin_payments' && secrets.PIN_TEST_PUBLISHABLE_KEY || '' }}
+      PIN_TEST_WEBHOOK_KEY: ${{ matrix.adapter == 'pin_payments' && secrets.PIN_TEST_WEBHOOK_KEY || '' }}
+      PIN_TEST_CARD_PAY: ${{ matrix.adapter == 'pin_payments' && secrets.PIN_TEST_CARD_PAY || '' }}
+      PIN_TEST_CARD_DECLINE: ${{ matrix.adapter == 'pin_payments' && secrets.PIN_TEST_CARD_DECLINE || '' }}
+      EWAY_SANDBOX_API_KEY: ${{ matrix.adapter == 'eway' && secrets.EWAY_SANDBOX_API_KEY || '' }}
+      EWAY_SANDBOX_API_PASSWORD: ${{ matrix.adapter == 'eway' && secrets.EWAY_SANDBOX_API_PASSWORD || '' }}
+      EWAY_SANDBOX_PUBLIC_KEY: ${{ matrix.adapter == 'eway' && secrets.EWAY_SANDBOX_PUBLIC_KEY || '' }}
+      AIRWALLEX_SANDBOX_CLIENT_ID: ${{ matrix.adapter == 'airwallex' && secrets.AIRWALLEX_SANDBOX_CLIENT_ID || '' }}
+      AIRWALLEX_SANDBOX_API_KEY: ${{ matrix.adapter == 'airwallex' && secrets.AIRWALLEX_SANDBOX_API_KEY || '' }}
+      AIRWALLEX_SANDBOX_WEBHOOK_SECRET: ${{ matrix.adapter == 'airwallex' && secrets.AIRWALLEX_SANDBOX_WEBHOOK_SECRET || '' }}
+      AIRWALLEX_SANDBOX_CARD_PAY: ${{ matrix.adapter == 'airwallex' && secrets.AIRWALLEX_SANDBOX_CARD_PAY || '' }}
+      AIRWALLEX_SANDBOX_CARD_DECLINE: ${{ matrix.adapter == 'airwallex' && secrets.AIRWALLEX_SANDBOX_CARD_DECLINE || '' }}
       # File inputs arrive as base64 secrets and are written outside the repository below.
-      B64_PAYPAL_SANDBOX_RECORDED_DELIVERY: ${{ secrets.PAYPAL_SANDBOX_RECORDED_DELIVERY_B64 }}
-      B64_AIRWALLEX_SANDBOX_RECORDED_DELIVERY: ${{ secrets.AIRWALLEX_SANDBOX_RECORDED_DELIVERY_B64 }}
-      B64_PIN_TEST_RECORDED_DELIVERY: ${{ secrets.PIN_TEST_RECORDED_DELIVERY_B64 }}
-      B64_PIN_TEST_ACS_SCRIPT: ${{ secrets.PIN_TEST_ACS_SCRIPT_B64 }}
-      B64_EWAY_SANDBOX_BROWSER_SCRIPT: ${{ secrets.EWAY_SANDBOX_BROWSER_SCRIPT_B64 }}
+      B64_PAYPAL_SANDBOX_RECORDED_DELIVERY: ${{ matrix.adapter == 'paypal' && secrets.PAYPAL_SANDBOX_RECORDED_DELIVERY_B64 || '' }}
+      B64_AIRWALLEX_SANDBOX_RECORDED_DELIVERY: ${{ matrix.adapter == 'airwallex' && secrets.AIRWALLEX_SANDBOX_RECORDED_DELIVERY_B64 || '' }}
+      B64_PIN_TEST_RECORDED_DELIVERY: ${{ matrix.adapter == 'pin_payments' && secrets.PIN_TEST_RECORDED_DELIVERY_B64 || '' }}
+      B64_PIN_TEST_ACS_SCRIPT: ${{ matrix.adapter == 'pin_payments' && secrets.PIN_TEST_ACS_SCRIPT_B64 || '' }}
+      B64_EWAY_SANDBOX_BROWSER_SCRIPT: ${{ matrix.adapter == 'eway' && secrets.EWAY_SANDBOX_BROWSER_SCRIPT_B64 || '' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
