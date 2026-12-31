@@ -37,7 +37,7 @@ import { AppError } from './platform/errors/safe-error';
  *   pnpm api:cli media:takedown --image <image id> --reason "<complaint>"
  *   pnpm api:cli claims:report
  *   pnpm api:cli restore:report [--erasures erasures.json] [--retirements media-retirements.json]
- *   pnpm api:cli mail:discard-queued --before <time> [--kind <template key>]... [--restored-at <time>] [--apply]
+ *   pnpm api:cli mail:discard-queued --before <time> [--kind <template key>]... [--restored-at <time>] [--i-have-checked-the-time] [--apply]
  *
  * restore:report and mail:discard-queued (task 24.4) also belong to a restore (docs/deploy/guide.md): what to look at
  * before the background jobs are switched on, and the old queued mail that must not go out. Both are audited as "system".
@@ -78,7 +78,7 @@ export async function runCli(argv: string[], print: (line: string) => void = con
   if (command === 'mail:discard-queued') return runDiscardQueuedMail(rest, print);
   if (command === 'content:legal-drafts') return (await import('./modules/content/legal-drafts/run')).runLegalDrafts(print);
   if (command !== 'staff:create' && command !== 'staff:reset') {
-    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report | restore:report [--erasures <file>] [--retirements <file>] | mail:discard-queued --before <time> [--kind <key>] [--restored-at <time>] [--apply]');
+    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report | restore:report [--erasures <file>] [--retirements <file>] | mail:discard-queued --before <time> [--kind <key>] [--restored-at <time>] [--i-have-checked-the-time] [--apply]');
     return 2;
   }
   const email = emailSchema.safeParse(value('email'));
@@ -330,20 +330,32 @@ async function runErasuresReapply(file: string | undefined, print: (line: string
     const { ErasureService } = await import('./modules/privacy');
     const erasure = app.get(ErasureService);
     const prisma = app.get(PrismaService);
+    const { erasureState, isUnmatched } = await import('./restore/erasure-state');
     for (const row of list) {
+      const id = row.customerId ?? row.userId;
       try {
-        if (row.customerId) {
-          if (!(await prisma.customer.findUnique({ where: { id: row.customerId }, select: { id: true } }))) continue; // not in this backup
-          const r = await erasure.erase(row.customerId, SYSTEM_ACTOR);
-          print(`${row.customerId}: ${r.alreadyErased ? 'already erased' : 'erased again'}`);
-        } else if (row.userId) {
-          if (!(await prisma.user.findUnique({ where: { id: row.userId }, select: { id: true } }))) continue;
-          await erasure.eraseAccount(row.userId, SYSTEM_ACTOR);
-          print(`${row.userId}: account erased again`);
+        const state = await erasureState(prisma, row);
+        if (isUnmatched(state)) {
+          failed++;
+          print(`${id}: unmatched (nothing with this id in this database), so not confirmed erased; see docs/deploy/guide.md`);
+          continue;
         }
+        let done = false;
+        if (row.customerId && state.customer === 'live') {
+          await erasure.erase(row.customerId, SYSTEM_ACTOR);
+          print(`${row.customerId}: erased again`);
+          done = true;
+        }
+        // Looked at again: erasing the customer takes its account with it when the two are linked in this database.
+        if (row.userId && (await erasureState(prisma, row)).account === 'live') {
+          await erasure.eraseAccount(row.userId, SYSTEM_ACTOR);
+          print(row.customerId ? `${row.customerId}: account ${row.userId} erased again` : `${row.userId}: account erased again`);
+          done = true;
+        }
+        if (!done) print(`${id}: already erased`);
       } catch (e) {
         failed++;
-        print(`${row.customerId ?? row.userId}: NOT erased (${e instanceof Error ? (e as { code?: string }).code ?? e.message : 'failed'}); decide by hand`);
+        print(`${id}: NOT erased (${e instanceof Error ? (e as { code?: string }).code ?? e.message : 'failed'}); decide by hand`);
       }
     }
     return failed > 0 ? 1 : 0;
@@ -406,16 +418,18 @@ const zonedTime = (text: string | undefined): Date | null => {
 };
 
 async function runDiscardQueuedMail(args: string[], print: (line: string) => void): Promise<number> {
-  const usage = 'Usage: mail:discard-queued --before <time with zone, such as 2031-03-04T05:00:00+10:00> [--kind <template key>]... [--restored-at <time>] [--apply]';
+  const usage = 'Usage: mail:discard-queued --before <time with zone, such as 2031-03-04T05:00:00+10:00> [--kind <template key>]... [--restored-at <time>] [--i-have-checked-the-time] [--apply]';
   const kinds: string[] = [];
   let before: string | undefined;
   let restored: string | undefined;
   let apply = false;
+  let checked = false;
   // Every argument is understood or nothing happens: a mistyped --kind must never widen what is discarded.
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     const next = args[i + 1];
     if (a === '--apply') apply = true;
+    else if (a === '--i-have-checked-the-time') checked = true;
     else if (a === '--before' && next && before === undefined) before = args[++i];
     else if (a === '--restored-at' && next && restored === undefined) restored = args[++i];
     else if (a === '--kind' && next && /^[a-z][a-z0-9_.-]{0,79}$/i.test(next)) kinds.push(args[++i]!);
@@ -430,7 +444,13 @@ async function runDiscardQueuedMail(args: string[], print: (line: string) => voi
     print(usage);
     return 2;
   }
-  process.env.JOBS_WORKERS = 'off';
+  const { discardQueuedMail, discardRefusal } = await import('./restore/discard-mail');
+  // Read before this process switches its own workers off: the question is how the API beside it was started.
+  const refusal = discardRefusal(process.env);
+  if (refusal) {
+    print(refusal);
+    return 1;
+  }
   loadConfig();
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
   try {
@@ -451,9 +471,13 @@ async function runDiscardQueuedMail(args: string[], print: (line: string) => voi
       print(`--before is after the restore (${restore.toISOString()}): mail created since is never discarded. Nothing was changed.`);
       return 1;
     }
-    const { discardQueuedMail } = await import('./restore/discard-mail');
+    if (apply && !recorded && !checked) {
+      print('This database has no record of when it was restored, so the time given is all there is. Run it without --apply, check the times it prints, then add --i-have-checked-the-time; nothing was changed.');
+      return 1;
+    }
     const r = await discardQueuedMail(prisma, app.get(AuditService), { before: cutOff, kinds, apply });
     for (const k of r.kinds) print(`  ${k.kind}: ${k.count}`);
+    if (r.oldest && r.newest) print(`Oldest created ${r.oldest.toISOString()}, newest created ${r.newest.toISOString()}.`);
     print(apply
       ? `${r.total} queued email(s) from before ${cutOff.toISOString()} discarded.`
       : `Dry run: ${r.total} queued email(s) from before ${cutOff.toISOString()} would be discarded. Nothing was changed; add --apply to discard them.`);

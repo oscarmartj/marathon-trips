@@ -3,7 +3,7 @@
 //
 // It creates and drops databases, so it needs a superuser in PGHOST / PGUSER / PGPASSWORD, as ops/backup.test.ts does.
 import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -128,6 +128,52 @@ describe('with the background jobs off', () => {
   });
 });
 
+describe('mail discarded after a restore, in the panel', () => {
+  it('has its own status, not the one for an address that is blocked', async () => {
+    const c = await privacyCustomer(t, 'Discarded');
+    for (const [n, error] of ['discarded_after_restore', 'recipient_suppressed'].entries()) {
+      await t.prisma.outboundEmail.create({ data: { to: c.email, templateKey: 'after_restore_test', templateVersion: 1, locale: 'en-AU', subject: `s${n}`, dedupeKey: `discarded:${c.id}:${n}`, customerId: c.id, status: 'suppressed', error } });
+    }
+    const owner = await privacyStaff(t, { owner: true });
+    const r = await owner.get(`/admin/customers/${c.id}`);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const status = Object.fromEntries((r.body.emails as Array<{ subject: string; status: string }>).map((e) => [e.subject, e.status]));
+    expect(status).toEqual({ s0: 'discarded', s1: 'suppressed' });
+    expect(JSON.stringify(r.body.emails)).not.toContain('discarded_after_restore');
+  });
+});
+
+describe("the guide's statements for closing access before the web is up", () => {
+  it('run as the owner against the real schema and do what they say', async () => {
+    const guide = readFileSync(join(root, 'docs/deploy/guide.md'), 'utf8');
+    const block = /<!-- restore-access-sql -->\s*```sql\n([\s\S]*?)```/.exec(guide)![1]!;
+    const staff = await createStaff(t, { permissions: ['bookings.booking.read'] });
+    const session = await signInStaff(t, staff);
+    const signedIn = () => t.http().get('/auth/staff/session').set('Cookie', session);
+    expect((await signedIn()).status).toBe(200);
+    // One real row for each statement to act on.
+    const [role] = await t.prisma.userRole.findMany({ where: { userId: staff.id }, select: { role: { select: { key: true, permissions: { select: { permissionKey: true } } } } } });
+    const permission = role!.role.permissions[0]!.permissionKey;
+    const prefix = 'aaaabbbbcccc';
+    const key = await t.prisma.apiKey.create({ data: { name: 'guide', prefix, secretHash: 'x', scopes: ['bookings.booking.read'], ownerUserId: staff.id, expiresAt: new Date(Date.now() + 86_400_000) }, select: { id: true } });
+    const gateway = await t.prisma.providerAccount.findFirstOrThrow({ where: { status: 'active' }, select: { id: true, displayName: true } });
+    const hook = await t.prisma.webhookSubscription.create({ data: { id: randomUUID(), description: 'guide', url: 'https://receptor.example.test/in', eventTypes: ['booking.requested'], secretCiphertext: 'x', keyVersion: 1, createdById: staff.id }, select: { id: true } });
+    const own = block.replaceAll('persona@example.test', staff.email).replaceAll('nombre_del_rol', role!.role.key).replaceAll('nombre.del.permiso', permission)
+      .replaceAll('prefijo_de_la_clave', prefix).replaceAll('Nombre de la cuenta', gateway.displayName);
+    expect(own.trim().split('\n')).toHaveLength(6);
+    psql(database, `SET ROLE mt_owner;\n${own}`);
+    expect(psql(database, `SELECT status FROM users WHERE id = '${staff.id}'`)).toBe('disabled');
+    expect((await signedIn()).status).toBe(401);
+    expect(await t.prisma.userRole.count({ where: { userId: staff.id } })).toBe(0);
+    expect(psql(database, `SELECT count(*) FROM role_permissions p JOIN roles r ON r.id = p."roleId" WHERE r.key = '${role!.role.key}' AND p."permissionKey" = '${permission}'`)).toBe('0');
+    expect((await t.prisma.apiKey.findUniqueOrThrow({ where: { id: key.id } })).revokedAt).not.toBeNull();
+    expect((await t.prisma.providerAccount.findUniqueOrThrow({ where: { id: gateway.id } })).status).toBe('paused');
+    expect((await t.prisma.webhookSubscription.findUniqueOrThrow({ where: { id: hook.id } })).enabled).toBe(false);
+    // Put back what later tests pay through.
+    await t.prisma.providerAccount.update({ where: { id: gateway.id }, data: { status: 'active', pauseReasonCode: null } });
+  });
+});
+
 describe('restore:report', () => {
   let paid: { bookingId: string; due: string; reference: string };
 
@@ -191,6 +237,10 @@ describe('back up, erase and take down, back up again, restore the older copy', 
   const backups = join(tmp, 'backups');
   const remote = join(tmp, 'remote');
   let erased: { id: string; email: string };
+  // M1: an account that was there at the time of the older backup and only later became a customer, and a customer who
+  // did not exist at all then. Both are erased after it.
+  let accountOnly: { userId: string; customerId: string; email: string };
+  let unknown: { id: string };
   let imageId: string;
   let older: string;
   let lists: string;
@@ -203,6 +253,9 @@ describe('back up, erase and take down, back up again, restore the older copy', 
     erased = await privacyCustomer(t, 'Forget');
     const media = await mediaClient(t);
     imageId = (await approvedImage(media, (await newRace(media)).id)).id;
+    const email = uniqueEmail('later-customer');
+    const user = await t.prisma.user.create({ data: { kind: 'customer', email }, select: { id: true } });
+    accountOnly = { userId: user.id, customerId: '', email };
     backup();
     older = join(tmp, 'older.tar.enc');
     sh('cp', [join(remote, newest('mt-backup-')), older]);
@@ -210,6 +263,9 @@ describe('back up, erase and take down, back up again, restore the older copy', 
     const owner = await privacyStaff(t, { owner: true });
     const done = await owner.post(`/admin/privacy/customers/${erased.id}/erasure`);
     expect(done.status, JSON.stringify(done.body)).toBe(200);
+    accountOnly.customerId = (await t.prisma.customer.create({ data: { email: accountOnly.email, userId: accountOnly.userId, givenName: 'LaterGiven', familyName: 'Customer', countryOfResidence: 'AU', source: 'panel' }, select: { id: true } })).id;
+    unknown = await privacyCustomer(t, 'Unknown');
+    for (const id of [accountOnly.customerId, unknown.id]) expect((await owner.post(`/admin/privacy/customers/${id}/erasure`)).status).toBe(200);
     expect((await cli('media:takedown', '--image', imageId, '--reason', 'Photographer asked')).code).toBe(0);
     await new Promise((r) => setTimeout(r, 1_100)); // file names carry the second
     backup();
@@ -240,8 +296,11 @@ describe('back up, erase and take down, back up again, restore the older copy', 
     const r = await cli('restore:report', ...listArgs());
     expect(r.code, r.text).toBe(0);
     expect(r.text).toMatch(/Restored at: \d{4}-/);
-    expect(r.text).toContain('1 in the file, 1 still to apply (privacy:erasures-reapply).');
+    expect(r.text).toContain('3 in the file: 2 still to apply (privacy:erasures-reapply), 1 unmatched');
     expect(r.text).toContain(`customer ${erased.id}`);
+    expect(r.text).toContain(`account ${accountOnly.userId}`);
+    expect(r.text).toContain(`unmatched ${unknown.id}`);
+    expect(r.text).not.toContain(accountOnly.email);
     expect(r.text).toContain('1 in the file, 1 still to apply (media:retirements-reapply).');
     expect(r.text).toContain(`image ${imageId}`);
     expect(r.text).not.toContain(erased.email);
@@ -249,15 +308,48 @@ describe('back up, erase and take down, back up again, restore the older copy', 
   });
 
   it('the lists are applied again with the existing orders', async () => {
-    expect((await cli('privacy:erasures-reapply', join(lists, 'erasures.json'))).code).toBe(0);
+    // Non-zero: one entry could be neither applied nor confirmed. It is named.
+    const first = await cli('privacy:erasures-reapply', join(lists, 'erasures.json'));
+    expect(first.code, first.text).toBe(1);
+    expect(first.text).toContain(`${erased.id}: erased again`);
+    expect(first.text).toContain(`${accountOnly.customerId}: account ${accountOnly.userId} erased again`);
+    expect(first.text).toContain(`${unknown.id}: unmatched`);
+    expect(restored(`SELECT "anonymisedAt" IS NOT NULL FROM users WHERE id = '${accountOnly.userId}'`)).toBe('t');
+    expect(restored(`SELECT count(*) FROM users WHERE email = '${accountOnly.email}'`)).toBe('0');
+    // Again: what was applied is confirmed as applied, and only the unmatched one still fails.
+    const again = await cli('privacy:erasures-reapply', join(lists, 'erasures.json'));
+    expect(again.code, again.text).toBe(1);
+    expect(again.text).toContain(`${erased.id}: already erased`);
+    expect(again.text).toContain(`${accountOnly.customerId}: already erased`);
+    const known = join(tmp, 'known.json');
+    writeFileSync(known, JSON.stringify((JSON.parse(readFileSync(join(lists, 'erasures.json'), 'utf8')) as Array<{ customerId: string }>).filter((e) => e.customerId !== unknown.id)));
+    expect((await cli('privacy:erasures-reapply', known)).code).toBe(0);
     expect((await cli('media:retirements-reapply', join(lists, 'media-retirements.json'))).code).toBe(0);
     expect(restored(`SELECT "anonymisedAt" IS NOT NULL FROM customers WHERE id = '${erased.id}'`)).toBe('t');
     expect(restored(`SELECT status FROM image_assets WHERE id = '${imageId}'`)).toBe('retired');
     const r = await cli('restore:report', ...listArgs());
-    expect(r.text.match(/1 in the file, 0 still to apply/g)).toHaveLength(2);
+    expect(r.text).toContain('3 in the file: 1 unmatched');
+    expect(r.text.match(/0 still to apply/g)).toHaveLength(1); // the images; never the erasures while one is unmatched
+    expect(r.text).toContain('1 in the file, 0 still to apply (media:retirements-reapply).');
   });
 
   describe('mail:discard-queued', () => {
+    // As in the api container while the guide's steps run.
+    beforeAll(() => void (process.env.JOBS_WORKERS = 'off'));
+
+    it('refuses while the background workers are on', async () => {
+      const was = queued();
+      for (const value of ['on', undefined]) {
+        if (value) process.env.JOBS_WORKERS = value;
+        else delete process.env.JOBS_WORKERS;
+        const r = await cli('mail:discard-queued', '--before', restoredAt(), '--apply');
+        expect(r.code, r.text).toBe(1);
+        expect(r.text).toContain('JOBS_WORKERS=off');
+      }
+      process.env.JOBS_WORKERS = 'off';
+      expect(queued()).toBe(was);
+    });
+
     const queued = () => restored(`SELECT count(*) FROM outbound_emails WHERE status = 'queued'`);
     const restoredAt = () => restored(`SELECT current_setting('mt.restored_at')`);
     const insert = (key: string) => restored(`INSERT INTO outbound_emails (id, "to", "templateKey", "templateVersion", locale, "dedupeKey", "updatedAt") VALUES (gen_random_uuid(), 'new@example.test', 'after_restore_test', 1, 'en-AU', '${key}', now())`);
@@ -311,8 +403,21 @@ describe('back up, erase and take down, back up again, restore the older copy', 
       expect(r.code).toBe(1);
       expect(r.text).toContain('no record of when it was restored');
       expect(psql(database, `SELECT count(*) FROM outbound_emails WHERE status = 'queued'`)).toBe(was);
-      const given = await cli('mail:discard-queued', '--before', now, '--restored-at', now, '--kind', 'no_such_kind');
+      const count = () => psql(database, `SELECT count(*) FROM outbound_emails WHERE status = 'queued'`);
+      psql(database, `INSERT INTO outbound_emails (id, "to", "templateKey", "templateVersion", locale, "dedupeKey", "updatedAt") VALUES (gen_random_uuid(), 'new@example.test', 'no_marker_test', 1, 'en-AU', 'no-marker:1', now())`);
+      const stamp = new Date().toISOString();
+      const args = ['--before', stamp, '--restored-at', stamp, '--kind', 'no_marker_test'];
+      // The dry run shows how old and how new the mail is that the typed time reaches; applying it needs the confirmation.
+      const given = await cli('mail:discard-queued', ...args);
       expect(given.code, given.text).toBe(0);
+      expect(given.text).toMatch(/Oldest created \d{4}-\S+, newest created \d{4}-/);
+      const unconfirmed = await cli('mail:discard-queued', ...args, '--apply');
+      expect(unconfirmed.code).toBe(1);
+      expect(unconfirmed.text).toContain('--i-have-checked-the-time');
+      const withMail = count();
+      const confirmed = await cli('mail:discard-queued', ...args, '--i-have-checked-the-time', '--apply');
+      expect(confirmed.code, confirmed.text).toBe(0);
+      expect(Number(count())).toBe(Number(withMail) - 1);
     });
   });
 });

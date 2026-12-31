@@ -4555,7 +4555,8 @@
         "queued": "Waiting to send",
         "sent": "Sent",
         "failed": "Not delivered",
-        "suppressed": "Not sent (unsubscribed or blocked)"
+        "suppressed": "Not sent (unsubscribed or blocked)",
+        "discarded": "Not sent (discarded after a restore)"
       },
       "emailColumns": {
         "subject": "Subject",

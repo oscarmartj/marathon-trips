@@ -8,6 +8,7 @@ import { withBalanceDue } from '../pricing';
 import { BOOKINGS_CRM_PERMISSIONS } from './manifest';
 import type { SnapshotBreakdown, SnapshotConfiguration } from './snapshot-schema';
 import { toDate } from './support';
+import { panelEmailStatus } from '../../restore/email-status';
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const json = (v: unknown) => (v ?? {}) as Record<string, string>;
@@ -123,9 +124,9 @@ export class BookingOverviewService {
         ],
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: EMAIL_LIMIT,
-      select: { id: true, subject: true, templateKey: true, status: true, sentAt: true, createdAt: true },
+      select: { id: true, subject: true, templateKey: true, status: true, error: true, sentAt: true, createdAt: true },
     });
-    return rows.map((r) => ({ id: r.id, subject: r.subject, templateKey: r.templateKey, status: r.status, sentAt: r.sentAt?.toISOString() ?? null, createdAt: r.createdAt.toISOString() }));
+    return rows.map((r) => ({ id: r.id, subject: r.subject, templateKey: r.templateKey, status: panelEmailStatus(r), sentAt: r.sentAt?.toISOString() ?? null, createdAt: r.createdAt.toISOString() }));
   }
 }
 

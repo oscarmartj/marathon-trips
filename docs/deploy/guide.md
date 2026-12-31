@@ -164,39 +164,46 @@ Sigue los pasos en orden. En las órdenes, `DC` abrevia `docker compose --env-fi
 
 **Qué no se puede recuperar.** Todo lo que se introdujo entre la copia y el desastre y no está en una pasarela de pago: solicitudes de reserva, clientes nuevos, cambios hechos en el panel, documentos subidos, transferencias anotadas, bajas de correo y rebotes. Los números correlativos (por ejemplo, de recibos) también retroceden y pueden repetirse. Solo se puede reconstruir a mano desde tus correos, el banco y los paneles de las pasarelas.
 
-1. **Para la web y la copia diaria.** Comenta la línea de la copia en `sudo crontab -e`: una copia de la base restaurada pasaría a ser "la más nueva" y sus listas estarían incompletas. Si la API todavía responde, saca las listas de la base viva (son las más completas) y después para:
+**Si se pierde el disco**, se pierden también los **borrados de datos personales y las retiradas de imágenes hechos después de la última copia**: las listas solo llegan hasta esa copia, y el registro de la API vive en el contenedor y desaparece con él. No hay forma de saber después qué personas o qué imágenes eran, así que vuelven como estaban. Valorar las consecuencias (obligaciones de privacidad, una queja de un fotógrafo) es cosa tuya. Por eso conviene hacer una copia a mano justo después de cada borrado o retirada.
+
+Hay dos casos y los pasos son los mismos salvo donde se indica: **el mismo servidor** (el disco sigue ahí) y **un servidor nuevo** (se perdió el anterior; es para lo que se guardan las copias fuera).
+
+0. **Solo en un servidor nuevo: prepara lo mínimo.** De la sección "Pasos", haz el 1 (servidor), el 2 (Docker), el 4 (código, la misma versión que tenías), el 5 (variables) y el 6 (base y roles). **Todavía no** hagas el 3 (DNS) ni el 7 (arrancar todo). En el 5 usa tu copia de `deploy/production.env`: con otra `APP_ENCRYPTION_KEY` u otra `EMAIL_HASH_KEY` lo restaurado no sirve. Vuelve a crear `/opt/mt-secrets/backup-passphrase` (con la contraseña que guardaste) y `/opt/mt-secrets/rclone.conf` ("Preparar", pasos 2 y 3), y construye la imagen de herramientas: `DC --profile tools build backup`. Sigue en el paso 2.
+1. **Solo en el mismo servidor: para la web y la copia diaria.** Comenta la línea de la copia en `sudo crontab -e`: una copia de la base restaurada pasaría a ser "la más nueva" y sus listas estarían incompletas. Si la API todavía responde, saca las listas de la base viva (son las más completas). Guarda también las líneas de borrados del registro **ahora**: se pierden al recrear el contenedor. Después para:
    ```
    DC exec -T api pnpm --silent api:cli privacy:erasures-list > /tmp/erasures-live.json
    DC exec -T api pnpm --silent api:cli media:retirements-list > /tmp/retirements-live.json
+   DC logs api | grep -E 'privacy\.(customer|account)\.erased' > /tmp/privacy-log.txt
    DC stop web api
    ```
-2. **Trae la copia y las listas.** El paquete que vas a restaurar y, aparte, **las listas más nuevas anteriores al desastre**, aunque restaures un paquete más antiguo:
+2. **Trae la copia y las listas**, con el `rclone` de la imagen de copias (usa `/opt/mt-secrets/rclone.conf`; en el servidor no hace falta instalarlo). El paquete que vas a restaurar y, aparte, **las listas más nuevas anteriores al desastre**, aunque restaures un paquete más antiguo:
    ```
-   rclone lsf b2:example-bucket/marathon-trips | grep mt-lists | sort | tail -n 2
-   rclone copyto b2:example-bucket/marathon-trips/<paquete>.tar.enc /tmp/<paquete>.tar.enc
-   rclone copyto b2:example-bucket/marathon-trips/<listas>.tar.enc /tmp/<listas>.tar.enc
+   RCLONE() { DC --profile tools run --rm -T --entrypoint rclone -v /tmp:/restore backup "$@"; }
+   RCLONE lsf b2:example-bucket/marathon-trips
+   RCLONE copyto b2:example-bucket/marathon-trips/<paquete>.tar.enc /restore/<paquete>.tar.enc
+   RCLONE copyto b2:example-bucket/marathon-trips/<listas>.tar.enc /restore/<listas>.tar.enc
    ```
-   Copia también sus `.sha256`. Abre las listas (quedan en `/tmp/lists/erasures.json` y `/tmp/lists/media-retirements.json`):
+   Copia igual sus `.sha256`. Quedan en `/tmp` del servidor. Abre las listas (quedan en `/tmp/lists/erasures.json` y `/tmp/lists/media-retirements.json`):
    ```
    DC --profile tools run --rm --entrypoint bash -v /tmp:/restore backup /scripts/backup/open-lists.sh /restore/<listas>.tar.enc /restore/lists
    ```
-   Lo borrado o retirado **después de la última copia** solo está en la base viva (paso 1) o, si ya no existe, en el registro de la API (`privacy.customer.erased <id>` y `privacy.account.erased <id>`; con esos identificadores se monta `[{"customerId":"<id>","userId":null}]`). Por eso conviene hacer una copia a mano después de cada borrado o retirada.
+   Lo borrado o retirado **después de la última copia** solo está en la base viva (paso 1) o, si no respondía pero el contenedor seguía ahí, en `/tmp/privacy-log.txt`. Con las líneas `privacy.customer.erased <id>` y `privacy.account.erased <id>` se monta un archivo `[{"customerId":"<id>","userId":null},{"customerId":null,"userId":"<id>"}]`; una línea de cliente no dice qué cuenta tenía.
 3. **Restaura en una base nueva**, sin tocar la actual (compruébala antes como en "Probar la restauración"). `$POSTGRES_ADMIN_PASSWORD` es el valor de `deploy/production.env`:
    ```
    DC --profile tools run --rm --entrypoint bash -e PGUSER=postgres -e PGPASSWORD="$POSTGRES_ADMIN_PASSWORD" -v /tmp:/restore backup /scripts/backup/restore.sh /restore/<paquete>.tar.enc --database marathon_trips_restored --files-dir /restore/files
    ```
    Termina con `restore ok ... row counts match`, y la base anota a qué hora se restauró. Si la base destino es la viva, el script exige además `--replace --i-know-this-replaces-live-data`: úsalo solo con un paquete ya comprobado.
 4. **Apaga las tareas en segundo plano** (apartado "Arrancar sin tareas en segundo plano"): escribe `JOBS_WORKERS=off` en `deploy/production.env`.
-5. **Cambia las bases, cierra sesiones y arranca solo la API:**
+5. **Cambia las bases, cierra sesiones y arranca solo la API.** La web sigue parada: nadie puede entrar todavía.
    ```
    DC exec db psql -U postgres -d postgres -c 'ALTER DATABASE marathon_trips RENAME TO marathon_trips_old' -c 'ALTER DATABASE marathon_trips_restored RENAME TO marathon_trips'
    DC exec db psql -U mt_owner -d marathon_trips -c 'UPDATE sessions SET "revokedAt" = now(), "revokeReason" = $$restore$$ WHERE "revokedAt" IS NULL' -c 'UPDATE login_tokens SET "consumedAt" = now() WHERE "consumedAt" IS NULL'
+   DC up --no-start api
    DC cp /tmp/files/. api:/data/files
    DC up -d api
    DC exec api pnpm api:cli maintenance:on
-   DC up -d
    ```
-   Todos vuelven a entrar. Un cliente que quitó su verificación en dos pasos después de la copia la tendrá otra vez: puede quitarla desde su página de seguridad o pedir `customer:2fa-reset`. El panel avisa de que las tareas están paradas ("Background work is paused") y el monitor da el motivo `jobs_paused`.
+   Todos vuelven a entrar. Un cliente que quitó su verificación en dos pasos después de la copia la tendrá otra vez: puede quitarla desde su página de seguridad o pedir `customer:2fa-reset`.
 6. **Saca el informe** y guárdalo:
    ```
    DC cp /tmp/lists/erasures.json api:/tmp/erasures.json
@@ -204,27 +211,42 @@ Sigue los pasos en orden. En las órdenes, `DC` abrevia `docker compose --env-fi
    DC exec -T api pnpm --silent api:cli restore:report --erasures /tmp/erasures.json --retirements /tmp/media-retirements.json | tee /tmp/restore-report.txt
    ```
    Dice a qué hora se restauró, qué borrados y retiradas faltan, qué harían las tareas en cuanto se enciendan, el correo en cola, y el personal, roles, claves de API, cuentas de pasarela, webhooks e interruptores de la base restaurada (nombres, nunca secretos). Se puede repetir cuantas veces haga falta: no cambia nada.
-7. **Repite los borrados y las retiradas** con las listas más nuevas, y también con las de la base viva si las sacaste (`DC cp` y la misma orden; repetirlas no hace daño):
+7. **Cierra los accesos que vuelven, antes de abrir la web.** Compara el informe con lo que sabes que cambió desde la copia y corrige en la base (`DC exec db psql -U mt_owner -d marathon_trips`). Ejecuta solo las líneas que hagan falta, con tus valores. Estos cambios no quedan en la auditoría: anótalos.
+   <!-- restore-access-sql -->
+   ```sql
+   UPDATE users SET status = 'disabled' WHERE kind = 'staff' AND email = 'persona@example.test';
+   DELETE FROM user_roles WHERE "userId" = (SELECT id FROM users WHERE kind = 'staff' AND email = 'persona@example.test') AND "roleId" = (SELECT id FROM roles WHERE key = 'nombre_del_rol');
+   DELETE FROM role_permissions WHERE "roleId" = (SELECT id FROM roles WHERE key = 'nombre_del_rol') AND "permissionKey" = 'nombre.del.permiso';
+   UPDATE api_keys SET "revokedAt" = now(), "revokeReason" = 'manual' WHERE prefix = 'prefijo_de_la_clave' AND "revokedAt" IS NULL;
+   UPDATE provider_accounts SET status = 'paused', "pauseReasonCode" = 'staff' WHERE "displayName" = 'Nombre de la cuenta' AND status = 'active';
+   UPDATE webhook_subscriptions SET enabled = false, "disabledReason" = 'manual' WHERE url LIKE 'https://receptor.example.test/%';
+   ```
+   Las líneas son, por orden: desactivar a una persona, quitarle un rol, quitar un permiso a un rol, revocar una clave de API, pausar una cuenta de pasarela cuyas credenciales cambiaron (las nuevas se ponen en el paso 9) y desactivar un webhook. Si alguien había tenido que reiniciar su contraseña o su autenticador: `DC exec api pnpm api:cli staff:reset --email <correo>`. Si el motivo del desastre fue una intrusión, cambia además todas las claves y contraseñas.
+8. **Repite los borrados y las retiradas** con las listas más nuevas, y también con las de la base viva o el registro si las tienes (`DC cp` y la misma orden; repetirlas no hace daño):
    ```
    DC exec api pnpm api:cli privacy:erasures-reapply /tmp/erasures.json
    DC exec api pnpm api:cli media:retirements-reapply /tmp/media-retirements.json
    DC exec api pnpm api:cli media:rebuild
    ```
-   Los clientes que en la copia tenían un viaje o un pago abierto salen como `NOT erased`: cierra el viaje en el panel y bórralo desde la ficha. Cada imagen se retira con su motivo original. Si `media:rebuild` termina con error, falta algún original en `filedata`: restaura antes los archivos y repítelo.
-8. **Repasa accesos contra el informe**, con lo que tú sepas que cambió desde la copia: **Team** (`/admin/staff`: desactiva otra vez a quien corresponda), **Roles** (`/admin/roles`), **Connections** (`/admin/integrations`: revoca claves y borra webhooks; si cambiaste un secreto, cámbialo otra vez), **Payment gateways** (`/admin/gateways`: vuelve a poner las credenciales nuevas y el estado de cada cuenta) y **Feature switches** (`/admin/flags`). Revoca los enlaces de pago que ya habías revocado. Si el motivo del desastre fue una intrusión, cambia todas las claves y contraseñas.
-9. **Concilia los pagos del hueco, antes de encender las tareas.** En **Payment checks** (`/admin/reconciliation`) pulsa "Run now" en cada cuenta de pasarela (pide permiso y código del autenticador; 5 veces por hora). Mira además el panel de cada pasarela desde la hora de la copia. La conciliación solo señala diferencias; lo demás lo haces tú:
-   - **Transferencias bancarias** del hueco: anótalas en la reserva ("Record a transfer") según el extracto del banco.
-   - **Aprobaciones** del hueco: vuelve a aprobarlas en el panel. Si el plazo de la solicitud ya venció, el panel la rechaza y no se puede alargar: el cliente tiene que pedirla otra vez.
-   - **Pagos con tarjeta** del hueco: si la copia ya conocía el intento de pago, no caduca mientras siga vivo y se sincroniza al encender las tareas. Para que la pasarela vuelva a avisar, reenvía sus eventos desde su panel; con el modo mantenimiento puesto se rechazan (503), así que quítalo unos minutos (`maintenance:off`, la web enseña datos antiguos mientras tanto) y ponlo otra vez. Los eventos se guardan y se procesan al encender las tareas.
-   - **Pagos cuyo intento no existe en la copia** pueden no aplicarse solos (salen como pago desconocido): decide tú (devolverlo en la pasarela y pedir que paguen otra vez).
-10. **Descarta el correo antiguo en cola.** `<hora>` es la que da el informe como hora de restauración:
+   Cada línea dice qué pasó. `NOT erased`: en la copia tenía un viaje o un pago abierto, o algo impide borrarlo; cierra el viaje en el panel (paso 9) y bórralo desde la ficha. `unmatched`: en esta base no hay nada con ese identificador, así que no se confirma el borrado; es lo normal si la persona se registró después de la copia, pero compruébalo. En ambos casos la orden termina con error. Cada imagen se retira con su motivo original. Si `media:rebuild` termina con error, falta algún original en `filedata`: restaura antes los archivos y repítelo.
+9. **Abre la web** (en mantenimiento, solo entra el personal). En un servidor nuevo, apunta antes el DNS (paso 3 de "Pasos").
+   ```
+   DC up -d --build
+   ```
+   Repasa en el panel lo que quede: **Team** (`/admin/staff`), **Roles** (`/admin/roles`), **Connections** (`/admin/integrations`: borra los webhooks que habías borrado; si cambiaste un secreto, cámbialo otra vez), **Payment gateways** (`/admin/gateways`: vuelve a poner las credenciales nuevas y el estado de cada cuenta) y **Feature switches** (`/admin/flags`). Revoca los enlaces de pago que ya habías revocado. El panel avisa de que las tareas están paradas ("Background work is paused") y el monitor da el motivo `jobs_paused`.
+10. **Concilia los pagos del hueco, antes de encender las tareas.** En **Payment checks** (`/admin/reconciliation`) pulsa "Run now" en cada cuenta de pasarela (pide permiso y código del autenticador; 5 veces por hora). Mira además el panel de cada pasarela desde la hora de la copia. La conciliación solo señala diferencias; lo demás lo haces tú:
+    - **Transferencias bancarias** del hueco: anótalas en la reserva ("Record a transfer") según el extracto del banco.
+    - **Aprobaciones** del hueco: vuelve a aprobarlas en el panel. Si el plazo de la solicitud ya venció, el panel la rechaza y no se puede alargar: el cliente tiene que pedirla otra vez.
+    - **Pagos con tarjeta** del hueco: si la copia ya conocía el intento de pago, no caduca mientras siga vivo y se sincroniza al encender las tareas. Para que la pasarela vuelva a avisar, reenvía sus eventos desde su panel; con el modo mantenimiento puesto se rechazan (503), así que quítalo unos minutos (`maintenance:off`, la web enseña datos antiguos mientras tanto) y ponlo otra vez. Los eventos se guardan y se procesan al encender las tareas.
+    - **Pagos cuyo intento no existe en la copia** pueden no aplicarse solos (salen como pago desconocido): decide tú (devolverlo en la pasarela y pedir que paguen otra vez).
+11. **Descarta el correo antiguo en cola**, con las tareas todavía apagadas (la orden se niega si no lo están). `<hora>` es la que da el informe como hora de restauración:
     ```
     DC exec api pnpm api:cli mail:discard-queued --before <hora>
     DC exec api pnpm api:cli mail:discard-queued --before <hora> --apply
     ```
-    La primera solo cuenta. Con `--kind <clave>` (repetible) se limita a unos tipos. Nunca toca correo creado después de restaurar. Un recordatorio descartado no se vuelve a enviar; un enlace de entrada se puede pedir otra vez. Si la base no anota la hora (se restauró sin `restore.sh`), añade `--restored-at <hora>`.
-11. **Enciende las tareas.** Borra `JOBS_WORKERS=off` (o pon `on`), `DC up -d`, `DC exec api pnpm api:cli maintenance:off`. Lo que quede en cola se ejecuta entonces, y lo vencido caduca. Comprueba `GET /admin/system/status`, vuelve a poner la línea de la copia en el cron y haz una copia a mano.
-12. **Avisa a los clientes afectados**, a mano: quienes tengan que repetir una solicitud o un pago, y quienes recibieron algo que ya no consta. No hay envío en bloque para esto. Las bajas de correo del hueco se perdieron: revísalas antes de encender automatizaciones de marketing. Cuando ya no la necesites, borra `marathon_trips_old` (contiene datos que habías borrado) y los archivos de `/tmp`, y anota lo ocurrido.
+    La primera solo cuenta y dice de cuándo es el correo más antiguo y el más nuevo. Con `--kind <clave>` (repetible) se limita a unos tipos. Nunca toca correo creado después de restaurar. Un recordatorio descartado no se vuelve a enviar; un enlace de entrada se puede pedir otra vez. En el panel salen como "Not sent (discarded after a restore)". Si la base no anota la hora (se restauró sin `restore.sh`), añade `--restored-at <hora>`, mira las fechas que enseña la primera orden y, si son las esperadas, añade `--i-have-checked-the-time` junto a `--apply`.
+12. **Enciende las tareas.** Borra `JOBS_WORKERS=off` (o pon `on`), `DC up -d`, `DC exec api pnpm api:cli maintenance:off`. Lo que quede en cola se ejecuta entonces, y lo vencido caduca. Comprueba `GET /admin/system/status`, pon la línea de la copia en el cron (en un servidor nuevo, como en "Copia") y haz una copia a mano.
+13. **Avisa a los clientes afectados**, a mano: quienes tengan que repetir una solicitud o un pago, y quienes recibieron algo que ya no consta. No hay envío en bloque para esto. Las bajas de correo del hueco se perdieron: revísalas antes de encender automatizaciones de marketing. Anota lo ocurrido. **No borres los archivos de listas de `/tmp` mientras algún borrado salga como `NOT erased` o como `unmatched` sin comprobar**; cuando todos estén resueltos, borra esos archivos y `marathon_trips_old` (contiene datos que habías borrado).
 
 #### Arrancar sin tareas en segundo plano (después de restaurar)
 

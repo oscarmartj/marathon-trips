@@ -50,9 +50,9 @@ decrypt_to() { # <in.enc> <out> <passphrase-file>
 # the retirement, never from a log. The reason of a retirement is chosen as ImageAssetService.retirementsList chooses it.
 erasures_sql() {
   cat <<'SQL'
-SELECT coalesce(json_agg(json_build_object('customerId', "customerId", 'userId', "userId",
-  'completedAt', to_char("completedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) ORDER BY "completedAt", id), '[]')
-FROM privacy_requests WHERE kind = 'erasure' AND status = 'completed';
+SELECT coalesce(json_agg(json_build_object('customerId', r."customerId", 'userId', coalesce(r."userId", c."userId"),
+  'completedAt', to_char(r."completedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) ORDER BY r."completedAt", r.id), '[]')
+FROM privacy_requests r LEFT JOIN customers c ON c.id = r."customerId" WHERE r.kind = 'erasure' AND r.status = 'completed';
 SQL
 }
 retirements_sql() {

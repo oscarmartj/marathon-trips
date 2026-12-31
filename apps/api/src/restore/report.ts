@@ -1,5 +1,6 @@
 import { PAYMENT_SETTINGS } from '../modules/payments/core/settings';
 import type { PrismaService } from '../platform/database/prisma.service';
+import { erasureState, isPending, isUnmatched } from './erasure-state';
 import type { ErasureList, RetirementList } from './lists';
 import { restoredAt } from './restored-at';
 
@@ -36,15 +37,17 @@ export async function restoreReport(prisma: PrismaService, lists: { erasures?: E
   if (!lists.erasures) say('No file given: pass --erasures <erasures.json from the newest lists file>.');
   else {
     const todo: string[] = [];
+    const unmatched: string[] = [];
     for (const e of lists.erasures) {
-      if (e.customerId) {
-        if (await prisma.customer.findFirst({ where: { id: e.customerId, anonymisedAt: null }, select: { id: true } })) todo.push(`customer ${e.customerId}`);
-      } else if (e.userId) {
-        if (await prisma.user.findFirst({ where: { id: e.userId, anonymisedAt: null }, select: { id: true } })) todo.push(`account ${e.userId}`);
-      }
+      const state = await erasureState(prisma, e);
+      if (isPending(state)) todo.push(state.customer === 'live' ? `customer ${e.customerId}` : `account ${e.userId}`);
+      else if (isUnmatched(state)) unmatched.push(`unmatched ${e.customerId ?? e.userId}`);
     }
-    say(`${lists.erasures.length} in the file, ${todo.length} still to apply (privacy:erasures-reapply).`);
-    todo.forEach((t) => say(`  ${t}`));
+    const toApply = `${todo.length} still to apply (privacy:erasures-reapply)`;
+    // With an entry that matched nothing, never "0 still to apply": it would read as if all were confirmed.
+    if (unmatched.length === 0) say(`${lists.erasures.length} in the file, ${toApply}.`);
+    else say(`${lists.erasures.length} in the file: ${todo.length ? `${toApply}, ` : ''}${unmatched.length} unmatched (nothing with that id in this database, so nothing confirms the erasure).`);
+    [...todo, ...unmatched].forEach((t) => say(`  ${t}`));
   }
 
   section('Image retirements to apply again');
