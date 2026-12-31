@@ -6,7 +6,8 @@ import type { Response } from 'express';
 import { OwnedBy, Public } from '../access/access.decorators';
 import { AccessService, STEP_UP_WINDOW_MS } from '../access/access.service';
 import { sessionOf } from '../access/actor';
-import { PrismaService } from '../database/prisma.service';
+import type { AppConfig } from '../config/config';
+import { APP_CONFIG, PrismaService } from '../database/prisma.service';
 import { RequiresFlag } from '../flags/requires-flag.guard';
 import { FLAGS } from '../flags/flag-registry';
 import { unauthorised } from '../http/api-error';
@@ -38,6 +39,7 @@ export class AuthController {
     @Inject(CustomerTwoFactorService) private readonly twoFactor: CustomerTwoFactorService,
     @Inject(CustomerStepUpService) private readonly customerStepUp: CustomerStepUpService,
     @Inject(SessionListService) private readonly sessionList: SessionListService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   private get secure(): boolean {
@@ -97,6 +99,8 @@ export class AuthController {
       // Task 19.1: the modules whose routes answer (a switched-off module answers 404). The panel menu hides their links;
       // it only shapes the menu, the API still refuses every call on its own.
       enabledModules: await this.enabledModules(),
+      // Task 24.4: with the jobs off nothing is sent, expired or reminded; every panel page says so.
+      backgroundWorkPaused: this.config.JOBS_WORKERS !== 'on',
       stepUpValidUntil: until && until > now ? until.toISOString() : null,
       ...this.access.stepUpView(auth, eff, now),
     };

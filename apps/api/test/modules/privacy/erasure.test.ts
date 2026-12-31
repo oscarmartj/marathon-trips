@@ -270,6 +270,29 @@ describe('rollback, idempotency and the database guards', () => {
 });
 
 describe('after restoring a backup (plan section 2.11)', () => {
+  it('the list from the live database names the account of an erased customer', async () => {
+    const { runCli } = await import('../../../src/cli');
+    const linked = await privacyCustomer(t, 'Linked');
+    const user = await t.prisma.user.create({ data: { kind: 'customer', email: `linked-${linked.id}@example.test` }, select: { id: true } });
+    await t.prisma.customer.update({ where: { id: linked.id }, data: { userId: user.id } });
+    expect((await erase(owner, linked.id)).status).toBe(200);
+    const out: string[] = [];
+    expect(await runCli(['privacy:erasures-list'], (l) => out.push(l))).toBe(0);
+    const listed = JSON.parse(out.join('')) as Array<{ customerId: string | null; userId: string | null }>;
+    expect(listed.find((r) => r.customerId === linked.id)?.userId).toBe(user.id);
+  });
+
+  it('privacy:erasures-reapply refuses a file with an entry that is not an erasure, in one line', async () => {
+    const { runCli } = await import('../../../src/cli');
+    const { writeFileSync, mkdtempSync, rmSync } = await import('node:fs');
+    const dir = mkdtempSync('/tmp/mt244-');
+    writeFileSync(`${dir}/e.json`, '[null]');
+    const lines: string[] = [];
+    expect(await runCli(['privacy:erasures-reapply', `${dir}/e.json`], (l) => lines.push(l))).toBe(2);
+    expect(lines).toEqual(['The file is not a list from privacy:erasures-list']);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it('privacy:erasures-list gives ids only; privacy:erasures-reapply erases listed customers again, skips unknown ones and reports trips', async () => {
     const { runCli } = await import('../../../src/cli');
     const gone = await privacyCustomer(t);

@@ -15,6 +15,8 @@ export interface StaffSession {
   freshCodeRequired: string[];
   /** Task 19.1: the modules that are switched on. A module that is off answers 404, so the menu hides its links. */
   enabledModules: string[];
+  /** Task 24.4: the API runs with its background jobs off. */
+  backgroundWorkPaused?: boolean;
 }
 
 /**
