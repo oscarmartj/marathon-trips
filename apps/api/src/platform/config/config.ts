@@ -12,7 +12,9 @@ const configSchema = z.object({
   API_PORT: portSchema.default(4000),
   // The API's own role (mt_app). Migrations use MIGRATION_DATABASE_URL (mt_owner) via prisma.config.ts.
   DATABASE_URL: z.string().min(1),
-  API_BASE_URL: z.string().url().default('http://localhost:4000'),
+  // The public address of the API (behind the web app: https://<site>/api). Links in mail (one-click unsubscribe), signed
+  // file addresses and gateway webhook addresses are built from it. Required outside development, test and ci.
+  API_BASE_URL: blankIsUnset(z.string().optional()), // checked below, to say what to edit
 
   // Mail (plan 4.6). MAIL_MODE=live only counts together with APP_ENV=production (see mail guard);
   // any other value, including a typo, is treated as "not live".
@@ -40,7 +42,7 @@ const configSchema = z.object({
   MEDIA_MAX_BYTES: z.coerce.number().int().min(1).max(20 * 1024 * 1024).default(20 * 1024 * 1024),
   PUBLIC_MEDIA_DIR: z.string().min(1).default('./var/public-media'),
   PUBLIC_MEDIA_BASE_URL: z.string().regex(/^(\/[a-z0-9-]+)+$|^https:\/\/[^\s?#]+[^/\s?#]$/).default('/media'),
-  MEDIA_PROCESSING: z.enum(['on', 'off']).default('on'),
+  MEDIA_PROCESSING: blankIsUnset(z.enum(['on', 'off']).default('on')),
   MEDIA_UPLOADS_PER_10_MIN: z.coerce.number().int().min(1).default(30),
 
   // Auth (task 0.3). The browser talks only to the web app, which proxies /api; WEB_ORIGIN is the only accepted Origin.
@@ -64,11 +66,11 @@ const configSchema = z.object({
   // in production the list is ignored with a warning at start-up. Empty by default.
   WEBHOOK_DEV_ALLOWLIST: z.string().default(''),
   // Requests per minute per API key, and failed API key authentications per minute per IP.
-  API_KEY_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(120),
-  API_KEY_FAILED_PER_MINUTE: z.coerce.number().int().min(1).default(30),
+  API_KEY_RATE_LIMIT_PER_MINUTE: blankIsUnset(z.coerce.number().int().min(1).default(120)),
+  API_KEY_FAILED_PER_MINUTE: blankIsUnset(z.coerce.number().int().min(1).default(30)),
   // Task 2.4: booking requests per hour, per customer and per IP (in memory, like the other limits).
-  BOOKING_REQUESTS_PER_HOUR_PER_USER: z.coerce.number().int().min(1).default(10),
-  BOOKING_REQUESTS_PER_HOUR_PER_IP: z.coerce.number().int().min(1).default(30),
+  BOOKING_REQUESTS_PER_HOUR_PER_USER: blankIsUnset(z.coerce.number().int().min(1).default(10)),
+  BOOKING_REQUESTS_PER_HOUR_PER_IP: blankIsUnset(z.coerce.number().int().min(1).default(30)),
   // Task 3.1: payment attempts per hour, per customer and per IP; incoming gateway webhooks per minute and IP (checked
   // before the body is read).
   PAYMENT_ATTEMPTS_PER_HOUR_PER_USER: z.coerce.number().int().min(1).default(10),
@@ -89,9 +91,10 @@ const configSchema = z.object({
 });
 
 type ParsedConfig = z.infer<typeof configSchema>;
-export type AppConfig = Omit<ParsedConfig, 'SMTP_HOST' | 'EMAIL_HASH_KEY' | 'FILE_SIGNING_KEY' | 'APP_ENCRYPTION_KEY' | 'AUTH_HMAC_KEY' | 'COOKIE_SECURE' | 'TRUST_PROXY' | 'WEB_ORIGIN'> & {
+export type AppConfig = Omit<ParsedConfig, 'SMTP_HOST' | 'EMAIL_HASH_KEY' | 'FILE_SIGNING_KEY' | 'APP_ENCRYPTION_KEY' | 'AUTH_HMAC_KEY' | 'COOKIE_SECURE' | 'TRUST_PROXY' | 'WEB_ORIGIN' | 'API_BASE_URL'> & {
   SMTP_HOST: string;
   WEB_ORIGIN: string;
+  API_BASE_URL: string;
   EMAIL_HASH_KEY: string;
   FILE_SIGNING_KEY: string;
   APP_ENCRYPTION_KEY: Buffer;
@@ -175,8 +178,26 @@ function ipv6Groups(addr: string): number[] | null {
 }
 
 /**
+ * Task 24.7: what the server's owner edits is SITE_ADDRESS and WEB_ORIGIN (the compose files build API_BASE_URL), so a
+ * refused address is said in those words.
+ */
+const ADDRESS_REFUSAL = 'Refusing to start: SITE_ADDRESS must be the host name only (no https://, no trailing dot or slash, one name) and WEB_ORIGIN must be https:// followed by that same name (API_BASE_URL is built from SITE_ADDRESS)';
+
+/**
+ * Task 24.7: the address the deployments use, https://<site>/api: the web origin plus /api, with nothing to break the paths
+ * appended to it (no query, fragment or trailing slash).
+ */
+function publicApiAddress(address: string, webOrigin: string | undefined): boolean {
+  if (/[?#]|\/$/.test(address) || !URL.canParse(address)) return false;
+  const url = new URL(address);
+  if (url.protocol !== 'https:') return false;
+  return !webOrigin || (url.origin === new URL(webOrigin).origin && url.pathname === '/api');
+}
+
+/**
  * Task 8.5 (S-05): outside development, test and ci, the published dev-only keys, one value for two keys, a proxy setting
- * that trusts every address (any client could then choose its own IP) and a web origin without TLS are all refused.
+ * that trusts every address (any client could then choose its own IP) and a web origin or API address without TLS are all
+ * refused.
  */
 function productionRefusals(data: ParsedConfig): string[] {
   const bad: string[] = [];
@@ -191,6 +212,7 @@ function productionRefusals(data: ParsedConfig): string[] {
   }
   if (!narrowTrustProxy(data.TRUST_PROXY)) bad.push('TRUST_PROXY');
   if (data.WEB_ORIGIN && new URL(data.WEB_ORIGIN).protocol !== 'https:') bad.push('WEB_ORIGIN');
+  if (data.API_BASE_URL && !publicApiAddress(data.API_BASE_URL, data.WEB_ORIGIN)) bad.push('API_BASE_URL');
   return bad;
 }
 
@@ -226,6 +248,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (!data.APP_ENCRYPTION_KEY && !dev) missing.push('APP_ENCRYPTION_KEY');
   if (!data.AUTH_HMAC_KEY && !dev) missing.push('AUTH_HMAC_KEY');
   if (!data.WEB_ORIGIN && !dev) missing.push('WEB_ORIGIN');
+  if (!data.API_BASE_URL && !dev) missing.push('API_BASE_URL');
   const encKey = encryptionKey(data.APP_ENCRYPTION_KEY ?? DEV_ENCRYPTION_KEY);
   if (!encKey) missing.push('APP_ENCRYPTION_KEY');
   // Cookies without Secure only where everything runs on http://localhost (plan 4.1).
@@ -233,7 +256,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   // A user without a password (or the reverse) is a mistake everywhere: nothing would sign in.
   if (data.SMTP_USER && !data.SMTP_PASSWORD) missing.push('SMTP_PASSWORD');
   if (data.SMTP_PASSWORD && !data.SMTP_USER) missing.push('SMTP_USER');
+  if (dev && data.API_BASE_URL && !URL.canParse(data.API_BASE_URL)) missing.push('API_BASE_URL');
   if (!dev) missing.push(...productionRefusals(data), ...smtpRefusals(data));
+  if (!dev && data.API_BASE_URL && missing.includes('API_BASE_URL')) {
+    const others = [...new Set(missing)].filter((name) => name !== 'API_BASE_URL' && name !== 'WEB_ORIGIN');
+    throw new Error(others.length > 0 ? `${ADDRESS_REFUSAL}; also check ${others.join(', ')}` : ADDRESS_REFUSAL);
+  }
   if (missing.length > 0) throw new Error(`Invalid configuration: check ${[...new Set(missing)].join(', ')}`);
   return {
     ...data,
@@ -243,6 +271,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     APP_ENCRYPTION_KEY: encKey!,
     AUTH_HMAC_KEY: data.AUTH_HMAC_KEY ?? DEV_AUTH_HMAC_KEY,
     WEB_ORIGIN: data.WEB_ORIGIN ?? 'http://localhost:3000',
+    API_BASE_URL: data.API_BASE_URL ?? 'http://localhost:4000',
     COOKIE_SECURE: data.COOKIE_SECURE ? data.COOKIE_SECURE === 'true' : !dev,
     TRUST_PROXY: trustProxy(data.TRUST_PROXY),
   };

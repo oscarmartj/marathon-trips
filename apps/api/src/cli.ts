@@ -38,11 +38,15 @@ import { BulkOutcome, MailAdminService } from './platform/mail/mail-admin.servic
  *   pnpm api:cli media:takedown --image <image id> --reason "<complaint>"
  *   pnpm api:cli claims:report
  *   pnpm api:cli mail:retry-failed --since <date or date and time> [--dry-run] [--kind <kind>]... [--include-before-restore]
+ *   pnpm api:cli config:check
  *   pnpm api:cli restore:report [--erasures erasures.json] [--retirements media-retirements.json]
  *   pnpm api:cli mail:discard-queued --before <time> [--kind <template key>]... [--restored-at <time>] [--i-have-checked-the-time] [--apply]
  *
  * restore:report and mail:discard-queued (task 24.4) also belong to a restore (docs/deploy/guide.md): what to look at
  * before the background jobs are switched on, and the old queued mail that must not go out. Both are audited as "system".
+ *
+ * config:check (task 24.7) loads the configuration as the API does at start-up and connects to nothing: it is run with the
+ * new image before the web is stopped (docs/deploy/guide.md, "Actualizaciones").
  *
  * The media commands (task 15.2a) belong to a restore (docs/deploy/guide.md): the public image area is derived data, so
  * after a restore run media:retirements-reapply with the list kept beside the server files, then media:rebuild.
@@ -68,6 +72,7 @@ export async function runCli(argv: string[], print: (line: string) => void = con
     const i = rest.indexOf(`--${name}`);
     return i >= 0 ? rest[i + 1] : undefined;
   };
+  if (command === 'config:check') return runConfigCheck(print);
   if (command === 'maintenance:on' || command === 'maintenance:off' || command === 'maintenance:status') return runMaintenance(command, print);
   if (command === 'payments:simulator-account') return runSimulatorAccount(value('name'), print);
   if (command === 'payments:manual-account') return runManualAccount(value('name'), print);
@@ -86,7 +91,7 @@ export async function runCli(argv: string[], print: (line: string) => void = con
   if (command === 'mail:discard-queued') return runDiscardQueuedMail(rest, print);
   if (command === 'content:legal-drafts') return (await import('./modules/content/legal-drafts/run')).runLegalDrafts(print);
   if (command !== 'staff:create' && command !== 'staff:reset') {
-    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report | mail:retry-failed --since <date> [--dry-run] [--kind <kind>]... [--include-before-restore] | restore:report [--erasures <file>] [--retirements <file>] | mail:discard-queued --before <time> [--kind <key>] [--restored-at <time>] [--i-have-checked-the-time] [--apply]');
+    print('Usage: staff:create --email <address> [--owner] | staff:reset --email <address> | maintenance:on|off|status | payments:simulator-account [--name <name>] | payments:manual-account [--name <name>] | payments:stripe-test-account [--name <name>] | payments:card-session-bind --ref <cs_…> --transaction <id> | privacy:erasures-list | privacy:erasures-reapply <file> | customer:2fa-reset --email <address> [--cancel] | claims:report | config:check | mail:retry-failed --since <date> [--dry-run] [--kind <kind>]... [--include-before-restore] | restore:report [--erasures <file>] [--retirements <file>] | mail:discard-queued --before <time> [--kind <key>] [--restored-at <time>] [--i-have-checked-the-time] [--apply]');
     return 2;
   }
   const email = emailSchema.safeParse(value('email'));
@@ -130,6 +135,17 @@ export async function runCli(argv: string[], print: (line: string) => void = con
   } finally {
     await app.close();
   }
+}
+
+function runConfigCheck(print: (line: string) => void): number {
+  try {
+    loadConfig();
+  } catch (e) {
+    print(e instanceof Error ? e.message : 'Failed');
+    return 1;
+  }
+  print('Configuration ok: the API would start with these variables.');
+  return 0;
 }
 
 const SKIPPED_BECAUSE: Partial<Record<BulkOutcome, string>> = {

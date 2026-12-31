@@ -5,7 +5,7 @@ import { loadConfig } from '../../src/platform/config/config';
 // Task 21.2: what the API needs before it starts with live mail, and what it refuses for SMTP credentials.
 const key = () => randomBytes(32).toString('base64url');
 const env = (APP_ENV: string, extra: Record<string, string> = {}): Record<string, string> => ({
-  APP_ENV, DATABASE_URL: 'postgresql://mt_app:x@db:5432/marathon_trips', WEB_ORIGIN: 'https://trips.example.com',
+  APP_ENV, DATABASE_URL: 'postgresql://mt_app:x@db:5432/marathon_trips', WEB_ORIGIN: 'https://trips.example.com', API_BASE_URL: 'https://trips.example.com/api',
   EMAIL_HASH_KEY: key(), FILE_SIGNING_KEY: key(), AUTH_HMAC_KEY: key(), APP_ENCRYPTION_KEY: randomBytes(32).toString('base64'), ...extra,
 });
 const SMTP = { SMTP_HOST: 'smtp.example.com', SMTP_USER: 'mailer', SMTP_PASSWORD: 'a-very-secret-password', SMTP_TLS: 'starttls' };
