@@ -73,6 +73,8 @@ import { PackageMoveDue } from './move-due';
 import { PaymentPlanReader } from './plan-reader';
 import { ConsumerRegistry } from '../../platform/events/consumers';
 
+import { paymentLinkDelivery, reminderDelivery } from './mail-delivery';
+
 @Module({
   imports: [AuthModule, CommonModule, BookingsModule, TemplatesModule, PricingModule],
   // The simulator's hosted checkout exists only in development, test and ci (plan 3.6, 10.6); APP_ENV is the variable
@@ -134,8 +136,8 @@ export class PaymentsModule implements OnModuleInit {
     // Task 3.3: the ledger follows a confirmed bank transfer and its void (task 3.4's hooks), in the same transaction.
     this.inbound.onConfirmed('payments.ledger', async (tx, p) => void (await this.ledger.postPaymentSucceeded(tx, { id: p.bookingId, currency: p.currency }, p)));
     this.inbound.onVoided('payments.ledger', async (tx, p) => void (await this.ledger.postInboundVoided(tx, { id: p.bookingId, currency: p.currency }, p)));
-    this.mailTemplates.register({ ...PAYMENT_LINK_TEMPLATE, render: (ctx) => this.links.renderEmail(ctx) });
-    this.mailTemplates.register({ ...PAYMENT_REMINDER_TEMPLATE, render: (ctx) => this.reminders.renderEmail(ctx) });
+    this.mailTemplates.register({ ...PAYMENT_LINK_TEMPLATE, render: (ctx) => this.links.renderEmail(ctx), delivery: paymentLinkDelivery });
+    this.mailTemplates.register({ ...PAYMENT_REMINDER_TEMPLATE, render: (ctx) => this.reminders.renderEmail(ctx), delivery: reminderDelivery });
     // Task 4.5: an account with a dispute still open cannot be archived (plan 4.1, 4.3 hook).
     this.accountsAdmin.registerArchiveCheck('payments.disputes', async (tx, accountId) => {
       const open = await tx.dispute.count({ where: { providerAccountId: accountId, status: { in: ['open', 'evidence_submitted'] } } });

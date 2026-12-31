@@ -11,6 +11,7 @@ import { MailService } from '../mail/mail.service';
 import { MailTemplateRegistry, RenderContext } from '../mail/templates';
 import type { RequestMeta } from './request-meta';
 import { SessionService } from './session.service';
+import { singleUseDelivery } from './customer-security-mail';
 import { looksLikeToken, newToken, tokenHash } from './tokens';
 
 export const MAGIC_LINK_MS = 15 * 60_000;
@@ -41,7 +42,7 @@ export class CustomerAuthService implements OnModuleInit {
 
   onModuleInit(): void {
     if (this.templates.get(MAGIC_LINK_TEMPLATE.key, MAGIC_LINK_TEMPLATE.version)) return;
-    this.templates.register({ ...MAGIC_LINK_TEMPLATE, render: (ctx) => this.renderMagicLink(ctx) });
+    this.templates.register({ ...MAGIC_LINK_TEMPLATE, render: (ctx) => this.renderMagicLink(ctx), delivery: singleUseDelivery });
   }
 
   /**

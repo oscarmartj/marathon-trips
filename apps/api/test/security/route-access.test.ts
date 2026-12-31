@@ -356,6 +356,8 @@ const ROUTES: Record<string, string> = {
   'GET /admin/suppliers/payments/schedule': 'suppliers.cost.read',
   'GET /admin/suppliers/releases': 'suppliers.supplier.read +key',
   'GET /admin/system/status': 'platform.system.read',
+  'GET /admin/mail/failed': 'platform.mail.resend',
+  'POST /admin/mail/:id/resend': 'platform.mail.resend',
   'GET /admin/tables/:entityType/:id': 'common.table.use +key',
   'POST /admin/tables/:entityType/:id/delete': 'common.table.use +key',
   'GET /admin/tables/:entityType/:id/history': 'common.table.use +key',
