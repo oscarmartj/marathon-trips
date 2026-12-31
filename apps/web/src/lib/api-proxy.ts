@@ -62,7 +62,8 @@ export function forwardHeaders(incoming: Headers, trustedHops: number): Headers 
 
 /**
  * Task 24.7: opening a marketing email's unsubscribe address is answered with a redirect to the confirmation page, so this
- * one route passes `Location` on; no other redirect of the API reaches the browser through the proxy.
+ * one route passes `Location` on. The API's only other redirect, the way back from card authentication, never gets here:
+ * `card-return.ts` answers it with an address of its own (task 24.14).
  */
 export const forwardsLocation = (method: string, segments: readonly string[]): boolean =>
   (method === 'GET' || method === 'HEAD') && segments.length === 2 && segments[0] === 'unsubscribe';
