@@ -49,6 +49,8 @@ class RetryScheduled extends AppError {}
 type LockedEmail = Prisma.OutboundEmailGetPayload<object>;
 /** What a send has found out so far, for recording a failure. */
 interface Seen { started: boolean; longRetry: boolean; email?: LockedEmail }
+/** Matches the row only while no one else has claimed or tried it since this run read it. */
+const asSeen = (seen: Seen) => ({ claimedUntil: seen.email?.claimedUntil ?? null, attempts: seen.email?.attempts ?? 0 });
 /** A claimed email and its message, between the first part of the send step and the last. */
 interface Claimed {
   email: LockedEmail;
@@ -146,8 +148,8 @@ export class MailService {
     } catch (err) {
       if (!seen.started) throw err;
       if (err instanceof AppError && err.code === MAIL_SKIPPED) {
-        await this.prisma.outboundEmail.updateMany({ where: { id: outboundEmailId, status: 'queued' }, data: { status: 'suppressed', error: err.message } });
-        return 'suppressed';
+        const { count } = await this.prisma.outboundEmail.updateMany({ where: { id: outboundEmailId, status: 'queued', ...asSeen(seen) }, data: { status: 'suppressed', error: err.message, claimedUntil: null } });
+        return count === 1 ? 'suppressed' : 'noop';
       }
       return this.recordFailure(outboundEmailId, err, seen);
     }
@@ -168,7 +170,7 @@ export class MailService {
       const { count } = await tx.outboundEmail.updateMany({
         where: { id: email.id, status: 'queued', claimedUntil: claimed.until },
         data: {
-          status: 'sent', sentAt: new Date(), providerMessageId, attempts: { increment: 1 }, error: null, failureReason: null, claimedUntil: null,
+          status: 'sent', sentAt: new Date(), providerMessageId, error: null, failureReason: null, claimedUntil: null,
           subject: rendered.subject, bodySha256: sha256Hex(`${rendered.text}\n${rendered.html ?? ''}`), templateRevision: rendered.revision ?? null,
         },
       });
@@ -197,7 +199,12 @@ export class MailService {
     seen.longRetry = !template?.delivery?.staffDecides;
     const context = this.deliveryContext(tx, email, email.attempts > 0 || email.resentAt !== null);
     const block = await this.blocked(tx, email, template, context);
-    if (block) return this.stop(tx, email.id, block);
+    if (block) return this.stop(tx, email, block);
+    // Only claims whose result was never recorded get here with every attempt used: the message may well have arrived.
+    if (email.attempts - email.ownAttempts >= (seen.longRetry ? RETRY_WAIT_SECONDS.length + 1 : MAX_ATTEMPTS)) {
+      await tx.outboundEmail.update({ where: { id }, data: { status: 'failed', failureReason: 'smtp_unconfirmed', claimedUntil: null } });
+      return 'failed';
+    }
     if (!template) throw new AppError('mail_template_not_registered', 'No template is registered for this email');
     const unsubscribe = unsubscribeToken(this.config.EMAIL_HASH_KEY, email.id);
     await tx.$executeRaw`SAVEPOINT mail_render`;
@@ -212,7 +219,8 @@ export class MailService {
     // Undoes what the template wrote and lets go of every row it locked; `keep` makes the write once the message has gone.
     await tx.$executeRaw`ROLLBACK TO SAVEPOINT mail_render`;
     const until = new Date(Date.now() + CLAIM_MS);
-    await tx.outboundEmail.update({ where: { id }, data: { claimedUntil: until } });
+    // The attempt counts from here, so that sends whose result cannot be recorded still run out.
+    await tx.outboundEmail.update({ where: { id }, data: { claimedUntil: until, attempts: { increment: 1 } } });
     return { email, rendered, unsubscribe, template, keep, until, late: context.late };
   }
 
@@ -238,16 +246,20 @@ export class MailService {
     // Errors of ours and failures of the mail server are counted apart: neither uses up the other's tries.
     const wait = temporary ? waits[attempts - ownAttempts - 1] : undefined;
     const failed = reason === 'send_error' ? ownAttempts >= MAX_ATTEMPTS : wait === undefined;
-    await this.prisma.$transaction(async (tx) => {
+    const recorded = await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.outboundEmail.updateMany({
-        where: { id, status: 'queued', ...(claimed ? { claimedUntil: claimed.until } : {}) },
+        // Only what is still this run's own: its claim, or, when it never got one, the row as it found it.
+        where: { id, status: 'queued', ...(claimed ? { claimedUntil: claimed.until } : asSeen(seen)) },
         data: { attempts, ownAttempts, claimedUntil: null, error: formatSafeError(info), failureReason: reason, ...(failed ? { status: 'failed' as const } : {}) },
       });
-      if (count !== 1) return;
+      if (count !== 1) return false;
       // It may have arrived: what it carries, such as a sign-in link, has to work.
       if (reason === 'smtp_unconfirmed') await claimed?.keep?.(tx);
       if (wait !== undefined) await this.jobs.send(QUEUES.mailSend, { outboundEmailId: id }, { db: bossDb(tx), singletonKey: id, startAfter: wait });
+      return true;
     });
+    // Someone else has the email now (or it is gone): this run has nothing to record.
+    if (!recorded) return 'noop';
     this.logger.warn(`email ${id} failed: ${info.code} (${reason})`);
     if (failed) return 'failed';
     if (wait !== undefined) throw new RetryScheduled(info.code, info.message);
@@ -281,10 +293,11 @@ export class MailService {
     return null;
   }
 
-  private async stop(tx: Prisma.TransactionClient, id: string, block: Block): Promise<'suppressed' | 'expired'> {
+  private async stop(tx: Prisma.TransactionClient, email: LockedEmail, block: Block): Promise<'suppressed' | 'expired'> {
     await tx.outboundEmail.update({
-      where: { id },
-      data: block.status === 'expired' ? { status: 'expired', failureReason: 'stale' } : { status: 'suppressed', error: block.reason },
+      where: { id: email.id },
+      // After a failed attempt, why it never went is kept: staff read it and the monitor counts it.
+      data: block.status === 'expired' ? { status: 'expired', failureReason: email.failureReason ?? 'stale', claimedUntil: null } : { status: 'suppressed', error: block.reason, claimedUntil: null },
     });
     return block.status;
   }
@@ -301,7 +314,7 @@ export class MailService {
     const template = this.templates.get(email.templateKey, email.templateVersion);
     const context = this.deliveryContext(tx, email, true);
     const block = await this.blocked(tx, email, template, context);
-    if (block) return opts.dryRun ? block.status : this.stop(tx, id, block);
+    if (block) return opts.dryRun ? block.status : this.stop(tx, email, block);
     if (await template?.delivery?.cannotResend?.(context)) return 'link_issued';
     if (opts.dryRun) return 'queued';
     await tx.outboundEmail.update({ where: { id }, data: { status: 'queued', attempts: 0, ownAttempts: 0, claimedUntil: null, failureReason: null, error: null, resentAt: new Date() } });

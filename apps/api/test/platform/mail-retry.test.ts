@@ -2,7 +2,9 @@
 // sender, against a fake SMTP server that can be told to fail. Workers are off: the send step is run by hand.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reminderDelivery } from '../../src/modules/payments/mail-delivery';
+import { ErasureService, erasureHooks } from '../../src/modules/privacy/erasure.service';
 import { runCli } from '../../src/cli';
+import { SYSTEM_ACTOR } from '../../src/platform/audit/audit.service';
 import { tokenHash } from '../../src/platform/auth/tokens';
 import { TasksService } from '../../src/platform/common/tasks/tasks.service';
 import { EventsService } from '../../src/platform/events/events.service';
@@ -10,6 +12,7 @@ import type { MailMessage } from '../../src/platform/mail/mail-sender';
 import { MailService } from '../../src/platform/mail/mail.service';
 import { SmtpMailSender } from '../../src/platform/mail/smtp-mail-sender';
 import { MailTemplateRegistry } from '../../src/platform/mail/templates';
+import { SystemMonitorService } from '../../src/platform/monitor/system-monitor.service';
 import { STATE_HEADERS, TestApp, makeApp, uniqueEmail } from '../support/auth';
 import { cleanBookingEvents, customerClient, requestBody } from '../support/bookings';
 import { buildWorld, closeCatalogue, staffClient } from '../support/catalogue';
@@ -218,7 +221,7 @@ describe('what is checked again before a late send', () => {
     await lapseToken(id);
     smtp.behaviour.down = false;
     expect(await attempt(id)).toBe('expired');
-    expect(await row(id)).toMatchObject({ status: 'expired', failureReason: 'stale' });
+    expect(await row(id)).toMatchObject({ status: 'expired', failureReason: 'smtp_unreachable' });
     // The same for one that had already failed.
     const second = await signInLink();
     smtp.behaviour.refuse = { command: 'RCPT TO', reply: '550 5.1.1 no' };
@@ -648,6 +651,160 @@ describe('each rule of what is too late', () => {
         t.config.MAIL_DEV_ALLOWLIST = allowed;
       }
     });
+  });
+});
+
+describe('an email that expires while the mail server will not take it', () => {
+  it('keeps why it never went, and the monitor counts it as mail that failed', async () => {
+    await t.prisma.outboundEmail.deleteMany({ where: { status: { in: ['failed', 'expired'] } } });
+    const monitor = () => t.app.get(SystemMonitorService).status();
+    // Too old before anything was tried: nothing failed.
+    const untried = await signInLink();
+    await lapseToken(untried.id);
+    expect(await attempt(untried.id)).toBe('expired');
+    expect((await row(untried.id)).failureReason).toBe('stale');
+    expect((await monitor()).mail.failedLast24h).toBe(0);
+
+    const { id } = await signInLink();
+    smtp.behaviour.refuse = { command: 'MAIL FROM', reply: '535 5.7.8 bad credentials' };
+    await attempt(id);
+    await lapseToken(id);
+    expect(await attempt(id)).toBe('expired');
+    expect(await row(id)).toMatchObject({ status: 'expired', failureReason: 'smtp_setup' });
+    const status = await monitor();
+    expect(status.mail.failedLast24h).toBe(1);
+    expect(status.reasons).toContain('mail_failed');
+    const list = await mailStaff.get('/admin/mail/failed?reason=smtp_setup');
+    expect(list.body.items).toEqual([expect.objectContaining({ id, status: 'expired', reason: 'smtp_setup' })]);
+  });
+});
+
+describe('when the result of a send cannot be recorded', () => {
+  it('the attempts still run out', async () => {
+    const { id, to } = await signInLink();
+    const template = t.app.get(MailTemplateRegistry).get('auth.magic_link', 1)!;
+    const broken = vi.spyOn(template.delivery!, 'minted').mockResolvedValue(async () => { throw new Error('boom'); });
+    try {
+      for (let i = 0; i < 20; i += 1) {
+        await t.prisma.outboundEmail.updateMany({ where: { id, claimedUntil: { not: null } }, data: { claimedUntil: new Date(Date.now() - 1000) } });
+        await attempt(id);
+        if (i === 0) expect((await row(id)).attempts).toBe(1);
+      }
+    } finally {
+      broken.mockRestore();
+    }
+    expect(receivedBy(to)).toHaveLength(14);
+    expect(await row(id)).toMatchObject({ status: 'failed', attempts: 14, failureReason: 'smtp_unconfirmed' });
+  });
+
+  it('a run that failed before claiming does not take another run’s claim', async () => {
+    const { id, to } = await signInLink();
+    const template = t.app.get(MailTemplateRegistry).get('auth.magic_link', 1)!;
+    const service = mail() as unknown as { recordFailure: (...args: unknown[]) => Promise<unknown> };
+    const record = service.recordFailure.bind(service);
+    const render = vi.spyOn(template, 'render').mockRejectedValueOnce(new Error('boom'));
+    let other: Promise<unknown> | undefined;
+    const between = vi.spyOn(service, 'recordFailure').mockImplementationOnce(async (...args) => {
+      // Between the first run giving up its row lock and recording that, a second run claims the email and is sending.
+      smtp.behaviour.acceptDelayMs = 3000;
+      other = attempt(id);
+      await vi.waitFor(() => expect(receivedBy(to)).toHaveLength(1), { timeout: 15_000, interval: 50 });
+      return record(...args);
+    });
+    try {
+      await attempt(id);
+      expect(await other).toBe('sent');
+    } finally {
+      render.mockRestore();
+      between.mockRestore();
+    }
+    expect(await row(id)).toMatchObject({ status: 'sent', claimedUntil: null });
+    expect(receivedBy(to)).toHaveLength(1);
+  });
+});
+
+describe('erasing a customer whose email is being sent', () => {
+  const erasure = () => t.app.get(ErasureService);
+  async function queued() {
+    const c = await linkedCustomer(t);
+    const { id } = await mail().enqueue({ to: c.client.email, templateKey: 'auth.customer_two_factor_enabled', templateVersion: 1, locale: 'en-AU', dedupeKey: `test:24.2:erase:${c.customerId}`, customerId: c.customerId });
+    return { ...c, id, to: c.client.email };
+  }
+
+  it('waits for the send, and the record says it was sent', async () => {
+    const c = await queued();
+    const had = receivedBy(c.to).length;
+    smtp.behaviour.acceptDelayMs = 3000;
+    const sending = attempt(c.id);
+    await vi.waitFor(() => expect(receivedBy(c.to)).toHaveLength(had + 1), { timeout: 15_000, interval: 50 });
+    await erasure().erase(c.customerId, SYSTEM_ACTOR);
+    expect(await sending).toBe('sent');
+    const stored = await row(c.id);
+    expect(stored.status).toBe('sent');
+    expect(stored.to).toMatch(/@invalid$/);
+  });
+
+  it('gives up with a retryable error, changing nothing, when the send takes longer than it waits', async () => {
+    const c = await queued();
+    const patience = erasureHooks.mailWaitMs;
+    erasureHooks.mailWaitMs = 100;
+    try {
+      const had = receivedBy(c.to).length;
+      smtp.behaviour.acceptDelayMs = 3000;
+      const sending = attempt(c.id);
+      await vi.waitFor(() => expect(receivedBy(c.to)).toHaveLength(had + 1), { timeout: 15_000, interval: 50 });
+      await expect(erasure().erase(c.customerId, SYSTEM_ACTOR)).rejects.toMatchObject({ status: 409, code: 'erasure_mail_in_flight' });
+      expect((await t.prisma.customer.findUniqueOrThrow({ where: { id: c.customerId } })).anonymisedAt).toBeNull();
+      expect(await sending).toBe('sent');
+      expect((await row(c.id)).status).toBe('sent');
+      await erasure().erase(c.customerId, SYSTEM_ACTOR);
+    } finally {
+      erasureHooks.mailWaitMs = patience;
+    }
+  });
+
+  it('erased first, nothing is sent afterwards', async () => {
+    const c = await queued();
+    const had = receivedBy(c.to).length;
+    await erasure().erase(c.customerId, SYSTEM_ACTOR);
+    expect(await attempt(c.id)).toBe('noop');
+    expect(receivedBy(c.to)).toHaveLength(had);
+    expect(await row(c.id)).toMatchObject({ status: 'suppressed', error: 'recipient_erased' });
+  });
+
+  it('a claim left by a run that died is not recorded as never sent', async () => {
+    const c = await queued();
+    await t.prisma.outboundEmail.update({ where: { id: c.id }, data: { claimedUntil: new Date(Date.now() - 1000), attempts: 1 } });
+    await erasure().erase(c.customerId, SYSTEM_ACTOR);
+    expect(await row(c.id)).toMatchObject({ status: 'failed', failureReason: 'smtp_unconfirmed', claimedUntil: null });
+  });
+});
+
+describe('what a 5xx on the recipient or the message is about', () => {
+  const reasonFor = async (behaviour: FakeSmtp['behaviour']) => {
+    Object.assign(smtp.behaviour, behaviour);
+    const err = await sender.send({ from: 'a@example.test', to: 'b@example.test', subject: 's', text: 't' }).then(() => null, (e: { reason?: string }) => e);
+    return err?.reason;
+  };
+
+  it.each(['550 5.7.1 sender domain not verified', '552 5.2.2 quota exceeded', '550 5.5.3 too many', '550 5.4.5 daily sending quota exceeded', '553 5.1.7 bad sender address', '550-5.7.26 unauthenticated\r\n550 5.7.26 see policy'])(
+    'our account: %s', async (reply) => {
+      expect(await reasonFor({ refuse: { command: 'RCPT TO', reply } })).toBe('smtp_setup');
+    });
+  it.each(['550 5.1.1 unknown user', '550 no such user', '554 5.6.0 bad content'])('this message: %s', async (reply) => {
+    expect(await reasonFor({ refuse: { command: 'RCPT TO', reply } })).toBe('smtp_refused');
+  });
+  it('the same at the end of the message', async () => {
+    expect(await reasonFor({ finalReply: '554 5.7.0 rejected by policy' })).toBe('smtp_setup');
+  });
+});
+
+describe('a bare date given to the console order', () => {
+  it('starts that day in the business time zone', async () => {
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Brisbane' }).format(new Date(Date.now() - 86_400_000));
+    const res = await run(['--since', day, '--dry-run']);
+    expect(res.code).toBe(0);
+    expect(res.out).toContain(`Emails failed since ${new Date(`${day}T00:00:00+10:00`).toISOString()}`);
   });
 });
 

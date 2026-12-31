@@ -1,4 +1,4 @@
-import type { Prisma } from '../../generated/prisma/client';
+import { Prisma } from '../../generated/prisma/client';
 import type { CustomerLink, EntityDef, EntityRegistry } from '../entities/entity-registry';
 
 type Tx = Prisma.TransactionClient;
@@ -110,9 +110,22 @@ export async function staffNotesOf(tx: Tx, records: Map<string, string[]>) {
 }
 
 /**
+ * Task 24.2: whether an email to this person is with a send right now. With `lock`, the queued rows stay locked until the
+ * transaction ends, so no send can claim one after this answered no.
+ */
+export async function mailBeingSent(db: Pick<Tx, '$queryRaw'>, who: { customerId: string | null; emails: readonly string[] }, lock: boolean): Promise<boolean> {
+  const rows = await db.$queryRaw<Array<{ until: Date | null }>>`
+    SELECT "claimedUntil" AS until FROM outbound_emails
+     WHERE ("customerId" = ${who.customerId}::uuid OR lower("to") = ANY(${[...who.emails]}::text[])) AND status = 'queued'
+     ${lock ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
+  return rows.some((r) => r.until !== null && r.until.getTime() > Date.now());
+}
+
+/**
  * The executor's own tables (EXECUTOR_TABLES): the customer user, its sessions and sign-in links, and every email to the
- * customer or to any of its addresses. A queued email is marked suppressed so it is never sent; the send step locks the
- * row and only sends queued ones (it also refuses one whose customer is anonymised).
+ * customer or to any of its addresses. A queued email is marked suppressed so it is never sent. The send step holds no
+ * lock while it talks to the mail server, only a claim: the caller has checked with `mailBeingSent` that none is live. A
+ * claim left by a run that died may have sent, so that email is recorded as unconfirmed, not as never sent.
  */
 export async function erasePlatformRows(tx: Tx, who: { customerId: string | null; userId: string | null; emails: readonly string[] }): Promise<void> {
   const emails = [...who.emails];
@@ -132,8 +145,10 @@ export async function erasePlatformRows(tx: Tx, who: { customerId: string | null
     UPDATE outbound_emails
        SET "to" = 'erased+' || id::text || '@invalid',
            subject = CASE WHEN subject = '' THEN '' ELSE ${ERASED_TEXT} END,
-           error = CASE WHEN status = 'queued' THEN 'recipient_erased' ELSE NULL END,
-           status = CASE WHEN status = 'queued' THEN 'suppressed'::"OutboundEmailStatus" ELSE status END,
+           error = CASE WHEN status = 'queued' AND "claimedUntil" IS NULL THEN 'recipient_erased' ELSE NULL END,
+           status = CASE WHEN status <> 'queued' THEN status WHEN "claimedUntil" IS NULL THEN 'suppressed'::"OutboundEmailStatus" ELSE 'failed'::"OutboundEmailStatus" END,
+           "failureReason" = CASE WHEN status = 'queued' AND "claimedUntil" IS NOT NULL THEN 'smtp_unconfirmed' ELSE "failureReason" END,
+           "claimedUntil" = NULL,
            "updatedAt" = clock_timestamp()
      WHERE ("customerId" = ${who.customerId}::uuid OR lower("to") = ANY(${emails}::text[]))
        AND "to" NOT LIKE 'erased+%@invalid'`;

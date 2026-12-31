@@ -21,13 +21,22 @@ const SIGN_IN_REPLIES = new Set([530, 534, 535, 538]);
  */
 const MESSAGE_COMMANDS = new Set(['RCPT TO', 'DATA']);
 
+/**
+ * Enhanced status codes that, on a recipient or message reply, are still about us: policy and authentication (5.7.x),
+ * a bad sender address (5.1.7, 5.1.8) and quotas (5.2.2, 5.4.5, 5.5.3). Any other 5xx there is about this message.
+ */
+const ABOUT_US = /^5\.(7\.\d+|1\.[78]|2\.2|4\.5|5\.3)$/;
+
 /** `bodyLeft`: the message itself had been handed to the connection when it failed. */
 export function classifySmtpError(err: unknown, bodyLeft = false): SmtpFailureReason {
-  const e = (err ?? {}) as { code?: string; responseCode?: number; command?: string };
+  const e = (err ?? {}) as { code?: string; responseCode?: number; command?: string; response?: string };
   const reply = e.responseCode ?? 0;
   if (e.code === 'EAUTH' || e.code === 'ENOAUTH' || SIGN_IN_REPLIES.has(reply)) return 'smtp_setup';
   if (reply >= 400 && reply < 500) return 'smtp_temporary';
-  if (reply >= 500) return MESSAGE_COMMANDS.has(e.command ?? '') ? 'smtp_refused' : 'smtp_setup';
+  if (reply >= 500) {
+    const enhanced = /^\d{3}[ -](\d\.\d{1,3}\.\d{1,3})/.exec(e.response ?? '')?.[1] ?? '';
+    return MESSAGE_COMMANDS.has(e.command ?? '') && !ABOUT_US.test(enhanced) ? 'smtp_refused' : 'smtp_setup';
+  }
   // No reply after the message left: the server may have taken it, so sending again could make a second copy.
   if (bodyLeft) return 'smtp_unconfirmed';
   // No reply at all. An envelope nodemailer will not even offer (no usable recipient) is final.

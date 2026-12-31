@@ -69,7 +69,8 @@ export class SystemMonitorService {
       this.prisma.eventDelivery.groupBy({ by: ['status'], where: { status: { in: ['pending', 'failed'] } }, _count: { _all: true } }),
       this.prisma.outboundEmail.count({ where: { status: 'queued' } }),
       this.prisma.outboundEmail.aggregate({ where: { status: 'queued' }, _min: { createdAt: true } }),
-      this.prisma.outboundEmail.count({ where: { status: 'failed', updatedAt: { gt: day } } }),
+      // Task 24.2: an email that expired after failed attempts never went out either.
+      this.prisma.outboundEmail.count({ where: { updatedAt: { gt: day }, OR: [{ status: 'failed' }, { status: 'expired', failureReason: { not: 'stale' } }] } }),
       this.flags.isEnabled(FLAGS.maintenance),
       this.backupState(now),
       this.webhookState(now, day),

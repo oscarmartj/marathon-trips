@@ -131,7 +131,9 @@ const SKIPPED_BECAUSE: Partial<Record<BulkOutcome, string>> = {
 };
 
 async function runMailRetryFailed(since: string | undefined, dryRun: boolean, kinds: string[], print: (line: string) => void): Promise<number> {
-  const from = since && /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/.test(since) ? new Date(since) : null;
+  // A date alone is that day from its start in the business time zone (Australia/Brisbane, UTC+10 all year).
+  const usable = since && /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/.test(since);
+  const from = usable ? new Date(since.includes('T') ? since : `${since}T00:00:00+10:00`) : null;
   if (!from || Number.isNaN(from.getTime())) {
     print('Usage: mail:retry-failed --since <YYYY-MM-DD or ISO date and time with offset> [--dry-run] [--kind <kind>]...');
     return 2;
