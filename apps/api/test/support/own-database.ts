@@ -38,9 +38,10 @@ export function createDatabase(prefix: string): OwnDatabase {
   return handle(name);
 }
 
-/** The same database again, rows included. Nobody may be connected to the original. */
+/** The same database again, rows included. A connection an application left open to the original is closed first. */
 export function copyDatabase(from: OwnDatabase): OwnDatabase {
   const name = `${from.name}_${randomBytes(3).toString('hex')}`;
+  psql('postgres', `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${from.name}'`);
   psql('postgres', `CREATE DATABASE ${name} TEMPLATE ${from.name} OWNER mt_owner`);
   return handle(name);
 }
