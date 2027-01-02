@@ -17,6 +17,7 @@ import { CATALOGUE_AND_PRICING, closeCatalogue, staffClient } from '../../suppor
 import type { Client } from '../../support/catalogue';
 import { pricedWorld } from '../../support/pricing';
 import type { PricedWorld } from '../../support/pricing';
+import { trip } from '../../support/trip';
 import {
   PayingCustomer, SimAccount, acceptCurrentTerms, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, paymentsStaff, resetGatewayHealth, sendWebhook, sim,
   simulatorAccount, gatewayEnds } from '../../support/payments';
@@ -813,7 +814,7 @@ describe('instant booking in the panel (plan 10.4, section 10)', () => {
     const pkg = (await admin.get(`/admin/catalogue/packages/${w.pkg.id}`)).body;
     expect((await admin.patch(`/admin/catalogue/packages/${w.pkg.id}`, { instantBooking: true, version: pkg.version })).status).toBe(422);
     const created = await admin.post(`/admin/catalogue/editions/${w.edition.id}/packages`, {
-      slug: `p-${randomUUID().slice(0, 8)}`, name: { 'en-AU': 'Weekend' }, checkInDate: '2028-06-16', checkOutDate: '2028-06-19', balanceDueDate: '2028-04-16', maxTravellers: 4, instantBooking: true,
+      slug: `p-${randomUUID().slice(0, 8)}`, name: { 'en-AU': 'Weekend' }, checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4, instantBooking: true,
     });
     expect(created.status).toBe(422);
     expect((await t.prisma.package.findUniqueOrThrow({ where: { id: w.pkg.id } })).instantBooking).toBe(false);
@@ -821,7 +822,7 @@ describe('instant booking in the panel (plan 10.4, section 10)', () => {
 
   it('duplicate_package_never_copies_instant', async () => {
     const w = await instantWorld();
-    const res = await admin.post(`/admin/catalogue/packages/${w.pkg.id}/duplicate`, { targetEditionId: w.edition.id, slug: `copy-${randomUUID().slice(0, 8)}`, checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18' });
+    const res = await admin.post(`/admin/catalogue/packages/${w.pkg.id}/duplicate`, { targetEditionId: w.edition.id, slug: `copy-${randomUUID().slice(0, 8)}`, checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue });
     expect(res.status).toBeLessThan(300);
     const copy = await t.prisma.package.findUniqueOrThrow({ where: { id: res.body.id } });
     expect([copy.instantBooking, copy.instantBookingChangedAt]).toEqual([false, null]);

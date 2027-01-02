@@ -24,6 +24,7 @@ import { ALL_PAYMENT_PERMISSIONS, cleanPayments, ensureTerms, onlyAccount, payin
 import type { PayingCustomer, SimAccount } from '../../support/payments';
 import { PRIVACY_ALL, bookingWithDates, brisbaneDay, privacyCustomer, privacyStaff, stepUpOld } from '../../support/privacy';
 import type { StaffHttp } from '../../support/privacy';
+import { clearOfMidnight } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -106,6 +107,7 @@ describe('erasure_rejected_with_active_trip', () => {
   };
 
   it('table: every booking status x return yesterday/today/tomorrow (Brisbane); a refusal changes nothing', async () => {
+    await clearOfMidnight();
     for (const status of BOOKING_STATUSES) {
       for (const ret of [-1, 0, 1]) {
         const c = await privacyCustomer(t, 'Trip');

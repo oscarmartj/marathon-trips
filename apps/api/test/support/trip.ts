@@ -11,6 +11,17 @@ export const addDays = (date: string, days: number): string => new Date(Date.par
 /** Today's calendar date in Brisbane. */
 export const today = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Brisbane' }).format(new Date());
 
+const untilMidnight = async (offsetHours: number): Promise<void> => {
+  const left = DAY_MS - ((Date.now() + offsetHours * 3_600_000) % DAY_MS);
+  if (left <= 30_000) await new Promise((resolve) => setTimeout(resolve, left + 1_000));
+};
+
+// Task 25.3: for a test that counts days from today() and relies on the API reading that same day later, with no day to
+// spare. In the last 30 seconds before midnight it waits for the new day; otherwise it returns at once.
+export const clearOfMidnight = (): Promise<void> => untilMidnight(10);
+/** The same for a rule that counts the UTC day. */
+export const clearOfUtcMidnight = (): Promise<void> => untilMidnight(0);
+
 // Read once, when a test file loads: the trip and every date counted from it then agree, even when the run passes midnight.
 // Where a test needs the day it is at that moment, use today().
 const loadedOn = today();

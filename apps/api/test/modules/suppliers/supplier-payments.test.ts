@@ -16,7 +16,7 @@ import { TestApp, makeApp } from '../../support/auth';
 import { Client, closeCatalogue } from '../../support/catalogue';
 import { connect, txError } from '../../support/ledger';
 import { ALL, SP, adminWith, buildWorld, must, setSuppliersFlag, supplierBody } from '../../support/suppliers';
-import { daysFromToday } from '../../support/trip';
+import { daysFromToday, clearOfMidnight } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 90_000 });
 
@@ -97,6 +97,7 @@ describe('failure paths of recording (section 10)', () => {
   });
 
   it('the failure table: each case answers its code and writes nothing', async () => {
+    await clearOfMidnight();
     const s = await newSupplier();
     const s2 = await newSupplier();
     const ok = await newCost(s.id);
@@ -278,6 +279,7 @@ describe('access (section 8)', () => {
 
 describe('recording (sections 4.2, 5)', () => {
   it('records: amount from the server, costs paid, ledger posted without a booking, no free text in audit or event', async () => {
+    await clearOfMidnight();
     const s = await newSupplier();
     const a = await newCost(s.id, { description: 'Rooms for Traveller Secretname' });
     const b = await newCost(s.id, { basis: 'fixed', quantity: 1, unitAmountMinor: '1000' });
