@@ -47,6 +47,8 @@ const VALUES: Record<string, () => Array<Record<string, string>>> = {
   '`bookings:cancellation_requested:${b.id}:${date}`': () => [{ date: DATE }],
   '`catalogue:claim_off:${raceId}:${kind}`': () => CLAIM_KINDS.map((kind) => ({ kind })),
   '`payments:card_${kind}:${subject}`': () => Object.entries(CARD).map(([kind, subject]) => ({ kind, subject })),
+  // A digest of the gateway's reference (task 25.1), cut to 40 characters.
+  '`payments:dispute_refused:${digest}`': () => [{ digest: 'a'.repeat(40) }],
   // The reasons are read from the method's own type.
   '`automations:${reason}:${rule.id}`': () => {
     const union = /reason: ((?:'\w+'(?: \| )?)+), title: string/.exec(readFileSync(join(SRC, 'modules/automations/engine.ts'), 'utf8'))?.[1] ?? '';

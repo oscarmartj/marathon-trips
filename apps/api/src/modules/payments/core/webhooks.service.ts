@@ -488,6 +488,7 @@ export class PaymentWebhooksService {
       const collected = p.status === 'succeeded' || (await this.mismatch.inOtherCurrency(tx, p.id));
       if (!collected || p.providerPaymentRef !== remotePayment.ref) return this.refusedDispute(tx, ev.id, b.reference, p.id, 'dispute_of_uncollected_payment');
       const out = await this.disputes.applyRemote(tx, b, p, accountId, current, ev.id);
+      if (out.kind === 'refused' && out.told) return this.ignoreIn(tx, ev.id, out.code);
       if (out.kind === 'refused') return this.refusedDispute(tx, ev.id, b.reference, p.id, out.code);
       await tx.webhookEvent.update({ where: { id: ev.id }, data: { disputeId: out.disputeId, status: 'processed', processedAt: new Date(), attempts: { increment: 1 }, errorCode: null } });
       await this.tasks.closeSystemIn(tx, `payments:webhook_failed:${ev.id}`);

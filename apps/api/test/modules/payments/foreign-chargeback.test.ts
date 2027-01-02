@@ -263,6 +263,67 @@ describe('how the dispute ends (25.1)', () => {
     expect((await c.plan(a.reference)).body.payable).toBe(true);
   });
 
+  it('lost_before_the_money_is_reported: nothing reopens by itself, the task does not say that nothing is owed, and the money is posted when it is told', async () => {
+    const a = await returned();
+    const d = await charged(a, { withdrawn: false });
+    await blocked(a);
+    await ends(d, { status: 'lost' });
+    expect(await openTasks(a)).toEqual(['coverage_lost', 'dispute_outcome']);
+    await blocked(a);
+    const ref = `payments:dispute_outcome:${(await disputeOf(d)).id}`;
+    expect(await taskText(ref)).toContain('The withdrawal of NZD 1,000.00 is not recorded yet');
+    for (const words of ['Nothing is owed', 'The money it took is recorded']) expect(await taskText(ref)).not.toContain(words);
+    await againChangesNothing(a, d);
+    await ends(d, { fundsWithdrawn: true });
+    expect(await books(a)).toEqual(owes(ALL));
+    expect(await taskText(ref)).toContain('owes NZD 1,000.00');
+    expect(await taskText(ref)).not.toContain('not recorded yet');
+    await blocked(a);
+    await sound(a);
+  });
+
+  it('money_that_moves_after_the_end: the reconciliation leaves the same as the notice, for what is taken and for what comes back', async () => {
+    const picture = async (a: Paid) => [await books(a), (await rowOf(a)).state, await movements(a), await openTasks(a)];
+    const finalDiffers = async (d: { ref: string }) => {
+      const id = (await disputeOf(d)).id;
+      return (await reconcile()).differences.filter((x) => x.entityId === id).map((x) => x.code);
+    };
+    for (const [first, last] of [[{ status: 'won' }, { fundsReinstated: true }], [{ status: 'lost' }, { fundsWithdrawn: true }]] as const) {
+      const ended = async () => {
+        const a = await returned();
+        const d = await charged(a, { withdrawn: first.status === 'won' });
+        await ends(d, first);
+        sim.moveDispute(g.acc.id, d.ref, last);
+        return { a, d };
+      };
+      const told = await ended();
+      expect(await tell(told.d)).toBe('processed');
+      const swept = await ended();
+      expect(await finalDiffers(swept.d)).toEqual([]);
+      expect(await picture(swept.a)).toEqual(await picture(told.a));
+      expect(await books(swept.a)).toEqual(owes(first.status === 'won' ? 0n : ALL));
+      expect(await finalDiffers(swept.d)).toEqual([]);
+      await sound(swept.a);
+      await againChangesNothing(swept.a, swept.d);
+    }
+  });
+
+  it('room_made_after_the_end: a lost dispute that was over the cap is posted once the other gives its part back', async () => {
+    const a = await returned();
+    const one = await charged(a, { amountMinor: 70000n });
+    const two = await charged(a, { amountMinor: PART });
+    await ends(two, { status: 'lost' });
+    expect(await books(a)).toEqual(owes(70000n));
+    const id = (await disputeOf(two)).id;
+    const differs = async () => (await reconcile()).differences.filter((x) => x.entityId === id).map((x) => x.code);
+    expect(await differs()).toEqual(['dispute_funds_differ']);
+    await ends(one, WON);
+    expect(await differs()).toEqual([]);
+    expect(await books(a)).toEqual(owes(PART));
+    await blocked(a);
+    await sound(a);
+  });
+
   it('closed, and heard of once it was won: the row and the ledger say the same as the gateway', async () => {
     const a = await returned();
     const d = await charged(a, { status: 'won', amountMinor: PART });
@@ -369,6 +430,50 @@ describe('in any order, and more than once (25.1)', () => {
     await sound(b);
   });
 
+  it('a_refund_that_failed_is_no_evidence: no task goes on saying that it was made, or that the customer owes it', async () => {
+    const fails = async (a: Paid & { refundRef: string }) => {
+      sim.settleRefund(g.acc.id, a.refundRef, 'failed');
+      for (let i = 0; i < 2; i++) expect(await g.notifyRefund(a.refundRef)).toBe('processed');
+      expect(await books(a)).toEqual(owes(0n));
+    };
+    const noDebt = (text: string | null) => {
+      expect(text).toContain('did not go through');
+      expect(text).toContain('Nothing is owed in NZD');
+      for (const words of ['best answer', 'our own money', 'owes NZD', 'already been given back']) expect(text).not.toContain(words);
+    };
+    // While the bank is still deciding.
+    const open = await returned();
+    const d = await charged(open);
+    expect(await taskText(`payments:dispute:${(await disputeOf(d)).id}`)).toContain('best answer');
+    await fails(open);
+    noDebt(await taskText(`payments:dispute:${(await disputeOf(d)).id}`));
+    expect(await taskText(`payments:dispute:${(await disputeOf(d)).id}`)).toContain('Download the evidence package');
+    expect(await openTasks(open)).toEqual(['coverage_lost', 'dispute']);
+    // Once it was lost.
+    const lost = await returned();
+    const e = await charged(lost);
+    await ends(e, { status: 'lost' });
+    await fails(lost);
+    noDebt(await taskText(`payments:dispute_outcome:${(await disputeOf(e)).id}`));
+    // With a task of its own, and with none left open.
+    const late = await collected();
+    const refundRef = g.dashboardRefund(late.p.providerPaymentRef!);
+    const f = await charged(late);
+    await ends(f, { status: 'lost' });
+    await t.prisma.task.updateMany({ where: { sourceRef: { startsWith: 'payments:dispute_outcome:' }, status: 'open' }, data: { status: 'done' } });
+    expect(await g.notifyRefund(refundRef)).toBe('processed');
+    const own = await t.prisma.task.findFirstOrThrow({ where: { entityId: late.p.id, sourceRef: { startsWith: 'payments:refund_over_cap:' }, status: 'open' } });
+    expect(own.description).toContain('owes NZD 1,000.00');
+    await fails({ ...late, refundRef });
+    noDebt(await taskText(own.sourceRef!));
+    const quiet = await returned();
+    await ends(await charged(quiet), { status: 'lost' });
+    await t.prisma.task.updateMany({ where: { sourceRef: { startsWith: 'payments:dispute_outcome:' }, status: 'open' }, data: { status: 'done' } });
+    await fails(quiet);
+    expect(await openTasks(quiet)).toEqual(['coverage_lost', 'refund_undone']);
+    noDebt((await t.prisma.task.findFirstOrThrow({ where: { entityId: quiet.p.id, sourceRef: { startsWith: 'payments:refund_undone:' } } })).description);
+  });
+
   it('chargeback_before_the_payment_is_told: the payment is caught up first, then its dispute', async () => {
     const a = await collected(true);
     const d = await charged(a);
@@ -426,6 +531,30 @@ describe('what cannot be recorded is still refused (25.1)', () => {
     expect(await openTasks(b)).toEqual(['chargeback_over_payment', 'coverage_lost', 'dispute', 'dispute']);
     await sound(b);
   });
+
+  for (const [name, amount] of [['for more than was collected', { amountMinor: ALL + 1n, currency: 'NZD' }], ['told in the booking\'s currency', { amountMinor: 92000n, currency: 'AUD' }]] as const) {
+    for (const way of ['notice', 'reconciliation'] as const) {
+      it(`refused_and_still_not_payable: ${name}, by the ${way}: the bank may have the money, so a person decides first`, async () => {
+        const a = await returned();
+        const d = open(a, { amountMinor: amount.amountMinor });
+        sim.moveDispute(g.acc.id, d.ref, { currency: amount.currency });
+        const hear = async () => (way === 'notice' ? void expect(await tell(d)).toBe('ignored') : void expect((await reconcile()).differences.filter((x) => x.entityId === d.ref).map((x) => x.code)).toEqual(['unknown_gateway_dispute']));
+        await hear();
+        expect([await books(a), await t.prisma.dispute.count({ where: { bookingId: a.bookingId } })]).toEqual([owes(0n), 0]);
+        expect(await openTasks(a)).toEqual(['coverage_lost', 'dispute_refused']);
+        await blocked(a);
+        await hear();
+        expect(await openTasks(a)).toEqual(['coverage_lost', 'dispute_refused']);
+        // Closing the review is that person's decision, and hearing the same again does not undo it. Something new does.
+        await closeReview(a.bookingId);
+        await hear();
+        expect((await c.plan(a.reference)).body.payable).toBe(true);
+        sim.moveDispute(g.acc.id, d.ref, { status: 'lost' });
+        await hear();
+        await blocked(a);
+      });
+    }
+  }
 
   it('another_currency_or_another_amount: a dispute in neither what was collected, or one whose amount changed, posts nothing', async () => {
     const a = await returned();

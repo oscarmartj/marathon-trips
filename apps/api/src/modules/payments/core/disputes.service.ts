@@ -16,8 +16,8 @@ import type { LockedBooking } from '../../bookings';
 import { readBookingForPayments } from '../../bookings';
 import { PAYMENT_EVENTS } from './attempt-state';
 import type { LockedPayment } from './attempt-state';
-import { formatMinor } from './format';
 import { LedgerService } from './ledger.service';
+import { disputeWords, refusedDisputeWords } from './other-currency-words';
 import { PAYMENT_TX_OPTIONS } from './payable-states';
 import { PaymentMismatchService, disputeTaskRef } from './payment-mismatch.service';
 import type { OtherCurrencyMoney } from './payment-mismatch.service';
@@ -74,7 +74,6 @@ async function lockDispute(tx: Tx, p: LockedPayment, id: string): Promise<Locked
 }
 
 export { disputeTaskRef };
-const brisbaneDay = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'long', year: 'numeric' });
 const EVENT_ID = /^[0-9a-f-]{36}$/;
 /**
  * The task of a dispute reported with two outcomes, one per event. A webhook's event is its row's id; the reconciliation's
@@ -82,7 +81,8 @@ const EVENT_ID = /^[0-9a-f-]{36}$/;
  */
 export const disputeReviewRef = (eventId: string) => `payments:dispute_review:${EVENT_ID.test(eventId) ? eventId : `sweep:${sha256Hex(eventId).slice(0, 40)}`}`;
 
-export type DisputeOutcome = { kind: 'processed'; disputeId: string } | { kind: 'refused'; code: string };
+/** `told`: its task is already open (money in another currency, task 25.1). */
+export type DisputeOutcome = { kind: 'processed'; disputeId: string } | { kind: 'refused'; code: string; told?: true };
 
 @Injectable()
 export class PaymentDisputesService {
@@ -105,16 +105,18 @@ export class PaymentDisputesService {
     // What was really collected, which the payment does not say when it came in another currency (task 25.1).
     const other = await this.mismatch.otherCurrency(tx, p.id);
     const collected = other ?? p;
-    if (remote.amount.currency !== collected.currency) return { kind: 'refused', code: 'dispute_currency_mismatch' };
-    if (remote.amount.amountMinor <= 0n || remote.amount.amountMinor > collected.amountMinor) return { kind: 'refused', code: 'dispute_amount_over_payment' };
+    const refused = (code: string): Promise<DisputeOutcome> | DisputeOutcome => (other ? this.refuse(tx, b, p, other, remote, code) : { kind: 'refused', code });
+    if (remote.amount.currency !== collected.currency) return refused('dispute_currency_mismatch');
+    if (remote.amount.amountMinor <= 0n || remote.amount.amountMinor > collected.amountMinor) return refused('dispute_amount_over_payment');
     const reason = (DISPUTE_REASON_CODES as readonly string[]).includes(remote.reasonCode) ? remote.reasonCode : 'other';
     const known = await tx.dispute.findFirst({ where: { providerAccountId: accountId, providerDisputeRef: remote.ref }, select: { id: true } });
     let d: LockedDispute;
     let ended = false;
+    let was: number | null = null;
     if (!known) {
       // Taken before its dispute was kept (task 25.1): it has to be the same dispute, for the same amount.
       const before = other ? await this.mismatch.takenFor(tx, other, 'chargeback', remote.ref) : null;
-      if (before !== null && before !== remote.amount.amountMinor) return { kind: 'refused', code: 'dispute_amount_changed' };
+      if (before !== null && before !== remote.amount.amountMinor) return refused('dispute_amount_changed');
       const [row] = await tx.$queryRaw<Array<{ id: string }>>`
         INSERT INTO disputes (id, "paymentId", "bookingId", "providerAccountId", mode, currency, "providerDisputeRef", "amountMinor", "reasonCode", status, "evidenceDueBy", "updatedAt")
         VALUES (gen_random_uuid(), ${p.id}::uuid, ${b.id}::uuid, ${accountId}::uuid, ${p.mode}::"PaymentMode", ${collected.currency}, ${remote.ref}, ${remote.amount.amountMinor}, ${reason},
@@ -128,7 +130,7 @@ export class PaymentDisputesService {
       await this.outbox.publish(tx, { type: PAYMENT_EVENTS.disputeOpened, aggregateType: 'Dispute', aggregateId: d.id, aggregateVersion: 0, payload: { disputeId: d.id, paymentId: p.id, bookingId: b.id }, actorType: 'system' });
       await this.tasks.createSystemIn(tx, {
         title: `Payment disputed on booking ${b.reference}`,
-        description: other ? await this.otherCurrencyWords(tx, other, remote) : 'The cardholder disputed a payment with their bank. Download the evidence package from the booking\'s payments, submit it at the payment gateway before the due date, then mark it as submitted. Reminders and new payments are stopped while the dispute is open.',
+        description: other ? disputeWords(other, await this.mismatch.whereabouts(tx, other), { ...d, evidenceDueBy: remote.evidenceDueBy ?? null }) : 'The cardholder disputed a payment with their bank. Download the evidence package from the booking\'s payments, submit it at the payment gateway before the due date, then mark it as submitted. Reminders and new payments are stopped while the dispute is open.',
         dueAt: remote.evidenceDueBy ? new Date(remote.evidenceDueBy.getTime() - 2 * 86_400_000) : null,
         entityType: 'Dispute', entityId: d.id, sourceRef: disputeTaskRef(d.id),
       });
@@ -137,7 +139,8 @@ export class PaymentDisputesService {
       if (ended && other) await this.tasks.closeSystemIn(tx, disputeTaskRef(d.id));
     } else {
       d = (await lockDispute(tx, p, known.id))!;
-      if (d.amountMinor !== remote.amount.amountMinor) return { kind: 'refused', code: 'dispute_amount_changed' };
+      was = d.version;
+      if (d.amountMinor !== remote.amount.amountMinor) return refused('dispute_amount_changed');
       const next = nextDisputeStatus(d.status, remote.status);
       if (next.action === 'move') {
         ended = FINAL.has(next.to);
@@ -152,15 +155,23 @@ export class PaymentDisputesService {
       }
     }
     await this.applyFunds(tx, b, p, d, remote, other);
-    // Last, in another currency: the task says what is owed once everything the gateway said is recorded.
-    if (ended && other) {
-      const { owedMinor } = await this.mismatch.whereabouts(tx, other);
-      // The open dispute was stopping payments. With a debt nothing lets them in again by itself, even if the review had been
-      // closed meanwhile: the owner decides case by case, by closing it now.
-      if (owedMinor > 0n) await this.refunds.afterMoneyOut(tx, b, { disputeId: d.id }, SYSTEM_ACTOR, { forceReview: true });
-      await this.outcomeTask(tx, b, d.id, d.status, this.owedWords(other, owedMinor));
+    // Last, in another currency: the tasks say what is owed once everything the gateway said is recorded.
+    if (other && d.version !== was) {
+      if (ended) await this.endedInOtherCurrency(tx, b, d, other);
+      await this.mismatch.tellDisputes(tx, p.id, other);
     }
     return { kind: 'processed', disputeId: d.id };
+  }
+
+  /**
+   * Task 25.1: the open dispute was stopping payments. When the customer owes money, or the bank won and what it took is not
+   * recorded yet, nothing lets payments in again by itself, even if the review had been closed meanwhile: the owner decides
+   * case by case, by closing it now.
+   */
+  private async endedInOtherCurrency(tx: Tx, b: LockedBooking, d: LockedDispute, other: OtherCurrencyMoney): Promise<void> {
+    const now = await this.mismatch.whereabouts(tx, other);
+    if (now.owedMinor > 0n || (d.status === 'lost' && d.fundsWithdrawnAt === null)) await this.refunds.afterMoneyOut(tx, b, { disputeId: d.id }, SYSTEM_ACTOR, { forceReview: true });
+    await this.outcomeTask(tx, b, d.id, d.status, disputeWords(other, now, { ...d, evidenceDueBy: null }));
   }
 
   /** Staff record that they submitted the evidence at the gateway (plan 4.5, 5.4). Only from open. */
@@ -200,40 +211,30 @@ export class PaymentDisputesService {
     }
   }
 
-  private async outcomeTask(tx: Tx, b: LockedBooking, disputeId: string, to: DisputeStatusName, owed?: string): Promise<void> {
+  private async outcomeTask(tx: Tx, b: LockedBooking, disputeId: string, to: DisputeStatusName, words?: string): Promise<void> {
     await this.tasks.createSystemIn(tx, {
       title: `Dispute on booking ${b.reference} ${to === 'won' ? 'won' : to === 'lost' ? 'lost' : 'closed'}`,
-      description: (owed ? `${owed}\n\n` : '') + (to === 'lost'
+      description: words ?? (to === 'lost'
         ? 'The bank decided for the cardholder. The money it took is recorded; check the booking (cancel or change it) and close the review task to allow payments again.'
         : 'The dispute ended. Check the booking, then close its review task if there is one, to allow reminders and payments again.'),
       entityType: 'Dispute', entityId: disputeId, sourceRef: `payments:dispute_outcome:${disputeId}`,
     });
   }
 
-  /** Task 25.1: what staff need to answer the bank about money in another currency, in one task. */
-  private async otherCurrencyWords(tx: Tx, other: OtherCurrencyMoney, remote: ProviderDispute): Promise<string> {
-    const { givenBackMinor } = await this.mismatch.whereabouts(tx, other);
-    const say = (minor: bigint) => formatMinor(minor, other.currency);
-    return [
-      `The cardholder disputed ${say(remote.amount.amountMinor)} with their bank. We had asked for ${formatMinor(other.askedMinor, other.askedCurrency)} and the payment gateway collected ${say(other.amountMinor)}${givenBackMinor > 0n ? `, of which ${say(givenBackMinor)} has already been given back to the customer: the refund is in the evidence package, and it is the best answer to the bank` : ''}.`,
-      `Download the evidence package from the booking's payments, submit it at the payment gateway ${remote.evidenceDueBy ? `before ${brisbaneDay.format(remote.evidenceDueBy)}` : 'before its due date'}, then mark it as submitted. Reminders and new payments are stopped while the dispute is open.`,
-    ].join('\n\n');
-  }
-
-  /** What is owed in another currency when a dispute ends, and what closing the review means: the owner's decision, case by case. */
-  private owedWords(other: OtherCurrencyMoney, owedMinor: bigint): string {
-    return owedMinor > 0n
-      ? `The customer owes ${formatMinor(owedMinor, other.currency)}: it was given back to them and their bank has taken it too. That is not part of what the booking owes in ${other.askedCurrency}, and a payment in ${other.askedCurrency} does not settle it. The booking stays closed to payments until the owner decides on this case: closing its review task allows it to be charged again in ${other.askedCurrency}.`
-      : `Nothing is owed in ${other.currency} for this payment.`;
-  }
-
-  /** Something changed in the money of a dispute in another currency: the task staff have open about it says so. */
-  private async noteFunds(tx: Tx, d: LockedDispute, other: OtherCurrencyMoney, kind: 'taken' | 'given_back'): Promise<void> {
-    const { owedMinor } = await this.mismatch.whereabouts(tx, other);
-    const amount = formatMinor(d.amountMinor, d.currency);
-    const owed = owedMinor > 0n ? ` More has left than came in: ${formatMinor(owedMinor, other.currency)} is our own money, and the customer owes it unless the dispute is won.` : '';
-    const words = `${kind === 'taken' ? `The customer's bank has taken ${amount}.` : `The bank has given ${amount} back to us.`}${owed}`;
-    if ((await this.tasks.noteSystemIn(tx, disputeTaskRef(d.id), words)) === 0) await this.tasks.noteSystemIn(tx, `payments:dispute_outcome:${d.id}`, words);
+  /**
+   * Task 25.1: a dispute of money in another currency that cannot be recorded as the gateway tells it. The bank may have
+   * money that also went back, so the booking is under review until a person has looked, whoever brought the news. Once per
+   * thing the gateway says of it: hearing the same again does not undo what that person decided; something new does.
+   */
+  private async refuse(tx: Tx, b: LockedBooking, p: LockedPayment, other: OtherCurrencyMoney, remote: ProviderDispute, code: string): Promise<DisputeOutcome> {
+    const digest = sha256Hex(remote.ref).slice(0, 40);
+    const words = refusedDisputeWords(other, remote, code);
+    const last = await tx.task.findFirst({ where: { sourceRef: `payments:dispute_refused:${digest}`, entityId: p.id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { description: true } });
+    if (last?.description !== words) {
+      await this.tasks.createSystemIn(tx, { title: `Dispute at the payment gateway not recorded on booking ${b.reference}`, description: words, entityType: 'Payment', entityId: p.id, sourceRef: `payments:dispute_refused:${digest}` }, { refresh: true });
+      if (!remote.fundsReinstated) await this.refunds.afterMoneyOut(tx, b, {}, SYSTEM_ACTOR, { forceReview: true });
+    }
+    return { kind: 'refused', code, told: true };
   }
 
   /**
@@ -266,8 +267,7 @@ export class PaymentDisputesService {
       await this.outbox.publish(tx, { type: PAYMENT_EVENTS.chargebackWithdrawn, aggregateType: 'Dispute', aggregateId: d.id, aggregateVersion: d.version, payload: { disputeId: d.id, bookingId: b.id }, actorType: 'system' });
       // Money out: under review whatever the coverage (plan review, 6), then the coverage rule.
       await this.refunds.afterMoneyOut(tx, b, { disputeId: d.id }, SYSTEM_ACTOR, { forceReview: true });
-      if (other) await this.noteFunds(tx, d, other, 'taken');
-      else await this.refunds.heldMoved(tx, b, p.id, 'taken');
+      if (!other) await this.refunds.heldMoved(tx, b, p.id, 'taken');
     }
     await this.applyReinstated(tx, b, p, d, remote, other);
   }
@@ -279,7 +279,6 @@ export class PaymentDisputesService {
       d.version += 1;
       if (other) {
         await this.mismatch.bankMoved(tx, b, p, 'chargeback_reversed', { id: d.id, ref: remote.ref, amountMinor: d.amountMinor });
-        await this.noteFunds(tx, d, other, 'given_back');
       } else {
         // As a refund that comes back: on hold again before it is posted (task 22.2).
         await this.refunds.heldMoved(tx, b, p.id, 'came_back');

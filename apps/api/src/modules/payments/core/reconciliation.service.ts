@@ -18,7 +18,7 @@ import { QUEUES } from '../../../platform/jobs/queues';
 import { todayInBrisbane } from '../../bookings';
 import { PAYMENT_EVENTS, lockPayment } from './attempt-state';
 import { PaymentAttemptsService } from './attempts.service';
-import { DisputeSyncService } from './dispute-sync.service';
+import { DisputeSyncService, sameFacts } from './dispute-sync.service';
 import { ProviderGateway, failureCodeOf } from './gateway';
 import type { PaymentProvider, ProviderActivity, ProviderContext } from './provider';
 import { ProviderError } from './provider';
@@ -35,6 +35,7 @@ import type { GatewayCaller } from './settlements.service';
 type Mode = 'test' | 'live';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const DISPUTE_FACTS = { status: true, fundsWithdrawnAt: true, fundsReinstatedAt: true } as const;
 /** Objects changed this recently are in flight (a webhook on its way): not compared (plan 4.6, 2.3). */
 export const SETTLE_MS = HOUR;
 /** A run still `running` after this died: the next run closes it as failed (review R11). */
@@ -204,7 +205,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
         await this.settlements.postMissingFees(accountId, mode);
       }
       // 3. Our objects against the gateway.
-      const objects = await this.compareObjects(accountId, mode, call, { since, settled, maxObjects });
+      const objects = await this.compareObjects(accountId, mode, call, { since, settled, maxObjects, sweepId: `${forDate}:${runId}` });
       differences.push(...objects.differences);
       checked += objects.checked;
       if (objects.capped) incomplete = incomplete ?? 'object_cap';
@@ -347,7 +348,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
     }
   }
 
-  private async compareObjects(accountId: string, mode: Mode, call: GatewayCaller, w: { since: Date; settled: Date; maxObjects: number }) {
+  private async compareObjects(accountId: string, mode: Mode, call: GatewayCaller, w: { since: Date; settled: Date; maxObjects: number; sweepId: string }) {
     const differences: Difference[] = [];
     const errors = { n: 0 };
     const payments = await this.prisma.payment.findMany({
@@ -383,7 +384,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
     }
     const closed = await this.prisma.dispute.findMany({
       where: { providerAccountId: accountId, mode, status: { in: ['won', 'lost', 'closed'] }, updatedAt: { lt: w.settled, gte: w.since } },
-      select: { id: true, providerDisputeRef: true, status: true, amountMinor: true, currency: true, fundsWithdrawnAt: true, fundsReinstatedAt: true }, take: 500,
+      select: { ...DISPUTE_FACTS, id: true, providerDisputeRef: true, amountMinor: true, currency: true, version: true, payment: { select: { currency: true } } }, take: 500,
     });
     for (const d of closed) {
       checked += 1;
@@ -391,7 +392,11 @@ export class ReconciliationService implements OnApplicationBootstrap {
       if (r === undefined) continue;
       if (r === null) differences.push({ code: 'dispute_unknown_at_gateway', entityType: 'Dispute', entityId: d.id, ours: moneySide(d.amountMinor, d.currency, d.status) });
       else if (r.status !== d.status) differences.push({ code: 'dispute_status_differs', entityType: 'Dispute', entityId: d.id, ours: moneySide(d.amountMinor, d.currency, d.status), gateway: moneySide(r.amount.amountMinor, r.amount.currency, r.status) });
-      else if (r.fundsWithdrawn !== (d.fundsWithdrawnAt !== null) || r.fundsReinstated !== (d.fundsReinstatedAt !== null)) differences.push({ code: 'dispute_funds_differ', entityType: 'Dispute', entityId: d.id, ours: moneySide(d.amountMinor, d.currency, d.status), gateway: moneySide(r.amount.amountMinor, r.amount.currency, r.status) });
+      else if (sameFacts(d, r)) continue;
+      // Task 25.1: money in another currency that moved after its dispute ended is posted, as its notice would have.
+      else if (d.currency !== d.payment.currency && (await this.tolerant(() => this.disputes.apply(accountId, r, `sweep:${d.id}:${w.sweepId}`, { id: d.id, version: d.version }, call), errors)) === 'applied'
+        && sameFacts(await this.prisma.dispute.findUniqueOrThrow({ where: { id: d.id }, select: DISPUTE_FACTS }), r)) continue;
+      else differences.push({ code: 'dispute_funds_differ', entityType: 'Dispute', entityId: d.id, ours: moneySide(d.amountMinor, d.currency, d.status), gateway: moneySide(r.amount.amountMinor, r.amount.currency, r.status) });
     }
     return { differences, checked, capped: capped || refunds.length > left, errors: errors.n };
   }
