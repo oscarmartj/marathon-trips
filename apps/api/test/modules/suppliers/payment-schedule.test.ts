@@ -10,6 +10,7 @@ import { closeCatalogue } from '../../support/catalogue';
 import { ALL_PAYMENT_PERMISSIONS } from '../../support/payments';
 import { pricedWorld } from '../../support/pricing';
 import { ALL, adminWith, buildWorld, must, setSuppliersFlag, supplierBody } from '../../support/suppliers';
+import { clearOfMidnight } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -172,6 +173,7 @@ describe('alert tasks (section 7)', () => {
   });
 
   it('release_passed_task_once_per_allotment, closed when the places are released', async () => {
+    await clearOfMidnight();
     const s = await newSupplier();
     const contract = must(await admin.post(`/admin/suppliers/${s.id}/contracts`, { reference: `C-${randomUUID().slice(0, 6)}`, editionId: world.edition.id }), 'contract').body;
     const a = must(await admin.post(`/admin/suppliers/contracts/${contract.id}/allotments`, { poolId: world.roomPoolId, quantity: 3, releaseDate: daysFrom(today(), -1), unitCostMinor: '9000', currency: 'DKK' }), 'allotment').body;
