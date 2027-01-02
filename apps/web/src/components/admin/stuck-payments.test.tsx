@@ -56,6 +56,12 @@ describe('money for another amount or currency (task 22.2)', () => {
     expect(parts).toContain('in one refund or several');
   });
 
+  it('money that went back and was taken by the bank too is said to be owed, in its currency (task 25.1)', () => {
+    const row = { reportedMinor: '50000', reportedCurrency: 'NZD', state: 'charged_back', heldMinor: '0', action: null };
+    expect(refunds({ mismatches: [mismatch({ ...row, owedMinor: '20000' })] })).toMatch(/NZD.?200\.00 more has left than came in/);
+    expect(refunds({ mismatches: [mismatch({ ...row, owedMinor: '0' })] })).not.toContain('than came in');
+  });
+
   it('a refund waiting for its gateway reference can be marked as refunded; one that has it cannot', () => {
     const row = { id: 'r-1', paymentId: 'p-1', origin: 'app', manualRefund: false, amountMinor: '50000', currency: 'AUD', status: 'requested', providerRefundRef: null, failureCode: null, destinationHint: null, hasDestination: false, version: 0, createdAt: `${YESTERDAY}T00:00:00Z` };
     expect(refunds({ refunds: [row] })).toContain('Mark as refunded');

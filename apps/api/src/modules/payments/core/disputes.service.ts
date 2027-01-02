@@ -74,7 +74,6 @@ async function lockDispute(tx: Tx, p: LockedPayment, id: string): Promise<Locked
 }
 
 export { disputeTaskRef };
-const disputeOutcomeRef = (id: string) => `payments:dispute_outcome:${id}`;
 const brisbaneDay = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'long', year: 'numeric' });
 const EVENT_ID = /^[0-9a-f-]{36}$/;
 /**
@@ -201,7 +200,7 @@ export class PaymentDisputesService {
       description: (owed ? `${owed}\n\n` : '') + (to === 'lost'
         ? 'The bank decided for the cardholder. The money it took is recorded; check the booking (cancel or change it) and close the review task to allow payments again.'
         : 'The dispute ended. Check the booking, then close its review task if there is one, to allow reminders and payments again.'),
-      entityType: 'Dispute', entityId: disputeId, sourceRef: disputeOutcomeRef(disputeId),
+      entityType: 'Dispute', entityId: disputeId, sourceRef: `payments:dispute_outcome:${disputeId}`,
     });
   }
 
@@ -229,7 +228,7 @@ export class PaymentDisputesService {
     const amount = formatMinor(d.amountMinor, d.currency);
     const owed = owedMinor > 0n ? ` More has left than came in: ${formatMinor(owedMinor, other.currency)} is our own money, and the customer owes it unless the dispute is won.` : '';
     const words = `${kind === 'taken' ? `The customer's bank has taken ${amount}.` : `The bank has given ${amount} back to us.`}${owed}`;
-    if ((await this.tasks.noteSystemIn(tx, disputeTaskRef(d.id), words)) === 0) await this.tasks.noteSystemIn(tx, disputeOutcomeRef(d.id), words);
+    if ((await this.tasks.noteSystemIn(tx, disputeTaskRef(d.id), words)) === 0) await this.tasks.noteSystemIn(tx, `payments:dispute_outcome:${d.id}`, words);
   }
 
   /**
