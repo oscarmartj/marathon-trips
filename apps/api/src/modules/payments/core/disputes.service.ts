@@ -153,7 +153,13 @@ export class PaymentDisputesService {
     }
     await this.applyFunds(tx, b, p, d, remote, other);
     // Last, in another currency: the task says what is owed once everything the gateway said is recorded.
-    if (ended && other) await this.outcomeTask(tx, b, d.id, d.status, await this.owedWords(tx, other));
+    if (ended && other) {
+      const { owedMinor } = await this.mismatch.whereabouts(tx, other);
+      // The open dispute was stopping payments. With a debt nothing lets them in again by itself, even if the review had been
+      // closed meanwhile: the owner decides case by case, by closing it now.
+      if (owedMinor > 0n) await this.refunds.afterMoneyOut(tx, b, { disputeId: d.id }, SYSTEM_ACTOR, { forceReview: true });
+      await this.outcomeTask(tx, b, d.id, d.status, this.owedWords(other, owedMinor));
+    }
     return { kind: 'processed', disputeId: d.id };
   }
 
@@ -214,11 +220,10 @@ export class PaymentDisputesService {
     ].join('\n\n');
   }
 
-  /** What is owed in another currency when a dispute ends, and what closing the review means (the owner decides if it should). */
-  private async owedWords(tx: Tx, other: OtherCurrencyMoney): Promise<string> {
-    const { owedMinor } = await this.mismatch.whereabouts(tx, other);
+  /** What is owed in another currency when a dispute ends, and what closing the review means: the owner's decision, case by case. */
+  private owedWords(other: OtherCurrencyMoney, owedMinor: bigint): string {
     return owedMinor > 0n
-      ? `The customer owes ${formatMinor(owedMinor, other.currency)}: it was given back to them and their bank has taken it too. That is not part of what the booking owes in ${other.askedCurrency}, and a payment in ${other.askedCurrency} does not settle it. Closing the review task allows this booking to be charged again in ${other.askedCurrency} all the same: agree with the customer on what they owe first.`
+      ? `The customer owes ${formatMinor(owedMinor, other.currency)}: it was given back to them and their bank has taken it too. That is not part of what the booking owes in ${other.askedCurrency}, and a payment in ${other.askedCurrency} does not settle it. The booking stays closed to payments until the owner decides on this case: closing its review task allows it to be charged again in ${other.askedCurrency}.`
       : `Nothing is owed in ${other.currency} for this payment.`;
   }
 

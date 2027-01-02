@@ -242,10 +242,25 @@ describe('how the dispute ends (25.1)', () => {
     expect(text).toContain('in AUD');
     await blocked(a);
     await againChangesNothing(a, d);
-    // The default until the owner decides otherwise: closing the review is a person's decision, and the debt stays on record.
+    // The owner decides it case by case: closing the review is that decision, and the debt stays on record.
     await closeReview(a.bookingId);
     expect((await c.pay(a.reference, { method: 'card' })).status).toBe(201);
     expect(await books(a)).toEqual(owes(PART));
+  });
+
+  it('lost_after_the_review_was_closed: a debt never lets the booking be charged by itself; a person has to close the review again', async () => {
+    const a = await returned();
+    const d = await charged(a);
+    // Closed while the bank was still deciding: the open dispute was what stopped payments.
+    await closeReview(a.bookingId);
+    await blocked(a);
+    await ends(d, { status: 'lost' });
+    expect(await openTasks(a)).toEqual(['coverage_lost', 'dispute_outcome']);
+    await blocked(a);
+    // That person's decision stands: hearing it all again does not undo it.
+    await closeReview(a.bookingId);
+    await againChangesNothing(a, d);
+    expect((await c.plan(a.reference)).body.payable).toBe(true);
   });
 
   it('closed, and heard of once it was won: the row and the ledger say the same as the gateway', async () => {
@@ -459,11 +474,11 @@ describe('a chargeback posted before disputes were recorded for it (25.1)', () =
 
 describe('a booking with money in both currencies (25.1)', () => {
   /** The deposit paid in AUD, as asked; the balance collected in NZD, returned, and taken again by the bank. */
-  async function both() {
+  async function both(collectedMinor?: bigint) {
     const b = await approved();
     await pay(b);
-    const a = await pay(b, { currency: 'NZD' });
-    const amount = a.p.amountMinor;
+    const a = await pay(b, { currency: 'NZD', amountMinor: collectedMinor });
+    const amount = collectedMinor ?? a.p.amountMinor;
     expect(await g.notifyRefund(g.dashboardRefund(a.p.providerPaymentRef!))).toBe('processed');
     const before = (await admin.get(`/admin/payments/bookings/${a.bookingId}`)).body as { coverage: { collectedMinor: string } };
     const d = await charged(a);
@@ -500,7 +515,8 @@ describe('a booking with money in both currencies (25.1)', () => {
   it('erasure: an open dispute prevents it, and what we owe in AUD still does once the dispute ended', async () => {
     // A customer with this booking only: every other one of theirs would count too.
     c = await payingCustomer(t);
-    const { a, d } = await both();
+    // More NZD than we hold in AUD: taken from it, nothing would seem to be held.
+    const { a, d } = await both(900000n);
     const b = await t.prisma.booking.findUniqueOrThrow({ where: { id: a.bookingId } });
     expect((await staffCancel(admin, a.bookingId, { version: b.version, reason: 'Changed their mind', operatorCancelled: true })).status).toBe(200);
     const owner = await connect('owner');
