@@ -152,12 +152,19 @@ BEGIN
     RAISE EXCEPTION 'a resolved payment mismatch never changes' USING ERRCODE = 'insufficient_privilege';
   END IF;
   IF NEW."state" IS DISTINCT FROM OLD."state" THEN
-    IF NOT ((OLD."state", NEW."state") IN (('no_money'::"PaymentMismatchState", 'held'::"PaymentMismatchState"), ('held', 'accepted'), ('held', 'returned'), ('held', 'charged_back'), ('returned', 'held'), ('charged_back', 'held'))) THEN
+    IF NOT ((OLD."state", NEW."state") IN (('no_money'::"PaymentMismatchState", 'held'::"PaymentMismatchState"), ('held', 'accepted'), ('held', 'returned'), ('held', 'charged_back'), ('returned', 'held'), ('charged_back', 'held'),
+      ('returned', 'charged_back'), ('charged_back', 'returned'))) THEN
       RAISE EXCEPTION 'a payment mismatch cannot go from % to %', OLD."state", NEW."state" USING ERRCODE = 'check_violation';
     END IF;
     -- What went back or was taken says whether any is left, never the caller.
-    IF (NEW."state" IN ('returned', 'charged_back') AND public.mt_mismatch_left(OLD."id") <> 0) OR (OLD."state" IN ('returned', 'charged_back') AND public.mt_mismatch_left(OLD."id") <= 0) THEN
+    IF (NEW."state" IN ('returned', 'charged_back') AND public.mt_mismatch_left(OLD."id") <> 0) OR (OLD."state" IN ('returned', 'charged_back') AND NEW."state" = 'held' AND public.mt_mismatch_left(OLD."id") <= 0) THEN
       RAISE EXCEPTION 'the movements of a payment mismatch say otherwise' USING ERRCODE = 'check_violation';
+    END IF;
+    -- With nothing left either way, the bank can still take what had already gone back, or give that back to us. Its
+    -- disputes say which of the two it is. Money in another currency never gets here: no part of it goes beyond what is left.
+    IF OLD."state" IN ('returned', 'charged_back') AND NEW."state" IN ('returned', 'charged_back') AND (OLD."reportedCurrency" <> OLD."expectedCurrency"
+       OR (NEW."state" = 'charged_back') <> EXISTS (SELECT 1 FROM disputes d WHERE d."paymentId" = OLD."paymentId" AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL)) THEN
+      RAISE EXCEPTION 'the disputes of a payment mismatch say otherwise' USING ERRCODE = 'check_violation';
     END IF;
     IF NEW."state" = 'held' AND public.mt_mismatch_contradicts(NEW."paymentId", NEW."reportedMinor", NEW."reportedCurrency") THEN
       RAISE EXCEPTION 'this payment is already recorded for something else' USING ERRCODE = 'check_violation';

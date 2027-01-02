@@ -234,7 +234,8 @@ export class PaymentRefundStateMachine {
 
   /**
    * Task 22.2: money left, or came back to, a payment that is on hold in the booking's currency (a refund, a chargeback).
-   * When nothing is left its row ends and its task closes; when some comes back it is on hold again, with its task. Returns
+   * When nothing is left its row ends and its task closes; when some comes back it is on hold again, with its task. The bank
+   * can also take, or give back, money that had already gone: the row then says who has it, with nothing on hold. Returns
    * whether it just stopped holding any. Money in another currency has its own movements (PaymentMismatchService).
    */
   async heldMoved(tx: Tx, booking: LockedBooking, paymentId: string, what: 'refunded' | 'taken' | 'came_back'): Promise<boolean> {
