@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { BookingOverview, type AccountBookingDetail } from '@/components/account/booking-overview';
 import { setRequestLocale } from '@/lib/locale-server';
 import { t as admin } from '@/lib/i18n-admin';
+import { trip } from '../../../api/test/support/trip';
 
 afterEach(() => setRequestLocale('en-AU'));
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
@@ -13,8 +14,8 @@ const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, 
 /** As the API answers once the refund was undone: closed again, with the cancellation as it was recorded. */
 const view = (status: 'cancelled' | 'refunded'): AccountBookingDetail => ({
   booking: {
-    reference: 'MT-4YRAQQ', status, currency: 'AUD', departureDate: '2027-06-18', returnDate: '2027-06-21', totalMinor: '132500', depositMinor: '100000', balanceDueDate: '2027-04-18',
-    package: { name: { 'en-AU': 'Race weekend' }, editionYear: 2027, race: { name: { 'en-AU': 'Fremantle Run' } } }, price: { subtotals: { accommodation: '90000', participation: '42500', extras: '0' } },
+    reference: 'MT-4YRAQQ', status, currency: 'AUD', departureDate: trip.start, returnDate: trip.end, totalMinor: '132500', depositMinor: '100000', balanceDueDate: trip.balanceDue,
+    package: { name: { 'en-AU': 'Race weekend' }, editionYear: trip.year, race: { name: { 'en-AU': 'Fremantle Run' } } }, price: { subtotals: { accommodation: '90000', participation: '42500', extras: '0' } },
   },
   plan: { reference: 'MT-4YRAQQ', currency: 'AUD', payable: false, notPayableReason: 'booking_not_payable', items: [], collectedMinor: '40000', outstandingMinor: '0', overpaidMinor: '40000', depositDueBy: null, nextPayable: null, methods: [], liveAttempt: null, manualIntent: null },
   payments: [], documents: [], cancellation: { record: { currency: 'AUD', penaltyMinor: '0', waivedMinor: '0', refundableMinor: '40000' }, customerCancellationsEnabled: true, editionCalledOff: false },
