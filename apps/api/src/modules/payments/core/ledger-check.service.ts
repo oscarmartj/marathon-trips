@@ -241,10 +241,16 @@ export class PaymentLedgerCheckService implements OnApplicationBootstrap {
       // Task 4.5: every chargeback recorded on a dispute has its posting.
       const missingChargebacks = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT d.id::text AS id FROM disputes d
-        WHERE d.mode = ${mode}::"PaymentMode" AND (${only}::uuid[] IS NULL OR d."bookingId" = ANY(${only}::uuid[]))
+        WHERE d.mode = ${mode}::"PaymentMode" AND (${only}::uuid[] IS NULL OR d."bookingId" = ANY(${only}::uuid[])) AND public.mt_disputes_count_for_booking(d."paymentId")
           AND ((d."fundsWithdrawnAt" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ledger_transactions t WHERE t."idempotencyKey" = 'chargeback:' || d.id::text || ':withdrawn'))
                OR (d."fundsReinstatedAt" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ledger_transactions t WHERE t."idempotencyKey" = 'chargeback:' || d.id::text || ':reinstated')))
-        ORDER BY d.id`;
+        UNION ALL
+        -- Task 25.1: in another currency its postings are those of the movements (checked above), one each way.
+        SELECT d.id::text FROM disputes d
+        WHERE d.mode = ${mode}::"PaymentMode" AND (${only}::uuid[] IS NULL OR d."bookingId" = ANY(${only}::uuid[])) AND NOT public.mt_disputes_count_for_booking(d."paymentId")
+          AND ((d."fundsWithdrawnAt" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM payment_mismatch_movements v JOIN payment_mismatches m ON m.id = v."mismatchId" WHERE m."paymentId" = d."paymentId" AND v.kind = 'chargeback' AND v."providerRef" = d."providerDisputeRef"))
+               OR (d."fundsReinstatedAt" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM payment_mismatch_movements v JOIN payment_mismatches m ON m.id = v."mismatchId" WHERE m."paymentId" = d."paymentId" AND v.kind = 'chargeback_reversed' AND v."providerRef" = d."providerDisputeRef")))
+        ORDER BY 1`;
       for (const r of missingChargebacks) out.push({ kind: 'missing_chargeback', entityType: 'Dispute', entityId: r.id });
 
       const bookings = await tx.$queryRaw<Array<{ id: string; currency: string; net: bigint; reserved: bigint; held: bigint; funds: bigint; over: bigint; receivable: bigint }>>`
@@ -252,7 +258,7 @@ export class PaymentLedgerCheckService implements OnApplicationBootstrap {
           SELECT b.id, b.currency,
             COALESCE((SELECT SUM(p."amountMinor") FROM payments p WHERE p."bookingId" = b.id AND p.mode = ${mode}::"PaymentMode" AND p.status = 'succeeded'), 0)::bigint
             - COALESCE((SELECT SUM(r."amountMinor") FROM refunds r WHERE r."bookingId" = b.id AND r.mode = ${mode}::"PaymentMode" AND r.status = 'succeeded'), 0)::bigint
-            - COALESCE((SELECT SUM(d."amountMinor") FROM disputes d WHERE d."bookingId" = b.id AND d.mode = ${mode}::"PaymentMode" AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL), 0)::bigint AS net,
+            - COALESCE((SELECT SUM(d."amountMinor") FROM disputes d WHERE d."bookingId" = b.id AND public.mt_disputes_count_for_booking(d."paymentId") AND d.mode = ${mode}::"PaymentMode" AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL), 0)::bigint AS net,
             COALESCE((SELECT SUM(r."amountMinor") FROM refunds r WHERE r."bookingId" = b.id AND r.mode = ${mode}::"PaymentMode" AND ((r.origin = 'app' AND r.status IN ('requested', 'pending')) OR (r.origin = 'app' AND r.status = 'failed' AND r."failureCode" = 'late_pending_at_gateway'))), 0)::bigint AS reserved,
             ${heldSql(Prisma.sql`b.id`, mode)} AS held
           FROM bookings b
@@ -284,7 +290,8 @@ export class PaymentLedgerCheckService implements OnApplicationBootstrap {
 
       if (!only) {
         // Task 4.6 (plan review R1): per account and currency, the clearing account holds what was collected less refunded,
-        // less chargebacks, less the fees the gateway's own settlement lines report (matched lines only).
+        // less chargebacks, less the fees the gateway's own settlement lines report (matched lines only). Money collected in
+        // another currency is what its movements leave of it, below 0 when the bank took what had gone back (task 25.1).
         const clearing = await tx.$queryRaw<Array<{ id: string }>>`
           WITH cur AS (
             SELECT p."providerAccountId" AS acc, p.currency FROM payments p WHERE p.mode = ${mode}::"PaymentMode" AND p.status = 'succeeded'
@@ -295,10 +302,11 @@ export class PaymentLedgerCheckService implements OnApplicationBootstrap {
           SELECT DISTINCT c.acc::text AS id FROM cur c
           WHERE COALESCE((SELECT SUM(e."amountMinor") FROM ledger_entries e WHERE e."accountCode" = 'provider_clearing:' || c.acc::text AND e.mode = ${mode}::"PaymentMode" AND e.currency = c.currency), 0)
             <> COALESCE((SELECT SUM(p."amountMinor") FROM payments p WHERE p."providerAccountId" = c.acc AND p.currency = c.currency AND p.mode = ${mode}::"PaymentMode" AND p.status = 'succeeded'), 0)
-             + COALESCE((SELECT SUM(public.mt_mismatch_left(m.id)) FROM payment_mismatches m JOIN payments p ON p.id = m."paymentId"
-                         WHERE p."providerAccountId" = c.acc AND p.mode = ${mode}::"PaymentMode" AND m.state = 'held' AND m."reportedCurrency" = c.currency AND m."reportedCurrency" <> m."expectedCurrency"), 0)
+             + COALESCE((SELECT SUM(m."reportedMinor" - COALESCE((SELECT SUM(CASE WHEN v.kind IN ('refund', 'chargeback') THEN v."amountMinor" ELSE -v."amountMinor" END) FROM payment_mismatch_movements v WHERE v."mismatchId" = m.id), 0))
+                         FROM payment_mismatches m JOIN payments p ON p.id = m."paymentId"
+                         WHERE p."providerAccountId" = c.acc AND p.mode = ${mode}::"PaymentMode" AND m.state IN ('held', 'returned', 'charged_back') AND m."reportedCurrency" = c.currency AND m."reportedCurrency" <> m."expectedCurrency"), 0)
              - COALESCE((SELECT SUM(r."amountMinor") FROM refunds r WHERE r."providerAccountId" = c.acc AND r.currency = c.currency AND r.mode = ${mode}::"PaymentMode" AND r.status = 'succeeded'), 0)
-             - COALESCE((SELECT SUM(d."amountMinor") FROM disputes d WHERE d."providerAccountId" = c.acc AND d.currency = c.currency AND d.mode = ${mode}::"PaymentMode" AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL), 0)
+             - COALESCE((SELECT SUM(d."amountMinor") FROM disputes d WHERE d."providerAccountId" = c.acc AND d.currency = c.currency AND public.mt_disputes_count_for_booking(d."paymentId") AND d.mode = ${mode}::"PaymentMode" AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL), 0)
              - COALESCE((SELECT SUM(l."feeMinor") FROM settlement_lines l JOIN settlements s ON s.id = l."settlementId" JOIN settlement_line_matches m ON m."lineId" = l.id
                          WHERE s."providerAccountId" = c.acc AND l.currency = c.currency AND l.mode = ${mode}::"PaymentMode"), 0)
           ORDER BY 1`;

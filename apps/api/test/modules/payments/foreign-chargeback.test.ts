@@ -498,17 +498,15 @@ describe('a booking with money in both currencies (25.1)', () => {
   });
 
   it('erasure: an open dispute prevents it, and what we owe in AUD still does once the dispute ended', async () => {
+    // A customer with this booking only: every other one of theirs would count too.
+    c = await payingCustomer(t);
     const { a, d } = await both();
     const b = await t.prisma.booking.findUniqueOrThrow({ where: { id: a.bookingId } });
     expect((await staffCancel(admin, a.bookingId, { version: b.version, reason: 'Changed their mind', operatorCancelled: true })).status).toBe(200);
-    // The same customer makes every booking of this file: only this one counts here.
-    const other = await payingCustomer(t);
-    const otherId = (await t.prisma.customer.findFirstOrThrow({ orderBy: { createdAt: 'desc' } })).id;
-    expect(other).toBeDefined();
     const owner = await connect('owner');
     const app = await connect('app');
     const why = async () => {
-      const ask = async (db: typeof owner) => (await db.query('SELECT public.privacy_active_trip_reason($1::uuid) AS r', [otherId])).rows[0].r as string | null;
+      const ask = async (db: typeof owner) => (await db.query('SELECT public.privacy_active_trip_reason($1::uuid) AS r', [b.customerId])).rows[0].r as string | null;
       const asApp = await ask(app);
       await owner.query('SET ROLE mt_privacy');
       try {
@@ -519,7 +517,6 @@ describe('a booking with money in both currencies (25.1)', () => {
       return asApp;
     };
     try {
-      await owner.query('UPDATE bookings SET "customerId" = $2::uuid WHERE id = $1::uuid', [a.bookingId, otherId]);
       expect(await why()).toBe('open_dispute');
       await ends(d, { status: 'lost' });
       expect(await why()).toBe('refund_may_be_due');

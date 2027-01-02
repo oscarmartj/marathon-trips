@@ -70,6 +70,20 @@ export function customerSide(target: CustomerBalances, balances: CustomerBalance
   ].filter((l) => l.amountMinor !== 0n);
 }
 
+/**
+ * Task 25.1: the customer side of one movement of money collected in another currency. `beforeMinor` and `afterMinor` are
+ * what was collected less what went back or was taken, before and after it. Above 0 we hold the customer's money
+ * (overpayments); below 0 more left than came in, which is our own and the customer owes it (receivable), as in the
+ * booking's currency. Each payment on its own. The lines mirror the cash line, whatever the order of the movements.
+ */
+export function otherCurrencySide(beforeMinor: bigint, afterMinor: bigint): LedgerLine[] {
+  const above0 = (x: bigint) => (x > 0n ? x : 0n);
+  return [
+    { accountCode: LEDGER_ACCOUNTS.overpayments, amountMinor: above0(beforeMinor) - above0(afterMinor) },
+    { accountCode: LEDGER_ACCOUNTS.receivable, amountMinor: above0(-afterMinor) - above0(-beforeMinor) },
+  ].filter((l) => l.amountMinor !== 0n);
+}
+
 export interface PostingContent {
   kind: string;
   mode: string;

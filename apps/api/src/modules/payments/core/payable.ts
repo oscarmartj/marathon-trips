@@ -87,7 +87,7 @@ type Db = import('../../../generated/prisma/client').Prisma.TransactionClient;
 export const cashSql = (booking: Prisma.Sql, mode: 'test' | 'live') => ({
   paid: Prisma.sql`COALESCE((SELECT sum(cp."amountMinor") FROM payments cp WHERE cp."bookingId" = ${booking} AND cp.mode = ${mode}::"PaymentMode" AND cp.status = 'succeeded'), 0)::bigint`,
   refunded: Prisma.sql`COALESCE((SELECT sum(cr."amountMinor") FROM refunds cr WHERE cr."bookingId" = ${booking} AND cr.mode = ${mode}::"PaymentMode" AND cr.status = 'succeeded'), 0)::bigint`,
-  withdrawn: Prisma.sql`COALESCE((SELECT sum(cd."amountMinor") FROM disputes cd WHERE cd."bookingId" = ${booking} AND cd.mode = ${mode}::"PaymentMode" AND cd."fundsWithdrawnAt" IS NOT NULL AND cd."fundsReinstatedAt" IS NULL), 0)::bigint`,
+  withdrawn: Prisma.sql`COALESCE((SELECT sum(cd."amountMinor") FROM disputes cd WHERE cd."bookingId" = ${booking} AND public.mt_disputes_count_for_booking(cd."paymentId") AND cd.mode = ${mode}::"PaymentMode" AND cd."fundsWithdrawnAt" IS NOT NULL AND cd."fundsReinstatedAt" IS NULL), 0)::bigint`,
   reserved: Prisma.sql`COALESCE((SELECT sum(cr."amountMinor") FROM refunds cr WHERE cr."bookingId" = ${booking} AND cr.mode = ${mode}::"PaymentMode" AND cr.origin = 'app'
     AND (cr.status IN ('requested', 'pending') OR (cr.status = 'failed' AND cr."failureCode" = 'late_pending_at_gateway'))), 0)::bigint`,
   held: heldSql(booking, mode),

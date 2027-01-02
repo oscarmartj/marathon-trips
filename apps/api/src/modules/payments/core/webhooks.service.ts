@@ -484,12 +484,9 @@ export class PaymentWebhooksService {
       // The payment first (plan 0.1, P7): a dispute of money we have not seen arrive catches the payment up.
       const caught = await this.catchUp(tx, b, p, remotePayment);
       if (caught === 'reference_mismatch') return this.ignoreIn(tx, ev.id, 'amount_or_currency_mismatch');
-      if (caught === 'other_currency') {
-        // Task 22.2: the bank took, or gave back, money that came in another currency: posted on what is on hold.
-        const code = await this.mismatch.disputedByGateway(tx, b, p, current);
-        return code ? this.refusedDispute(tx, ev.id, b.reference, p.id, code) : this.doneIn(tx, ev.id);
-      }
-      if (p.status !== 'succeeded' || p.providerPaymentRef !== remotePayment.ref) return this.refusedDispute(tx, ev.id, b.reference, p.id, 'dispute_of_uncollected_payment');
+      // Money that came in another currency has no succeeded payment, and its disputes all the same (task 25.1).
+      const collected = p.status === 'succeeded' || (await this.mismatch.inOtherCurrency(tx, p.id));
+      if (!collected || p.providerPaymentRef !== remotePayment.ref) return this.refusedDispute(tx, ev.id, b.reference, p.id, 'dispute_of_uncollected_payment');
       const out = await this.disputes.applyRemote(tx, b, p, accountId, current, ev.id);
       if (out.kind === 'refused') return this.refusedDispute(tx, ev.id, b.reference, p.id, out.code);
       await tx.webhookEvent.update({ where: { id: ev.id }, data: { disputeId: out.disputeId, status: 'processed', processedAt: new Date(), attempts: { increment: 1 }, errorCode: null } });

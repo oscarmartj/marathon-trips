@@ -4,7 +4,7 @@ import { connect } from './ledger';
 
 /**
  * A chargeback as task 22.2 recorded it, before its dispute was kept too: the movement, its posting against what was on
- * hold and, when nothing is left, the row's new state. The rows are the ones that code wrote. Today's guard asks for the
+ * hold and, when nothing is left, the row's new state and its task closed. The rows are the ones that code wrote. Today's guard asks for the
  * dispute, so it is switched off inside this one transaction, which nobody else sees.
  */
 export async function oldChargeback(paymentId: string, disputeRef: string, amountMinor: bigint): Promise<void> {
@@ -25,6 +25,7 @@ export async function oldChargeback(paymentId: string, disputeRef: string, amoun
       await db.query(`INSERT INTO ledger_entries (id, "transactionId", mode, "accountCode", currency, "amountMinor", "bookingId") VALUES (gen_random_uuid(), $1::uuid, $2::"PaymentMode", $3, $4, $5, $6::uuid)`, [posting, m.mode, account, m.currency, value, m.bookingId]);
     }
     await db.query(`UPDATE payment_mismatches SET state = 'charged_back', "resolvedAt" = now(), version = version + 1 WHERE id = $1::uuid AND public.mt_mismatch_left(id) = 0`, [m.id]);
+    await db.query(`UPDATE tasks SET status = 'done', version = version + 1 WHERE "sourceRef" = $1 AND status = 'open' AND public.mt_mismatch_left($2::uuid) = 0`, [`payments:mismatch:${paymentId}`, m.id]);
     await db.query('ALTER TABLE payment_mismatch_movements ENABLE TRIGGER payment_mismatch_movements_insert');
     await db.query('COMMIT');
   } catch (err) {

@@ -91,10 +91,9 @@ export class DisputeSyncService {
       if (!b) return 'not_our_payment';
       await tx.$queryRaw`SELECT id FROM payments WHERE "bookingId" = ${b.id}::uuid ORDER BY id FOR UPDATE`;
       const p = await lockPayment(tx, b, payment.id);
-      // Task 22.2: money that came in another currency has no dispute of ours; what the bank took is posted on its hold.
-      if (p && p.providerPaymentRef === remotePayment.ref && (await this.mismatch.inOtherCurrency(tx, p.id))) return (await this.mismatch.disputedByGateway(tx, b, p, remote)) ?? 'applied';
-      // As the webhook does: money collected, and by this very object (another one carrying our id is not our payment).
-      if (!p || p.status !== 'succeeded' || p.providerPaymentRef !== remotePayment.ref) return 'not_our_payment';
+      // As the webhook does: money collected, in whatever currency (task 25.1), and by this very object (another one
+      // carrying our id is not our payment).
+      if (!p || p.providerPaymentRef !== remotePayment.ref || !(p.status === 'succeeded' || (await this.mismatch.inOtherCurrency(tx, p.id)))) return 'not_our_payment';
       const [now] = await tx.$queryRaw<Array<{ id: string; version: number; status: string; paymentId: string }>>`
         SELECT id::text AS id, version, status::text AS status, "paymentId"::text AS "paymentId" FROM disputes WHERE "providerAccountId" = ${accountId}::uuid AND "providerDisputeRef" = ${remote.ref}`;
       if (seen ? !now || now.id !== seen.id || now.version !== seen.version || FINAL.has(now.status) : !!now) return 'skipped';

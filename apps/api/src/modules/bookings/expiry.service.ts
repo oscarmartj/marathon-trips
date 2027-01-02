@@ -20,7 +20,7 @@ import { WaitlistOffersService } from './waitlist-offers.service';
 const HELD_MONEY = Prisma.sql`(
   (SELECT COALESCE(sum(p."amountMinor"), 0) FROM payments p WHERE p."bookingId" = b.id AND p.status = 'succeeded')
   - (SELECT COALESCE(sum(r."amountMinor"), 0) FROM refunds r WHERE r."bookingId" = b.id AND r.status = 'succeeded')
-  - (SELECT COALESCE(sum(d."amountMinor"), 0) FROM disputes d WHERE d."bookingId" = b.id AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL))`;
+  - (SELECT COALESCE(sum(d."amountMinor"), 0) FROM disputes d WHERE d."bookingId" = b.id AND public.mt_disputes_count_for_booking(d."paymentId") AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL))`;
 
 /**
  * Task 22.2: money of the booking waits for staff to decide on it (payments' moneyOnHold, the same function in the

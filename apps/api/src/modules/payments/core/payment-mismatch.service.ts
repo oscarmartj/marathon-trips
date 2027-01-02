@@ -25,16 +25,21 @@ import { formatMinor } from './format';
 import { ProviderGateway } from './gateway';
 import { LedgerService } from './ledger.service';
 import { PAYABLE_STATES, PAYMENT_TX_OPTIONS } from './payable-states';
-import type { ProviderDispute, ProviderPayment, ProviderRefund } from './provider';
+import type { ProviderPayment, ProviderRefund } from './provider';
 import { moneyOnHold } from './payable';
 import { loadRefundable } from './refundable';
 import { PaymentRefundStateMachine, mismatchTaskRef } from './refunds.service';
 
+/** The task of a dispute still open. Here because the disputes' service, which opens it, uses this one. */
+export const disputeTaskRef = (id: string) => `payments:dispute:${id}`;
+
 type Tx = Prisma.TransactionClient;
 
-/** What is left on hold of money in another currency, from its parts (mt_mismatch_left in the database). */
+/** What was collected in another currency less what left of it: below 0 when the bank took what had gone back (task 25.1). */
 const leftOf = (reportedMinor: bigint, parts: ReadonlyArray<{ kind: MovementKind; amountMinor: bigint }>): bigint =>
   parts.reduce((s, v) => (v.kind === 'refund' || v.kind === 'chargeback' ? s - v.amountMinor : s + v.amountMinor), reportedMinor);
+
+const above0 = (x: bigint): bigint => (x > 0n ? x : 0n);
 
 /** Whether the gateway holds this payment for something else than what we asked for. */
 export const amountDiffers = (p: { amountMinor: bigint; currency: string }, remote: Pick<ProviderPayment, 'amount'>): boolean =>
@@ -64,7 +69,18 @@ interface MismatchRow {
   version: number;
 }
 
+/** Money of a payment collected in another currency than the booking's. */
+export interface OtherCurrencyMoney {
+  id: string;
+  amountMinor: bigint;
+  currency: string;
+  askedMinor: bigint;
+  askedCurrency: string;
+}
+
 type MovementKind = PaymentMismatchView['movements'][number]['kind'];
+
+const money = (r: MismatchRow): OtherCurrencyMoney => ({ id: r.id, amountMinor: r.reportedMinor, currency: r.reportedCurrency, askedMinor: r.expectedMinor, askedCurrency: r.expectedCurrency });
 
 @Injectable()
 export class PaymentMismatchService {
@@ -166,10 +182,11 @@ export class PaymentMismatchService {
     const canAccept = !!b && !b.paymentsClosed && (PAYABLE_STATES.includes(b.status) || b.status === 'requested');
     return rows.map((r) => {
       const same = r.expectedCurrency === r.reportedCurrency;
-      const left = r.state !== 'held' ? 0n : same ? (refundable.find((x) => x.paymentId === r.paymentId)?.overpaymentMinor ?? 0n) : leftOf(r.reportedMinor, r.movements);
+      const standing = same ? 0n : leftOf(r.reportedMinor, r.movements);
+      const left = r.state !== 'held' ? 0n : same ? (refundable.find((x) => x.paymentId === r.paymentId)?.overpaymentMinor ?? 0n) : standing;
       return {
         paymentId: r.paymentId, state: r.state, version: r.version, expectedMinor: r.expectedMinor.toString(), expectedCurrency: r.expectedCurrency,
-        reportedMinor: r.reportedMinor.toString(), reportedCurrency: r.reportedCurrency, extra: r.extra, heldMinor: left.toString(), returnedRef: r.returnedRef,
+        reportedMinor: r.reportedMinor.toString(), reportedCurrency: r.reportedCurrency, extra: r.extra, heldMinor: left.toString(), owedMinor: above0(-standing).toString(), returnedRef: r.returnedRef,
         movements: r.movements.map((v) => ({ kind: v.kind, providerRef: v.providerRef, amountMinor: v.amountMinor.toString(), at: v.createdAt.toISOString() })),
         action: left === 0n ? null : !same ? 'record_return' : canAccept ? 'accept_or_refund' : 'refund',
       };
@@ -239,13 +256,13 @@ export class PaymentMismatchService {
 
   /** Whether this payment's money came in another currency than the booking's: its refunds and disputes are recorded here. */
   async inOtherCurrency(db: Pick<Tx, 'paymentMismatch'>, paymentId: string): Promise<boolean> {
-    const row = await db.paymentMismatch.findUnique({ where: { paymentId }, select: { state: true, expectedCurrency: true, reportedCurrency: true } });
-    return !!row && row.state !== 'no_money' && row.expectedCurrency !== row.reportedCurrency;
+    return (await this.otherCurrency(db, paymentId)) !== null;
   }
 
   /**
    * A refund at the gateway of money in another currency, as the gateway says it is now (an event, the reconciliation):
-   * each part is posted once, and one that comes back is on hold again. Null when what it says is recorded; otherwise the
+   * each part is posted once, and one that comes back is on hold again. What the bank has already taken does not stop a
+   * refund from being recorded (task 25.1): the money did go, and what left beyond what came in is owed to us. Null when what it says is recorded; otherwise the
    * code of why it is not, for the event and its task.
    */
   async returnedByGateway(tx: Tx, b: LockedBooking, p: LockedPayment, refund: ProviderRefund): Promise<string | null> {
@@ -259,33 +276,60 @@ export class PaymentMismatchService {
     }
     if (went) return null;
     if (refund.status === 'pending') return 'other_currency_refund_pending';
-    if (refund.amount.currency !== row.reportedCurrency || refund.amount.amountMinor <= 0n || refund.amount.amountMinor > (await this.left(tx, row.id))) return 'other_currency_refund_amount';
-    await this.move(tx, b, p, row, 'refund', refund.ref, refund.amount.amountMinor, SYSTEM_ACTOR);
+    if (refund.amount.currency !== row.reportedCurrency || refund.amount.amountMinor <= 0n || refund.amount.amountMinor > row.reportedMinor - (await this.whereabouts(tx, money(row))).givenBackMinor) return 'other_currency_refund_amount';
+    const beyond = refund.amount.amountMinor > (await this.left(tx, row.id));
+    const made = await this.move(tx, b, p, row, 'refund', refund.ref, refund.amount.amountMinor, SYSTEM_ACTOR);
+    if (beyond) await this.returnedTwice(tx, b, p, row, made);
     return null;
+  }
+
+  /** This payment's money when it came in another currency than the booking's: what was collected, and its row's id. */
+  async otherCurrency(db: Pick<Tx, 'paymentMismatch'>, paymentId: string): Promise<OtherCurrencyMoney | null> {
+    const row = await db.paymentMismatch.findUnique({ where: { paymentId } });
+    return row && row.state !== 'no_money' && row.expectedCurrency !== row.reportedCurrency ? money(row) : null;
   }
 
   /**
-   * A dispute of money in another currency, as the gateway says it is now. Its funds facts are cumulative: what the bank
-   * took and gave back is posted once each, whatever order the events come in. Null when they are recorded; otherwise the
-   * code of why not, for the event and its task (one that has moved no money yet is only told to staff).
+   * Where that money is now, by its movements: `givenBackMinor` by refunds that stand, `takenMinor` by the bank, and
+   * `owedMinor`, what left beyond what came in: our own money, which the customer owes unless a dispute is won.
    */
-  async disputedByGateway(tx: Tx, b: LockedBooking, p: LockedPayment, dispute: ProviderDispute): Promise<string | null> {
-    const row = await this.rowOf(tx, p.id, true);
-    if (!row || row.state === 'no_money') return 'dispute_of_uncollected_payment';
-    if (!dispute.fundsWithdrawn && !dispute.fundsReinstated) return 'dispute_in_other_currency';
-    let taken = await this.moved(tx, row.id, 'chargeback', dispute.ref);
-    if (!taken) {
-      const { amountMinor, currency } = dispute.amount;
-      if (currency !== row.reportedCurrency || amountMinor <= 0n || amountMinor > (await this.left(tx, row.id))) return 'dispute_amount_over_payment';
-      taken = await this.move(tx, b, p, row, 'chargeback', dispute.ref, amountMinor, SYSTEM_ACTOR);
-      // As after any chargeback: reminders and new payments wait until staff have looked at the booking.
-      await this.refunds.afterMoneyOut(tx, b, {}, SYSTEM_ACTOR, { forceReview: true });
-    }
-    if (dispute.fundsReinstated && !(await this.moved(tx, row.id, 'chargeback_reversed', dispute.ref))) await this.move(tx, b, p, row, 'chargeback_reversed', dispute.ref, taken.amountMinor, SYSTEM_ACTOR);
-    return null;
+  async whereabouts(db: Pick<Tx, 'paymentMismatchMovement'>, money: OtherCurrencyMoney): Promise<{ givenBackMinor: bigint; takenMinor: bigint; owedMinor: bigint }> {
+    const parts = await db.paymentMismatchMovement.findMany({ where: { mismatchId: money.id }, select: { kind: true, amountMinor: true } });
+    const net = (out: MovementKind, back: MovementKind) => parts.reduce((s, v) => (v.kind === out ? s + v.amountMinor : v.kind === back ? s - v.amountMinor : s), 0n);
+    const givenBackMinor = net('refund', 'refund_reversed');
+    const takenMinor = net('chargeback', 'chargeback_reversed');
+    return { givenBackMinor, takenMinor, owedMinor: above0(givenBackMinor + takenMinor - money.amountMinor) };
+  }
+
+  /** What was recorded as taken, or given back, for this dispute: a chargeback can be older than its dispute's row (task 25.1). */
+  async takenFor(tx: Tx, money: OtherCurrencyMoney, kind: 'chargeback' | 'chargeback_reversed', disputeRef: string): Promise<bigint | null> {
+    return (await this.moved(tx, money.id, kind, disputeRef))?.amountMinor ?? null;
+  }
+
+  /** The bank took money in another currency for this dispute, or gave it back: once each, the dispute's row written first. */
+  async bankMoved(tx: Tx, b: LockedBooking, p: LockedPayment, kind: 'chargeback' | 'chargeback_reversed', dispute: { id: string; ref: string; amountMinor: bigint }): Promise<void> {
+    const row = (await this.rowOf(tx, p.id, true))!;
+    if (await this.moved(tx, row.id, kind, dispute.ref)) return;
+    await this.move(tx, b, p, row, kind, dispute.ref, dispute.amountMinor, SYSTEM_ACTOR, dispute.id);
   }
 
   // ---- helpers ----
+
+  /**
+   * Task 25.1: a refund went out of money the bank had already taken. As after any such refund in the booking's currency,
+   * the booking is under review and staff are told: in the task of the dispute they are answering or, when it has ended, in
+   * one of its own, or the debt would grow without anyone knowing.
+   */
+  private async returnedTwice(tx: Tx, b: LockedBooking, p: LockedPayment, row: MismatchRow, made: { id: string; amountMinor: bigint }): Promise<void> {
+    await this.refunds.afterMoneyOut(tx, b, {}, SYSTEM_ACTOR, { forceReview: true });
+    const say = (minor: bigint) => formatMinor(minor, row.reportedCurrency);
+    const { owedMinor } = await this.whereabouts(tx, money(row));
+    const words = `A refund of ${say(made.amountMinor)} at the payment gateway is now recorded, of money the customer's bank had taken too. The customer owes ${say(owedMinor)} unless a dispute is won.`;
+    const disputes = await tx.dispute.findMany({ where: { paymentId: p.id, status: { in: ['open', 'evidence_submitted'] } }, select: { id: true } });
+    let told = 0;
+    for (const d of disputes) told += await this.tasks.noteSystemIn(tx, disputeTaskRef(d.id), words);
+    if (told === 0) await this.tasks.createSystemIn(tx, { title: `Refund at the payment gateway beyond what was left on booking ${b.reference}`, description: `${words} Check the booking and the gateway.`, entityType: 'Payment', entityId: p.id, sourceRef: `payments:refund_over_cap:${made.id}` });
+  }
 
   private moved(db: Pick<Tx, 'paymentMismatchMovement'>, mismatchId: string, kind: MovementKind, providerRef: string): Promise<{ id: string; amountMinor: bigint } | null> {
     return db.paymentMismatchMovement.findUnique({ where: { mismatchId_kind_providerRef: { mismatchId, kind, providerRef } }, select: { id: true, amountMinor: true } });
@@ -298,31 +342,40 @@ export class PaymentMismatchService {
 
   /**
    * One part of money in another currency that left or came back, with everything locked: its row, its posting, and the
-   * state that follows from what is left. The database refuses a part beyond what is left and a state the parts deny.
+   * state that follows from what is left. Each way out is capped by what was collected; together they can go beyond it, as
+   * the bank can take what had already gone back (task 25.1). The database refuses any other part and a state the parts deny.
    */
-  private async move(tx: Tx, b: LockedBooking, p: LockedPayment, row: MismatchRow, kind: MovementKind, ref: string, amountMinor: bigint, actor: AuditActor): Promise<{ id: string; amountMinor: bigint }> {
+  private async move(tx: Tx, b: LockedBooking, p: LockedPayment, row: MismatchRow, kind: MovementKind, ref: string, amountMinor: bigint, actor: AuditActor, disputeId?: string): Promise<{ id: string; amountMinor: bigint }> {
     const by = actor.type === 'staff' ? (actor.id ?? null) : null;
     const undoes = kind === 'refund_reversed' ? await this.moved(tx, row.id, 'refund', ref) : kind === 'chargeback_reversed' ? await this.moved(tx, row.id, 'chargeback', ref) : null;
+    const partsOf = () => tx.paymentMismatchMovement.findMany({ where: { mismatchId: row.id }, select: { kind: true, amountMinor: true, providerRef: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    const beforeMinor = leftOf(row.reportedMinor, await partsOf());
     const made = await tx.paymentMismatchMovement.create({ data: { mismatchId: row.id, kind, providerRef: ref, amountMinor, currency: row.reportedCurrency, recordedById: by }, select: { id: true, amountMinor: true } });
-    await this.ledger.postOtherCurrencyMovement(tx, b, p, { id: made.id, kind, amountMinor, currency: row.reportedCurrency, undoes: undoes?.id });
+    await this.ledger.postOtherCurrencyMovement(tx, b, p, { id: made.id, kind, amountMinor, currency: row.reportedCurrency, beforeMinor, disputeId, undoes: undoes?.id });
     const left = await this.left(tx, row.id);
-    const parts = await tx.paymentMismatchMovement.findMany({ where: { mismatchId: row.id }, select: { kind: true, amountMinor: true } });
+    const parts = await partsOf();
     const byBank = parts.reduce((s, v) => s + (v.kind === 'chargeback' ? v.amountMinor : v.kind === 'chargeback_reversed' ? -v.amountMinor : 0n), 0n);
     const state = left > 0n ? 'held' : byBank > 0n ? 'charged_back' : 'returned';
-    const n = await tx.paymentMismatch.updateMany({
-      where: { id: row.id, version: row.version, state: row.state },
-      data: { state, version: { increment: 1 }, ...(state === 'held' ? { resolvedById: null, resolvedAt: null, returnedRef: null } : { resolvedById: by, resolvedAt: new Date(), returnedRef: state === 'returned' ? ref : null }) },
-    });
-    if (n.count !== 1) throw conflict('version_conflict', 'Someone else changed this. Reload and try again.');
-    row.version += 1;
-    row.state = state;
+    // A row that had ended and ends the same way stays as it was written: only what is owed changed.
+    if (state === 'held' || state !== row.state) {
+      // Returned by the last refund that stands, which is not this movement when the bank gives its part back.
+      const standing = parts.filter((v) => v.kind === 'refund' && !parts.some((r) => r.kind === 'refund_reversed' && r.providerRef === v.providerRef)).at(-1);
+      const n = await tx.paymentMismatch.updateMany({
+        where: { id: row.id, version: row.version, state: row.state },
+        data: { state, version: { increment: 1 }, ...(state === 'held' ? { resolvedById: null, resolvedAt: null, returnedRef: null } : { resolvedById: by, resolvedAt: new Date(), returnedRef: state === 'returned' ? (standing?.providerRef ?? null) : null }) },
+      });
+      if (n.count !== 1) throw conflict('version_conflict', 'Someone else changed this. Reload and try again.');
+      row.version += 1;
+      row.state = state;
+    }
     await this.audit.record(tx, { actor, action: `payments.mismatch.${kind}`, entityType: 'Payment', entityId: p.id, context: { bookingId: b.id, amountMinor: amountMinor.toString(), currency: row.reportedCurrency, leftMinor: left.toString(), state } });
     if (left > 0n) {
       const what = { refund: 'was given back', refund_reversed: 'came back to us: its refund did not go through', chargeback: 'was taken by the customer\'s bank', chargeback_reversed: 'was given back to us by the bank' }[kind];
-      await this.tell(tx, b, p, `Of the ${formatMinor(row.reportedMinor, row.reportedCurrency)} the payment gateway collected instead of ${formatMinor(row.expectedMinor, row.expectedCurrency)}, ${formatMinor(amountMinor, row.reportedCurrency)} ${what}. ${formatMinor(left, row.reportedCurrency)} is on hold: ${OTHER_CURRENCY_HOLD}`, true);
+      await this.tell(tx, b, p, `Of the ${formatMinor(row.reportedMinor, row.reportedCurrency)} the payment gateway collected instead of ${formatMinor(row.expectedMinor, row.expectedCurrency)}, ${formatMinor(amountMinor, row.reportedCurrency)} ${what}. ${formatMinor(left, row.reportedCurrency)} is on hold: ${OTHER_CURRENCY_HOLD}${kind === 'chargeback' ? ' Do not refund it while the dispute is open: the bank may take it too.' : ''}`, true);
     } else {
       await this.tasks.closeSystemIn(tx, mismatchTaskRef(p.id));
-      if (state === 'returned') await this.coverage.holdEnded(tx, b.id, actor);
+      // Not when the bank gives back what had already gone: nothing was on hold, so the time to pay was running.
+      if (state === 'returned' && kind === 'refund') await this.coverage.holdEnded(tx, b.id, actor);
     }
     return made;
   }
