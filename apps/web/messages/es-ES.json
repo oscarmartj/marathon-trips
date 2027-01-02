@@ -1215,6 +1215,7 @@
       "kept": "Nos quedamos con",
       "notCharged": "No se cobra",
       "refund": "Se te reembolsa",
+      "refundAmount": "Importe del reembolso",
       "refundNote": "El reembolso vuelve por el mismo medio con el que pagaste. Nuestro equipo lo gestiona en cuanto se registre tu cancelación; puede tardar unos días laborables en llegar a ti.",
       "confirm": "Cancelar mi reserva",
       "working": "Cancelando…",

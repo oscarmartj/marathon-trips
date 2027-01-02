@@ -238,7 +238,8 @@ function CancellationSection({ view }: { view: AccountBookingDetail }) {
               <dd>{money(c.record.waivedMinor)}</dd>
             </>
           ) : null}
-          <dt>{t('cancellation.page.refund')}</dt>
+          {/* Task 23.8: what the cancellation gives back, not a statement that it arrived: a refund can be undone later. */}
+          <dt>{t('cancellation.page.refundAmount')}</dt>
           <dd>{money(c.record.refundableMinor)}</dd>
         </dl>
       </section>

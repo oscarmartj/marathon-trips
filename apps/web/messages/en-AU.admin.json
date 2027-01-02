@@ -4401,7 +4401,8 @@
           "partial_refund_not_supported": "This gateway only refunds a payment in full.",
           "external_refund_in_progress": "A refund made at the gateway is still in progress on this booking: wait for it to settle.",
           "booking_dispute_open": "A payment of this booking is disputed: nothing is refunded from here until the dispute ends.",
-          "late_refund_in_progress": "One of our refunds on this booking, marked as not made, is still being processed by the gateway: check it with the gateway first."
+          "late_refund_in_progress": "One of our refunds on this booking, marked as not made, is still being processed by the gateway: check it with the gateway first.",
+          "undone_refund_to_check": "A refund of this booking that did not go through now shows as sent at the gateway: check it there and close its task before refunding again."
         },
         "request": "Refund it",
         "gatewayWarning": "{amount} goes back to the customer through the payment gateway. This cannot be undone.",
@@ -4538,6 +4539,7 @@
           "refund_send_in_progress": "This refund is being sent to the gateway right now. Try again in a few minutes.",
           "booking_dispute_open": "A payment of this booking is disputed. Nothing is refunded from here until the dispute ends.",
           "late_refund_in_progress": "One of our refunds on this booking is still being processed by the gateway. Check it with the gateway first.",
+          "undone_refund_to_check": "A refund of this booking that did not go through now shows as sent at the gateway. Check it there and close its task before refunding again.",
           "cancellation_refund_cap_reached": "Everything this cancellation left refundable has been refunded or is on its way.",
           "referenceRequired": "Enter the gateway's reference of the refund.",
           "refund_not_at_gateway": "The gateway has no such refund of this payment. Check the reference and try again.",

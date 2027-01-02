@@ -3,7 +3,7 @@
 // computed here under the booking's lock (P10); the request carries none.
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { RefundDestinationInput, RequestRefund } from '@mt/shared';
-import type { Prisma } from '../../../generated/prisma/client';
+import { Prisma } from '../../../generated/prisma/client';
 import { AuditService } from '../../../platform/audit/audit.service';
 import type { AuditActor } from '../../../platform/audit/audit.service';
 import { SECRET_BOX } from '../../../platform/auth/staff-auth.service';
@@ -26,7 +26,7 @@ import { PAYMENT_TX_OPTIONS } from './payable-states';
 import { ProviderError } from './provider';
 import type { ProviderPayment, ProviderRefund } from './provider';
 import { loadRefundable } from './refundable';
-import { LATE_PENDING_CODE, PaymentRefundStateMachine, lockRefund, refundEventOf, refundPendingTaskRef, refundReviewTaskRef } from './refunds.service';
+import { LATE_PENDING_CODE, PaymentRefundStateMachine, lockRefund, refundEventOf, refundPendingTaskRef, refundReviewTaskRef, undoneRefundToCheckSql } from './refunds.service';
 import type { LockedRefund } from './refunds.service';
 
 type Tx = Prisma.TransactionClient;
@@ -136,7 +136,7 @@ export class AppRefundsService {
       const p = payments.find((x) => x.id === r.paymentId)!;
       const manual = p.adapterKey === MANUAL_KEY;
       const caps = this.gateway.registry.get(p.adapterKey)?.manifest.capabilities.refunds ?? 'none';
-      const blockedReason = r.blocked === 'disputed' ? 'payment_disputed' : r.blocked === 'booking_disputed' ? 'booking_dispute_open' : r.blocked === 'external_refund_in_progress' ? 'external_refund_in_progress' : r.blocked === 'late_refund_in_progress' ? 'late_refund_in_progress'
+      const blockedReason = r.blocked === 'disputed' ? 'payment_disputed' : r.blocked === 'booking_disputed' ? 'booking_dispute_open' : r.blocked === 'external_refund_in_progress' ? 'external_refund_in_progress' : r.blocked === 'late_refund_in_progress' ? 'late_refund_in_progress' : r.blocked === 'undone_refund_to_check' ? 'undone_refund_to_check'
         : r.refundableMinor === 0n ? 'nothing_to_refund'
           : !manual && caps === 'none' ? 'refunds_not_supported'
             : !manual && caps === 'full' && r.refundableMinor < r.netMinor ? 'partial_refund_not_supported' : null;
@@ -199,6 +199,7 @@ export class AppRefundsService {
       if (entry.blocked === 'disputed') throw conflict('refund_of_disputed_payment_rejected', 'This payment is disputed by the cardholder: it cannot be refunded while the dispute stands.');
       if (entry.blocked === 'booking_disputed') throw conflict('booking_dispute_open', 'A payment of this booking is disputed: nothing is refunded from here until the dispute ends.');
       if (entry.blocked === 'late_refund_in_progress') throw conflict('late_refund_in_progress', 'A refund of this booking that was marked as not made is still being processed by the payment gateway. Resolve it first.');
+      if (entry.blocked === 'undone_refund_to_check') throw conflict('undone_refund_to_check', 'A refund of this booking that did not go through now shows as sent at the payment gateway. Check it there and close its task first.');
       if (entry.blocked === 'external_refund_in_progress') throw conflict('external_refund_in_progress', 'A refund made at the payment gateway is still in progress on this booking. Wait for it to settle.');
       // Task 6.4 (P9, P10): a cancellation refund belongs to the booking's cancellation and all of them together never go
       // above what it left refundable; money that came in later goes back as an overpayment return.
@@ -541,14 +542,15 @@ export class AppRefundsService {
   private async secondPayoutRisk(db: Pick<Tx, '$queryRaw'>, row: { bookingId: string; paymentId: string; createdAt: Date }): Promise<boolean> {
     // Re-review, 2 and 3 (M1): the same rule as refundable(): a dispute still open anywhere on the booking, or this
     // payment's own lost dispute (a lost dispute of another payment already took its money out of the plan), or a
-    // refund made at the gateway on the booking since ours was asked.
+    // refund made at the gateway on the booking since ours was asked. Task 23.8: or one that was undone and shows as sent.
     const mode = this.gateway.mode;
     const [x] = await db.$queryRaw<Array<{ risk: boolean }>>`
       SELECT (EXISTS (SELECT 1 FROM disputes d WHERE d."bookingId" = ${row.bookingId}::uuid AND d.mode = ${mode}::"PaymentMode"
                         AND (d.status IN ('open', 'evidence_submitted') OR (d.status = 'lost' AND d."paymentId" = ${row.paymentId}::uuid
                              AND NOT EXISTS (SELECT 1 FROM payment_mismatches m WHERE m."paymentId" = d."paymentId" AND m.state = 'held'))))
            OR EXISTS (SELECT 1 FROM refunds r WHERE r."bookingId" = ${row.bookingId}::uuid AND r.mode = ${mode}::"PaymentMode" AND r.origin = 'external' AND r."createdAt" >= ${row.createdAt}
-                        AND r.status IN ('pending', 'succeeded'))) AS risk`;
+                        AND r.status IN ('pending', 'succeeded'))
+           OR ${undoneRefundToCheckSql(Prisma.sql`${row.bookingId}::uuid`, mode)}) AS risk`;
     return x?.risk === true;
   }
 

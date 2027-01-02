@@ -22,7 +22,7 @@ import { LEDGER_CHECK_REF, ledgerCappedRef, ledgerCheckRef, ledgerUnreportedRef 
 import type { LedgerFindingKind } from '../../src/modules/payments/core/ledger-check.service';
 import { reconciliationTaskRef } from '../../src/modules/payments/core/reconciliation.service';
 import { credentialsTaskRef } from '../../src/modules/payments/core/provider-health.service';
-import { coverageLostTaskRef, mismatchTaskRef, refundFailedTaskRef, refundPendingTaskRef, refundReviewTaskRef } from '../../src/modules/payments/core/refunds.service';
+import { coverageLostTaskRef, mismatchTaskRef, refundFailedTaskRef, refundPendingTaskRef, refundReversedTaskRef, refundReviewTaskRef, externalRefundTaskRef } from '../../src/modules/payments/core/refunds.service';
 import { REF } from '../../src/modules/suppliers/payment-schedule.service';
 import { isAuditCode } from '../../src/platform/audit/audit.service';
 
@@ -73,6 +73,9 @@ const CALLS: Record<string, () => string[]> = {
   'modules/payments/core/refunds.service.ts refundFailedTaskRef(r.id)': () => [refundFailedTaskRef(UUID)],
   'modules/payments/core/refunds.service.ts refundReviewTaskRef(r.id)': () => [refundReviewTaskRef(UUID)],
   'modules/payments/core/refunds.service.ts coverageLostTaskRef(booking.id)': () => [coverageLostTaskRef(UUID)],
+  // Task 23.8.
+  'modules/payments/core/refunds.service.ts refundReversedTaskRef(r.id)': () => [refundReversedTaskRef(UUID)],
+  'modules/payments/core/refunds.service.ts externalRefundTaskRef(r.id)': () => [externalRefundTaskRef(UUID)],
   // Task 22.2.
   'modules/payments/core/refunds.service.ts mismatchTaskRef(paymentId)': () => [mismatchTaskRef(UUID)],
   'modules/payments/core/attempts.service.ts mismatchTaskRef(p.id)': () => [mismatchTaskRef(UUID)],

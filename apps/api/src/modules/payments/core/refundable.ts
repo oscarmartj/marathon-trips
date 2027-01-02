@@ -1,8 +1,9 @@
 // What each payment of a booking can give back now (plan docs/plans/4.5-refunds-disputes.md, section 2). The only place
 // a refund amount is computed: from the plan, the payments, the refunds and the disputes, never from a request.
-import type { Prisma } from '../../../generated/prisma/client';
+import { Prisma } from '../../../generated/prisma/client';
 import { allocate, overpaymentByPayment } from './allocation';
 import type { ActiveItem } from './payable';
+import { undoneRefundToCheckSql } from './refunds.service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -30,6 +31,8 @@ export interface PaymentMoney {
   bookingDisputeOpen?: boolean;
   /** Round 4: one of OUR refunds, marked failed, that the gateway is still processing (late_pending_at_gateway). */
   latePending?: boolean;
+  /** Task 23.8: a refund of the booking that did not go through now shows as sent at the gateway, and staff are checking it. */
+  undoneToCheck?: boolean;
   /** Task 22.2: collected for another amount than we asked and not accepted: it fills no plan item and goes back whole. */
   held?: boolean;
 }
@@ -42,7 +45,7 @@ export interface Refundable {
   overpaymentMinor: bigint;
   /** What one refund from the app may take now: 0 when disputed. */
   refundableMinor: bigint;
-  blocked: 'disputed' | 'booking_disputed' | 'external_refund_in_progress' | 'late_refund_in_progress' | null;
+  blocked: 'disputed' | 'booking_disputed' | 'external_refund_in_progress' | 'late_refund_in_progress' | 'undone_refund_to_check' | null;
   /** Task 22.2: held for staff; never part of what a cancellation left refundable. */
   held: boolean;
 }
@@ -62,7 +65,7 @@ export function refundableByPayment(items: readonly ActiveItem[], payments: read
   return payments.map((p) => {
     const share = p.held ? (left(p) > 0n ? left(p) : 0n) : (shares.get(p.id) ?? 0n);
     const capped = p.held || share < bookingOver ? share : bookingOver;
-    const blocked = p.disputed ? 'disputed' as const : p.bookingDisputeOpen ? 'booking_disputed' as const : p.externalPending ? 'external_refund_in_progress' as const : p.latePending ? 'late_refund_in_progress' as const : null;
+    const blocked = p.disputed ? 'disputed' as const : p.bookingDisputeOpen ? 'booking_disputed' as const : p.externalPending ? 'external_refund_in_progress' as const : p.latePending ? 'late_refund_in_progress' as const : p.undoneToCheck ? 'undone_refund_to_check' as const : null;
     return {
       paymentId: p.id, netMinor: p.amountMinor - p.refundedMinor - p.withdrawnMinor, overpaymentMinor: share,
       refundableMinor: blocked ? 0n : capped, blocked, held: p.held === true,
@@ -73,7 +76,7 @@ export function refundableByPayment(items: readonly ActiveItem[], payments: read
 /** Reads what refundableByPayment needs for one booking in one mode. The caller holds the booking's lock. */
 export async function loadRefundable(tx: Pick<Tx, '$queryRaw' | 'paymentScheduleItem'>, bookingId: string, mode: 'test' | 'live'): Promise<Refundable[]> {
   const items = await tx.paymentScheduleItem.findMany({ where: { bookingId, state: 'active' }, select: { sequence: true, amountMinor: true } });
-  const rows = await tx.$queryRaw<Array<{ id: string; amountMinor: bigint; succeededAt: Date; refunded: bigint; reserved: bigint; withdrawn: bigint; disputed: boolean; externalPending: boolean; bookingDisputeOpen: boolean; latePending: boolean; held: boolean }>>`
+  const rows = await tx.$queryRaw<Array<{ id: string; amountMinor: bigint; succeededAt: Date; refunded: bigint; reserved: bigint; withdrawn: bigint; disputed: boolean; externalPending: boolean; bookingDisputeOpen: boolean; latePending: boolean; undoneToCheck: boolean; held: boolean }>>`
     SELECT p.id::text AS id, p."amountMinor", p."succeededAt",
       COALESCE((SELECT sum(r."amountMinor") FROM refunds r WHERE r."paymentId" = p.id AND r.status = 'succeeded'), 0)::bigint AS refunded,
       COALESCE((SELECT sum(r."amountMinor") FROM refunds r WHERE r."paymentId" = p.id AND r.origin = 'app' AND r.status IN ('requested', 'pending')), 0)::bigint AS reserved,
@@ -83,8 +86,9 @@ export async function loadRefundable(tx: Pick<Tx, '$queryRaw' | 'paymentSchedule
       EXISTS (SELECT 1 FROM disputes d WHERE d."bookingId" = p."bookingId" AND d.mode = ${mode}::"PaymentMode" AND d.status IN ('open', 'evidence_submitted')) AS "bookingDisputeOpen",
       EXISTS (SELECT 1 FROM refunds r WHERE r."bookingId" = p."bookingId" AND r.mode = ${mode}::"PaymentMode" AND r.origin = 'external' AND r.status = 'pending') AS "externalPending",
       EXISTS (SELECT 1 FROM refunds r WHERE r."bookingId" = p."bookingId" AND r.mode = ${mode}::"PaymentMode" AND r.origin = 'app' AND r.status = 'failed' AND r."failureCode" = 'late_pending_at_gateway') AS "latePending",
+      ${undoneRefundToCheckSql(Prisma.sql`p."bookingId"`, mode)} AS "undoneToCheck",
       EXISTS (SELECT 1 FROM payment_mismatches m WHERE m."paymentId" = p.id AND m.state = 'held') AS held
     FROM payments p WHERE p."bookingId" = ${bookingId}::uuid AND p.mode = ${mode}::"PaymentMode" AND p.status = 'succeeded'
     ORDER BY p."succeededAt", p.id`;
-  return refundableByPayment(items, rows.map((r) => ({ id: r.id, amountMinor: r.amountMinor, succeededAt: r.succeededAt, refundedMinor: r.refunded, reservedMinor: r.reserved, withdrawnMinor: r.withdrawn, disputed: r.disputed, externalPending: r.externalPending, bookingDisputeOpen: r.bookingDisputeOpen, latePending: r.latePending, held: r.held })));
+  return refundableByPayment(items, rows.map((r) => ({ id: r.id, amountMinor: r.amountMinor, succeededAt: r.succeededAt, refundedMinor: r.refunded, reservedMinor: r.reserved, withdrawnMinor: r.withdrawn, disputed: r.disputed, externalPending: r.externalPending, bookingDisputeOpen: r.bookingDisputeOpen, latePending: r.latePending, undoneToCheck: r.undoneToCheck, held: r.held })));
 }
