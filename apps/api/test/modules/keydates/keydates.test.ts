@@ -8,6 +8,7 @@ import { Client, anonymous, closeCatalogue, staffClient } from '../../support/ca
 import { makeBookingFor } from '../../support/bookings';
 import { insertValidSchedule } from '../../support/payments';
 import { ALL, adminWith, setSuppliersFlag, buildWorld, must, supplierWithContract } from '../../support/suppliers';
+import { clearOfMidnight } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -104,6 +105,7 @@ describe('stored dates', () => {
 
 describe('the calendar joins the three sources', () => {
   it('shows a release date, a balance due date, a deadline and a custom date, and nothing from a released allotment', async () => {
+    await clearOfMidnight();
     const w = await buildWorld(admin);
     const { contract } = await supplierWithContract(admin, w);
     const soon = addDays(today(), 3);
@@ -151,6 +153,7 @@ describe('the calendar joins the three sources', () => {
 
 describe('automatic tasks', () => {
   it('opens one task per coming date, once, with a due time; later dates and far-past dates get none', async () => {
+    await clearOfMidnight();
     const w = await buildWorld(admin);
     const near = addDays(today(), KEY_DATE_LEAD_DAYS);
     const d = must(await admin.post('/admin/key-dates', { editionId: w.edition.id, kind: 'custom', label: 'Briefing pack out', dueDate: near }), 'near').body;
@@ -173,6 +176,7 @@ describe('automatic tasks', () => {
   });
 
   it('a task a person closed is not opened again; a moved date closes the old task and opens a new one; a deleted date closes its task', async () => {
+    await clearOfMidnight();
     const w = await buildWorld(admin);
     const date = addDays(today(), 2);
     const d = must(await admin.post('/admin/key-dates', { editionId: w.edition.id, kind: 'entry_submission', dueDate: date }), 'create').body;

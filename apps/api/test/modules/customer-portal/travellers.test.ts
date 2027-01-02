@@ -1,17 +1,25 @@
 // Traveller details (task 5.2, plan docs/plans/5.2-traveller-details.md, section 6): who can read and change them,
 // when, what is stored, and what erasure does. The customer is the booking's own; the deadline is the API's.
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookingStatus } from '@mt/shared';
 import { TRAVELLER_ENTITIES } from '../../../src/modules/customer-portal';
 import { TravellerDetailsService } from '../../../src/modules/customer-portal/traveller.service';
-import { todayInBrisbane } from '../../../src/modules/bookings';
 import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
 import { cleanBookingEvents, customerClient } from '../../support/bookings';
 import { closeCatalogue } from '../../support/catalogue';
 import { customerBookingIn, walkTo } from '../../support/customer-portal';
 import { cleanPayments, paymentsStaff } from '../../support/payments';
+import { daysFromToday } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
+
+// Task 25.3: the instant the traveller service reads from the database clock, when a test sets one. Without it a run that
+// passes midnight in Brisbane asks the API on a later day than the one its dates were counted from.
+const clock = vi.hoisted(() => ({ at: null as Date | null }));
+vi.mock('../../../src/modules/bookings', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/modules/bookings')>();
+  return { ...real, dbNow: (tx: Parameters<typeof real.dbNow>[0]) => (clock.at ? Promise.resolve(clock.at) : real.dbNow(tx)) };
+});
 
 let t: TestApp;
 let admin: Awaited<ReturnType<typeof paymentsStaff>>;
@@ -34,11 +42,14 @@ const del = (ref: string, slot: number | string, who: Who) => t.http().delete(pa
 const runner = { givenName: 'Ana', familyName: 'García-López', dateOfBirth: '1988-03-14', emergencyContactName: "Sean O'Neil", emergencyContactPhone: '+61 400 123 456', estimatedFinishSeconds: 14_400 };
 const supporter = { givenName: 'Luis', familyName: 'Pérez' };
 
-/** The day `n` days from today in Brisbane, as the API sees it. */
-const dayFrom = (n: number): string => {
-  const d = new Date(`${todayInBrisbane(new Date())}T00:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
+/** The day `n` days from the Brisbane day this file loaded on. */
+const dayFrom = daysFromToday;
+/** A Brisbane wall-clock time (no daylight saving) on the day `n` days from that one. */
+const brisbane = (n: number, time: string): Date => new Date(`${dayFrom(n)}T${time}+10:00`);
+/** For the tests of a describe block that count from today: the service reads noon of the day the dates were counted from. */
+const atNoon = () => {
+  beforeEach(() => { clock.at = brisbane(0, '12:00:00'); });
+  afterEach(() => { clock.at = null; });
 };
 const asDate = (s: string) => new Date(`${s}T00:00:00.000Z`);
 /** A one-day edition on `day`. `endDate` moves with `startDate`: the fixture edition ends on a fixed date, and a start after it breaks race_editions_dates_check. */
@@ -160,6 +171,7 @@ describe('saving, reading and clearing', () => {
 });
 
 describe('what is refused', () => {
+  atNoon();
   const ok = { givenName: 'Ana', familyName: 'Ruiz' };
   it.each([
     ['passport number', { passportNumber: 'X1234567' }], ['passport', { passport: 'X1234567' }], ['nationality', { nationality: 'ES' }], ['gender', { gender: 'f' }],
@@ -190,6 +202,7 @@ describe('what is refused', () => {
 });
 
 describe('the edit window is decided by the API', () => {
+  atNoon();
   it('follows the booking through its statuses: closed until the deposit, open to the full payment, closed when completed', async () => {
     const a = await customerClient(t);
     const b = await bookingWith(a, 'requested');
@@ -246,6 +259,28 @@ describe('the edit window is decided by the API', () => {
     const res = await put(closed.reference, 1, a, runner);
     expect([res.status, res.body.code]).toEqual([409, 'travellers_not_editable']);
     expect((await del(closed.reference, 1, a)).status).toBe(409);
+  });
+
+  it('the key date closes at midnight in Brisbane: open at 23:59:59 on it, closed at 00:00:00 after it', async () => {
+    const a = await customerClient(t);
+    const b = await bookingWith(a, 'deposit_paid', { keyDate: dayFrom(0), startDate: dayFrom(200) });
+    const seen = async () => {
+      const view = (await get(b.reference, a)).body;
+      return [view.editable, view.reason, view.editableUntil];
+    };
+    for (const time of ['00:00:00', '23:59:59']) {
+      clock.at = brisbane(0, time);
+      expect([time, ...(await seen())]).toEqual([time, true, null, dayFrom(0)]);
+      expect((await put(b.reference, 1, a, runner)).status).toBe(200);
+    }
+    clock.at = brisbane(1, '00:00:00');
+    expect(await seen()).toEqual([false, 'deadline_passed', dayFrom(0)]);
+    const late = await put(b.reference, 1, a, { givenName: 'Late', familyName: 'Change' });
+    expect([late.status, late.body.code]).toEqual([409, 'travellers_not_editable']);
+    expect((await put(b.reference, 2, a, supporter)).status).toBe(409);
+    expect((await del(b.reference, 1, a)).status).toBe(409);
+    const rows = await t.prisma.traveller.findMany({ where: { bookingId: b.bookingId } });
+    expect(rows.map((r) => [r.slot, r.givenName])).toEqual([[1, runner.givenName]]);
   });
 
   it('after the deadline a saved record is kept as it was, and moving the key date reopens it', async () => {

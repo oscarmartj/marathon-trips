@@ -11,6 +11,7 @@ import { CATALOGUE_AND_PRICING, anonymous, closeCatalogue, staffClient } from '.
 import { makeBookingFor, makeCustomer } from '../../support/bookings';
 import { pricedWorld } from '../../support/pricing';
 import type { PricedWorld } from '../../support/pricing';
+import { clearOfMidnight } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -75,6 +76,7 @@ describe('access', () => {
 
 describe('logging a complaint', () => {
   it('starts as received with a random reference and the usual deadlines counted from today', async () => {
+    await clearOfMidnight();
     const c = await log();
     const today = todayInBrisbane(new Date());
     expect(c).toMatchObject({ status: 'received', receivedDate: today, version: 0, owner: null, outcome: null, resolutionSummary: null, acknowledgedAt: null, customer: null, booking: null });
