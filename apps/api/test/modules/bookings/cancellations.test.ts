@@ -2,7 +2,7 @@
 // sections 6, 9, 10 and 13). Failure paths first; the money goes through the simulator and the 4.5 refund machinery.
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cancellationQuoteViewSchema, cancellationViewSchema, paymentPlanItemViewSchema, paymentPlanViewSchema } from '@mt/shared';
 import { z } from 'zod';
 import { CANCELLATION_REQUEST_HOLD_DAYS } from '../../../src/modules/bookings';
@@ -21,6 +21,7 @@ import type { PricedWorld } from '../../support/pricing';
 import {
   PayingCustomer, SimAccount, acceptCurrentTerms, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, paymentsStaff, sim, simulatorAccount,
 } from '../../support/payments';
+import { clearOfMidnight } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -35,6 +36,8 @@ beforeAll(async () => {
   await onlyAccount(t, acc.id);
   c = await payingCustomer(t);
 });
+// Task 25.3: these tests count days from today() and expect the API to read the same day.
+beforeEach(clearOfMidnight);
 afterAll(async () => {
   await setCustomerCancellations(t, false);
   await cleanPayments(t);

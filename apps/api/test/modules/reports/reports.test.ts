@@ -14,6 +14,7 @@ import { Client, CATALOGUE_AND_PRICING, World, announceEdition, buildWorld, clos
 import { insertValidSchedule } from '../../support/payments';
 import { makeBookingFor, insertBareCancellation } from '../../support/bookings';
 import { must } from '../../support/suppliers';
+import { clearOfMidnight } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -696,6 +697,7 @@ describe('scheduled sending', () => {
   });
 
   it('a scheduled report covers whole days that ended before it was due, so the next one starts where it ended', async () => {
+    await clearOfMidnight();
     const a = await staffClient(t, [P.read, P.funnelRead]);
     const r = must(await admin.post('/admin/reports', { name: `Range ${Date.now()}`, definition: funnelDef([], { range: { kind: 'last_days', days: 7 } }), schedule: WED, recipientUserIds: [a.staff.id] }), 'create').body as { id: string };
     await t.prisma.$executeRawUnsafe(`UPDATE saved_reports SET "scheduleStartedAt" = '2027-01-01T00:00:00Z' WHERE id = '${r.id}'::uuid`);

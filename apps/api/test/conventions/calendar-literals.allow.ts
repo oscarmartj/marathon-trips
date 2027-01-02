@@ -5,7 +5,6 @@ const FIXED = 'pure test: the date is its input and expected output, and no cloc
 const BOUNDARY = 'the calendar day is what is tested (leap day, month end, Brisbane-day or date-range boundary)';
 const SEPARATE = 'dates of its own (not the sample trip) that no rule compares with today; passes under the clock simulation';
 const WEB = 'web unit test: a fixed fixture rendered or formatted, no clock; passes under the clock simulation';
-const TO_CONVERT = 'to convert: payments file left untouched while PR #197 changes payments tests; passes under the clock simulation';
 
 export const ALLOWED: Readonly<Record<string, string>> = {
   'apps/api/test/contract/adapters.contract.test.ts': SEPARATE,
@@ -35,16 +34,15 @@ export const ALLOWED: Readonly<Record<string, string>> = {
   'apps/api/test/modules/payments/account-setup.unit.test.ts': FIXED,
   'apps/api/test/modules/payments/airwallex.unit.test.ts': FIXED,
   'apps/api/test/modules/payments/coverage.unit.test.ts': FIXED,
-  'apps/api/test/modules/payments/finance-reports.test.ts': TO_CONVERT,
+  'apps/api/test/modules/payments/finance-reports.test.ts': SEPARATE,
   'apps/api/test/modules/payments/flow.test.ts': SEPARATE,
-  'apps/api/test/modules/payments/instant.test.ts': TO_CONVERT,
   'apps/api/test/modules/payments/instant.unit.test.ts': FIXED,
   'apps/api/test/modules/payments/lost-create.unit.test.ts': FIXED,
   'apps/api/test/modules/payments/paypal.unit.test.ts': FIXED,
   'apps/api/test/modules/payments/pin.unit.test.ts': FIXED,
   'apps/api/test/modules/payments/provider-accounts.unit.test.ts': FIXED,
   'apps/api/test/modules/payments/reconciliation.unit.test.ts': FIXED,
-  'apps/api/test/modules/payments/reminders.test.ts': TO_CONVERT,
+  'apps/api/test/modules/payments/reminders.test.ts': FIXED,
   'apps/api/test/modules/payments/routing.unit.test.ts': FIXED,
   'apps/api/test/modules/payments/stripe-bnpl.unit.test.ts': FIXED,
   'apps/api/test/modules/payments/stripe.unit.test.ts': FIXED,

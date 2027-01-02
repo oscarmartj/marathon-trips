@@ -18,7 +18,7 @@ import {
 } from '../../../support/payments';
 import { AmendWorld, amendWorld, requestIn, runner, setCustomerAmendments, supporter } from '../../../support/amendments';
 import { retireAmendWorlds } from '../../../support/amendments';
-import { addDays, trip } from '../../../support/trip';
+import { addDays, clearOfMidnight, trip } from '../../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -197,6 +197,7 @@ describe('failure paths: nothing is written', () => {
   });
 
   it('cutoff_boundaries: staff until the day before departure, customers until departure minus the cutoff', async () => {
+    await clearOfMidnight();
     const b = await paidBooking();
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Brisbane' }).format(new Date());
     const plus = (n: number) => { const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };

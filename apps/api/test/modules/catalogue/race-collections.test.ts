@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { LEAVING_SOON_DAYS, LEAVING_SOON_SLUG, MAX_COLLECTION_RACES } from '@mt/shared';
 import { TestApp, makeApp } from '../../support/auth';
 import { Client, P, anonymous, closeCatalogue, raceBody, slug, staffClient } from '../../support/catalogue';
+import { clearOfUtcMidnight } from '../../support/trip';
 
 // Task 17.3: race collections managed in the panel, the public list, the race filter and the automatic "Leaving soon".
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -275,6 +276,7 @@ describe('Leaving soon', () => {
   const inWindow = (slugOf: string) => filtered(LEAVING_SOON_SLUG, `&q=${slugOf}`).then((r) => r.total === 1);
 
   it('includes a race starting today, inside the window and on its last day; excludes yesterday and one day past it', async () => {
+    await clearOfUtcMidnight();
     const cases: Array<[string, number, boolean]> = [['today', 0, true], ['soon', 10, true], ['last day', LEAVING_SOON_DAYS, true], ['yesterday', -1, false], ['past the window', LEAVING_SOON_DAYS + 1, false], ['far away', 400, false]];
     for (const [name, offset, expected] of cases) {
       const r = await race({ startDate: dayOffset(offset) });

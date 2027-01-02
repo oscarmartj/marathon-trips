@@ -21,7 +21,7 @@ import {
 import { pricedWorld } from '../../support/pricing';
 import type { PricedWorld } from '../../support/pricing';
 import { ALL_SUPPLIER_PERMISSIONS, adminWith, must, setSuppliersFlag, supplierBody } from '../../support/suppliers';
-import { daysFromToday } from '../../support/trip';
+import { daysFromToday, clearOfMidnight } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -365,6 +365,7 @@ describe('the accountant export (plan section 5)', () => {
   });
 
   it('ledger_file: debit equals credit per currency over whole transactions, supplier named, no staff text', async () => {
+    await clearOfMidnight();
     const { w, policy } = await policyWorld();
     const bk = await approved(c, w, policy);
     await payUpTo(bk.reference, bk.bookingId);
@@ -397,6 +398,7 @@ describe('the accountant export (plan section 5)', () => {
   });
 
   it('supplier_payments_file: recorded and voided, bank amount and implied rate, trip only when one, no reference or reason', async () => {
+    await clearOfMidnight();
     const w = await pricedWorld(admin);
     const s = await supplier('JPY');
     const keep = await pay(s.id, [await cost(s.id, w.pkg.id, '10000', 'JPY')], { amountMinor: '10000', currency: 'AUD' }, 'INV-SECRET-A');
