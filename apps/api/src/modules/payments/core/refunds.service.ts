@@ -294,12 +294,11 @@ export class PaymentRefundStateMachine {
     const amount = formatMinor(r.amountMinor, r.currency);
     const app = r.origin === 'app';
     const what = app ? `We refunded ${amount} and the payment gateway confirmed it, but it later undid the refund.` : `A refund of ${amount} made at the payment gateway's own site, not in this app, was confirmed and later undone by the gateway.`;
-    const about = { entityType: 'Refund', entityId: r.id, sourceRef: refundReversedTaskRef(r.id) };
     if (leftMinor <= 0n) {
       await this.tasks.createSystemIn(tx, {
         title: `Refund undone by the payment gateway on booking ${booking.reference}: do not refund it again`,
         description: `${what} The money came back to us, but the customer already has all of this payment back another way: their bank took it from us, or a later refund gave it back. Do not refund it again. Check what this booking says the customer owes, and do not ask them for money they no longer owe. Close this task once you have checked it.`,
-        ...about,
+        entityType: 'Refund', entityId: r.id, sourceRef: refundReversedTaskRef(r.id),
       });
       return;
     }
@@ -314,7 +313,7 @@ export class PaymentRefundStateMachine {
         'We have not written to the customer, but they may see a "Refund reversal note" in their account.',
         'This task closes by itself when a later refund from the booking covers this money. If you settle it another way, close it and say how.',
       ].join(' '),
-      ...about,
+      entityType: 'Refund', entityId: r.id, sourceRef: refundReversedTaskRef(r.id),
     });
   }
 
