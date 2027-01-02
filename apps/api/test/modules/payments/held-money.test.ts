@@ -18,7 +18,9 @@ import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
 import { cleanBookingEvents, staffCancel } from '../../support/bookings';
 import { Client, closeCatalogue } from '../../support/catalogue';
 import { balancesOf, connect, ledgerOf, txError } from '../../support/ledger';
-import { pricedWorld } from '../../support/pricing';
+import { addDays, editPackage, todayHere } from '../../support/package-dates';
+import { must, pricedWorld } from '../../support/pricing';
+import type { PricedWorld } from '../../support/pricing';
 import { TestGateway, simulatorGateway } from '../../support/payment-gateways';
 import { PayingCustomer, approvedBooking, cleanPayments, deliver, ensureTerms, gatewayEnds, onlyAccount, payingCustomer, paymentsStaff, sim } from '../../support/payments';
 
@@ -63,14 +65,14 @@ const pending = async (bookingId: string) => (await t.app.get(PaymentPendingServ
 /** What is left to pay an approval whose time has just started. */
 const timeLeft = (b: { approvalExpiresAt: Date | null }) => b.approvalExpiresAt!.getTime() - Date.now();
 
-async function attempt() {
-  const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
+async function attempt(world?: PricedWorld) {
+  const { reference, bookingId } = await approvedBooking(t, admin, world ?? (await pricedWorld(admin)), c);
   expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
   return { reference, bookingId, p: await t.prisma.payment.findFirstOrThrow({ where: { bookingId } }) };
 }
 type Attempt = Awaited<ReturnType<typeof attempt>>;
-async function collectedFor(to: (x: bigint) => { amountMinor?: bigint; currency?: string }) {
-  const a = await attempt();
+async function collectedFor(to: (x: bigint) => { amountMinor?: bigint; currency?: string }, world?: PricedWorld) {
+  const a = await attempt(world);
   g.reprice(a.p.providerPaymentRef!, to(a.p.amountMinor));
   g.collect(a.p.providerPaymentRef!);
   expect((await g.notify(a.p.id)).outcome).toBe('processed');
@@ -215,6 +217,30 @@ describe('the approval does not run out with money on hold (22.2 B)', () => {
       if (left === '30 days') expect(after).toEqual(before);
       else expect(after.getTime() - Date.now()).toBeGreaterThan(window - 5 * 60_000);
     }
+  });
+
+  it('the_trip_leaves_first: the time that starts again ends the day before departure, as any approval does (task 22.8)', async () => {
+    const departure = addDays(todayHere(), 2);
+    const leaving = async () => {
+      const w = await pricedWorld(admin);
+      must(await editPackage(admin, w.pkg.id, { checkInDate: departure, checkOutDate: addDays(departure, 3), balanceDueDate: departure }), 'dates');
+      return collectedFor(more, w);
+    };
+    const eve = new Date(`${addDays(departure, -1)}T23:59:59.999+10:00`);
+    const a = await leaving();
+    expect((await bookingRow(a.bookingId)).approvalExpiresAt).toEqual(eve);
+    await timeRunsOut(a.bookingId);
+    expect((await refund(a)).status).toBe(201);
+    expect((await bookingRow(a.bookingId)).approvalExpiresAt).toEqual(eve);
+    // It had not run out: it already ended on the eve, and it still does.
+    const b = await leaving();
+    expect((await refund(b)).status).toBe(201);
+    expect((await bookingRow(b.bookingId)).approvalExpiresAt).toEqual(eve);
+    // Once the trip has left, the usual hours, as when a voided transfer reopens an approval.
+    const late = await leaving();
+    await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "departureDate" = $2::date WHERE id = $1::uuid`, late.bookingId, todayHere());
+    expect((await refund(late)).status).toBe(201);
+    expect(timeLeft(await bookingRow(late.bookingId))).toBeGreaterThan(71 * 3_600_000);
   });
 
   it('cancelled_meanwhile: only a refund is offered, accepting is refused, and the refund goes through', async () => {
