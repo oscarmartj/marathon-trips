@@ -5434,7 +5434,7 @@
     },
     "reconciliation": {
       "title": "Payment checks",
-      "intro": "Every day at 4:10 am (Brisbane time) each payment gateway account is compared with what the gateway reports: payments, refunds, disputes and payouts. Each difference also opens a task. Nothing is changed by a reconciliation except the gateway fees of a payout, which are recorded once.",
+      "intro": "Every day at 4:10 am (Brisbane time) each payment gateway account is compared with what the gateway reports: payments, refunds, disputes and payouts. Each difference also opens a task. The difference itself is left as it is. A run only records, once, what the gateway confirms and we had not been told: the fees of a payout, a change in a dispute, a payment that went through after we had closed it, refunds of money on hold in another currency, and a refund that the gateway undid after making it (the money goes back to the booking and a task opens).",
       "runsHeading": "Recent reconciliations",
       "none": "No reconciliation has run yet.",
       "row": "{account}, {date}, check {attempt}: {status}, {count} differences found, {checked} items compared",

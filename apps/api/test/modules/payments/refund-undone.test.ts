@@ -493,6 +493,7 @@ describe('the daily reconciliation, when no event came (criterion 2)', () => {
     ['no such refund', () => null],
     ['in progress', (a) => ({ ...a!, status: 'pending' })],
     ['made', (a) => ({ ...a!, status: 'succeeded' })],
+    ['for another amount', (a) => ({ ...a!, amount: { ...a!.amount, amountMinor: a!.amount.amountMinor - 1n } })],
     ['nothing (an outage)', () => { throw new ProviderError('provider_unavailable', true); }],
   ];
   for (const [name, answer] of last) {
