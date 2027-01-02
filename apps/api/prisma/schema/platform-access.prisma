@@ -53,7 +53,7 @@ model User {
   totpSetUpAt      DateTime?      @db.Timestamptz(3)
   /// @nopii task 10.3: a customer's second factor is removed at this instant unless they sign in with it first (console)
   totpResetDueAt       DateTime?      @db.Timestamptz(3)
-  /// @nopii consecutive failed password, TOTP or step-up attempts
+  /// @nopii consecutive failed second-factor or step-up attempts (staff passwords: StaffSignInSource, task 22.4)
   failedLoginCount     Int            @default(0)
   /// @nopii last counted attempt; the count starts again after an hour without attempts (same as unknown addresses)
   lastFailedLoginAt    DateTime?      @db.Timestamptz(3)
@@ -146,7 +146,7 @@ model LoginToken {
   id         String            @id @default(uuid(7)) @db.Uuid
   /// @nopii magic_link, staff_mfa, staff_enrolment, customer_mfa or customer_step_up
   purpose    LoginTokenPurpose
-  /// @pii address the token was issued for
+  /// @pii address the token was issued for; in a staff_mfa step with verdictWithheld, only its HMAC (task 22.4)
   email      String            @db.Citext
   userId     String?           @db.Uuid
   user       User?             @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -158,6 +158,8 @@ model LoginToken {
   consumedAt DateTime?         @db.Timestamptz(3)
   /// @nopii wrong codes entered against this token (staff_mfa, staff_enrolment, customer_mfa, customer_step_up); five at most
   attempts   Int               @default(0)
+  /// @nopii task 22.4: a staff_mfa step that never says whether the password was right; without a user it is a decoy (CHECK)
+  verdictWithheld Boolean      @default(false)
   /// task 10.3: the session a customer_step_up code was asked for (CHECK: set exactly for that purpose)
   sessionId  String?           @db.Uuid
   /// @fkException step-up-code-dies-with-its-session: ended customer sessions are deleted daily, their codes with them
@@ -169,6 +171,55 @@ model LoginToken {
   @@index([expiresAt])
   @@index([sessionId])
   @@map("login_tokens")
+}
+
+/// Task 22.4: passwords tried on the staff sign-in from one source on one address, with or without an account. Updated in
+/// place; removed a day after its last attempt.
+model StaffSignInSource {
+  /// @secret HMAC of the address typed, with AUTH_HMAC_KEY; the address itself is never kept
+  accountKey    String
+  /// @secret HMAC of the client address (IPv4, or IPv6 /64), with AUTH_HMAC_KEY; the address itself is never kept
+  sourceKey     String
+  /// @nopii failures in a row, the attempt being checked included; 0 once the source signed in
+  failures      Int
+  /// @nopii this source may not try this account again before this instant
+  nextAllowedAt DateTime?  @db.Timestamptz(3)
+  /// @nopii when it was told whether a password was right, in the last 24 hours (as many as the daily limit at most)
+  answeredAt    DateTime[] @default([]) @db.Timestamptz(3)
+  /// @nopii
+  lastAttemptAt DateTime   @db.Timestamptz(3)
+
+  @@id([accountKey, sourceKey])
+  @@map("staff_sign_in_sources")
+}
+
+/// Task 22.4: the same answers for all sources of one address together.
+model StaffSignInAccount {
+  /// @secret HMAC of the address typed, with AUTH_HMAC_KEY; the address itself is never kept
+  accountKey   String     @id
+  /// @nopii when somebody was told whether a password was right, in the last 24 hours (as many as the daily limit at most)
+  answeredAt   DateTime[] @default([]) @db.Timestamptz(3)
+  /// @nopii
+  lastAnswerAt DateTime   @db.Timestamptz(3)
+
+  @@map("staff_sign_in_accounts")
+}
+
+/// Task 22.8: staff sign-in attempts the audit did not write one by one, by account, hour and source, until the hourly job
+/// writes their number in one audit row and removes them.
+model StaffSignInUnwritten {
+  /// @secret HMAC of the address typed, with AUTH_HMAC_KEY; the address itself is never kept
+  accountKey String
+  /// @nopii start of the hour the attempts were made in
+  hour       DateTime @db.Timestamptz(3)
+  /// @secret HMAC of the client address (IPv4, or IPv6 /64), with AUTH_HMAC_KEY; the address itself is never kept
+  sourceKey  String
+  /// @nopii
+  attempts   Int
+
+  @@id([accountKey, hour, sourceKey])
+  @@index([hour])
+  @@map("staff_sign_in_unwritten")
 }
 
 model Role {

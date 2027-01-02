@@ -1,4 +1,5 @@
 import type { CustomerDocumentKind, PaymentLinkRefreshView, PaymentMethod } from '@mt/shared';
+import { isUnconfirmed } from './unanswered';
 
 // Task 8.3: these two lists mirror @mt/shared (CUSTOMER_DOCUMENT_KINDS, PAYMENT_METHODS) and the shape of a payment link token.
 // Importing the values would put the validation library into the browser bundle of every page that pays by link (about 114 kB
@@ -31,6 +32,7 @@ export function payByLinkBody(token: string, method: PaymentMethod): { token: st
 
 /** Message key (under payLink.errors) for an answer of the payment link routes. */
 export function payLinkErrorKey(status: number, code: string | undefined): string {
+  if (isUnconfirmed(code)) return 'outcomeUnconfirmed';
   if (status === 404) return 'notFound';
   if (status === 429) return 'tooMany';
   if (code === 'payment_being_checked') return 'beingChecked';

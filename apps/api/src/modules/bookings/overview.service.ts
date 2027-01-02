@@ -4,8 +4,11 @@ import { AccessService } from '../../platform/access/access.service';
 import type { AuthContext } from '../../platform/access/auth-context';
 import { PrismaService } from '../../platform/database/prisma.service';
 import { notFound } from '../../platform/http/api-error';
+import { withBalanceDue } from '../pricing';
 import { BOOKINGS_CRM_PERMISSIONS } from './manifest';
 import type { SnapshotBreakdown, SnapshotConfiguration } from './snapshot-schema';
+import { toDate } from './support';
+import { panelEmailStatus } from '../../restore/email-status';
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const json = (v: unknown) => (v ?? {}) as Record<string, string>;
@@ -29,7 +32,7 @@ export class BookingOverviewService {
     const b = await this.prisma.booking.findUnique({
       where: { id },
       select: {
-        id: true, reference: true, status: true, currency: true, departureDate: true, returnDate: true, balanceDueDate: true,
+        id: true, reference: true, status: true, currency: true, departureDate: true, returnDate: true,
         requestExpiresAt: true, approvalExpiresAt: true, currentSnapshotVersion: true,
         package: { select: { name: true, edition: { select: { year: true, race: { select: { name: true } } } } } },
         customer: { select: { anonymisedAt: true, deletedAt: true } },
@@ -43,7 +46,7 @@ export class BookingOverviewService {
       select: { version: true, configuration: true, priceBreakdown: true },
     });
     if (!snapshot) throw notFound('booking_not_found', 'Booking not found');
-    const price = snapshot.priceBreakdown as unknown as SnapshotBreakdown;
+    const price = withBalanceDue(snapshot.priceBreakdown as unknown as SnapshotBreakdown);
     const config = snapshot.configuration as unknown as SnapshotConfiguration;
     const personalData = (await this.access.effectiveFor(this.prisma, auth)).keys.has(BOOKINGS_CRM_PERMISSIONS.customerRead);
 
@@ -94,7 +97,7 @@ export class BookingOverviewService {
         depositMinor: price.depositMinor, balanceMinor: price.balanceMinor, balanceDueDate: price.balanceDueDate,
       },
       nextAction: nextAction(b.status, {
-        requestExpiresAt: b.requestExpiresAt, approvalExpiresAt: b.approvalExpiresAt, balanceDueDate: b.balanceDueDate, departureDate: b.departureDate,
+        requestExpiresAt: b.requestExpiresAt, approvalExpiresAt: b.approvalExpiresAt, balanceDueDate: toDate(price.balanceDueDate), departureDate: b.departureDate,
         refundableMinor: b.cancellations.reduce((s, c) => (c.refundableMinor > s ? c.refundableMinor : s), 0n),
       }),
       personalData,
@@ -121,9 +124,9 @@ export class BookingOverviewService {
         ],
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: EMAIL_LIMIT,
-      select: { id: true, subject: true, templateKey: true, status: true, sentAt: true, createdAt: true },
+      select: { id: true, subject: true, templateKey: true, status: true, error: true, sentAt: true, createdAt: true },
     });
-    return rows.map((r) => ({ id: r.id, subject: r.subject, templateKey: r.templateKey, status: r.status, sentAt: r.sentAt?.toISOString() ?? null, createdAt: r.createdAt.toISOString() }));
+    return rows.map((r) => ({ id: r.id, subject: r.subject, templateKey: r.templateKey, status: panelEmailStatus(r), sentAt: r.sentAt?.toISOString() ?? null, createdAt: r.createdAt.toISOString() }));
   }
 }
 

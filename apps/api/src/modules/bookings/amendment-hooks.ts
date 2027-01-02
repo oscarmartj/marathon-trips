@@ -48,6 +48,18 @@ export interface AmendmentMoneyPort {
   moveDates(tx: Tx, booking: LockedBooking, ctx: MovePlanContext): Promise<AmendmentMoneyAfter>;
 }
 
+/** Part of what a customer still owes that a move would make due earlier (task 22.8). Dates as YYYY-MM-DD. */
+export interface DueSooner {
+  amountMinor: bigint;
+  before: string;
+  after: string;
+}
+
+/** Payments' answer, before a package moves, to what each customer would have to pay sooner. Reads only. */
+export interface MoveDuePort {
+  dueSooner(tx: Tx, bookingId: string, to: { balanceDueDate: string; departureDate: string }): Promise<DueSooner[]>;
+}
+
 export interface AmendmentPlacesContext {
   actor: AuditActor;
   bookingId: string;
@@ -69,11 +81,17 @@ export type AmendmentPlacesHook = (tx: Tx, ctx: AmendmentPlacesContext) => Promi
 @Injectable()
 export class BookingAmendmentHooks {
   private moneyPort: AmendmentMoneyPort | null = null;
+  private moveDuePort: MoveDuePort | null = null;
   private readonly places: AmendmentPlacesHook[] = [];
 
   registerMoney(port: AmendmentMoneyPort): void {
     if (this.moneyPort) throw new AppError('amendment_money_port_duplicate', 'The amendment money port is already registered');
     this.moneyPort = port;
+  }
+
+  registerMoveDue(port: MoveDuePort): void {
+    if (this.moveDuePort) throw new AppError('move_due_port_duplicate', 'The move due port is already registered');
+    this.moveDuePort = port;
   }
 
   registerPlaces(hook: AmendmentPlacesHook): void {
@@ -83,6 +101,11 @@ export class BookingAmendmentHooks {
   get money(): AmendmentMoneyPort {
     if (!this.moneyPort) throw new AppError('amendment_money_port_missing', 'Changes to bookings need the payments module');
     return this.moneyPort;
+  }
+
+  get moveDue(): MoveDuePort {
+    if (!this.moveDuePort) throw new AppError('move_due_port_missing', 'Moving a package needs the payments module');
+    return this.moveDuePort;
   }
 
   async runPlaces(tx: Tx, ctx: AmendmentPlacesContext): Promise<void> {

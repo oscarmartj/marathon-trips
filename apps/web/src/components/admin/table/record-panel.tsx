@@ -90,7 +90,7 @@ function Notes({ meta, id, canAnnotate }: { meta: Meta; id: string; canAnnotate:
         ))}
       </ul>
       {canAnnotate ? (
-        <form onSubmit={add} className="stack">
+        <form method="post" onSubmit={add} className="stack">
           <div className="field">
             <label htmlFor="note-body">{t('admin.table.record.noteLabel')}</label>
             <textarea id="note-body" rows={3} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} required />

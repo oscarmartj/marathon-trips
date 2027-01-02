@@ -5,8 +5,10 @@
 # nobody can reach the API directly and forge X-Forwarded-For (docs/done/0.3.md).
 name: marathon-trips-prod
 services:
+  # Task 24.1: every service limits its log (Docker's own has no limit): five files of 20 MB at most.
   db:
-    image: postgres:16
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
+    image: postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set in deploy/production.env}
@@ -20,17 +22,41 @@ services:
       timeout: 3s
       retries: 30
 
+  # Task 24.3: applies the database migrations as mt_owner, once, and exits. "up" runs it before the API; a failure stays
+  # here to be read (docs/deploy/guide.md, "Si falla la migración"). The only service of the running stack with that role.
+  # Same image as the API: after changing the code, build before "run" (guide, "Actualizaciones").
+  migrate:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
+    build: { context: .., dockerfile: docker/Dockerfile, target: api, args: { WEB_ORIGIN: "${WEB_ORIGIN:?set the public https:// address}" } }
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+    working_dir: /app/apps/api
+    command: ["pnpm", "exec", "prisma", "migrate", "deploy"]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://mt_owner:${MT_OWNER_PASSWORD:?}@db:5432/marathon_trips
+
   api:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     # WEB_ORIGIN is passed to the api build too so both targets share one cached build of the web app.
     build: { context: .., dockerfile: docker/Dockerfile, target: api, args: { WEB_ORIGIN: "${WEB_ORIGIN:?set the public https:// address}" } }
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
     environment:
       APP_ENV: production
       API_PORT: "4000"
       DATABASE_URL: postgresql://mt_app:${MT_APP_PASSWORD:?}@db:5432/marathon_trips
-      MIGRATION_DATABASE_URL: postgresql://mt_owner:${MT_OWNER_PASSWORD:?}@db:5432/marathon_trips
+      # Task 24.7: the API's public address (the web app serves the API under /api); links in mail are built from it.
+      API_BASE_URL: https://${SITE_ADDRESS:?set the domain name, without https://}/api
+      # Limits (deploy/production.env.example). Empty means the API's own default.
+      API_KEY_RATE_LIMIT_PER_MINUTE: ${API_KEY_RATE_LIMIT_PER_MINUTE:-}
+      API_KEY_FAILED_PER_MINUTE: ${API_KEY_FAILED_PER_MINUTE:-}
+      BOOKING_REQUESTS_PER_HOUR_PER_USER: ${BOOKING_REQUESTS_PER_HOUR_PER_USER:-}
+      BOOKING_REQUESTS_PER_HOUR_PER_IP: ${BOOKING_REQUESTS_PER_HOUR_PER_IP:-}
+      # Image uploads, on unless the env file says "off".
+      MEDIA_PROCESSING: ${MEDIA_PROCESSING:-}
       WEB_ORIGIN: ${WEB_ORIGIN:?set the public https:// address}
       # The web container is the only proxy in front of the API (private network address).
       TRUST_PROXY: uniquelocal
@@ -38,6 +64,11 @@ services:
       EMAIL_HASH_KEY: ${EMAIL_HASH_KEY:?}
       FILE_SIGNING_KEY: ${FILE_SIGNING_KEY:?}
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?}
+      # Task 24.5: the number of that key and, only while it is being changed, the key it replaces (guide, "Cambiar la clave
+      # de cifrado"). No other service gets any of them.
+      APP_ENCRYPTION_KEY_VERSION: ${APP_ENCRYPTION_KEY_VERSION:-1}
+      APP_ENCRYPTION_KEY_PREVIOUS: ${APP_ENCRYPTION_KEY_PREVIOUS:-}
+      APP_ENCRYPTION_KEY_PREVIOUS_VERSION: ${APP_ENCRYPTION_KEY_PREVIOUS_VERSION:-}
       AUTH_HMAC_KEY: ${AUTH_HMAC_KEY:?}
       MAIL_MODE: ${MAIL_MODE:-catch}
       MAIL_FROM: ${MAIL_FROM:-Tabiso Run <no-reply@example.test>}
@@ -54,6 +85,9 @@ services:
       PUBLIC_MEDIA_DIR: /data/public-media
       # Written by the backup service after each good backup; the system monitor reads it (read-only mount).
       BACKUP_STATUS_FILE: /backups/last-backup.json
+      # Task 23.1: background work (workers and schedules). "off" only for a while, for example right after restoring a
+      # backup (docs/deploy/guide.md): emails, gateway events and expiries then wait in the database.
+      JOBS_WORKERS: ${JOBS_WORKERS:-on}
     volumes:
       - filedata:/data/files
       - publicmedia:/data/public-media
@@ -67,6 +101,7 @@ services:
       start_period: 30s
 
   web:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     # WEB_ORIGIN at build time (static pages bake canonical and Open Graph addresses) and at run time. The languages
     # served are switched in the panel (/admin/settings/languages) and read from the API at run time: no variable here.
     build: { context: .., dockerfile: docker/Dockerfile, target: web, args: { WEB_ORIGIN: "${WEB_ORIGIN:?set the public https:// address}" } }
@@ -87,7 +122,8 @@ services:
       start_period: 15s
 
   caddy:
-    image: caddy:2
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     depends_on:
       web: { condition: service_healthy }
@@ -104,6 +140,7 @@ services:
   # Not started by "up": run it with --profile tools (docs/deploy/guide.md, "Copias de seguridad"). It reads the database
   # as mt_owner, reads the uploaded files read-only, and writes only to the "backups" volume and the off-server store.
   backup:
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     profiles: ["tools"]
     image: marathon-trips-backup:local
     build: { context: .., dockerfile: docker/backup.Dockerfile }

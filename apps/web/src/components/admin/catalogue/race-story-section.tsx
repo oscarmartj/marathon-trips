@@ -43,7 +43,7 @@ export function RaceStorySection({ raceId, race, onSaved }: { raceId: string; ra
   return (
     <Section id="race-story" title={t('admin.catalogue.story.title')}>
       <p>{t('admin.catalogue.story.help')}</p>
-      <form onSubmit={save} className="form stack catalogue-form">
+      <form method="post" onSubmit={save} className="form stack catalogue-form">
         <fieldset className="field">
           <legend>{t('admin.catalogue.story.accent')}</legend>
           <p className="field__hint" id="story-accent-hint">{t('admin.catalogue.story.accentHint')}</p>

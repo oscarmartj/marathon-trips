@@ -4,13 +4,14 @@ import { useState, type FormEvent } from 'react';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n';
 import { Field, Status } from './field';
+import { isUnconfirmed } from '@/lib/unanswered';
 
 const errorText = (status: number, code?: string): string => {
   if (status === 429) return t('auth.staff.rateLimited');
   if (code === 'invalid_credentials') return t('auth.staff.invalidCredentials');
   if (code === 'invalid_code') return t('auth.staff.invalidCode');
   if (code === 'mfa_expired') return t('auth.staff.expired');
-  return t('auth.staff.error');
+  return isUnconfirmed(code) ? t('common.unconfirmed') : t('auth.staff.error');
 };
 
 /** Password, then the authenticator code (or a recovery code). No session exists until the second step succeeds. */
@@ -49,7 +50,7 @@ export function StaffSignInForm() {
 
   if (step === 'password') {
     return (
-      <form className="stack form" onSubmit={submitPassword} noValidate>
+      <form method="post" className="stack form" onSubmit={submitPassword} noValidate>
         <Status message={error} />
         <Field label={t('auth.staff.email')} id="email" type="email" autoComplete="username" required />
         <Field label={t('auth.staff.password')} id="password" type="password" autoComplete="current-password" required />
@@ -60,7 +61,7 @@ export function StaffSignInForm() {
     );
   }
   return (
-    <form className="stack form" onSubmit={submitCode} noValidate>
+    <form method="post" className="stack form" onSubmit={submitCode} noValidate>
       <Status message={error} />
       <p>{t('auth.staff.codeIntro')}</p>
       {recovery ? (
@@ -73,6 +74,10 @@ export function StaffSignInForm() {
       </button>
       <button className="link-button" type="button" onClick={() => setRecovery(!recovery)}>
         {recovery ? t('auth.staff.useCode') : t('auth.staff.useRecovery')}
+      </button>
+      {/* Task 22.4: under attack the API refuses a wrong password only here, as a wrong code, so the way back is offered. */}
+      <button className="link-button" type="button" onClick={() => { setError(null); setStep('password'); }}>
+        {t('auth.staff.startAgain')}
       </button>
     </form>
   );

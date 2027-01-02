@@ -60,7 +60,7 @@ export function privacyDraft(b: BusinessDetails, effectiveDate: string): LegalDr
 
     '7. Marketing',
     '7.1 We send marketing emails only if you agree to receive them, separately from your booking.',
-    '7.2 Every marketing email has a one-click unsubscribe link, and you can change your choice in your account at any time.',
+    '7.2 Every marketing email has an unsubscribe link, and you can change your choice in your account at any time.',
     '7.3 Race alerts are marketing emails, so withdrawing your consent also stops them. It does not stop the service messages about a booking you have made, such as payment reminders.',
 
     '8. Cookies',

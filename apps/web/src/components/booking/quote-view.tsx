@@ -11,6 +11,7 @@ import { currentLocale, t, lp } from '@/lib/i18n';
 import type { CancellationPolicyPublicView } from '@mt/shared';
 import { CancellationPolicyTerms } from '@/components/cancellation/policy-terms';
 import { policyRef } from '@/lib/cancellation';
+import { isUnconfirmed } from '@/lib/unanswered';
 
 /** The instant the price stops standing, in Brisbane time (the API holds an instant, not a day). */
 export const formatStands = (iso: string): string =>
@@ -56,6 +57,7 @@ export function QuoteDetailView({ view }: { view: QuoteView }) {
       }
       let key = 'quote.errors.generic';
       if (r.status === 401) key = 'quote.errors.signedOut';
+      else if (isUnconfirmed(r.body.code)) key = 'common.unconfirmed';
       else if (r.body.code === 'quote_expired') key = 'quote.errors.quote_expired';
       else if (r.body.code === 'edition_closed') key = 'quote.errors.edition_closed';
       else if (r.body.code === 'quote_not_available' || r.body.code === 'package_not_open' || r.body.code === 'package_departed') key = 'quote.errors.quote_not_available';

@@ -5,6 +5,7 @@ import { api, takeFragmentToken } from '@/lib/api-client';
 import { takeReturnTo } from '@/lib/booking-request';
 import { t, lp } from '@/lib/i18n';
 import { Field, Status } from './field';
+import { serverFailureText } from '@/lib/unanswered';
 
 /**
  * Reads the token from the URL fragment and only uses it up when the person presses the button (M4), so a mail
@@ -17,6 +18,12 @@ export function MagicLinkVerify() {
   const [recovery, setRecovery] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /** The link may be perfectly good when it is the server that failed (task 24.1). */
+  const fail = (status: number) => {
+    setError(serverFailureText(status));
+    setState('invalid');
+  };
+
   useEffect(() => {
     const tk = takeFragmentToken();
     setToken(tk);
@@ -28,7 +35,7 @@ export function MagicLinkVerify() {
       if (r.status === 200) {
         setEmail(r.body.email);
         setState('ready');
-      } else setState('invalid');
+      } else fail(r.status);
     });
   }, []);
 
@@ -40,7 +47,7 @@ export function MagicLinkVerify() {
     if (r.status === 200 && r.body.next === 'second_factor') setState('second_factor');
     // Back to the booking request that sent the person here (task 2.4), if any and if it is one of our request pages.
     else if (r.status === 200) done();
-    else setState('invalid');
+    else fail(r.status);
   }
 
   async function secondFactor(e: FormEvent<HTMLFormElement>) {
@@ -48,22 +55,25 @@ export function MagicLinkVerify() {
     const raw = String(new FormData(e.currentTarget).get('signInCode') ?? '').trim();
     const r = await api('/auth/customer/sign-in/second-factor', { method: 'POST', body: recovery ? { recoveryCode: raw } : { code: raw.replace(/\s/g, '') } });
     if (r.status === 200) done();
-    else if (r.body.code === 'mfa_expired') setState('invalid');
-    else setError(r.status === 429 ? t('auth.customer.secondFactor.rateLimited') : t('auth.customer.secondFactor.invalid'));
+    else if (r.body.code === 'mfa_expired') {
+      setError(null);
+      setState('invalid');
+    }
+    else setError(r.status === 429 ? t('auth.customer.secondFactor.rateLimited') : serverFailureText(r.status) ?? t('auth.customer.secondFactor.invalid'));
   }
 
   if (state === 'checking') return <p role="status">{t('auth.customer.checking')}</p>;
   if (state === 'invalid') {
     return (
       <div className="stack">
-        <Status message={t('auth.customer.invalidLink')} />
+        <Status message={error ?? t('auth.customer.invalidLink')} />
         <a href={lp('/account/sign-in')}>{t('auth.customer.requestNew')}</a>
       </div>
     );
   }
   if (state === 'second_factor') {
     return (
-      <form className="card stack form" onSubmit={secondFactor} aria-labelledby="second-factor-title">
+      <form method="post" className="card stack form" onSubmit={secondFactor} aria-labelledby="second-factor-title">
         <h2 id="second-factor-title">{t('auth.customer.secondFactor.heading')}</h2>
         <p>{t('auth.customer.secondFactor.help')}</p>
         <Status message={error} />

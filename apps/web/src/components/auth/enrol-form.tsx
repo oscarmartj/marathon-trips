@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, takeFragmentToken } from '@/lib/api-client';
 import { t } from '@/lib/i18n';
 import { Field, Status } from './field';
+import { serverFailureText } from '@/lib/unanswered';
 
 interface Started {
   email: string;
@@ -30,7 +31,7 @@ export function EnrolForm() {
   async function start() {
     const r = await api<Started>('/auth/staff/enrolment/start', { method: 'POST', body: { token } });
     if (r.status === 200) setStarted(r.body);
-    else setError(t('auth.enrol.missingLink'));
+    else setError(serverFailureText(r.status) ?? t('auth.enrol.missingLink'));
   }
 
   async function finish(e: FormEvent<HTMLFormElement>) {
@@ -41,7 +42,7 @@ export function EnrolForm() {
     });
     if (r.status === 200) setCodes(r.body.recoveryCodes);
     else if (r.body.code === 'password_too_common') setError(t('auth.enrol.passwordTooCommon'));
-    else setError(r.body.code === 'invalid_code' ? t('auth.enrol.invalidCode') : t('auth.enrol.missingLink'));
+    else setError(r.body.code === 'invalid_code' ? t('auth.enrol.invalidCode') : serverFailureText(r.status) ?? t('auth.enrol.missingLink'));
   }
 
   if (!ready) return null;
@@ -75,7 +76,7 @@ export function EnrolForm() {
     );
   }
   return (
-    <form className="stack form" onSubmit={finish} noValidate>
+    <form method="post" className="stack form" onSubmit={finish} noValidate>
       <Status message={error} />
       <p>{t('auth.enrol.accountFor', { email: started.email })}</p>
       <p>{t('auth.enrol.secretHelp')}</p>

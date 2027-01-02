@@ -172,7 +172,7 @@ export function IntegrationsPanel() {
           </tbody>
         </table>
         {scopes.length > 0 ? (
-          <form className="card stack form" onSubmit={createKey} aria-labelledby="new-key-title">
+          <form method="post" className="card stack form" onSubmit={createKey} aria-labelledby="new-key-title">
             <h3 id="new-key-title">{t('admin.integrations.newKey')}</h3>
             <Field label={t('admin.integrations.name')} id="keyName" required maxLength={80} />
             <Field label={t('admin.integrations.expiresInDays')} id="expiresInDays" type="number" min={1} max={365} defaultValue={90} required />
@@ -234,7 +234,7 @@ export function IntegrationsPanel() {
           </tbody>
         </table>
         {events.length > 0 ? (
-          <form className="card stack form" onSubmit={createHook} aria-labelledby="new-hook-title">
+          <form method="post" className="card stack form" onSubmit={createHook} aria-labelledby="new-hook-title">
             <h3 id="new-hook-title">{t('admin.integrations.newHook')}</h3>
             <Field label={t('admin.integrations.address')} id="hookUrl" type="url" required maxLength={2048} />
             <Field label={t('admin.integrations.description')} id="hookDescription" maxLength={200} />

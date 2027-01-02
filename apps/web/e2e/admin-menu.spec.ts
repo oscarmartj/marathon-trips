@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
 import { openMenuGroup } from './admin-menu';
+import { today, yearOf } from '../../api/test/support/trip';
 
 interface Staff {
   email: string;
@@ -27,6 +28,9 @@ async function signIn(page: Page, s: Staff) {
 
 const menu = (page: Page) => page.getByRole('navigation', { name: 'Admin navigation' });
 const group = (page: Page, name: string) => page.locator('details.admin-menu__group').filter({ has: page.locator('summary', { hasText: name }) });
+
+// An edition a few years ahead, so the calendar does not overtake it (task 23.3).
+const raceYear = yearOf(today()) + 5;
 
 test.use({ actionTimeout: 15_000 });
 
@@ -55,7 +59,7 @@ test('menu_groups_page_header_and_breadcrumb', async ({ page }) => {
   });
   expect(race.status()).toBe(201);
   const raceId = ((await race.json()) as { id: string }).id;
-  const edition = await page.request.post(`/api/admin/catalogue/races/${raceId}/editions`, { headers: STATE, data: { year: 2031 } });
+  const edition = await page.request.post(`/api/admin/catalogue/races/${raceId}/editions`, { headers: STATE, data: { year: raceYear } });
   expect(edition.status()).toBe(201);
   const editionId = ((await edition.json()) as { id: string }).id;
 
@@ -72,9 +76,9 @@ test('menu_groups_page_header_and_breadcrumb', async ({ page }) => {
 
   // The edition page: Races › race › year.
   await page.goto(`/admin/editions/${editionId}`);
-  await expect(page.getByRole('heading', { level: 1, name: `Menu race ${run} 2031` })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: `Menu race ${run} ${raceYear}` })).toBeVisible();
   await expect(crumbs.getByRole('link', { name: `Menu race ${run}` })).toHaveAttribute('href', `/admin/races/${raceId}`);
-  await expect(crumbs.locator('[aria-current="page"]')).toHaveText('2031');
+  await expect(crumbs.locator('[aria-current="page"]')).toHaveText(String(raceYear));
 });
 
 test('settings_hub_has_no_placeholder_and_links_the_rest_of_the_set_up', async ({ page }) => {

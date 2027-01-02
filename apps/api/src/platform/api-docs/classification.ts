@@ -153,6 +153,7 @@ export const REQUEST_WITHOUT_BODY: Readonly<Record<string, string>> = {
   'DELETE /admin/catalogue/races/:raceId/gallery/:itemId': ACTOR,
   'DELETE /admin/catalogue/races/:raceId/media/images/:imageId': ACTOR,
   'DELETE /admin/content/:kind/:id': ACTOR,
+  'DELETE /admin/content/:kind/:id/pending': ACTOR,
   'DELETE /admin/content/redirects/:id': ACTOR,
   'POST /admin/integrations/api-keys/:id/revoke': ACTOR,
   'POST /admin/integrations/webhook-deliveries/:id/retry': ACTOR,
@@ -200,6 +201,7 @@ export const MODULE_TAGS: Readonly<Record<string, string>> = {
 export const CONTROLLER_TAGS: Readonly<Record<string, string>> = {
   HealthController: 'platform',
   SystemController: 'platform',
+  MailAdminController: 'platform',
   PublicMediaController: 'media',
   AdminController: 'access',
 };

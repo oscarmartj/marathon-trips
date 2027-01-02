@@ -5,15 +5,18 @@ import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
 import { type Meta, type QueryState, errText, maybe, queryBody } from './shared';
+import { announceReference } from '@/lib/error-reference';
 
 interface CsvError {
   row: number;
   column: string;
   code: string;
+  word?: string;
 }
 
 function line(e: CsvError): string {
-  const message = maybe(`admin.table.csvCodes.${e.code}`, e.code);
+  // Task 22.5: these two name the word that was refused.
+  const message = e.word ? t(`admin.table.csvCodes.${e.code}`, { word: e.word }) : maybe(`admin.table.csvCodes.${e.code}`, e.code);
   if (e.row === 0 && e.column === '') return t('admin.table.csv.errorFile', { message });
   if (e.row === 0) return t('admin.table.csv.errorColumn', { column: e.column, message });
   if (e.column === '') return t('admin.table.csv.errorRow', { row: e.row, message });
@@ -47,6 +50,7 @@ export function CsvTools({ meta, query, onImported, endpoints }: { meta: Meta; q
       } catch {
         body = {};
       }
+      announceReference(res.status, body);
       setMessage({ text: errText({ status: res.status, body }), tone: 'error' });
       return;
     }

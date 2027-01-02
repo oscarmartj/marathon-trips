@@ -100,8 +100,18 @@ function useSubscriberCounts(): Map<string, number> | null {
   return counts;
 }
 
-/** "New race": a card at the top of the list that is open when there are no races yet and folded away otherwise. */
-function NewRace({ open, newCf }: { open: boolean; newCf: ReturnType<typeof useCustomFieldForm> }) {
+/**
+ * "New race": a card at the top of the list that starts open when there are no races yet and folded away otherwise. `open` is
+ * null until the first list has arrived; until then there is nothing to fold or unfold, so the list arriving cannot undo a click.
+ */
+function NewRace({ open, newCf }: { open: boolean | null; newCf: ReturnType<typeof useCustomFieldForm> }) {
+  if (open === null) {
+    return (
+      <SectionCard id="races-new" title={t('admin.catalogue.races.newTitle')}>
+        <p role="status">{t('admin.common.loading')}</p>
+      </SectionCard>
+    );
+  }
   return (
     <SectionCard id="races-new" title={t('admin.catalogue.races.newTitle')} collapsible defaultOpen={open}>
       <EntityForm
@@ -141,14 +151,18 @@ export function RacesPanel() {
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
   // Subscriber counts need their own permission: without it the column is left out rather than showing an error.
   const subscribers = useSubscriberCounts();
+  // Decided once (task 22.9): a later list (a search with no matches, a CSV import) must not fold or unfold the form.
+  const [newOpen, setNewOpen] = useState<boolean | null>(null);
+  if (newOpen === null && (data || error)) setNewOpen(!applied.q && !applied.status && !applied.cf && data?.items.length === 0);
 
   return (
     <div className="stack">
       {/* Task 19.8: adding a race comes first (it was at the very bottom); the list is next, featured races and collections below it. */}
-      <NewRace open={data?.items.length === 0} newCf={newCf} />
+      <NewRace open={newOpen} newCf={newCf} />
       <LowStockNotice />
       <Section id="races-list" title={t('admin.catalogue.races.listTitle')}>
         <form
+          method="post"
           className="inline-form"
           role="search"
           aria-label={t('admin.catalogue.races.searchLabel')}

@@ -185,7 +185,7 @@ export function RuleEditor({ initial, submitLabel, onSubmit }: EditorProps) {
   }
 
   return (
-    <form className="form stack" onSubmit={submit}>
+    <form method="post" className="form stack" onSubmit={submit}>
       <div className="field">
         <label htmlFor="rule-name">{t('admin.automations.name')}</label>
         <input id="rule-name" type="text" maxLength={120} value={form.name} onChange={(e) => set({ name: e.target.value })} required />

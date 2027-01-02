@@ -216,6 +216,26 @@ describe('staff cancelling a booking of a race that was called off', () => {
     expect(await recordOf(s)).toMatchObject({ basis: 'policy', penaltyMinor: 13_250n });
   });
 
+  it('a quote read while it was called off is out of date once the race is announced and called off again (task 22.8)', async () => {
+    const { w, s } = await paidInFull();
+    await closeEdition(f.admin, w, 'cancelled');
+    // Nothing changes between two quotes: the same digest, whatever the choice.
+    for (const choice of [false, true]) expect((await staffQuote(s, choice)).quoteDigest).toBe((await staffQuote(s, choice)).quoteDigest);
+    const old = { ours: await staffQuote(s, true), theirs: await staffQuote(s, false) };
+    expect([old.ours.penaltyMinor, old.theirs.penaltyMinor]).toEqual(['0', '13250']);
+    for (const status of ['draft', 'announced']) await must(setEdition(f.admin, w.edition.id, status), status);
+    await must(setEdition(f.admin, w.edition.id, 'cancelled'), 'call off again');
+
+    for (const [choice, quote] of [[false, old.theirs], [true, old.ours]] as const) {
+      const res = await staffCancel(s, choice, quote.quoteDigest);
+      expect([choice, res.status, res.body.code]).toEqual([choice, 409, 'cancellation_quote_changed']);
+    }
+    expect([(await f.booking(s.bookingId)).status, await recordOf(s)]).toEqual(['balance_paid', null]);
+    // The quote read now is the one that counts.
+    expect((await staffCancel(s, true, (await staffQuote(s, true)).quoteDigest)).status).toBe(200);
+    expect(await recordOf(s)).toMatchObject({ basis: 'operator_cancelled', penaltyMinor: 0n });
+  });
+
   it('the staff task says that customers cannot cancel by themselves and each booking waits for staff', async () => {
     const { w } = await paidInFull();
     await closeEdition(f.admin, w, 'cancelled');

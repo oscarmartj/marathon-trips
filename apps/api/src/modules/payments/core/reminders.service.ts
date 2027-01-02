@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { BOUGHT_NAMES, boughtNames } from '../../../platform/claims';
 import { brand } from '@mt/shared';
 import { NIL_UUID } from '../../../platform/audit/audit.service';
 import { emailHash } from '../../../platform/crypto/hmac';
@@ -208,9 +209,10 @@ export class PaymentRemindersService implements OnApplicationBootstrap {
     if (!due) throw new AppError(MAIL_NOT_SENDABLE, 'There is nothing left to pay on this item');
     const b = await ctx.tx.booking.findUniqueOrThrow({
       where: { id: minted.bookingId },
-      select: { reference: true, customer: { select: { givenName: true } }, package: { select: { name: true, edition: { select: { year: true, race: { select: { name: true } } } } } } },
+      select: { reference: true, customer: { select: { givenName: true } }, package: { select: { name: true, edition: { select: { year: true, race: { select: { name: true } } } } } }, snapshots: BOUGHT_NAMES },
     });
-    const trip = `${en(b.package.edition.race.name)} ${b.package.edition.year}: ${en(b.package.name)}`;
+    const names = boughtNames(b.snapshots, b.package.edition.race.name, b.package.name);
+    const trip = `${en(names.raceName)} ${b.package.edition.year}: ${en(names.packageName)}`;
     const link = `${new URL(this.config.WEB_ORIGIN).origin}/pay#token=${minted.token}`;
     const values = {
       givenName: b.customer.givenName, reference: b.reference, trip, amountDue: formatMinor(due.amountMinor, item.currency),

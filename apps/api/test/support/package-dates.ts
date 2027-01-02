@@ -10,6 +10,9 @@ import type { SalesFlows, Sold } from './closed-edition';
 import { acceptCurrentTerms, payingCustomer } from './payments';
 import type { PayingCustomer } from './payments';
 import { must } from './pricing';
+import { addDays, today, trip } from './trip';
+
+export { addDays };
 
 export interface PackageDates {
   checkInDate: string;
@@ -19,14 +22,13 @@ export interface PackageDates {
 export type Answer = Awaited<ReturnType<Client['post']>>;
 
 /** The dates every world of the amendment helpers is sold with. */
-export const SOLD: PackageDates = { checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18' };
+export const SOLD: PackageDates = { checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue };
 
 export const ymd = (d: Date): string => d.toISOString().slice(0, 10);
-export const addDays = (date: string, days: number): string => ymd(new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000));
 export const shifted = (days: number, from: PackageDates = SOLD): PackageDates => ({
   checkInDate: addDays(from.checkInDate, days), checkOutDate: addDays(from.checkOutDate, days), balanceDueDate: addDays(from.balanceDueDate, days),
 });
-export const todayHere = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Brisbane' }).format(new Date());
+export const todayHere = today;
 export const daysUntil = (date: string): number => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${todayHere()}T00:00:00Z`)) / 86_400_000);
 
 type PackageRow = PackageDates & { version: number; deposit: unknown };

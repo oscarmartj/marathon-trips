@@ -11,6 +11,7 @@ import { ALL_BOOKING_PERMISSIONS, customerClient, requestBody } from './bookings
 import type { CustomerClient } from './bookings';
 import { CATALOGUE_AND_PRICING, Client, staffClient } from './catalogue';
 import type { PricedWorld } from './pricing';
+import { daysFromToday } from './trip';
 
 export const sim = new SimulatorControl(SIMULATOR_WORLD);
 
@@ -33,8 +34,8 @@ export async function insertValidSchedule(db: Db, bookingId: string): Promise<vo
     seq += 1;
     await db.$executeRawUnsafe(
       `INSERT INTO payment_schedule_items (id, "scheduleId", "bookingId", currency, kind, sequence, "planVersion", "amountMinor", "dueDate", "updatedAt")
-       VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::"PaymentScheduleItemKind", $6::int, 1, $7::bigint, DATE '2027-01-01' + $6::int, now())`,
-      randomUUID(), scheduleId, bookingId, s.currency, kind, seq, amount,
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::"PaymentScheduleItemKind", $6::int, 1, $7::bigint, $8::date + $6::int, now())`,
+      randomUUID(), scheduleId, bookingId, s.currency, kind, seq, amount, daysFromToday(2),
     );
   }
 }

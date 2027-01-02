@@ -9,7 +9,17 @@ import type { MutationSite } from './mutations.scan';
 import type { Mutation } from './mutations.registry';
 
 const REPO = resolve(__dirname, '..', '..', '..', '..', '..', '..');
-const read = (rel: string): ts.SourceFile => ts.createSourceFile(rel, readFileSync(join(REPO, rel), 'utf8'), ts.ScriptTarget.Latest, true);
+// Task 22.9: `check` runs once per case of the self-test, and the repository does not change during a run, so each file of
+// the API is read and parsed once. Parsing them again on every call took seconds, past the 5 s limit of a test on a busy machine.
+const once = <T>(compute: (key: string) => T): ((key: string) => T) => {
+  const done = new Map<string, T>();
+  return (key) => {
+    let v = done.get(key);
+    if (v === undefined) done.set(key, (v = compute(key)));
+    return v;
+  };
+};
+const read = once((rel: string): ts.SourceFile => ts.createSourceFile(rel, readFileSync(join(REPO, rel), 'utf8'), ts.ScriptTarget.Latest, true));
 
 // ---- What the API declares ----
 
@@ -187,6 +197,7 @@ export const SEND_SITES: ReadonlyArray<{ file: string; handler: string; reason: 
   { file: 'apps/api/src/platform/auth/customer-auth.service.ts', handler: 'requestLink', reason: "A sign-in link to the address its owner typed on the public page; no panel request." },
   { file: 'apps/api/src/platform/auth/customer-notices.ts', handler: 'queueNotice', reason: "Security notices to the customer about their own sign-in settings, made by that customer; no panel request." },
   { file: 'apps/api/src/platform/auth/customer-step-up.service.ts', handler: 'sendEmailCode', reason: "A code to the signed-in customer's own address; no panel request." },
+  { file: 'apps/api/src/platform/monitor/monitor-alert.service.ts', handler: 'run', reason: 'The hourly job tells the active owners (staff) that the system monitor needs attention; no panel request, no customer.' },
   { file: 'apps/api/src/platform/integrations/webhook-delivery.service.ts', handler: 'fanOut', reason: 'Domain events go to the webhooks the team created (creating one is a registry entry); no request of its own.' },
   { file: 'apps/api/src/platform/integrations/webhooks.service.ts', handler: 'test', reason: 'MESSAGES' },
 ];
@@ -216,21 +227,27 @@ export function sendsIn(sf: ts.SourceFile): Array<{ handler: string; call: strin
   return out;
 }
 
-/** What is wrong with MESSAGES and SEND_SITES: a proof that no longer holds, or a send nobody has classified. */
-export function messageFindings(sendSites: typeof SEND_SITES = SEND_SITES, messages: typeof MESSAGES = MESSAGES): string[] {
-  const out: string[] = [];
+/** Every file under `root` that queues an email or a webhook delivery, with the methods that do. */
+const queuedSends = once((root: string): Map<string, Array<{ handler: string; call: string }>> => {
   const files = new Map<string, Array<{ handler: string; call: string }>>();
   const dir = (d: string): string[] => readdirSync(d).flatMap((n) => {
     const p = join(d, n);
     return statSync(p).isDirectory() ? dir(p) : /\.ts$/.test(n) && !/\.(spec|test)\.ts$/.test(n) ? [p] : [];
   });
-  for (const f of dir(join(REPO, 'apps/api/src'))) {
+  for (const f of dir(join(REPO, root))) {
     const text = readFileSync(f, 'utf8');
     if (!/mail\.enqueue|insertDelivery/.test(text)) continue;
     const rel = f.slice(REPO.length + 1);
     const sends = sendsIn(ts.createSourceFile(f, text, ts.ScriptTarget.Latest, true));
     if (sends.length) files.set(rel, sends);
   }
+  return files;
+});
+
+/** What is wrong with MESSAGES and SEND_SITES: a proof that no longer holds, or a send nobody has classified. */
+export function messageFindings(sendSites: typeof SEND_SITES = SEND_SITES, messages: typeof MESSAGES = MESSAGES): string[] {
+  const out: string[] = [];
+  const files = queuedSends('apps/api/src');
   const found = new Set([...files].flatMap(([file, s]) => s.map((x) => `${file}#${x.handler}`)));
   const listed = new Set(sendSites.map((x) => `${x.file}#${x.handler}`));
   for (const k of found) if (!listed.has(k)) out.push(`${k}: queues an email or a webhook delivery and is not in SEND_SITES; say whom it reaches (MESSAGES if a panel request sends it)`);

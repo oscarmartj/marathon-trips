@@ -12,6 +12,8 @@ import { siteLocales } from './site-locales';
 export interface MediaRef { src: string; altText: string; decorative: boolean; width: number | null; height: number | null }
 export interface PublicPage {
   slug: string; locale: string; kind: 'general' | 'legal'; title: string; intro: string; body: string; seoTitle: string; seoDescription: string;
+  /** The API left every paragraph out: say the page is being updated. */
+  beingUpdated?: boolean;
   legalReviewPending: boolean; publishedAt: string | null; updatedAt: string; heroMedia: MediaRef | null;
 }
 export interface PublicGuide {

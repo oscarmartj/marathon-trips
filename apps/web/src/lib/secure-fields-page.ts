@@ -1,3 +1,5 @@
+import { isUnconfirmed } from './unanswered';
+
 // eWAY's card page (task 9.1, plan docs/plans/9.1-eway.md, sections 6.3, 6.4 and 10.2). Types only come from @mt/shared,
 // so the validation library stays out of the browser bundle. The page posts only eWAY's single-use Secure Fields code
 // and, after the bank's check, the access code; card details exist only inside eWAY's iframes. The eWAY script calls
@@ -27,6 +29,7 @@ export function secureAuthoriseBody(ref: string, accessCode: string, secureField
 
 /** Message key (under cardPage.errors) for an answer of the Secure Fields routes. */
 export function secureFieldsErrorKey(status: number, code: string | undefined): string {
+  if (isUnconfirmed(code)) return 'outcomeUnconfirmed';
   if (status === 409 && code === 'card_session_phone_required') return 'phoneRequired';
   if (status === 404) return 'notFound';
   if (status === 409) return code === 'payment_being_checked' ? 'beingChecked' : code === 'booking_payment_under_review' ? 'underReview' : code === 'edition_closed' ? 'bookingClosed' : 'notOpen';

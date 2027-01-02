@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { expect, test, type APIResponse, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
+import { trip } from '../../api/test/support/trip';
 
 interface Staff {
   email: string;
@@ -74,12 +75,12 @@ test('customer_area_and_payment_link', async ({ page, browser }) => {
 
   // The shop window: a published race with an open, priced package.
   const race = (await call('post', '/admin/catalogue/races', { slug: `rottnest-${run}`, name: text(raceName), countryCode: 'AU', city: 'Perth', timeZone: 'Australia/Perth', raceType: 'road', summary: text('A flat, fast marathon.') })).body;
-  const edition = (await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' })).body;
+  const edition = (await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' })).body;
   const distance = (await call('post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') })).body;
   const pool = async (kind: string) => (await call('post', `/admin/catalogue/editions/${edition.id}/pools`, { kind, label: `${kind} pool`, capacity: 10, lowStockThreshold: 2 })).body.id as string;
   const [entryPool, roomPool] = [await pool('entry'), await pool('room')];
   const pkg = (await call('post', `/admin/catalogue/editions/${edition.id}/packages`, {
-    slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' },
+    slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' },
   })).body;
   await call('post', `/admin/catalogue/packages/${pkg.id}/entry-options`, { raceDistanceId: distance.id, entryPoolId: entryPool });
   const hotel = (await call('post', '/admin/catalogue/hotels', { name: 'Harbour Hotel', address: '1 Main Street', city: 'Perth', countryCode: 'AU', starRating: 4 })).body;
@@ -122,7 +123,7 @@ test('customer_area_and_payment_link', async ({ page, browser }) => {
   // In her account before approval: the request, said plainly, and nothing to pay or download.
   await a.page.goto('/account');
   await expect(a.page.getByRole('heading', { level: 2, name: 'Your bookings' })).toBeVisible();
-  await a.page.getByRole('link', { name: new RegExp(`${raceName} 2027`) }).click();
+  await a.page.getByRole('link', { name: new RegExp(`${raceName} ${trip.year}`) }).click();
   await expect(a.page).toHaveURL(new RegExp(`/account/bookings/${reference}$`));
   await expect(a.page.getByText(/It is a request, not a confirmed booking/)).toBeVisible();
   await expect(a.page.getByRole('link', { name: /^Pay .* now$/ })).toHaveCount(0);
@@ -252,7 +253,7 @@ test('customer_area_and_payment_link', async ({ page, browser }) => {
 
   // ---- A signs out: nothing of the booking stays in the page (task 22.6) ----
   await a.page.goto('/account');
-  await expect(a.page.getByRole('link', { name: new RegExp(`${raceName} 2027`) })).toBeVisible();
+  await expect(a.page.getByRole('link', { name: new RegExp(`${raceName} ${trip.year}`) })).toBeVisible();
   const loaded = a.page.waitForEvent('load', { timeout: 15_000 });
   await a.page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await loaded;

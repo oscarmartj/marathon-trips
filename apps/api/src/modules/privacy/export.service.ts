@@ -11,6 +11,15 @@ import { ConsentService } from './consent.service';
 
 export const EXPORT_FORMAT = 'marathon-trips.personal-data.v1';
 
+/** The header of the file: what the labels on rows of a changed booking mean (task 22.7). */
+export const EXPORT_ABOUT = 'A change to a booking keeps the records it replaced, and they are all included. '
+  + '"current": true means the record belongs to the latest version of the booking (or of its payment plan); false means a later version replaced or removed it. '
+  + 'It does not say that the booking still stands: a declined or cancelled booking has a latest version too. The "status" of the booking says whether it still stands. '
+  + '"removedInBookingVersion" is the version of the booking that replaced or removed the record (a new booking is version 1), and "removedAt" is when. '
+  + 'The lines of a payment plan are numbered by the plan, not by the booking: "replacedInPaymentPlanVersion" is the version of the payment plan that replaced the line, and "replacedAt" is when. '
+  + 'Their "state" is "active" for a current line, "superseded" for a replaced one and "waived" for one that no longer has to be paid. '
+  + 'For a held place in stock, "current": true means it is still held, and "removedAt" is when it was released.';
+
 const INTERNAL_KEY = /hash|token|secret|ciphertext/i;
 const ID_KEY = /^(id|.*Id)$/;
 
@@ -96,6 +105,7 @@ export class ExportService {
         format: EXPORT_FORMAT,
         generatedAt: new Date().toISOString(),
         audience,
+        about: EXPORT_ABOUT,
         account: platform.account,
         sections,
         marketingConsent: consents,

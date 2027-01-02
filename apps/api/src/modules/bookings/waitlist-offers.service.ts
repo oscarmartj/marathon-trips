@@ -10,7 +10,7 @@ import { OutboxService } from '../../platform/events/outbox.service';
 import { SettingsService } from '../../platform/flags/flags.service';
 import { ApiError, conflict, notFound } from '../../platform/http/api-error';
 import { InventoryService, PackagePricingReader, lockEditionTakesSales, lockForSale } from '../catalogue';
-import { CancellationPolicyService, QuoteService, publicPromoStatus } from '../pricing';
+import { CancellationPolicyService, QuoteService, publicPromoStatus, withBalanceDue } from '../pricing';
 import { WaitlistService } from '../waitlist';
 import { BOOKING_EVENTS } from './manifest';
 import { BookingRequestService, REQUEST_TX_OPTIONS, mapLoadError, startOfDayInBrisbane, todayInBrisbane } from './request.service';
@@ -178,7 +178,7 @@ export class WaitlistOffersService {
         { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
       );
       const { trace: _trace, ...b } = breakdown;
-      return { ...rest, price: jsonOf({ ...b, promo: { status: publicPromoStatus(b.promo.status) } }), cancellationPolicy };
+      return { ...rest, price: jsonOf({ ...withBalanceDue(b), promo: { status: publicPromoStatus(b.promo.status) } }), cancellationPolicy };
     } catch (err) {
       if (err instanceof ApiError) return { ...rest, price: null, cancellationPolicy };
       throw err;

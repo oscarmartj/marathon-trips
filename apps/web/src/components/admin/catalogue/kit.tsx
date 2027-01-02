@@ -6,9 +6,12 @@ import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
 import { errorMessage } from '../step-up';
 import { ConfirmButton, SectionCard } from '../kit';
+import { claimRefusal } from '@/components/admin/claim-refusal';
 
 /** A message for an API error: the catalogue's own wording for the code when there is one, else the general one. */
-export function catalogueError(r: { status: number; body: { code?: string } }): string {
+export function catalogueError(r: { status: number; body: { code?: string; field?: unknown; word?: unknown } }): string {
+  const claim = claimRefusal(r.body);
+  if (claim) return claim;
   const code = r.body?.code;
   if (code) {
     try {
@@ -151,7 +154,7 @@ export function EntityForm({
   }
 
   return (
-    <form onSubmit={handle} className="form stack catalogue-form">
+    <form method="post" onSubmit={handle} className="form stack catalogue-form">
       {fields.some((f) => (f.required === true)) ? <p className="field__hint">{t('admin.catalogue.common.requiredNote')}</p> : null}
       {fields.map((f) => {
         const fid = `${id}-${f.key}`;

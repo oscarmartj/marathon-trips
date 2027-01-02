@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { filtersToSearch, parseFilters, racesHref } from './catalogue';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CatalogueUnavailableError, filtersToSearch, getRace, parseFilters, racesHref } from './catalogue';
 
 describe('race finder filters', () => {
   it('reads every filter from the URL and writes them back unchanged (so a reload keeps them)', () => {
@@ -26,5 +26,24 @@ describe('race finder filters', () => {
 
   it('never sends page 1 or empty values', () => {
     expect(filtersToSearch({ q: '', page: 1 })).toBe('');
+  });
+});
+
+describe('text the API cannot accept', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is dropped from the finder like any other filter it cannot use', () => {
+    for (const q of ['a\u0000b', 'a\ud800', '\udc00']) expect(parseFilters({ q, distance: 'half' })).toEqual({ distance: 'half' });
+    expect(parseFilters({ q: 'Zoë 🏃' })).toEqual({ q: 'Zoë 🏃' });
+  });
+
+  it('shows an address that holds it as not found, and any other refusal as unavailable', async () => {
+    const answer = (status: number, code: string) => vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code }, { status })));
+    answer(400, 'invalid_text');
+    await expect(getRace('a\u0000b')).resolves.toBeNull();
+    answer(400, 'bad_request');
+    await expect(getRace('abc')).rejects.toBeInstanceOf(CatalogueUnavailableError);
+    answer(500, 'unexpected_error');
+    await expect(getRace('abc')).rejects.toBeInstanceOf(CatalogueUnavailableError);
   });
 });

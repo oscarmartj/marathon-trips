@@ -9,7 +9,8 @@ import { FeatureFlagService } from '../../platform/flags/flags.service';
 import type { ImageAsset } from '../../generated/prisma/client';
 import { VIDEO_EMBEDS_FLAG } from './manifest';
 import { publicGallery, publicImage } from './media-public';
-import { enabledMediaClaims } from './media-claims';
+import { guaranteedEntryOf, packageClaimsAllowed, publicFields, raceClaimsAllowed } from './claims';
+import { FALLBACK_NAMES, NO_CLAIMS, publicName, publicString, withoutClaims } from '../../platform/claims';
 import { publicAccent, publicChallengeFacts, publicItinerary, publicKnowBeforeYouGo } from './race-story';
 import { notFound } from '../../platform/http/api-error';
 import { FeaturedRacesService } from './featured.service';
@@ -31,21 +32,13 @@ type Pool = { capacity: number; consumed: number; lowStockThreshold: number | nu
 /** What a visitor may see of a pool: three states, never the numbers (plan 5.2). */
 const availability = (p: Pool) => stockOf(p).state;
 
-/**
- * `guaranteedEntry` for one package (plan 5.2): the race has the claim switched on AND the package has at least one
- * entry stock pool AND every one of them is confirmed by the supplier. Task 21.4: never for a closed edition (the callers
- * switch the claim off). The website shows the badge only when this is true.
- */
-export function guaranteedEntryOf(claimEnabled: boolean, entryPools: Array<Pick<Pool, 'confirmedBySupplier'>>): boolean {
-  return claimEnabled && entryPools.length > 0 && entryPools.every((p) => p.confirmedBySupplier);
-}
+export { guaranteedEntryOf };
 
 /** Only these rows reach the public API: published, not demo, not deleted (plan 6.1). */
 const PUBLIC_RACE = { status: 'published', isDemo: false, deletedAt: null } satisfies Prisma.RaceWhereInput;
 const VISIBLE_PACKAGE = { deletedAt: null, saleStatus: { in: [...PUBLIC_SALE_STATUSES] } } satisfies Prisma.PackageWhereInput;
 const VISIBLE_EDITION = { status: { not: 'draft' } } satisfies Prisma.RaceEditionWhereInput;
 
-const localised = (v: unknown): Record<string, string> => (v && typeof v === 'object' ? (v as Record<string, string>) : {});
 
 /** What the package view needs from the database. The panel preview uses the same include and the same builder. */
 export const PACKAGE_VIEW_INCLUDE = {
@@ -67,31 +60,38 @@ export function packageView(race: ViewRace, pkg: ViewPackage, customFields: Publ
   const claims = race.claims.filter((c) => c.enabled);
   const nights = Math.round((pkg.checkOutDate.getTime() - pkg.checkInDate.getTime()) / 86_400_000);
   const guaranteedClaim = claims.some((c) => c.kind === 'guaranteed_entry');
+  // Task 22.5: every text is checked again on read; a claim can be switched off after it was written.
+  const raceOwn = raceClaimsAllowed(claims);
+  const own = packageClaimsAllowed(claims, pkg.entryOptions.map((o) => o.entryPool), pkg.edition);
   return {
-    id: pkg.id, slug: pkg.slug, name: localised(pkg.name), saleStatus: publicSaleStatus(pkg.edition, pkg), currency: pkg.currency,
-    race: { slug: race.slug, name: localised(race.name), claims: claims.map((c) => c.kind).filter((k) => k !== 'guaranteed_entry') },
+    id: pkg.id, slug: pkg.slug, name: publicName(pkg.name, own, FALLBACK_NAMES.package), saleStatus: publicSaleStatus(pkg.edition, pkg), currency: pkg.currency,
+    race: { slug: race.slug, name: publicName(race.name, raceOwn, FALLBACK_NAMES.race), claims: claims.map((c) => c.kind).filter((k) => k !== 'guaranteed_entry') },
     edition: { year: pkg.edition.year, startDate: fromDate(pkg.edition.startDate), dateStatus: pkg.edition.dateStatus, dateConfirmed: pkg.edition.dateStatus === 'confirmed' },
     checkInDate: fromDate(pkg.checkInDate), checkOutDate: fromDate(pkg.checkOutDate), nights,
-    includes: localised(pkg.includes), excludes: localised(pkg.excludes),
+    includes: withoutClaims(pkg.includes, own), excludes: withoutClaims(pkg.excludes, own),
     // Only fields staff marked visible to customers, with a value; nothing else from the stored object (task 7.5).
-    customFields,
+    customFields: publicFields(customFields, own),
     // Task 10.4 (plan 10.4, D11): instant booking is not advertised; the server offers it only on a request it can confirm.
     // Task 21.4: nothing to pay for an edition that closed.
     deposit: editionTakesSales(pkg.edition) ? depositView(pkg) : null, balanceDueDate: fromDate(pkg.balanceDueDate),
     minTravellers: pkg.minTravellers, maxTravellers: pkg.maxTravellers, maxExtraNightsBefore: pkg.maxExtraNightsBefore, maxExtraNightsAfter: pkg.maxExtraNightsAfter,
     participation: pkg.participationOptions.map((o) => o.type),
     guaranteedEntry: guaranteedEntryOf(guaranteedClaim && editionTakesSales(pkg.edition), pkg.entryOptions.map((o) => o.entryPool)),
-    entries: pkg.entryOptions.map((o) => ({ id: o.id, distance: { id: o.raceDistance.id, kind: o.raceDistance.kind, distanceMetres: o.raceDistance.distanceMetres, name: localised(o.raceDistance.name) }, availability: availability(o.entryPool) })),
+    entries: pkg.entryOptions.map((o) => ({ id: o.id, distance: { id: o.raceDistance.id, kind: o.raceDistance.kind, distanceMetres: o.raceDistance.distanceMetres, name: publicName(o.raceDistance.name, raceOwn, FALLBACK_NAMES.distance) }, availability: availability(o.entryPool) })),
     hotels: pkg.hotels.map((h) => ({
-      id: h.id, name: h.hotel.name, address: h.hotel.address, city: h.hotel.city, countryCode: h.hotel.countryCode, starRating: h.hotel.starRating, description: localised(h.hotel.description),
-      rooms: h.rooms.map((r) => ({ id: r.id, roomType: r.roomType, name: localised(r.name), minOccupancy: r.minOccupancy, maxOccupancy: r.maxOccupancy, availability: availability(r.roomPool) })),
+      id: h.id, name: publicString(h.hotel.name, NO_CLAIMS, FALLBACK_NAMES.hotel), address: publicString(h.hotel.address, NO_CLAIMS), city: publicString(h.hotel.city, NO_CLAIMS), countryCode: h.hotel.countryCode, starRating: h.hotel.starRating, description: withoutClaims(h.hotel.description, NO_CLAIMS),
+      rooms: h.rooms.map((r) => ({ id: r.id, roomType: r.roomType, name: publicName(r.name, own, FALLBACK_NAMES.room), minOccupancy: r.minOccupancy, maxOccupancy: r.maxOccupancy, availability: availability(r.roomPool) })),
     })),
     extras: pkg.extras.map((x) => ({
-      id: x.id, kind: x.kind, name: localised(x.name), description: localised(x.description), pricingUnit: x.pricingUnit, availableTo: x.availableTo, mandatory: x.mandatory, maxPerBooking: x.maxPerBooking,
-      schedule: x.schedule, availability: x.pool ? availability(x.pool) : ('available' as const),
+      id: x.id, kind: x.kind, name: publicName(x.name, raceOwn, FALLBACK_NAMES.extra), description: withoutClaims(x.description, raceOwn), pricingUnit: x.pricingUnit, availableTo: x.availableTo, mandatory: x.mandatory, maxPerBooking: x.maxPerBooking,
+      schedule: publicSchedule(x.schedule, own), availability: x.pool ? availability(x.pool) : ('available' as const),
     })),
   };
 }
+
+/** A transfer's departure, origin and destination, without the ones that use a claim that is not allowed. */
+const publicSchedule = (v: unknown, allowed: ReadonlySet<string>) =>
+  v && typeof v === 'object' ? (Object.fromEntries(Object.entries(v).filter(([, s]) => typeof s !== 'string' || publicString(s, allowed, '') === s)) as Record<string, string>) : null;
 
 /** Public reads. The sitemap and structured data (1.4) use these same methods, so a draft can never leak through them. */
 @Injectable()
@@ -140,15 +140,16 @@ export class PublicCatalogueService {
     editions: Array<{ year: number; startDate: Date | null; endDate: Date | null; dateStatus: string; status: string }>;
     mainImage: ImageAsset | null;
   }) {
-    const name = localised(r.name);
+    const allowed = raceClaimsAllowed(r.claims);
+    const name = publicName(r.name, allowed, FALLBACK_NAMES.race);
     return {
-      slug: r.slug, name: localised(r.name), countryCode: r.countryCode, city: r.city, raceType: r.raceType, typicalMonth: r.typicalMonth, summary: localised(r.summary), websiteUrl: r.websiteUrl,
-      distances: r.distances.map((d) => ({ id: d.id, kind: d.kind, distanceMetres: d.distanceMetres, name: localised(d.name) })),
+      slug: r.slug, name, countryCode: r.countryCode, city: publicString(r.city, allowed), raceType: r.raceType, typicalMonth: r.typicalMonth, summary: withoutClaims(r.summary, allowed), websiteUrl: r.websiteUrl,
+      distances: r.distances.map((d) => ({ id: d.id, kind: d.kind, distanceMetres: d.distanceMetres, name: publicName(d.name, allowed, FALLBACK_NAMES.distance) })),
       // guaranteed_entry is never a race-level badge: it depends on confirmed stock and is reported per package.
       claims: r.claims.map((c) => c.kind).filter((k) => k !== 'guaranteed_entry'),
       editions: r.editions.map((e) => ({ year: e.year, startDate: fromDate(e.startDate), endDate: fromDate(e.endDate), dateStatus: e.dateStatus, dateConfirmed: e.dateStatus === 'confirmed', status: e.status })),
       // Task 15.2a: the approved main image (null shows a placeholder); claims are checked again on read (plan 15.2, section 8).
-      mainImage: publicImage(r.mainImage, this.config.PUBLIC_MEDIA_BASE_URL, name['en-AU'] ?? r.slug, enabledMediaClaims(r.claims)),
+      mainImage: publicImage(r.mainImage, this.config.PUBLIC_MEDIA_BASE_URL, name['en-AU']!, allowed),
     };
   }
 
@@ -180,9 +181,9 @@ export class PublicCatalogueService {
     });
     if (!race) throw notFound('race_not_found', 'Race not found');
     const guaranteedClaim = race.claims.some((c) => c.kind === 'guaranteed_entry');
-    const raceName = localised(race.name)['en-AU'] ?? race.slug;
     const videos = await this.flags.isEnabled(VIDEO_EMBEDS_FLAG);
-    const claimsOn = enabledMediaClaims(race.claims);
+    const claimsOn = raceClaimsAllowed(race.claims);
+    const raceName = publicName(race.name, claimsOn, FALLBACK_NAMES.race)['en-AU']!;
     // Task 17.4: "from" prices, only for packages this read saw open (the provider checks again in its own snapshot).
     const openIds = race.editions.flatMap((e) => e.packages.filter((p) => publicSaleStatus(e, p) === 'open').map((p) => p.id));
     const prices = await this.prices.forPackages(openIds);
@@ -193,13 +194,13 @@ export class PublicCatalogueService {
       accent: publicAccent(race.accent),
       challengeFacts: publicChallengeFacts(race.challengeFacts, claimsOn),
       knowBeforeYouGo: publicKnowBeforeYouGo(race.knowBeforeYouGo, claimsOn),
-      gallery: publicGallery(race.mediaItems, this.config.PUBLIC_MEDIA_BASE_URL, raceName, enabledMediaClaims(race.claims), videos),
-      customFields: await this.customFields.publicView('Race', race.customFields),
+      gallery: publicGallery(race.mediaItems, this.config.PUBLIC_MEDIA_BASE_URL, raceName, claimsOn, videos),
+      customFields: publicFields(await this.customFields.publicView('Race', race.customFields), claimsOn),
       editions: race.editions.map((e) => ({
-        year: e.year, startDate: fromDate(e.startDate), endDate: fromDate(e.endDate), dateStatus: e.dateStatus, dateConfirmed: e.dateStatus === 'confirmed', status: e.status, notes: localised(e.notes),
+        year: e.year, startDate: fromDate(e.startDate), endDate: fromDate(e.endDate), dateStatus: e.dateStatus, dateConfirmed: e.dateStatus === 'confirmed', status: e.status, notes: withoutClaims(e.notes, claimsOn),
         itinerary: publicItinerary(e.itinerary, claimsOn),
         packages: e.packages.map((p) => ({
-          id: p.id, slug: p.slug, name: localised(p.name), saleStatus: publicSaleStatus(e, p), checkInDate: fromDate(p.checkInDate), checkOutDate: fromDate(p.checkOutDate), currency: p.currency,
+          id: p.id, slug: p.slug, name: publicName(p.name, packageClaimsAllowed(race.claims, p.entryOptions.map((o) => o.entryPool), e), FALLBACK_NAMES.package), saleStatus: publicSaleStatus(e, p), checkInDate: fromDate(p.checkInDate), checkOutDate: fromDate(p.checkOutDate), currency: p.currency,
           guaranteedEntry: guaranteedEntryOf(guaranteedClaim && editionTakesSales(e), p.entryOptions.map((o) => o.entryPool)),
           fromPrice: priceOf(e, p).fromPrice, supporterFromPrice: priceOf(e, p).supporterFromPrice,
         })),

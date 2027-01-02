@@ -78,7 +78,7 @@ export function StaffPanel() {
               <tr key={s.id}>
                 <td>{s.email}</td>
                 <td>
-                  <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void act('PATCH', `/admin/staff/${s.id}/roles`, { roleKeys: keysFrom(new FormData(e.currentTarget).get('roleKeys')) }); }}>
+                  <form method="post" className="inline-form" onSubmit={(e) => { e.preventDefault(); void act('PATCH', `/admin/staff/${s.id}/roles`, { roleKeys: keysFrom(new FormData(e.currentTarget).get('roleKeys')) }); }}>
                     <Field label={t('admin.staff.rolesHelp')} id={`roles-${s.id}`} name="roleKeys" defaultValue={s.roleKeys.join(', ')} />
                     <button className="btn" type="submit">{t('admin.staff.saveRoles')}</button>
                   </form>
@@ -106,7 +106,7 @@ export function StaffPanel() {
           </tbody>
         </table>
       )}
-      <form className="card stack form" onSubmit={add} aria-labelledby="add-staff">
+      <form method="post" className="card stack form" onSubmit={add} aria-labelledby="add-staff">
         <h2 id="add-staff">{t('admin.staff.add')}</h2>
         <Field label={t('admin.staff.email')} id="email" type="email" required />
         <Field label={t('admin.staff.rolesHelp')} id="roleKeys" />

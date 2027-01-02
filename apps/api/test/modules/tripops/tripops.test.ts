@@ -10,6 +10,7 @@ import { customerBookingIn } from '../../support/customer-portal';
 import { amendWorld, payDeposit, requestIn, retireAmendWorlds, runner, staffAmend, supporter } from '../../support/amendments';
 import { cleanPayments, onlyAccount, payingCustomer, paymentsStaff, simulatorAccount } from '../../support/payments';
 import { changeExtra, createOfferedExtra } from '../../support/race-extras';
+import { daysFromToday } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -158,7 +159,7 @@ describe('no personal data outside the whitelist', () => {
 
   it('the transfers list names passengers only: no date of birth, contact or money', async () => {
     const t1 = await trip();
-    await changeExtra(t.prisma, t1.extraId, { kind: 'transfer' }, { schedule: { departure: '2027-06-18 07:30', origin: 'Airport', destination: 'Hotel' } });
+    await changeExtra(t.prisma, t1.extraId, { kind: 'transfer' }, { schedule: { departure: `${daysFromToday(170)} 07:30`, origin: 'Airport', destination: 'Hotel' } });
     await t.prisma.bookingExtra.create({ data: { bookingId: t1.bookingId, extraId: t1.extraId, quantity: 1, travellerSlot: 2 } });
     const res = await transfers(t1.packageId);
     expect(res.status).toBe(200);

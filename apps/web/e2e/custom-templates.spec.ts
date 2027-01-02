@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
+import { trip } from '../../api/test/support/trip';
 
 interface Staff {
   email: string;
@@ -78,12 +79,12 @@ test('custom_template_rule_and_test_send', async ({ page, browser }) => {
 
   // This spec's own published, open, priced package, so the rule acts on nothing else.
   const race = (await call('post', '/admin/catalogue/races', { slug: `hello-${run}`, name: text(`Hello Run ${run}`), countryCode: 'AU', city: 'Hobart', timeZone: 'Australia/Hobart', raceType: 'road', summary: text('A coastal marathon.') })).body;
-  const edition = (await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' })).body;
+  const edition = (await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' })).body;
   const distance = (await call('post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') })).body;
   const pool = async (kind: string) => (await call('post', `/admin/catalogue/editions/${edition.id}/pools`, { kind, label: `${kind} pool`, capacity: 10, lowStockThreshold: 2 })).body.id as string;
   const [entryPool, roomPool] = [await pool('entry'), await pool('room')];
   const pkg = (await call('post', `/admin/catalogue/editions/${edition.id}/packages`, {
-    slug: `hello-weekend-${run}`, name: text(`Hello weekend ${run}`), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' },
+    slug: `hello-weekend-${run}`, name: text(`Hello weekend ${run}`), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' },
   })).body;
   await call('post', `/admin/catalogue/packages/${pkg.id}/entry-options`, { raceDistanceId: distance.id, entryPoolId: entryPool });
   const hotel = (await call('post', '/admin/catalogue/hotels', { name: `Harbour Hotel ${run}`, address: '1 Pier Street', city: 'Hobart', countryCode: 'AU', starRating: 4 })).body;

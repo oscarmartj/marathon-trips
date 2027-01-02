@@ -14,6 +14,7 @@ import { GoLiveService } from '../../../src/modules/dashboard/go-live.service';
 import { GO_LIVE_PACKAGE_LIMIT } from '../../../src/modules/catalogue';
 import { anonymous, driveTo } from '../../support/catalogue';
 import { PRICING_PERMISSIONS } from '../../../src/modules/pricing';
+import { trip } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -370,7 +371,7 @@ describe('review round 1', () => {
   it('go_live_coverage_currency_without_package_read: the packages\' currencies are read only for someone who may see them', async () => {
     const asked: string[] = [];
     let packagesRead = 0;
-    const facts = { race: { id: 'r', slug: 's', name: 'n', status: 'draft' as const, version: 0, isDemo: false, distanceCount: 1 }, edition: { id: 'e', year: 2027, status: 'draft' as const, version: 0 } };
+    const facts = { race: { id: 'r', slug: 's', name: 'n', status: 'draft' as const, version: 0, isDemo: false, distanceCount: 1 }, edition: { id: 'e', year: trip.year, status: 'draft' as const, version: 0 } };
     const nzd = { id: 'p', slug: 'p', name: 'p', currency: 'NZD', saleStatus: 'draft' as const, version: 0, extrasCount: 0, ready: false, canOpenNow: false, missing: [], steps: { details: 'todo', entries: 'not_needed', hotels: 'todo', extras: 'optional', prices: 'todo', deposit: 'todo', publish: 'todo' }, publiclyVisible: false, hiddenReason: 'raceDraft' as const };
     const service = (keys: string[]) => new GoLiveService(
       {} as never,

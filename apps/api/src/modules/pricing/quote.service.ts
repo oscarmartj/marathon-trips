@@ -5,6 +5,7 @@ import { PrismaService } from '../../platform/database/prisma.service';
 import { ApiError, conflict, notFound, unprocessable } from '../../platform/http/api-error';
 import { PackagePricingReader, editionClosed } from '../catalogue';
 import { UNKNOWN_CODE, findPromo, promoInputOf, rulesForPackage } from './adjustments';
+import { withBalanceDue } from './payment-deadlines';
 import { INTERNAL_CODES, NOT_READY_CODES, PricingError, price } from './engine';
 import type { CatalogueView, DepositTerms, PriceBreakdown, PromoInput, PromoStatus, RuleInput } from './engine';
 import { engineView, loadRates, toJson, versionInForce } from './rates';
@@ -173,16 +174,16 @@ export class QuoteService {
 
   /** The public answer: the breakdown without the rule trace, and one status for any code that was not applied. */
   async quotePublic(req: QuoteRequest) {
-    const { trace: _trace, ...b } = withoutTerms(await this.run(req, 'public', false, true));
+    const { trace: _trace, ...b } = withBalanceDue(withoutTerms(await this.run(req, 'public', false, true)));
     return toJson({ ...b, promo: { status: publicPromoStatus(b.promo.status) } });
   }
 
   /** The panel's answer: any package that is not deleted, a draft version if asked, and why each rule did or did not apply. */
   async quoteStaff(req: AdminQuoteRequest, opts: { viaApiKey?: boolean } = {}) {
-    if (!opts.viaApiKey) return toJson(withoutTerms(await this.run(req, 'staff')));
+    if (!opts.viaApiKey) return toJson(withBalanceDue(withoutTerms(await this.run(req, 'staff'))));
     // An integration's API key (8.4) sees a code as the public does, so a key cannot tell which codes exist (code review
     // 2.2, round 2); a code set up wrong reads `invalid` too.
-    const b = withoutTerms(await this.run(req, 'staff', true));
+    const b = withBalanceDue(withoutTerms(await this.run(req, 'staff', true)));
     return toJson({ ...b, promo: { status: publicPromoStatus(b.promo.status) } });
   }
 }

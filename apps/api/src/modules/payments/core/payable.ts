@@ -120,7 +120,7 @@ export async function allocatableByBooking(db: Pick<Db, '$queryRaw'>, bookingIds
 /**
  * Task 22.2: money of this booking was collected for another amount or currency and staff have not decided yet (or what
  * they decided has not gone through). The customer is not asked to pay again meanwhile, and the booking does not expire.
- * One definition for every reader, in the database (migration 0056), as the bookings' expiry reads it too.
+ * One definition for every reader, in the database (migration 0070), as the bookings' expiry reads it too.
  */
 export async function moneyOnHold(db: Pick<Db, '$queryRaw'>, bookingId: string): Promise<boolean> {
   const [r] = await db.$queryRaw<Array<{ held: boolean }>>`SELECT public.mt_booking_money_on_hold(${bookingId}::uuid) AS held`;

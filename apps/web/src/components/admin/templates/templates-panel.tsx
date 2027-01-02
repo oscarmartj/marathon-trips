@@ -9,6 +9,7 @@ import { t } from '@/lib/i18n-admin';
 import { type TemplateDefinition, type TemplateRow, actionsFor, revisionInUse, canTestSend, createBody, customTemplateBody, customTemplates, mayTestSend, pickDefinition, placeholder } from '@/lib/templates-panel';
 import { Section, useLoad } from '../catalogue/kit';
 import { ConfirmButton } from '../kit';
+import { claimRefusal } from '@/components/admin/claim-refusal';
 
 interface Preview {
   subject: string | null;
@@ -16,13 +17,15 @@ interface Preview {
   problems: Array<{ field: 'subject' | 'body'; kind: 'unknown_variable' | 'malformed' | 'body_only_variable' | 'missing_variable'; name?: string }>;
 }
 
-function errorText(r: { status: number; body: { code?: string; details?: { rules?: number } } }): string {
+export function errorText(r: { status: number; body: { code?: string; details?: { rules?: number } } }): string {
+  const claim = claimRefusal(r.body);
+  if (claim) return claim;
   if (r.body?.code === 'custom_template_in_use') return t('admin.templates.errors.custom_template_in_use', { rules: r.body.details?.rules ?? 1 });
   if (r.status === 429) return t('admin.templates.errors.rate_limited');
   try {
     return t(`admin.templates.errors.${r.body?.code ?? ''}`);
   } catch {
-    return r.status === 403 ? t('admin.templates.errors.forbidden') : t('admin.catalogue.errors.validation_failed');
+    return r.status === 403 ? t('admin.templates.errors.forbidden') : r.status >= 500 ? t('admin.common.error') : t('admin.catalogue.errors.validation_failed');
   }
 }
 
@@ -142,7 +145,7 @@ export function TemplatesPanel() {
           </Section>
 
           <Section id="tpl-editor" title={t('admin.templates.editorTitle')}>
-            <form className="form stack" onSubmit={save}>
+            <form method="post" className="form stack" onSubmit={save}>
               {editing ? <p role="note">{t('admin.templates.editing', { revision: editing.revision })}</p> : null}
               <div className="field">
                 <label htmlFor="tpl-subject">{subjectLabel}</label>
@@ -304,7 +307,7 @@ export function CustomTemplates({ defs, onChanged }: CustomTemplatesProps) {
   return (
     <Section id="tpl-custom" title={t('admin.templates.custom.title')}>
       <p>{t('admin.templates.custom.intro')}</p>
-      <form className="form stack" onSubmit={create}>
+      <form method="post" className="form stack" onSubmit={create}>
         <div className="field">
           <label htmlFor="tpl-custom-name">{t('admin.templates.custom.name')}</label>
           <input id="tpl-custom-name" type="text" required maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)} />

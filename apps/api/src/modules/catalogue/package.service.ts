@@ -1,3 +1,5 @@
+import { TasksService } from '../../platform/common/tasks/tasks.service';
+import { noteGuaranteeLost } from './claim-task';
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type {
@@ -13,6 +15,9 @@ import { PrismaService } from '../../platform/database/prisma.service';
 import { runTransaction } from '../../platform/database/transaction';
 import { OutboxService } from '../../platform/events/outbox.service';
 import { conflict, forbidden, notFound, unprocessable } from '../../platform/http/api-error';
+import { NO_CLAIMS, assertClaimFree, claimTextRefused, claimsIn, type ClaimModel } from '../../platform/claims';
+import { packageAllowed, raceAllowed } from './claims';
+import { changedValues } from './race.service';
 import { CatalogueChangeGuards, PackageCopyHooks, PackageOpenGates } from './open-gates';
 import type { PackageDateField } from './open-gates';
 import { RaceExtrasService, changedEntryFields } from './race-extras.service';
@@ -63,6 +68,7 @@ export class PackageService {
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(RaceExtrasService) private readonly raceExtras: RaceExtrasService,
     @Inject(PackageReadiness) private readonly readiness: PackageReadiness,
+    @Inject(TasksService) private readonly tasks: TasksService,
   ) {}
 
   // ---- Packages ----
@@ -89,8 +95,10 @@ export class PackageService {
   async createIn(tx: Tx, actor: Actor, editionId: string, input: z.infer<typeof createPackageSchema>, context?: AuditContext) {
     const { reason, deposit, customFields, ...rest } = input;
     this.checkDates(rest);
-    const edition = await tx.raceEdition.findFirst({ where: { id: editionId, race: { deletedAt: null } }, select: { id: true } });
+    const edition = await tx.raceEdition.findFirst({ where: { id: editionId, race: { deletedAt: null } }, select: { id: true, raceId: true } });
     if (!edition) throw notFound('edition_not_found', 'Edition not found');
+    // Task 22.5: a new package has no confirmed entries yet, so only the race's claims can apply.
+    assertClaimFree('Package', { ...rest, customFields }, await raceAllowed(tx, edition.raceId));
     const customValues = await this.customFields.forWrite(tx, 'Package', customFields, null, true);
     const created = await tx.package.create({
       data: { ...rest, customFields: customValues, editionId, checkInDate: toDate(rest.checkInDate), checkOutDate: toDate(rest.checkOutDate), balanceDueDate: toDate(rest.balanceDueDate), saleStatus: 'draft', ...depositColumns(deposit) },
@@ -131,6 +139,7 @@ export class PackageService {
           ...(deposit === undefined ? {} : depositColumns(deposit)),
           version: { increment: 1 },
         };
+        assertClaimFree('Package', { ...rest, customFields: changedValues(customFields, before.customFields) }, await packageAllowed(tx, id), { previous: before });
         const res = await tx.package.updateMany({ where: { id, version }, data });
         if (res.count !== 1) throw versionConflict();
         const after = await tx.package.findUniqueOrThrow({ where: { id } });
@@ -186,6 +195,8 @@ export class PackageService {
         const first = r.missing[0];
         if (first) throw conflict(first.code, first.message, { missing: r.missing.map((m) => m.code) });
       }
+      // Task 22.5: putting it in front of customers checks every text it brings with it.
+      if (input.status === 'open' || input.status === 'coming_soon' || (from === 'draft' && input.status !== 'closed')) await this.assertPublishable(tx, id);
       const res = await tx.package.updateMany({
         where: { id, version: input.version, saleStatus: from },
         data: { saleStatus: input.status, version: { increment: 1 }, ...(from === 'draft' ? { publishedAt: new Date() } : {}) },
@@ -199,6 +210,23 @@ export class PackageService {
       });
     });
     return this.get(id);
+  }
+
+  private async assertPublishable(tx: Tx, id: string): Promise<void> {
+    const p = await tx.package.findUniqueOrThrow({
+      where: { id },
+      include: { hotels: { include: { hotel: true, rooms: true } }, extras: { where: { deletedAt: null } } },
+    });
+    const allowed = await packageAllowed(tx, id);
+    const rows: Array<readonly [ClaimModel, object, ReadonlySet<string>]> = [
+      ['Package', p, allowed],
+      ...p.extras.map((x) => ['Extra', x, allowed] as const),
+      ...p.hotels.flatMap((h) => [['Hotel', h.hotel, NO_CLAIMS] as const, ...h.rooms.map((r) => ['RoomOption', r, allowed] as const)]),
+    ];
+    for (const [model, row, claims] of rows) {
+      const [hit] = claimsIn(model, row as Record<string, unknown>, claims);
+      if (hit) throw claimTextRefused(hit.field, hit);
+    }
   }
 
   /** Task 16.3: what the package lacks to open for booking (the same rule the move to `open` applies). */
@@ -298,6 +326,8 @@ export class PackageService {
         if (!dates.checkInDate || !dates.checkOutDate || !dates.balanceDueDate) throw unprocessable('duplicate_dates_required', 'Enter the dates for the other edition');
         this.checkDates({ checkInDate: dates.checkInDate, checkOutDate: dates.checkOutDate, balanceDueDate: dates.balanceDueDate, minTravellers: src.minTravellers, maxTravellers: src.maxTravellers });
 
+        // Task 22.5: only the new words are checked here; publishing the copy checks the rest.
+        assertClaimFree('Package', { name: input.name }, await raceAllowed(tx, src.edition.raceId));
         const name = input.name ?? Object.fromEntries(Object.entries(src.name as Record<string, string>).map(([k, v]) => [k, `${v.slice(0, 150 - COPY_SUFFIX.length)}${COPY_SUFFIX}`]));
         const slug = input.slug ?? (await this.freeCopySlug(tx, target.id, src.slug));
 
@@ -444,6 +474,7 @@ export class PackageService {
         const row = await orInUse('pool_not_found', 'That stock was deleted or changed while you were saving. Reload and try again.', () => tx.packageEntryOption.create({ data: { packageId, ...input } }));
         await this.audit.record(tx, { actor, action: 'catalogue.entry_option.created', entityType: 'PackageEntryOption', entityId: row.id, after: view(row) });
         await this.recheckOnSale(tx, pkg);
+        await noteGuaranteeLost(tx, this.tasks, pkg.edition.raceId);
       }),
     );
     return this.get(packageId);
@@ -458,6 +489,7 @@ export class PackageService {
       await orInUse('entry_option_in_use', 'Something still uses this entry option', () => tx.packageEntryOption.delete({ where: { id } }));
       await this.audit.record(tx, { actor, action: 'catalogue.entry_option.deleted', entityType: 'PackageEntryOption', entityId: id, before: view(row) });
       await this.recheckOnSale(tx, pkg);
+      await noteGuaranteeLost(tx, this.tasks, pkg.edition.raceId);
     });
     return this.get(packageId);
   }
@@ -497,6 +529,7 @@ export class PackageService {
       const link = await tx.packageHotel.findFirst({ where: { id: packageHotelId, packageId }, select: { id: true } });
       if (!link) throw notFound('package_hotel_not_found', 'Hotel is not part of this package');
       await this.poolFor(tx, input.roomPoolId, 'room', pkg.editionId);
+      assertClaimFree('RoomOption', input, await packageAllowed(tx, packageId));
       const row = await orInUse('pool_not_found', 'That stock was deleted or changed while you were saving. Reload and try again.', () => tx.roomOption.create({ data: { ...input, packageHotelId } }));
       await this.audit.record(tx, { actor, action: 'catalogue.room.created', entityType: 'RoomOption', entityId: row.id, after: view(row) });
       await this.recheckOnSale(tx, pkg);
@@ -513,6 +546,7 @@ export class PackageService {
       const max = input.maxOccupancy ?? before.maxOccupancy;
       if (min > max) throw unprocessable('occupancy_invalid', 'The minimum occupancy cannot exceed the maximum');
       if (input.roomPoolId) await this.poolFor(tx, input.roomPoolId, 'room', pkg.editionId);
+      assertClaimFree('RoomOption', defined(input), await packageAllowed(tx, packageId), { previous: before });
       const after = await tx.roomOption.update({ where: { id: roomId }, data: defined(input) });
       await this.audit.record(tx, { actor, action: 'catalogue.room.updated', entityType: 'RoomOption', entityId: roomId, before: view(before), after: view(after) });
       await this.recheckOnSale(tx, pkg);
@@ -546,6 +580,7 @@ export class PackageService {
         if ('raceExtraId' in input) await this.raceExtras.lockEntry(tx, input.raceExtraId, 'share');
         const pkg = await this.livePackage(tx, packageId);
         if (input.poolId) await this.poolFor(tx, input.poolId, 'extra', pkg.editionId);
+        assertClaimFree('Extra', { schedule: input.schedule }, await packageAllowed(tx, packageId));
         let entryId: string;
         if ('raceExtraId' in input) {
           entryId = input.raceExtraId;
@@ -605,6 +640,7 @@ export class PackageService {
         }
         await this.raceExtras.changeIn(tx, actor, entry, entryChanges);
       }
+      assertClaimFree('Extra', { schedule }, await packageAllowed(tx, packageId), { previous: before });
       await tx.extra.update({
         where: { id: extraId },
         data: { ...defined(offerFields), ...(schedule === undefined ? {} : { schedule: schedule === null ? Prisma.DbNull : schedule }), version: { increment: 1 } },
@@ -645,6 +681,7 @@ export class PackageService {
   async createHotel(actor: Actor, input: z.infer<typeof createHotelSchema>) {
     return view(
       await this.prisma.$transaction(async (tx) => {
+        assertClaimFree('Hotel', input, NO_CLAIMS);
         const row = await tx.hotel.create({ data: { ...input, isDemo: false } });
         await this.audit.record(tx, { actor, action: 'catalogue.hotel.created', entityType: 'Hotel', entityId: row.id, after: view(row) });
         return row;
@@ -658,6 +695,7 @@ export class PackageService {
       await this.prisma.$transaction(async (tx) => {
         const before = await tx.hotel.findFirst({ where: { id, deletedAt: null } });
         assertVersion(before, version, 'Hotel not found');
+        assertClaimFree('Hotel', defined(rest), NO_CLAIMS, { previous: before });
         const res = await tx.hotel.updateMany({ where: { id, version }, data: { ...defined(rest), version: { increment: 1 } } });
         if (res.count !== 1) throw versionConflict();
         const after = await tx.hotel.findUniqueOrThrow({ where: { id } });

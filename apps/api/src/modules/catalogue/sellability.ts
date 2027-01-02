@@ -61,10 +61,10 @@ export async function lockEditionTakesPayment(tx: Tx, editionId: string, sold: b
   return e !== null && editionTakesPayment(e, sold);
 }
 
-/** Whether the race was called off, and it will not change before the caller commits. */
-export async function lockEditionCalledOff(tx: Tx, editionId: string): Promise<boolean> {
+/** Whether the race was called off, and when: neither will change before the caller commits. */
+export async function lockEditionCalledOff(tx: Tx, editionId: string): Promise<{ calledOff: boolean; cancelledAt: Date | null }> {
   const e = await lockEdition(tx, editionId);
-  return e !== null && editionCalledOff(e);
+  return { calledOff: e !== null && editionCalledOff(e), cancelledAt: e?.cancelledAt ?? null };
 }
 
 /** 409 `edition_closed` unless the edition takes sales; it stays that way until the caller commits. */
@@ -89,4 +89,10 @@ export async function lockForSale(tx: Tx, packageId: string): Promise<{ editionI
   if (!p) return null;
   if (p.saleStatus !== 'draft') await assertEditionTakesSales(tx, p.editionId);
   return p;
+}
+
+/** Task 24.2: whether the package is open for sale right now, for a notice that says so and may be sent late. */
+export async function packageIsOpen(tx: Tx, packageId: string): Promise<boolean> {
+  const p = await tx.package.findUnique({ where: { id: packageId }, select: { saleStatus: true, deletedAt: true, edition: { select: EDITION_SALE_SELECT } } });
+  return !!p && !p.deletedAt && effectiveSaleStatus(p.edition, p.saleStatus as SaleStatus) === 'open';
 }

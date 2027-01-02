@@ -2,6 +2,137 @@
 
 Todo lo que en modo autónomo se decidió, se dejó sin verificar o necesita tus ojos. Lo actualiza el hilo de cierre de cada fase. Nada de esta lista detuvo el trabajo, pero **nada se abre al público ni cobra dinero real hasta haberla repasado.**
 
+## Prioridad al cerrar la fase 24 (2026-12-31)
+
+Fase 24 = operaciones: actualizar, restaurar, claves, registros, correo y CI (#213 a #227). La guía es `docs/deploy/guide.md`; el detalle, `docs/done/24.*.md` y `docs/reviews/24.*.md`. Migraciones nuevas: `0063`, `0065`, `0067` y `0069`.
+
+### Qué hacer
+
+1. **Contesta sobre la 22.2** (PR #197): ¿permites una cuarta ronda de revisión, limitada al contracargo sobre dinero ya devuelto? Frena la 23.2, 23.8, 23.9, la 24.16 y parte del cambio de claves.
+2. **GitHub, en los ajustes del repositorio:** enciende «Dependabot alerts» y «Dependabot security updates» (hoy apagados). Sin eso `.github/dependabot.yml` no hace nada y no te enteras de fallos conocidos en las librerías. Las imágenes base (fijadas por digest) y las acciones de GitHub (fijadas por commit) se renuevan a mano de vez en cuando; no está confirmado que Dependabot renueve los digest.
+3. **Antes del próximo despliegue, lee "Actualizaciones" en la guía**, que está reescrita: las migraciones las aplica ahora un servicio aparte (`migrate`), y `config:check` y `keys:status` se ejecutan **antes** de parar la web. Nadie lo ha ensayado en un servidor: ensáyalo en staging primero. La actualización aplica las cuatro migraciones de arriba y descarga exactamente las imágenes de PostgreSQL y Caddy fijadas.
+4. **Claves** (guía, "Claves del servidor"), porque sin ellas se pierden datos:
+   - guarda fuera del servidor `production.env`, el archivo de la contraseña de las copias y `rclone.conf`, y compara su `sha256sum` en los dos lados;
+   - apunta cada clave de cifrado con su número y sus fechas;
+   - si tu archivo tiene `APP_ENCRYPTION_KEY_VERSION` con un número distinto de 1, ponle 1;
+   - ensaya un cambio de clave en staging.
+   Si se pierde la clave de cifrado, hoy no se pueden volver a escribir las credenciales en la misma cuenta de pasarela (24.16, después de la 22.2).
+5. **Cosas nuevas que mirar cuando esté desplegado:** da `https://<dominio>/api/uptime` a un servicio de vigilancia externo (así sabes que la web ha caído); el correo diario del monitor a los propietarios (se apaga en `/admin/settings`, sección «System monitor»); la lista del personal con los correos fallidos y el botón "Send again"; las líneas de error del registro, con su referencia (cómo leerlas: guía, "Cuando un cliente avisa de un error"); y el registro de acceso de Caddy.
+6. **Si alguna vez restauras una copia, sigue los pasos nuevos al pie de la letra** (tareas apagadas, informe, descartar el correo en cola, automatizaciones apagadas y solo después encender las tareas), y no pongas un paquete en `open` sin leer el aviso del paso 12. Si se pierde el disco, se pierden los borrados de datos y las bajas de correo posteriores a la última copia: las listas guardadas junto a cada copia lo reducen, no lo eliminan.
+7. **Pagos con tarjeta con verificación del banco:** la vuelta acaba ahora siempre en una página nuestra. No se ha comprobado contra una pasarela real (el adaptador que lo usa es `experimental`) ni en un navegador a través de Docker y Caddy.
+8. **Lee las dos frases nuevas en español** de la página de vuelta del pago (`apps/web/messages/es-ES.json`).
+9. **Sin probar fuera de CI:** Docker, Compose y Caddy (los hilos no los tienen). Todo lo que la guía escribe con `docker compose` se ha comprobado con scripts y con la prueba de humo de CI, no a mano en un servidor.
+
+### Elecciones que esperan tu confirmación
+
+- La 24.13 (correo) se fusionó después de una tercera ronda de revisión que terminó en "cambios necesarios" con un cambio exacto, y que según el revisor bastaba aplicar sin otra revisión; el coordinador lo comparó byte a byte. (La 22.2 sigue parada porque su tercera ronda no dio esa condición.)
+- En la 24.5 se amplió una línea de una prueba que protege los pagos (un tercer archivo puede nombrar las columnas de credenciales), compensada con guardas nuevas; el revisor independiente lo juzgó aceptable.
+- Si un servidor de correo rechaza por su política con el código 5.7.1, se reintenta unas 12 horas y el motivo habla de nuestra cuenta: es el precio de no culpar nunca al destinatario de una caída nuestra.
+- Cuando una orden de consola falla por un error de una librería, en pantalla solo sale la clase y el código del error y la remisión al registro.
+- Tras restaurar, `mail:discard-queued` deja el correo con un envío en curso y termina con el código 3; el reenvío en bloque salta los fallidos anteriores a la restauración salvo que se pida, y "Send again" pide confirmación.
+- Dos avisos de seguridad de librerías quedan exceptuados hasta el 2027-02-26 (`effect` y `mysql2`: solo llegan con la herramienta de línea de órdenes de Prisma; la API no los usa y no hay MySQL).
+- Un servidor con `SITE_ADDRESS` o `WEB_ORIGIN` escritos de forma rara se niega a arrancar con una línea; `config:check` lo enseña antes de parar la web.
+
+### Seguimientos anotados, sin hacer
+
+- Órdenes de consola contra una base en uso durante una actualización.
+- Alta de la verificación en dos pasos del personal.
+- Páginas de error sin formato.
+- Tiempos de espera de la web.
+- Clasificación de rechazos de correo.
+- Comprobador de la configuración de despliegue y filtro del registro de Caddy.
+- Avisos de pagos (necesita la 22.2).
+- Listas permitidas de las pruebas y los detalles menores anotados al cerrar la fase 23.
+
+## Prioridad al cerrar la fase 23 (2026-12-31)
+
+Fase 23 = hacer que las pruebas signifiquen algo (#205 a #211). No hay migraciones nuevas. Detalle en `docs/done/23.*.md` y `docs/reviews/`.
+
+### Qué hacer
+
+1. **Contesta sobre la 22.2** (¿apruebas una cuarta ronda de revisión?). Ahora también frena tres tareas: 23.2 (pruebas de las pasarelas), 23.8 y 23.9.
+2. **Pagos, después de la 22.2:** la revisión de tareas antiguas dejó pendiente trabajo en dos áreas, los avisos al personal sobre reembolsos (23.8) y la corrección de una transferencia ya registrada (23.9). Todavía no hay ningún pago real.
+3. **Confirma un comportamiento:** la víspera de la salida, en la última hora antes de medianoche (con el intento de pago en 60 minutos, que es lo normal), un cliente puede pedir la reserva pero no pagarla al momento. La solicitud caduca a medianoche si el personal no la aprueba, aunque el texto que ve dice que se revisará.
+4. **En staging (solo tú tienes acceso):**
+   - queda una comprobación pendiente sobre los registros del servidor web;
+   - enciende el acceso de clientes siguiendo los pasos nuevos de "Primer arranque" (`docs/deploy/guide.md`): configura el correo, enciéndelo, pide un enlace a tu propia dirección y apágalo si no llega.
+5. **Despliegue:** los archivos de producción y de staging pasan ahora `JOBS_WORKERS` (tareas en segundo plano, encendidas por defecto).
+
+### Elecciones que esperan tu confirmación
+
+- El único interruptor "necesario para un sitio en marcha" es el acceso de clientes.
+- Si un formulario se envía antes de que la página termine de cargar, se muestra una página que lo explica. En la vuelta del pago dice que mires la reserva antes de pagar otra vez.
+
+### Sin explicar y límites
+
+- Una ejecución de CI se colgó cinco minutos en la prueba de navegador de la configuración de transferencias y no dejó informe; no se repitió en 29 ejecuciones locales.
+- Un error 500 en las pruebas de proveedores con carga y un fallo de la prueba del buscador global vistos en local tampoco se han reproducido.
+- Las ejecuciones con fecha simulada cubrieron 85 de los 242 archivos de pruebas de la API y ninguna prueba de navegador.
+- Nada se ha probado contra Stripe real ni con Docker en marcha.
+
+### Seguimientos anotados, sin hacer
+
+- Lote de operaciones: la respuesta cuando una operación fuera de reservas agota el tiempo.
+- Detalles menores de la revisión de tareas antiguas.
+- Detalles menores del aviso de interruptores y de su guía (23.7) y del aviso de formularios (23.10).
+- Cobertura de las pruebas de topes de peticiones (23.6) y de la guarda de fechas (23.3).
+
+## Prioridad al cerrar la fase 22 (2026-12-30)
+
+Fase 22 = segunda tanda de arreglos (#195, #196 y #198 a #203). La 22.2 (#197) **no está fusionada**. Detalle en `docs/done/22.*.md` y `docs/reviews/22.*.md`.
+
+### Qué hacer
+
+1. **Actualiza el servidor.** `main` añade las migraciones `0055`, `0057`, `0058`, `0059` y `0060` (la `0056` es de la 22.2 y no está). Si todavía no habías pasado de la `0054`, ejecuta antes la consulta de comprobación de `docs/done/21.4.md`.
+2. **Revisa las páginas legales.** Al aplicar la `0057`, cualquier página normal que estuviera en una dirección legal pasa a ser legal, muestra "pendiente de revisión legal" y abre una tarea por cada una. Si es `terms`, quien tenga el pago abierto tendrá que volver a aceptar las condiciones una vez.
+3. **Corrige los textos con palabras de acreditación.** Lee la tarea que se abre al primer arranque, o ejecuta `pnpm api:cli claims:report` dentro del contenedor de la API, y corrige lo que liste.
+4. **Privacidad:** si ya creaste una página de privacidad a partir del borrador, edita a mano la sección 7.2 en el panel (conserva la frase antigua de baja en un clic). La marca de revisión legal pendiente se mantiene.
+5. **Roles:** quien tenga `content.content.manage` sin `content.content.publish` ahora propone cambios en lugar de editar lo publicado.
+6. **Si alguien del personal no puede entrar** por demasiados intentos, usa `staff:reset` (está en `docs/deploy/guide.md`, "Si alguien del personal no puede entrar").
+7. **Sigue pendiente de la fase 21:** reconstruir las imágenes de staging, contratar un proveedor SMTP y encender el acceso de clientes.
+8. **Sin probar:** nada se ha probado contra Stripe real ni con Docker en marcha.
+
+### La decisión que bloquea la 22.2
+
+**¿Apruebas una cuarta ronda de revisión, limitada a un punto, para la PR #197?** El proyecto permite tres. La tercera encontró un fallo introducido en esa misma ronda (no se puede apuntar un contracargo sobre dinero retenido que ya se devolvió); lo demás se comprobó con ejecuciones reales. Hasta entonces la PR no se fusiona.
+
+### Elecciones que esperan tu confirmación
+
+- Una reserva pagada del todo se mueve con su paquete si el personal lo confirma, y hay que volver a enviarle el bono. El ajuste `paidInFullBlocksPackageMove` recupera el bloqueo.
+- Todo traslado que deja peor a un cliente (más pérdida al cancelar, salida antes, menos noches, otras noches o un pago antes) pide confirmación con la lista. Mover las mismas noches a otros días cuenta.
+- Adelantar la entrada pide confirmación aunque la estancia crezca.
+- El nombre neutro solo se usa en las páginas de venta; una reserva conserva el nombre que se mostró al venderla.
+- Una página general con una palabra rechazada se sirve sin esos párrafos. Los textos legales nunca se rechazan ni se cambian, solo se listan.
+- Una plantilla de documento activa con una palabra rechazada se sustituye por la de fábrica en el PDF; los correos activos se envían tal cual.
+- `/terms`, `/privacy`, `/complaints`, `/cancellation` y `/cancellation-policy` solo pueden ser páginas legales.
+- Límites aceptados en la entrada del personal: alguien con la misma IP pública todavía puede retrasar a una persona del equipo, y una avalancha grande la hace esperar, sin errores.
+
+### Seguimientos anotados, sin hacer
+
+Van con la 22.2:
+
+- "Dismiss" debería volver a preguntar a la pasarela.
+- El Stripe falso rechaza un reembolso tras una disputa perdida en parte y el simulador lo permite.
+- Una clave que puede leer pero no cobrar pierde una venta en cada nueva comprobación automática.
+- El tope de los plazos tiene una copia en `payments/core/` (`movedPlanItems`) que conviene unificar con `pricing/payment-deadlines.ts`.
+- Un cambio de reserva que añade noches antes del viaje no adelanta el saldo ya planificado (`amendedPlanItems`): el plan y el correo pueden decir una fecha posterior a la salida, aunque la página de la reserva diga la correcta.
+
+Del resto:
+
+- El panel muestra a quien publica solo el nombre de la imagen de un borrador, no la imagen ni su texto alternativo.
+- Cada edición de una imagen en una página legal ya pendiente escribe otra entrada de auditoría.
+- Habitaciones, extras y cupos de la exportación de datos llevan la referencia y las etiquetas, pero no qué habitación ni cuántas personas.
+- `amendment.service.ts` lee los viajeros sin un orden fijo. *(Fase 23: resuelto en 23.4.)*
+- La vista previa de un cambio de reserva todavía devuelve una fecha de saldo sin tope (la web no la muestra).
+
+### Pruebas intermitentes
+
+- `finance-reports.test.ts > forecast_brisbane_dates`, si se reutiliza una base. *(Fase 23: resuelto en 23.4.)*
+- `paypal.unit.test.ts` (límite de 5 s) y `suppliers.test.ts` (un 500), solo en la batería completa con carga. *(Fase 23: PayPal resuelto en 23.4; el 500 de proveedores no se reprodujo.)*
+- `global-search.test.tsx` (límite de 5 s con carga; no reproducido). *(Fase 23: sigue sin reproducirse.)*
+- `amendments/flow.test.ts > a_change_of_many_places` (orden de los viajeros). *(Fase 23: resuelto en 23.4.)*
+- Arregladas en 22.9: `race-form-geo.spec.ts` y la lentitud de `mutations.registry.test.ts`.
+
 ## Prioridad al cerrar la fase 21 (2026-12-30)
 
 Fase 21 = seis arreglos (#188 a #193). Detalle en `docs/done/21.*.md` y `docs/reviews/21.*.md`.
@@ -41,7 +172,7 @@ Sigue los pasos en orden. Usa solo claves de **prueba**, nunca reales, y no las 
 ### a. Actualizar staging
 
 1. En el servidor, entra en la carpeta del repositorio y ejecuta `git checkout main` y `git pull`.
-2. Ejecuta el comando de arranque de siempre: `bash scripts/deploy/bootstrap.sh --domain <tu-dominio> --env staging`. La API aplica las migraciones al arrancar, hasta la `0053_embedded_payment`.
+2. Ejecuta el comando de arranque de siempre: `bash scripts/deploy/bootstrap.sh --domain <tu-dominio> --env staging`. Desde la tarea 24.3 la API ya no migra: las aplica el servicio `migrate`, que el arranque ejecuta antes de la API (ahora, todas las de `main`).
 3. Comprueba que la web abre, que entras en `/admin` y que los servicios salen `healthy` (`docs/deploy/guide.md`).
 
 ### b. Conectar Stripe de prueba

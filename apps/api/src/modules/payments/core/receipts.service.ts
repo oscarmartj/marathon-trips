@@ -3,6 +3,7 @@
 // reinstatement and void. Issued once (the posting's key is unique among documents), numbered in one series per mode
 // with no gaps (the number is taken in the same transaction as the document), never changed. GST registration cannot be
 // switched on in 4.6: no document shows GST or the words "tax invoice".
+import { BOUGHT_NAMES, boughtNames } from '../../../platform/claims';
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { brand } from '@mt/shared';
@@ -217,9 +218,10 @@ export class ReceiptsService implements OnApplicationBootstrap {
   private async tripOf(tx: Tx, bookingId: string): Promise<{ reference: string; trip: string }> {
     const b = await tx.booking.findUniqueOrThrow({
       where: { id: bookingId },
-      select: { reference: true, package: { select: { name: true, edition: { select: { year: true, race: { select: { name: true } } } } } } },
+      select: { reference: true, package: { select: { name: true, edition: { select: { year: true, race: { select: { name: true } } } } } }, snapshots: BOUGHT_NAMES },
     });
-    return { reference: b.reference, trip: `${en(b.package.edition.race.name)} ${b.package.edition.year}: ${en(b.package.name)}` };
+    const names = boughtNames(b.snapshots, b.package.edition.race.name, b.package.name);
+    return { reference: b.reference, trip: `${en(names.raceName)} ${b.package.edition.year}: ${en(names.packageName)}` };
   }
 
   private async insertReceipt(tx: Tx, key: string, paymentId: string, funds: bigint): Promise<string> {

@@ -79,6 +79,10 @@ img, svg { max-width: 100%; height: auto; }
 .page-header { padding-block: var(--space-12) var(--space-6); }
 .notice { background: var(--color-notice); color: var(--color-on-notice); padding: var(--space-3) var(--space-4); border-radius: var(--radius); font-weight: 600; }
 
+/* Task 23.7: the panel's switches notice. The link takes the notice's own text colour to keep its contrast. */
+.live-site { margin-bottom: var(--space-4); }
+.live-site a { color: inherit; }
+
 .site-footer ul { list-style: none; margin: 0; padding: 0; }
 
 /* Admin shell (task 19.1). Document order: top bar, page header (h1), menu, content. A wide screen puts the menu in a
@@ -357,3 +361,9 @@ h1[tabindex="-1"]:focus, .focus-landing:focus { outline: none; }
   border: 1px solid currentColor;
   border-radius: 0.5rem;
 }
+
+/* Task 24.1: the reference of an unexpected failure. It takes its own room at the end of the page, so it never covers a control for good. */
+.error-reference-region { position: sticky; bottom: 0; z-index: 30; }
+.error-reference { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4); background: var(--color-surface); color: var(--color-ink); border-top: 3px solid var(--color-danger); }
+.error-reference p { margin: 0; }
+.error-reference code { overflow-wrap: anywhere; user-select: all; }

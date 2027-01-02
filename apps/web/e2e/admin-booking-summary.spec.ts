@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test, type APIResponse, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { mediumDate, trip } from '../../api/test/support/trip';
 
 interface Staff {
   email: string;
@@ -73,12 +74,12 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
 
   // ---- A package: a double room at Beach Hotel, a marathon entry and a supporter place ----
   const race = (await call('post', '/admin/catalogue/races', { slug: `noosa-${run}`, name: text(raceName), countryCode: 'AU', city: 'Noosa', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('Beaches.') })).body;
-  const edition = (await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' })).body;
+  const edition = (await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' })).body;
   const distance = (await call('post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') })).body;
   const pool = async (kind: string) => (await call('post', `/admin/catalogue/editions/${edition.id}/pools`, { kind, label: `${kind} pool`, capacity: 10, lowStockThreshold: 2 })).body.id as string;
   const [entryPool, roomPool] = [await pool('entry'), await pool('room')];
   const pkg = (await call('post', `/admin/catalogue/editions/${edition.id}/packages`, {
-    slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4,
+    slug: `weekend-${run}`, name: text(`Race weekend ${run}`), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4,
     maxExtraNightsBefore: 1, maxExtraNightsAfter: 2, deposit: { mode: 'per_person', amountMinor: '50000' },
   })).body;
   await call('post', `/admin/catalogue/packages/${pkg.id}/entry-options`, { raceDistanceId: distance.id, entryPoolId: entryPool });
@@ -131,7 +132,7 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   await page.getByRole('button', { name: 'Approve request' }).click();
   await page.getByRole('dialog', { name: /^Approve request / }).getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText('Request approved. The customer has been emailed.')).toBeVisible();
-  await expect(page.getByTestId('booking-paid')).toHaveText(/^Paid \$0\.00 · Balance \$1,325\.00 due 18 Apr 2027$/);
+  await expect(page.getByTestId('booking-paid')).toHaveText(new RegExp(`^Paid \\$0\\.00 · Balance \\$1,325\\.00 due ${mediumDate(trip.balanceDue)}$`));
 
   // ---- She pays the deposit ($1,000.00) and names the runner ----
   await a.page.goto(`/account/bookings/${reference}`);
@@ -152,7 +153,7 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
 
   // ---- The panel: who, what and how much is owed, from the API ----
   await page.goto(`/admin/bookings/${bookingId}`);
-  await expect(summary).toContainText(`${raceName} 2027, Race weekend ${run}`);
+  await expect(summary).toContainText(`${raceName} ${trip.year}, Race weekend ${run}`);
   await expect(summary).toContainText(`Double room at Beach Hotel ${run}, 2 people`);
   const travellers = page.getByTestId('booking-travellers');
   await expect(travellers.getByRole('listitem')).toHaveText([`Ada ${family}: runner with a race entry (Marathon), lead traveller`, 'Traveller 2 (name not given yet): supporter']);
@@ -160,9 +161,9 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   await expect(price).toContainText('$1,000.00');
   await expect(price).toContainText('$325.00');
   await expect(price).toContainText('$1,325.00');
-  await expect(page.getByTestId('booking-paid')).toHaveText(/^Paid \$1,000\.00 · Balance \$325\.00 due 18 Apr 2027$/, { timeout: 30_000 });
+  await expect(page.getByTestId('booking-paid')).toHaveText(new RegExp(`^Paid \\$1,000\\.00 · Balance \\$325\\.00 due ${mediumDate(trip.balanceDue)}$`), { timeout: 30_000 });
   await expect(page.getByTestId('booking-if-cancelled')).toHaveText(/^If cancelled today: keep \$[0-9,]+\.\d{2}, refund \$[0-9,]+\.\d{2}\.$/);
-  await expect(page.getByTestId('booking-next')).toContainText('Waiting for the balance, due 18 Apr 2027.');
+  await expect(page.getByTestId('booking-next')).toContainText(`Waiting for the balance, due ${mediumDate(trip.balanceDue)}.`);
   await expect(page.getByRole('heading', { level: 2, name: 'Emails about this booking' })).toBeVisible();
   await audit(page);
 
@@ -189,7 +190,7 @@ test('booking_summary_who_what_how_much_and_more_actions', async ({ page, browse
   const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: reference }) });
   await expect(row).toContainText('Confirmed');
   await expect(row).toContainText('$1,325.00');
-  await expect(row).toContainText('$325.00, due 18 Apr 2027');
+  await expect(row).toContainText(`$325.00, due ${mediumDate(trip.balanceDue)}`);
   await expect(page.getByRole('heading', { level: 2, name: 'Emails', exact: true })).toBeVisible();
   await audit(page);
 

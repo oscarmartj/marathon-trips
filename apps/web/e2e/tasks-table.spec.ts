@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
+import { daysFromToday } from '../../api/test/support/trip';
 
 interface Staff {
   email: string;
@@ -109,7 +110,7 @@ test('tasks_table_uses_every_shared_capability', async ({ page }) => {
   await expect(page.getByText('Row 1, column dueAt: the date is not valid')).toBeVisible();
   await expect(page.getByText('The file has problems. Nothing was imported.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Import records' })).toBeDisabled();
-  await page.getByLabel('CSV file').setInputFiles({ name: 'good.csv', mimeType: 'text/csv', buffer: Buffer.from(`title,dueAt\r\n${run} imported,2026-12-01\r\n`) });
+  await page.getByLabel('CSV file').setInputFiles({ name: 'good.csv', mimeType: 'text/csv', buffer: Buffer.from(`title,dueAt\r\n${run} imported,${daysFromToday(-29)}\r\n`) });
   await page.getByRole('button', { name: 'Check file' }).click();
   await expect(page.getByText('The file is valid: 1 rows ready to import.')).toBeVisible();
   await page.getByRole('button', { name: 'Import records' }).click();

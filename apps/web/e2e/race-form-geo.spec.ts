@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { openNewRace } from './new-race';
+import { daysFromToday, yearOf } from '../../api/test/support/trip';
 
 // Task 14.2: the create race form links country, city and time zone, and the race date creates the first edition.
 interface Staff {
@@ -20,6 +21,9 @@ async function signIn(page: Page, s: Staff) {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/admin$/);
 }
+
+// A race over New Year's Eve, in a year that is still ahead: the edition belongs to the year it starts in.
+const eve = yearOf(daysFromToday(366));
 
 test('race_form_links_country_city_zone_and_creates_the_first_edition', async ({ page }) => {
   test.setTimeout(120_000);
@@ -41,9 +45,14 @@ test('race_form_links_country_city_zone_and_creates_the_first_edition', async ({
   expect((await zone.locator('option').allTextContents()).filter((z) => !z.startsWith('Australia/') && !z.startsWith('Antarctica/') && !z.startsWith('Select'))).toEqual([]);
 
   // The country select is reachable by keyboard type-ahead; a country with one zone preselects it and clears the city.
+  // One letter, twice (Jamaica, then Japan): a browser starts a new search when a second passes between two keys, so a
+  // typed word ends elsewhere on a busy machine, while the next "j" is Japan with or without that pause.
   await city.fill('Somewhere');
   await country.focus();
-  await page.keyboard.type('Japan');
+  await page.keyboard.press('j');
+  await expect(country).toHaveValue('JM');
+  await expect(city).toHaveValue('');
+  await page.keyboard.press('j');
   await expect(country).toHaveValue('JP');
   await expect(zone).toHaveValue('Asia/Tokyo');
   await expect(city).toHaveValue('');
@@ -75,10 +84,10 @@ test('race_form_links_country_city_zone_and_creates_the_first_edition', async ({
   await expect(page).toHaveURL(/\/admin\/races$/);
 
   // The date: Usual month follows it and cannot be edited by hand meanwhile.
-  await form.getByLabel('Race date').fill('2027-12-31');
+  await form.getByLabel('Race date').fill(`${eve}-12-31`);
   await expect(form.getByLabel('Usual month')).toHaveValue('12');
   await expect(form.getByLabel('Usual month')).toBeDisabled();
-  await form.getByLabel('End date').fill('2028-01-01');
+  await form.getByLabel('End date').fill(`${eve + 1}-01-01`);
   await form.getByRole('button', { name: 'Add race', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/races\/[0-9a-f-]{36}$/);
 
@@ -87,7 +96,49 @@ test('race_form_links_country_city_zone_and_creates_the_first_edition', async ({
   const race = await (await page.request.get(`/api/admin/catalogue/races/${id}`)).json();
   expect(race).toMatchObject({ countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', typicalMonth: 12, status: 'draft' });
   expect(race.editions).toHaveLength(1);
-  expect(race.editions[0]).toMatchObject({ year: 2027, dateStatus: 'confirmed', status: 'draft' });
-  expect(String(race.editions[0].startDate).slice(0, 10)).toBe('2027-12-31');
-  expect(String(race.editions[0].endDate).slice(0, 10)).toBe('2028-01-01');
+  expect(race.editions[0]).toMatchObject({ year: eve, dateStatus: 'confirmed', status: 'draft' });
+  expect(String(race.editions[0].startDate).slice(0, 10)).toBe(`${eve}-12-31`);
+  expect(String(race.editions[0].endDate).slice(0, 10)).toBe(`${eve + 1}-01-01`);
+});
+
+// Task 22.9: whether "New race" starts open is decided once, by the first list. The list is answered here by the test, so it
+// can be held back and be empty or not whatever other specs have left in the database.
+const cardOwner = (): Staff => JSON.parse(process.env.E2E_STAFF_2290 ?? '{}') as Staff;
+
+test('new_race_card_waits_for_the_first_list_and_later_lists_do_not_move_it', async ({ page }) => {
+  let items: unknown[] = [];
+  let release = () => {};
+  let held = new Promise<void>((resolve) => (release = resolve));
+  await signIn(page, cardOwner());
+  await page.route(
+    (url) => url.pathname === '/api/admin/catalogue/races' && url.searchParams.get('pageSize') === '20',
+    async (route) => {
+      await held;
+      await route.fulfill({ json: { items, page: 1, pageSize: 20, total: items.length } });
+    },
+  );
+  const card = page.locator('section', { has: page.locator('#races-new-title') });
+  const disclosure = card.locator('details');
+  const name = card.getByLabel(/^Name( \*)?$/);
+
+  // While the list loads there is nothing to fold or unfold, so no click can be undone by the list arriving.
+  await page.goto('/admin/races');
+  await expect(card.getByRole('heading', { name: 'New race' })).toBeVisible();
+  await expect(card.getByRole('status')).toHaveText('Loading…');
+  await expect(disclosure).toHaveCount(0);
+  release();
+  await expect(name).toBeVisible();
+
+  // With races in the first list the card starts folded, and a search that finds nothing leaves it folded.
+  items = [{ id: '00000000-0000-4000-8000-000000000000', slug: 'a-race', name: { 'en-AU': 'A race' }, city: 'Perth', countryCode: 'AU', status: 'draft', editionCount: 0, isDemo: false }];
+  held = Promise.resolve();
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'A race' })).toBeVisible();
+  await expect(disclosure).not.toHaveAttribute('open');
+  items = [];
+  const search = page.getByRole('search', { name: 'Search races' });
+  await search.getByLabel('Search', { exact: true }).fill('nothing like it');
+  await search.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'A race' })).toHaveCount(0);
+  await expect(disclosure).not.toHaveAttribute('open');
 });

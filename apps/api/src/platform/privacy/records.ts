@@ -1,5 +1,7 @@
-import type { Prisma } from '../../generated/prisma/client';
+import { Prisma } from '../../generated/prisma/client';
+import { isLockNotAvailableError } from '../database/transaction';
 import type { CustomerLink, EntityDef, EntityRegistry } from '../entities/entity-registry';
+import { UNRECORDED_PREFIX } from '../mail/unrecorded';
 
 type Tx = Prisma.TransactionClient;
 
@@ -110,12 +112,34 @@ export async function staffNotesOf(tx: Tx, records: Map<string, string[]>) {
 }
 
 /**
+ * Task 24.2: whether an email to this person is with a send right now. With `lock`, the person's emails stay locked until
+ * the transaction ends, so no send can claim one after this answered no. The lock never waits (task 24.13): a send locks
+ * its email and then what the message is made from, and an erasure holds some of that already, so waiting here could
+ * deadlock. A row someone else holds counts as being sent; the transaction is then unusable and must be rolled back.
+ */
+export async function mailBeingSent(db: Pick<Tx, '$queryRaw'>, who: { customerId: string | null; emails: readonly string[] }, lock: boolean): Promise<boolean> {
+  try {
+    const rows = await db.$queryRaw<Array<{ status: string; until: Date | null }>>`
+      SELECT status::text AS status, "claimedUntil" AS until FROM outbound_emails
+       WHERE ("customerId" = ${who.customerId}::uuid OR lower("to") = ANY(${[...who.emails]}::text[])) AND "to" NOT LIKE 'erased+%@invalid'
+       ${lock ? Prisma.sql`FOR UPDATE NOWAIT` : Prisma.empty}`;
+    return rows.some((r) => r.status === 'queued' && r.until !== null && r.until.getTime() > Date.now());
+  } catch (err) {
+    if (lock && isLockNotAvailableError(err)) return true;
+    throw err;
+  }
+}
+
+/**
  * The executor's own tables (EXECUTOR_TABLES): the customer user, its sessions and sign-in links, and every email to the
- * customer or to any of its addresses. A queued email is marked suppressed so it is never sent; the send step locks the
- * row and only sends queued ones (it also refuses one whose customer is anonymised).
+ * customer or to any of its addresses. A queued email is marked suppressed so it is never sent. The send step holds no
+ * lock while it talks to the mail server, only a claim: the caller has checked with `mailBeingSent` that none is live. A
+ * claim left by a run that died may have sent, so that email is recorded as unconfirmed, not as never sent; the same when
+ * a later run has since recorded a failure of its own (task 24.13).
  */
 export async function erasePlatformRows(tx: Tx, who: { customerId: string | null; userId: string | null; emails: readonly string[] }): Promise<void> {
   const emails = [...who.emails];
+  const mayHaveGone = Prisma.sql`("claimedUntil" IS NOT NULL OR starts_with(coalesce(error, ''), ${UNRECORDED_PREFIX}))`;
   if (who.userId) {
     await tx.$executeRaw`
       UPDATE users SET email = ${erasedAddress(who.userId)}, status = 'disabled', "anonymisedAt" = COALESCE("anonymisedAt", clock_timestamp()),
@@ -132,8 +156,10 @@ export async function erasePlatformRows(tx: Tx, who: { customerId: string | null
     UPDATE outbound_emails
        SET "to" = 'erased+' || id::text || '@invalid',
            subject = CASE WHEN subject = '' THEN '' ELSE ${ERASED_TEXT} END,
-           error = CASE WHEN status = 'queued' THEN 'recipient_erased' ELSE NULL END,
-           status = CASE WHEN status = 'queued' THEN 'suppressed'::"OutboundEmailStatus" ELSE status END,
+           error = CASE WHEN status = 'queued' AND NOT ${mayHaveGone} THEN 'recipient_erased' ELSE NULL END,
+           status = CASE WHEN status <> 'queued' THEN status WHEN ${mayHaveGone} THEN 'failed'::"OutboundEmailStatus" ELSE 'suppressed'::"OutboundEmailStatus" END,
+           "failureReason" = CASE WHEN status = 'queued' AND ${mayHaveGone} THEN 'smtp_unconfirmed' ELSE "failureReason" END,
+           "claimedUntil" = NULL,
            "updatedAt" = clock_timestamp()
      WHERE ("customerId" = ${who.customerId}::uuid OR lower("to") = ANY(${emails}::text[]))
        AND "to" NOT LIKE 'erased+%@invalid'`;

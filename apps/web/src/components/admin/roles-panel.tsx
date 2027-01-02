@@ -65,7 +65,7 @@ export function RolesPanel() {
       {prompt}
       <p>{t('admin.roles.ownerNote')}</p>
       {roles.filter((r) => !r.isSystem).map((role) => (
-        <form key={role.key} className="card stack" onSubmit={(e) => { e.preventDefault(); void save(role, e.currentTarget); }}>
+        <form method="post" key={role.key} className="card stack" onSubmit={(e) => { e.preventDefault(); void save(role, e.currentTarget); }}>
           <h2>{role.name}</h2>
           <fieldset>
             <legend className="visually-hidden">{role.name}</legend>
@@ -82,7 +82,7 @@ export function RolesPanel() {
           <button className="btn" type="submit">{t('admin.roles.save', { role: role.name })}</button>
         </form>
       ))}
-      <form className="card stack form" onSubmit={create} aria-labelledby="create-role">
+      <form method="post" className="card stack form" onSubmit={create} aria-labelledby="create-role">
         <h2 id="create-role">{t('admin.roles.create')}</h2>
         <Field label={t('admin.roles.key')} id="key" pattern="[a-z][a-z0-9_]{1,39}" required />
         <Field label={t('admin.roles.name')} id="name" required />

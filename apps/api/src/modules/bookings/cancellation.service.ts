@@ -55,6 +55,8 @@ interface Loaded {
   editionId: string;
   /** Task 21.4: its race was called off. Read with the edition shared when the booking is locked. */
   editionCalledOff: boolean;
+  /** When, read the same way (task 22.8): called off again is another decision, not the one a quote was read under. */
+  editionCancelledAt: Date | null;
   version: number;
   currency: string;
   currentSnapshotVersion: number;
@@ -263,10 +265,10 @@ export class BookingCancellationService {
       else if (facts.refundInFlight) blockedReason = 'cancellation_blocked_by_refund_in_progress';
       else if (facts.disputeOpen && by === 'customer') blockedReason = 'cancellation_blocked_by_dispute';
     }
-    // Task 21.4: calling the race off (or announcing it again) puts every quote read before out of date, so a page that was
+    // Task 21.4: calling the race off (or announcing it again, or calling it off once more: task 22.8) puts every quote read before out of date, so a page that was
     // open never keeps, or gives up, a penalty that nobody decided on with that in view.
     const digest = sha256Hex(canonicalJson({
-      bookingId: b.id, version: b.version, snapshotVersion: b.currentSnapshotVersion, effectiveDate, operatorCancelled, editionCalledOff: b.editionCalledOff,
+      bookingId: b.id, version: b.version, snapshotVersion: b.currentSnapshotVersion, effectiveDate, operatorCancelled, editionCalledOff: b.editionCalledOff, editionCancelledAt: b.editionCancelledAt?.toISOString() ?? null,
       basis: quote?.basis ?? null, tier: quote?.tier?.minDaysBeforeDeparture ?? null, policy: policy?.digest ?? null, held: heldMinor.toString(),
       policyPenalty: quote?.policyPenaltyMinor.toString() ?? null, penalty: quote?.penaltyMinor.toString() ?? null, refundable: quote?.refundableMinor.toString() ?? null,
     }));
@@ -292,7 +294,7 @@ export class BookingCancellationService {
       : (await tx.$queryRaw<Array<{ id: string }>>`SELECT id::text AS id FROM bookings WHERE reference = ${where.reference}`)[0]?.id;
     if (!id) return null;
     if (lock) await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${id}::uuid FOR UPDATE`;
-    const rows = await tx.$queryRaw<Array<Omit<Loaded, 'departureDate' | 'editionCalledOff'> & { departureDate: Date; editionStatus: string; editionCancelledAt: Date | null }>>`
+    const rows = await tx.$queryRaw<Array<Omit<Loaded, 'departureDate' | 'editionCalledOff' | 'editionCancelledAt'> & { departureDate: Date; editionStatus: string; editionCancelledAt: Date | null }>>`
       SELECT b.id::text AS id, b.reference, b."customerId"::text AS "customerId", b.status::text AS status, b."editionId"::text AS "editionId", e.status::text AS "editionStatus", e."cancelledAt" AS "editionCancelledAt", b.version, b.currency, b."currentSnapshotVersion",
              b."departureDate", s."totalMinor", s.configuration, s."cancellationPolicyId"::text AS "cancellationPolicyId"
         FROM bookings b JOIN booking_snapshots s ON s."bookingId" = b.id AND s.version = b."currentSnapshotVersion" JOIN race_editions e ON e.id = b."editionId"
@@ -300,8 +302,8 @@ export class BookingCancellationService {
     if (!rows[0]) return null;
     const { editionStatus, editionCancelledAt, ...r } = rows[0];
     // Booking → Edition (task 21.4): with the booking locked, the edition is shared, so it cannot be called off half way.
-    const calledOff = lock ? await lockEditionCalledOff(tx, r.editionId) : editionCalledOff({ status: editionStatus, cancelledAt: editionCancelledAt });
-    return { ...r, editionCalledOff: calledOff, departureDate: r.departureDate.toISOString().slice(0, 10) };
+    const edition = lock ? await lockEditionCalledOff(tx, r.editionId) : { calledOff: editionCalledOff({ status: editionStatus, cancelledAt: editionCancelledAt }), cancelledAt: editionCancelledAt };
+    return { ...r, editionCalledOff: edition.calledOff, editionCancelledAt: edition.cancelledAt, departureDate: r.departureDate.toISOString().slice(0, 10) };
   }
 
   private customerEnabled(): Promise<boolean> {

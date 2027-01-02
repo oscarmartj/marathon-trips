@@ -54,6 +54,11 @@ Los comandos se envían de uno en uno, cada uno en su propio mensaje.
 
 Si algo se tuerce a mitad de tarea, vuelve al modo plan y replanifica en vez de corregir sobre la marcha.
 
+## Pruebas y tareas en segundo plano
+
+- Las pruebas corren con `JOBS_WORKERS=off` y llaman a los manejadores directamente: es más rápido y exacto.
+- `apps/api/test/platform/wiring.test.ts` demuestra el cableado (workers y programaciones reales, en una base propia; necesita `PGHOST`/`PGUSER`/`PGPASSWORD` de superusuario): al añadir un worker o una programación, añádelo a sus listas.
+
 ## Hábitos que ahorran uso
 
 - **Bloques de trabajo seguidos.** La caché de la conversación dura alrededor de una hora en suscripción. Si vas a parar más tiempo, cierra la tarea o empieza sesión nueva al volver.

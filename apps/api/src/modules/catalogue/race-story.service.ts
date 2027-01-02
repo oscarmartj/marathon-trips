@@ -5,7 +5,8 @@ import type { Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../../platform/audit/audit.service';
 import type { AuditActor } from '../../platform/audit/audit.service';
 import { PrismaService } from '../../platform/database/prisma.service';
-import { assertNoStoryClaimText, enabledMediaClaims } from './media-claims';
+import { assertClaimFree } from '../../platform/claims';
+import { raceAllowed } from './claims';
 import { normaliseItinerary } from './race-story';
 import { RaceService } from './race.service';
 import { assertVersion, versionConflict, view } from './support';
@@ -25,8 +26,8 @@ export class RaceStoryService {
     @Inject(RaceService) private readonly races: RaceService,
   ) {}
 
-  private enabledClaims(tx: Prisma.TransactionClient, raceId: string): Promise<Set<string>> {
-    return tx.raceClaim.findMany({ where: { raceId, enabled: true }, select: { kind: true } }).then(enabledMediaClaims);
+  private enabledClaims(tx: Prisma.TransactionClient, raceId: string): Promise<ReadonlySet<string>> {
+    return raceAllowed(tx, raceId);
   }
 
   async updateRaceStory(actor: Actor, id: string, input: z.infer<typeof updateRaceStorySchema>) {
@@ -35,7 +36,7 @@ export class RaceStoryService {
       const before = await tx.race.findFirst({ where: { id, deletedAt: null } });
       assertVersion(before, version, 'Race not found');
       const enabled = await this.enabledClaims(tx, id);
-      assertNoStoryClaimText(enabled, ...(challengeFacts ?? []).flatMap((f) => [f.value, f.label]), ...(knowBeforeYouGo ?? []));
+      assertClaimFree('Race', { challengeFacts, knowBeforeYouGo }, enabled, { code: 'story_claim_text' });
       const data = {
         ...(accent === undefined ? {} : { accent }),
         ...(challengeFacts === undefined ? {} : { challengeFacts }),
@@ -57,7 +58,7 @@ export class RaceStoryService {
       const before = await tx.raceEdition.findFirst({ where: { id, race: { deletedAt: null } } });
       assertVersion(before, version, 'Edition not found');
       const enabled = await this.enabledClaims(tx, before.raceId);
-      assertNoStoryClaimText(enabled, ...sorted.flatMap((d) => [d.title, d.text]));
+      assertClaimFree('RaceEdition', { itinerary: sorted }, enabled, { code: 'story_claim_text' });
       const res = await tx.raceEdition.updateMany({ where: { id, version }, data: { itinerary: sorted, version: { increment: 1 } } });
       if (res.count !== 1) throw versionConflict();
       const after = await tx.raceEdition.findUniqueOrThrow({ where: { id } });

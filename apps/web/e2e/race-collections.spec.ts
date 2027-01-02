@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { daysFromToday } from '../../api/test/support/trip';
 
 // Task 17.3: staff manage race collections on the Races page (create, fill with races, publish, edit, delete). The public API lists
 // a published collection that holds a visible race and filters the race list by it. One owner per test (a sign-in code works once).
@@ -36,7 +37,7 @@ const call = async (page: Page, method: 'post' | 'put' | 'get' | 'delete', path:
 /** A published race with an announced edition, so the public race API lists it. */
 async function publishedRace(page: Page) {
   const run = Date.now().toString(36);
-  const race = await call(page, 'post', '/admin/catalogue/races', { slug: `collection-run-${run}`, name: text(`Collection Run ${run}`), countryCode: 'AU', city: 'Cairns', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A warm one.'), firstEdition: { startDate: '2027-10-30' } });
+  const race = await call(page, 'post', '/admin/catalogue/races', { slug: `collection-run-${run}`, name: text(`Collection Run ${run}`), countryCode: 'AU', city: 'Cairns', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A warm one.'), firstEdition: { startDate: daysFromToday(304) } });
   const detail = await call(page, 'get', `/admin/catalogue/races/${race.id}`);
   const editionId = detail.editions[0].id as string;
   await call(page, 'post', `/admin/catalogue/races/${race.id}/status`, { status: 'published', version: detail.version });
@@ -61,7 +62,7 @@ test('owner_creates_a_collection_adds_a_race_publishes_it_and_sees_it_in_the_pub
   await section.locator('#collection-new-name').fill('Official partner races');
   await section.locator('#collection-new-slug').fill(collectionSlug);
   await section.getByRole('button', { name: 'Add collection' }).click();
-  await expect(section.getByText(/cannot claim a partnership, accreditation or guaranteed entry/)).toBeVisible();
+  await expect(section.getByText(/uses the word “official”, which can never be used in this field/)).toBeVisible();
   expect((await call(page, 'get', '/admin/catalogue/collections')).items.some((c: { slug: string }) => c.slug === collectionSlug)).toBe(false);
 
   await section.locator('#collection-new-name').fill(`Most extreme ${race.run}`);

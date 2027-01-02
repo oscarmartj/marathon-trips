@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { BOUGHT_NAMES, boughtNames } from '../../platform/claims';
 import { brand } from '@mt/shared';
 import type { z } from 'zod';
 import type { listWaitlistQuerySchema } from '@mt/shared';
@@ -13,7 +14,7 @@ import { APP_CONFIG } from '../../platform/database/prisma.service';
 import { AppError } from '../../platform/errors/safe-error';
 import { MAIL_NOT_SENDABLE, MailService } from '../../platform/mail/mail.service';
 import type { RenderContext, RenderedMail } from '../../platform/mail/templates';
-import { EDITION_SALE_SELECT, editionTakesSales } from '../catalogue';
+import { EDITION_SALE_SELECT, editionTakesSales, publicTripNames } from '../catalogue';
 import { WAITLIST_EVENTS } from './manifest';
 import { OFFER_TEMPLATE, WAITLIST_SETTINGS } from './tokens';
 
@@ -148,9 +149,10 @@ export class WaitlistService {
       },
     });
     if (!e) return null;
+    const names = await publicTripNames(this.prisma, e.package.id);
     return {
       outcome: 'waitlisted' as const, status: e.status, reason: e.reason, joinedAt: iso(e.createdAt), travellers: e.travellers,
-      package: { id: e.package.id, slug: e.package.slug, name: e.package.name, editionYear: e.package.edition.year, race: e.package.edition.race },
+      package: { id: e.package.id, slug: e.package.slug, name: names.packageName, editionYear: e.package.edition.year, race: { ...e.package.edition.race, name: names.raceName } },
     };
   }
 
@@ -244,15 +246,17 @@ export class WaitlistService {
       where: { id: entryId },
       select: {
         id: true, status: true, reason: true, travellers: true, createdAt: true, offerExpiresAt: true, configuration: true,
-        booking: { select: { reference: true } },
+        booking: { select: { reference: true, snapshots: BOUGHT_NAMES } },
         package: { select: { id: true, slug: true, name: true, edition: { select: { year: true, race: { select: { slug: true, name: true } } } } } },
       },
     });
     if (!e) return null;
+    // Task 22.5: an entry that became a booking keeps the names it was bought under.
+    const names = e.booking ? boughtNames(e.booking.snapshots, e.package.edition.race.name, e.package.name) : await publicTripNames(this.prisma, e.package.id);
     return {
       id: e.id, status: e.status, reason: e.reason, joinedAt: iso(e.createdAt), travellers: e.travellers,
       offerExpiresAt: e.status === 'offered' ? iso(e.offerExpiresAt) : null, bookingReference: e.booking?.reference ?? null,
-      package: { id: e.package.id, slug: e.package.slug, name: e.package.name, editionYear: e.package.edition.year, race: e.package.edition.race },
+      package: { id: e.package.id, slug: e.package.slug, name: names.packageName, editionYear: e.package.edition.year, race: { ...e.package.edition.race, name: names.raceName } },
       /** For the bookings module to price an offer; not part of the answer. */
       configuration: e.configuration,
     };
@@ -261,13 +265,14 @@ export class WaitlistService {
   /** The offer email. It is not sent if the offer has ended, or its edition closed (task 21.4), since it was queued. */
   async renderOffer(ctx: RenderContext): Promise<RenderedMail> {
     const id = ctx.email.relatedEntityId;
-    const e = id ? await ctx.tx.waitlistEntry.findUnique({ where: { id }, select: { status: true, offerExpiresAt: true, package: { select: { name: true, edition: { select: { year: true, ...EDITION_SALE_SELECT, race: { select: { name: true } } } } } } } }) : null;
+    const e = id ? await ctx.tx.waitlistEntry.findUnique({ where: { id }, select: { status: true, offerExpiresAt: true, package: { select: { id: true, edition: { select: { year: true, ...EDITION_SALE_SELECT } } } } } }) : null;
     if (!e || !editionTakesSales(e.package.edition) || e.status !== 'offered' || !e.offerExpiresAt || e.offerExpiresAt.getTime() <= Date.now()) throw new AppError(MAIL_NOT_SENDABLE, 'The offer is no longer open');
     const en = (v: unknown): string => {
       const o = (v ?? {}) as Record<string, string>;
       return o['en-AU'] ?? Object.values(o)[0] ?? '';
     };
-    const what = `${en(e.package.edition.race.name)} ${e.package.edition.year}: ${en(e.package.name)}`;
+    const names = await publicTripNames(ctx.tx, e.package.id);
+    const what = `${en(names.raceName)} ${e.package.edition.year}: ${en(names.packageName)}`;
     const until = new Intl.DateTimeFormat('en-AU', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Australia/Brisbane' }).format(e.offerExpiresAt);
     return {
       subject: `A place has come up for ${what}`,

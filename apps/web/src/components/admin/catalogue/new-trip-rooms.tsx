@@ -173,7 +173,7 @@ export function RoomsStep({ trip, next, back }: StepProps) {
 
   return (
     <div className="stack">
-      <form id="new-trip-rooms-form" className="form stack form--wide" noValidate aria-labelledby="new-trip-step-title" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <form method="post" id="new-trip-rooms-form" className="form stack form--wide" noValidate aria-labelledby="new-trip-step-title" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <ErrorSummary problems={problems} />
         <h3>{t(`${M}.entriesTitle`)}</h3>
         {!sells('runner_with_entry') ? <p>{t(`${M}.noEntries`)}</p> : null}

@@ -31,12 +31,18 @@ export interface MoveBlocker {
 export interface WorseOff {
   bookingId: string;
   reference: string;
-  why: string;
+  /** Every reason that applies (PACKAGE_MOVE_WORSE). */
+  why: string[];
   currency: string;
   penaltyBeforeMinor: string;
   penaltyAfterMinor: string;
   departureBefore: string;
   departureAfter: string;
+  returnBefore: string;
+  returnAfter: string;
+  nightsBefore: number;
+  nightsAfter: number;
+  dueSooner: Array<{ amountMinor: string; before: string; after: string }>;
 }
 /** The bookings the API wants a yes for, by name; the digest stands for exactly these. */
 export interface ToConfirm {
@@ -86,7 +92,22 @@ export function toConfirm(r: ApiResult): ToConfirm | null {
 export const moveErrorText = (r: ApiResult): string =>
   (r.body as { code?: string; stale?: boolean }).code === 'package_move_needs_confirmation' ? t(`${M}.confirm.${(r.body as { stale?: boolean }).stale ? 'stale' : 'asked'}`) : catalogueError(r);
 
-/** The customers worse off and the bookings paid in full, each list with its own box to tick. Amounts and dates are the API's. */
+/** What each reason means for one booking, in words. Amounts and dates are the API's. */
+export function worseReasons(w: WorseOff): string[] {
+  const nights = { before: w.nightsBefore, after: w.nightsAfter, from: formatDay(w.departureBefore), to: formatDay(w.returnBefore), newFrom: formatDay(w.departureAfter), newTo: formatDay(w.returnAfter) };
+  return w.why.flatMap((why) => {
+    switch (why) {
+      case 'penalty_higher_today': return [t(`${M}.confirm.today`, { before: formatMoney(w.penaltyBeforeMinor, w.currency), after: formatMoney(w.penaltyAfterMinor, w.currency) })];
+      case 'penalty_rises_sooner': return [t(`${M}.confirm.sooner`, { from: formatDay(w.departureBefore), to: formatDay(w.departureAfter) })];
+      case 'fewer_nights': return [t(`${M}.confirm.fewerNights`, nights)];
+      case 'other_nights': return [t(`${M}.confirm.otherNights`, nights)];
+      case 'payment_due_sooner': return w.dueSooner.map((d) => t(`${M}.confirm.dueSooner`, { amount: formatMoney(d.amountMinor, w.currency), before: formatDay(d.before), after: formatDay(d.after) }));
+      default: return [];
+    }
+  });
+}
+
+/** The customers worse off and the bookings that may have a voucher, each list with its own box to tick. Amounts and dates are the API's. */
 export function ConfirmLists({ ask }: { ask: ToConfirm }) {
   return (
     <>
@@ -96,9 +117,8 @@ export function ConfirmLists({ ask }: { ask: ToConfirm }) {
           <ul>
             {ask.worseOff.map((w) => (
               <li key={w.bookingId}>
-                <Link href={`/admin/bookings/${w.bookingId}`}>{w.reference}</Link>: {t(`${M}.confirm.${w.why === 'penalty_higher_today' ? 'today' : 'sooner'}`, {
-                  before: formatMoney(w.penaltyBeforeMinor, w.currency), after: formatMoney(w.penaltyAfterMinor, w.currency), from: formatDay(w.departureBefore), to: formatDay(w.departureAfter),
-                })}
+                <Link href={`/admin/bookings/${w.bookingId}`}>{w.reference}</Link>
+                <ul>{worseReasons(w).map((r) => <li key={r}>{r}</li>)}</ul>
               </li>
             ))}
           </ul>
@@ -194,7 +214,7 @@ export function MoveDatesPanel({ packageId, version, from, refused, onMoved, onC
       <ul>
         {(['price', 'cancellation', 'customers', 'race'] as const).map((k) => <li key={k}>{t(`${M}.what.${k}`)}</li>)}
       </ul>
-      <form data-mutation="package-move-dates" className="form stack" onSubmit={(e) => void move(e)}>
+      <form method="post" data-mutation="package-move-dates" className="form stack" onSubmit={(e) => void move(e)}>
         <div className="field">
           <label htmlFor="move-dates-reason">{t(`${M}.reason`)}<span aria-hidden="true"> *</span></label>
           <textarea id="move-dates-reason" name="reason" rows={2} maxLength={500} required aria-describedby="move-dates-reason-hint" />

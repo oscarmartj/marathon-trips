@@ -318,7 +318,7 @@ export function InlinePricesForm({ id, legend, fields, prices, form, suggested, 
   const changedCount = fields.filter((f) => form.changed[f.cell]).length;
   const hintId = (cell: string) => `${id}-${cell.replace(/[^a-zA-Z0-9-]/g, '_')}`;
   return (
-    <form className="form stack" onSubmit={onSubmit} aria-label={legend}>
+    <form method="post" className="form stack" onSubmit={onSubmit} aria-label={legend}>
       <fieldset className="field">
         <legend>{legend}</legend>
         {prices.dropped > 0 ? <p className="notice" role="note">{t('admin.catalogue.packages.setup.prices.dropped', { count: prices.dropped })}</p> : null}

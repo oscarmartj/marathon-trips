@@ -39,6 +39,12 @@ export const createRoleSchema = z.strictObject({ key: roleKeySchema, name: z.str
 export const setRolePermissionsSchema = z.strictObject({ permissionKeys: z.array(z.string().max(100)).max(500), version: z.number().int().min(0), reason: reasonSchema });
 
 export const setFlagSchema = z.strictObject({ enabled: z.boolean(), reason: reasonSchema });
+
+/** Task 23.7: a switch a live site needs that is off (GET /admin/flags/needed-for-live). */
+export interface LiveSiteSwitch {
+  key: string;
+  reason: string;
+}
 export const setSettingSchema = z.strictObject({ value: z.unknown(), version: z.number().int().min(0), reason: reasonSchema });
 
 /** Most rows one page of the history route returns (task 11.3); asking for more is a 422, never a silent clamp. */

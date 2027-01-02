@@ -3,7 +3,7 @@ import { brand } from '@mt/shared';
 import type { AppConfig } from '../config/config';
 import { hmacHex } from '../crypto/hmac';
 import { AppError } from '../errors/safe-error';
-import type { MailTemplateRegistry, RenderContext } from '../mail/templates';
+import type { DeliveryContext, MailDelivery, MailTemplateRegistry, RenderContext } from '../mail/templates';
 import { newRecoveryCode } from './tokens';
 
 /** Task 10.3: the emails of customers' step-up and two-step verification. All `auth.*`, so kept 30 days (0.3). */
@@ -27,6 +27,30 @@ export const STEP_UP_CODE_CAP_WINDOW_MS = 15 * 60_000;
 /** The emailed code is kept only as an HMAC that includes the token id (no UNIQUE clash, no offline guessing). */
 export const stepUpCodeHash = (key: string, tokenId: string, code: string): string => hmacHex(key, `step-up:${tokenId}:${code}`);
 
+/** Task 24.2: a sign-in link or a code is never sent once its token is gone, used or past its validity. */
+export const singleUseDelivery: MailDelivery = {
+  isStale: async ({ tx, email, now }: DeliveryContext) => {
+    const token = email.relatedEntityId ? await tx.loginToken.findUnique({ where: { id: email.relatedEntityId }, select: { consumedAt: true, expiresAt: true } }) : null;
+    return !token || token.consumedAt !== null || token.expiresAt <= now;
+  },
+  // The link or code works only once its hash is stored, which is after the message has gone.
+  minted: async ({ tx, email }) => {
+    const id = email.relatedEntityId!;
+    const { tokenHash, expiresAt } = await tx.loginToken.findUniqueOrThrow({ where: { id }, select: { tokenHash: true, expiresAt: true } });
+    return (later) => later.loginToken.updateMany({ where: { id, consumedAt: null }, data: { tokenHash, expiresAt } });
+  },
+};
+/** Task 24.2: a notice about the account is a fact and goes out however late. */
+const noticeDelivery: MailDelivery = { isStale: async () => false };
+/** The notice of a scheduled removal says what will happen; late, only while it still will. */
+const resetScheduledDelivery: MailDelivery = {
+  isStale: async ({ tx, email, now, late }) => {
+    if (!late) return false;
+    const user = email.relatedEntityId ? await tx.user.findUnique({ where: { id: email.relatedEntityId }, select: { totpResetDueAt: true } }) : null;
+    return !user?.totpResetDueAt || user.totpResetDueAt <= now;
+  },
+};
+
 const sixDigits = (): string => randomInt(0, 1_000_000).toString().padStart(6, '0');
 
 const signature = (name: string) => `\n\n${name}`;
@@ -36,8 +60,8 @@ const date = (d: Date) => d.toLocaleDateString('en-AU', { day: 'numeric', month:
 export function registerCustomerSecurityTemplates(registry: MailTemplateRegistry, config: AppConfig): void {
   const name = brand.name;
   const security = () => `${new URL(config.WEB_ORIGIN).origin}/account/security`;
-  const add = (t: { key: string; version: number }, render: (ctx: RenderContext) => Promise<{ subject: string; text: string }>) => {
-    if (!registry.get(t.key, t.version)) registry.register({ ...t, render });
+  const add = (t: { key: string; version: number }, render: (ctx: RenderContext) => Promise<{ subject: string; text: string }>, delivery: MailDelivery = noticeDelivery) => {
+    if (!registry.get(t.key, t.version)) registry.register({ ...t, render, delivery });
   };
 
   // The code is minted in the send step, so a retry mints a new one. The random reference keeps the stored body hash
@@ -55,7 +79,7 @@ export function registerCustomerSecurityTemplates(registry: MailTemplateRegistry
       subject: `Your ${name} security code`,
       text: `Hi,\n\nYour security code is:\n\n${code}\n\nType it on the page where you asked for it. It works once, only in that browser, and expires in 10 minutes. We will never ask you for it by phone or email.\n\nIf you didn't ask for it, someone may be signed in to your account: sign in and sign out of your other devices.\n\nReference: ${newRecoveryCode()}${signature(name)}`,
     };
-  });
+  }, singleUseDelivery);
   add(CUSTOMER_MAIL.enabled, async () => ({
     subject: `Two-step verification is on for your ${name} account`,
     text: `Hi,\n\nTwo-step verification is now on: signing in will ask for a code from your authenticator app as well as the emailed link. We signed you out of your other devices.\n\n${notYou}${signature(name)}`,
@@ -71,7 +95,7 @@ export function registerCustomerSecurityTemplates(registry: MailTemplateRegistry
       subject: `Request to remove two-step verification from your ${name} account`,
       text: `Hi,\n\nWe were asked to remove two-step verification from your account. Unless it is cancelled, it will be removed ${when}, and from then on the emailed link alone will be enough to sign in.\n\nIf you didn't ask for this, sign in with your authenticator app or a recovery code before then: that cancels it straight away. Then reply to this email.${signature(name)}`,
     };
-  });
+  }, resetScheduledDelivery);
   add(CUSTOMER_MAIL.resetCancelled, async () => ({
     subject: `Two-step verification stays on for your ${name} account`,
     text: `Hi,\n\nSomeone signed in to your account with your second factor, so the request to remove two-step verification has been cancelled. It stays on.${signature(name)}`,

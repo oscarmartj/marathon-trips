@@ -4,6 +4,7 @@
 import { isBrowserSecret } from '@mt/shared/browser-secret';
 import type { EmbeddedComponent, PaymentPlanView } from '@mt/shared';
 import { isBookingReference } from './checkout';
+import { isUnconfirmed } from './unanswered';
 
 /** What the server render decides from the GET of the payment plan (it never POSTs: no CSRF, no gateway call). */
 /** `elsewhere` (task 20.4): this page's payment was moved to the provider's own page, from another tab or by the fallback. */
@@ -156,6 +157,7 @@ export function safeSimulatorFrame(url: unknown, here: string | undefined = type
 
 /** Message key (under embeddedPage.errors) for an answer of the read route. Never "paid": the return page says that. */
 export function embeddedPageErrorKey(status: number, code: string | undefined): string {
+  if (isUnconfirmed(code)) return 'outcomeUnconfirmed';
   if (status === 401) return 'signedOut';
   if (status === 404) return 'notFound';
   if (status === 429) return 'tooMany';

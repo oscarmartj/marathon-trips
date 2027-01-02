@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { api } from '@/lib/api-client';
 import { t } from '@/lib/i18n';
 import { Field, Status } from './field';
+import { isUnconfirmed } from '@/lib/unanswered';
 
 /** The answer is the same whether or not the address has an account. */
 export function MagicLinkRequestForm() {
@@ -16,12 +17,12 @@ export function MagicLinkRequestForm() {
     if (r.status === 202) {
       setSent(true);
       setError(null);
-    } else setError(r.status === 429 ? t('auth.staff.rateLimited') : t('auth.customer.error'));
+    } else setError(r.status === 429 ? t('auth.staff.rateLimited') : isUnconfirmed(r.body.code) ? t('common.unconfirmed') : t('auth.customer.error'));
   }
 
   if (sent) return <Status tone="info" message={t('auth.customer.sent')} />;
   return (
-    <form className="stack form" onSubmit={submit} noValidate>
+    <form method="post" className="stack form" onSubmit={submit} noValidate>
       <Status message={error} />
       <Field label={t('auth.customer.email')} id="email" type="email" autoComplete="email" required />
       <button className="btn" type="submit">

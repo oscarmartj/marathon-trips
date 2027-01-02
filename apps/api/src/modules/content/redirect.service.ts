@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import { isReservedRedirectSource, parseRedirectTarget, raceSlugOfSource } from '@mt/shared';
-import type { createRedirectSchema, updateRedirectSchema } from '@mt/shared';
+import type { ContentAllowed, createRedirectSchema, updateRedirectSchema } from '@mt/shared';
 import { AccessService } from '../../platform/access/access.service';
 import type { AuthContext } from '../../platform/access/auth-context';
 import { AuditService } from '../../platform/audit/audit.service';
@@ -50,9 +50,12 @@ export class RedirectService {
     @Inject(AccessService) private readonly access: AccessService,
   ) {}
 
-  async list() {
+  /** With what the person asking may do, as for the other kinds of content (task 22.3). A redirect has no draft state. */
+  async list(auth: AuthContext) {
     const rows = await this.prisma.contentRedirect.findMany({ orderBy: [{ fromPath: 'asc' }], take: 1000 });
-    return view({ items: await withNotApplied(this.prisma, rows) });
+    const manage = (await this.access.effectiveFor(this.prisma, auth)).keys.has(CONTENT_PERMISSIONS.redirectManage);
+    const allowed: ContentAllowed = { edit: manage, proposeChange: false, publish: false, remove: manage, legalReview: false };
+    return view({ items: (await withNotApplied(this.prisma, rows)).map((r) => ({ ...r, allowed })), allowed: { create: manage } });
   }
 
   async get(id: string) {

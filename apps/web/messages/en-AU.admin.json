@@ -17,6 +17,7 @@
       "signOut": "Sign out",
       "signOutFailed": "We could not sign you out. Try again.",
       "tasks": "To do",
+      "failedEmails": "Failed emails",
       "hotels": "Hotels",
       "race": "Race",
       "edition": "Edition",
@@ -225,6 +226,26 @@
       "gatewaysHelp": "Connect the services that take card payments, and choose which one is used.",
       "crumb": "Settings"
     },
+    "systemMonitor": {
+      "title": "System monitor",
+      "help": "What the site found wrong with itself. The deployment guide explains each code.",
+      "fine": "Nothing needs attention.",
+      "attention": "These need attention:",
+      "emailOn": "Owners get an email, at most once a day, while something needs attention.",
+      "emailOff": "Owners are not emailed about this.",
+      "turnOn": "Turn on the email",
+      "turnOff": "Turn off the email"
+    },
+    "liveSite": {
+      "title": "Switches a live site needs",
+      "intro": "These are off. Turn each one on before customers use the site.",
+      "unavailable": "We could not check whether the switches a live site needs are on.",
+      "link": "Open the switches"
+    },
+    "backgroundWork": {
+      "title": "Background work is paused",
+      "body": "The server is running with its background jobs off (JOBS_WORKERS=off), as after a restore. Until they are on again no email is sent, nothing expires and no reminder goes out. The deploy guide says when to switch them on."
+    },
     "flags": {
       "title": "Feature switches",
       "intro": "Switch features on and off. Every change is recorded in the change history.",
@@ -276,6 +297,7 @@
       "stepUp": "Needs a fresh authenticator code"
     },
     "common": {
+      "unconfirmed": "We could not confirm this. Reload the page and check whether it was done before trying again.",
       "loading": "Loading…",
       "forbidden": "You do not have permission to see this.",
       "error": "Something went wrong. Please try again.",
@@ -482,6 +504,8 @@
         "unexpected_error": "Something went wrong. Try again."
       },
       "csvCodes": {
+        "claim_text": "uses the word “{word}”, which is not switched on for this race",
+        "claim_text_never": "uses the word “{word}”, which can never be used in this column",
         "required": "a value is required",
         "too_long": "the value is too long",
         "invalid_date": "the date is not valid",
@@ -502,6 +526,16 @@
       },
       "pagination": "Pagination",
       "searchTable": "Search this table"
+    },
+    "claims": {
+      "needsClaim": "The field {field} uses the word “{word}”. Remove it, or switch on the “{claim}” claim for this race.",
+      "needsGuaranteed": "The field {field} uses the word “{word}”. Remove it, or switch on the “Guaranteed entry” claim and confirm the entry stock. A denial is refused too: say that in the terms.",
+      "never": "The field {field} uses the word “{word}”, which can never be used in this field. Remove it.",
+      "neverGuaranteed": "The field {field} uses the word “{word}”. This field cannot mention guaranteed entry at all, not even to deny it; say it in the terms.",
+      "names": {
+        "official_partner": "Official partner",
+        "accredited_agent": "Accredited agent"
+      }
     },
     "catalogue": {
       "errors": {
@@ -571,7 +605,7 @@
         "hotel_has_rooms": "Remove the rooms first.",
         "hotel_already_linked": "This hotel is already part of the package.",
         "entry_option_exists": "This package already has entries for that distance.",
-        "step_up_required": "Confirm with your authenticator code to continue.",
+        "step_up_required": "This change needs your authenticator code. It was not confirmed, so nothing changed.",
         "guaranteed_entry_needs_entries": "Add entries to a package before switching on guaranteed entry.",
         "bad_amount": "Enter an amount greater than zero, with at most two decimals, such as 500 or 500.50.",
         "bad_percent": "Enter a percentage between 0.01 and 100, with at most two decimals.",
@@ -598,6 +632,12 @@
         "package_not_found": "That package could not be found.",
         "page_slug_taken": "A page with this address already exists in this language.",
         "page_empty": "Write the page before publishing it.",
+        "page_slug_legal": "That address is for a legal page. Add it with the type Legal page.",
+        "content_not_published": "This is not published any more. Reload and try again.",
+        "content_unchanged": "That is the same as what is published.",
+        "pending_change_outdated": "What is published has changed since this was written. Save the change again before publishing it.",
+        "pending_change_changed": "This change is not the one you were reading. It has been loaded again: read it before you continue.",
+        "pending_change_not_found": "There is no change waiting any more. Reload and try again.",
         "page_not_legal": "Only a legal page has a legal review state.",
         "guide_exists": "This race already has a guide in this language.",
         "guide_empty": "Write at least one section before publishing the guide.",
@@ -612,7 +652,6 @@
         "redirect_path_reserved": "That old address belongs to the site itself (such as the account, payment and staff pages, the list of races, and files), so it cannot be redirected.",
         "redirect_race_exists": "A race has that address now, so it cannot be redirected. Change the web address of the race first.",
         "redirect_target_not_allowed": "The new address must be a path on this site such as /faq, or an https address without a user name or password.",
-        "step_up_required": "This change needs your authenticator code. It was not confirmed, so nothing changed.",
         "content_status_unchanged": "It is already in that state. Reload and try again.",
         "content_not_found": "That item no longer exists.",
         "custom_field_invalid": "A custom field value is not valid. Check the custom fields on this form.",
@@ -1065,11 +1104,14 @@
           "confirm": {
             "asked": "Nothing was moved yet. Read the bookings below and confirm them to go on.",
             "stale": "Nothing was moved: the bookings to confirm changed since you saw them. Read them again.",
-            "worseTitle": "These customers will be worse off if they cancel",
-            "today": "cancelling today would cost {after} instead of {before}. The trip leaves on {to}, not {from}.",
-            "sooner": "the cancellation penalty goes up sooner. The trip leaves on {to}, not {from}.",
-            "worseYes": "I will contact each of these customers before they cancel",
-            "paidTitle": "These bookings are paid in full, and may already have a travel voucher with the old dates",
+            "worseTitle": "These customers will be worse off",
+            "today": "Cancelling today would cost {after} instead of {before}.",
+            "sooner": "The cancellation penalty goes up sooner. The trip leaves on {to}, not {from}.",
+            "fewerNights": "Nights in the stay: {after} instead of {before}. {newFrom} to {newTo}, not {from} to {to}.",
+            "otherNights": "The stay is not on all the nights they booked: {newFrom} to {newTo}, not {from} to {to}.",
+            "dueSooner": "{amount} is due on {after}, not {before}.",
+            "worseYes": "I will contact each of these customers",
+            "paidTitle": "These bookings are or were paid in full, and may already have a travel voucher with the old dates",
             "paidYes": "I will send each of these customers the voucher again"
           },
           "blockersLabel": "Bookings that cannot move",
@@ -1703,6 +1745,7 @@
           "added": "The video was added to the gallery."
         },
         "errors": {
+          "outcome_unconfirmed": "We could not confirm this. Reload the page and check whether it was done before trying again.",
           "file_heic": "{name} is a HEIC photo, which browsers and this site cannot use. Export or convert it to a normal-resolution JPEG, PNG or WebP image and try again.",
           "file_type": "{name} is not a JPEG, PNG, WebP or AVIF image. Choose one of those types.",
           "file_empty": "{name} is empty.",
@@ -2311,7 +2354,7 @@
       "title": "Website pages",
       "intro": "Write and publish pages, race guides, questions, banners, menus, images and redirects. Published changes appear on the public site within about a minute, with no deploy.",
       "kindTitle": "{kind}",
-      "kindIntro": "Add, edit, publish and delete. Drafts stay private until you publish them.",
+      "kindIntro": "Add, edit, publish and delete, as far as your role allows. Drafts stay private until they are published.",
       "backToContent": "All content",
       "kinds": {
         "pages": "Pages",
@@ -2323,12 +2366,12 @@
         "redirects": "Redirects"
       },
       "kindHints": {
-        "pages": "Pages such as About, Contact and the legal pages. A page at /pages/your-address is added automatically.",
+        "pages": "Pages such as About, Contact and the legal pages. A page at /pages/your-address is added automatically. Changing what visitors read on a legal page asks for your authenticator code.",
         "guides": "One guide per race: the course, the climate, how to get an entry and travel tips.",
         "faqs": "Questions shown on the FAQ page, grouped by heading.",
         "banners": "Short messages shown above every page, optionally between two dates.",
         "menu": "Links in the main menu and the footer. A place with nothing published shows the built-in links.",
-        "media": "Images by address. Every image needs a description for screen readers, or must be marked decorative.",
+        "media": "Images by address. Every image needs a description for screen readers, or must be marked decorative. Changing or deleting an image that a published page or guide shows needs the permission to publish.",
         "redirects": "Send an old address to a new one. Addresses the site itself uses, such as /account or /faq, cannot be redirected. When you change the web address of a race, send the old one (/races/old-name) to the new one here. Sending visitors to another website asks for your authenticator code."
       },
       "loading": "Loading...",
@@ -2365,7 +2408,25 @@
       "legalReviewed": "Legal review done",
       "markReviewed": "Mark legal review as done",
       "markPending": "Mark as pending legal review",
-      "legalHint": "A legal page shows a visible notice on the public site until it is marked as reviewed. Editing the text does not clear it.",
+      "suggest": "Suggest a change",
+      "suggestTitle": "Suggest a change: {name}",
+      "suggestNote": "This is published. What you save here waits until someone who can publish it does. Until then, visitors keep seeing the published version.",
+      "suggestSave": "Save suggestion",
+      "suggested": "Saved. It is waiting to be published.",
+      "pending": {
+        "of": "Change waiting on {name}",
+        "title": "Change waiting to be published",
+        "saved": "Saved {when}",
+        "outdated": "What is published has changed since this was written. Save the change again before it can be published.",
+        "now": "Published now",
+        "next": "Suggested",
+        "nothing": "(empty)",
+        "image": "{src} ({alt})",
+        "decorative": "decorative, no description",
+        "publish": "Publish the change to {name}",
+        "discard": "Discard the change to {name}"
+      },
+      "legalHint": "A legal page shows a visible notice on the public site until it is marked as reviewed. Any change sends it back to review.",
       "languageHint": "Language code such as en-AU. Fixed once saved.",
       "previewHint": "Public address: {path}",
       "fields": {
@@ -4552,7 +4613,9 @@
         "queued": "Waiting to send",
         "sent": "Sent",
         "failed": "Not delivered",
-        "suppressed": "Not sent (unsubscribed or blocked)"
+        "suppressed": "Not sent (unsubscribed or blocked)",
+        "expired": "Not sent (too late to be of use)",
+        "discarded": "Not sent (discarded after a restore)"
       },
       "emailColumns": {
         "subject": "Subject",
@@ -4560,6 +4623,66 @@
         "when": "When",
         "noSubject": "No subject yet"
       }
+    },
+    "failedEmails": {
+      "title": "Failed emails",
+      "intro": "Emails that could not be sent. Send one again once the problem is fixed, for example after a mail provider outage.",
+      "loading": "Loading the failed emails…",
+      "empty": "Every email has gone out or is still being tried.",
+      "columns": {
+        "kind": "Email",
+        "about": "About",
+        "reason": "What happened",
+        "when": "When",
+        "action": "Send again"
+      },
+      "customer": "Customer",
+      "noReference": "No booking or customer",
+      "send": "Send again",
+      "sendName": "Send again: {kind}, {about}",
+      "confirmTitle": "Send this email again?",
+      "confirmBody": "It is checked again first: nothing goes to a blocked address, and nothing goes out after its deadline.",
+      "confirmBodyBeforeRestore": "This email is from before the system was restored from a backup, so it may already have been delivered. Send it only if you have checked, or if a second copy does no harm.",
+      "tooLate": "Too late to send",
+      "results": {
+        "queued": "The email is waiting to be sent.",
+        "expired": "Not sent: it is too late for this email to be of use.",
+        "suppressed": "Not sent: this address cannot be emailed.",
+        "not_failed": "This email had already been dealt with.",
+        "link_issued": "Not sent: the link in the first message may be in use. Send a new payment link from the booking.",
+        "before_restore": "Not sent: it is from before a restore and may already have been delivered. Check, then send it again from the list."
+      },
+      "reasons": {
+        "smtp_unreachable": "The mail server did not answer",
+        "smtp_temporary": "The mail server said to try later, for too long",
+        "smtp_setup": "The mail server refused our account",
+        "smtp_refused": "The address or the message was refused",
+        "mail_not_sendable": "It can no longer be sent as it is",
+        "send_error": "It could not be prepared",
+        "stale": "Its deadline passed",
+        "unknown": "Not recorded",
+        "smtp_unconfirmed": "It may have arrived: the mail server never confirmed it"
+      },
+      "kinds": {
+        "auth_magic_link": "Sign-in link",
+        "auth_customer_step_up_code": "Security code",
+        "crm_booking_requested": "Booking request received",
+        "crm_booking_approved": "Booking approved",
+        "crm_booking_declined": "Booking declined",
+        "crm_booking_cancelled": "Booking cancelled",
+        "crm_booking_expired": "Booking expired",
+        "crm_quote_sent": "Quote",
+        "waitlist_offer": "Waiting list offer",
+        "payments_payment_link": "Payment link",
+        "payments_balance_reminder": "Payment reminder",
+        "alerts_confirm": "Alert confirmation",
+        "alerts_package_open": "Package now open"
+      },
+      "anyReason": "Any reason",
+      "previous": "Previous",
+      "next": "Next",
+      "pageOf": "Page {page} of {pages} ({total} in all)",
+      "confirmBodyUnconfirmed": "The customer may already have it: the mail server stopped answering after it was handed over. It is checked again first."
     },
     "templates": {
       "title": "Emails and documents",
@@ -4622,6 +4745,7 @@
       "activated": "Revision {revision} is now in use.",
       "archived": "Revision {revision} is out of use.",
       "errors": {
+        "outcome_unconfirmed": "We could not confirm this. Reload the page and check whether it was done before trying again.",
         "template_unknown_key": "That template does not exist.",
         "template_wording_invalid": "The wording uses a variable this template does not have, or has curly braces that are not a variable.",
         "template_subject_required": "An email needs a subject.",
@@ -5074,6 +5198,7 @@
         "template_unavailable": "the email template is archived or no longer exists"
       },
       "errors": {
+        "outcome_unconfirmed": "We could not confirm this. Reload the page and check whether it was done before trying again.",
         "validation_failed": "Some fields are not valid. Check the highlighted values and try again.",
         "automation_condition_invalid": "One of the conditions does not fit this trigger, or names a record that does not exist.",
         "automation_trigger_unknown": "That event cannot start an automation.",
@@ -5187,7 +5312,8 @@
         "live_payment": "Cannot erase yet: a payment is still in progress.",
         "refund_may_be_due": "Cannot erase yet: a closed booking has money paid that may need to be refunded."
       },
-      "ownerOnly": "Only an owner can do this."
+      "ownerOnly": "Only an owner can do this.",
+      "mailInFlight": "Not erased yet: an email to this customer is being sent right now. Try again in a few minutes."
     },
     "routing": {
       "title": "Routing rules",

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TestApp, makeApp } from '../../support/auth';
 import { Client, World, anonymous, announceEdition, buildWorld, closeCatalogue, driveTo, slug, staffClient } from '../../support/catalogue';
 import { CATALOGUE_PERMISSIONS as P } from '../../../src/modules/catalogue';
+import { daysFromToday, trip } from '../../support/trip';
 
 // Task 1.2: duplicate a package, preview, low-stock warning and catalogue CSV.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -24,7 +25,7 @@ const ok = <T extends { status: number; body: unknown }>(r: T, what: string): T 
   return r;
 };
 const nextEdition = async (w: World, year: number) => ok(await admin.post(`${base}/races/${w.race.id}/editions`, { year }), 'edition').body as { id: string };
-const dupBody = (editionId: string, over: Record<string, unknown> = {}) => ({ targetEditionId: editionId, slug: slug('copy'), checkInDate: '2028-06-16', checkOutDate: '2028-06-19', balanceDueDate: '2028-04-16', ...over });
+const dupBody = (editionId: string, over: Record<string, unknown> = {}) => ({ targetEditionId: editionId, slug: slug('copy'), checkInDate: daysFromToday(534), checkOutDate: daysFromToday(537), balanceDueDate: daysFromToday(473), ...over });
 
 describe('duplicate a package to another edition', () => {
   it('copies the package as a draft with fresh, empty, unconfirmed stock; the original does not change', async () => {
@@ -35,14 +36,14 @@ describe('duplicate a package to another edition', () => {
     await t.prisma.$executeRaw`UPDATE inventory_pools SET consumed = 3 WHERE id = ${w.entryPoolId}::uuid`;
     ok(await admin.put(`${base}/packages/${w.pkg.id}/participation`, { types: ['runner_with_entry', 'supporter'] }), 'participation');
     const before = (await admin.get(`${base}/packages/${w.pkg.id}`)).body;
-    const target = await nextEdition(w, 2028);
+    const target = await nextEdition(w, trip.year + 1);
     const poolsBefore = await t.prisma.inventoryPool.count();
 
-    const res = await admin.post(`${base}/packages/${w.pkg.id}/duplicate`, dupBody(target.id, { name: text('Race weekend 2028'), reason: 'Next year' }));
+    const res = await admin.post(`${base}/packages/${w.pkg.id}/duplicate`, dupBody(target.id, { name: text(`Race weekend ${trip.year + 1}`), reason: 'Next year' }));
     expect(res.status).toBe(201);
     const copy = res.body;
     expect(copy).toMatchObject({
-      editionId: target.id, saleStatus: 'draft', version: 0, checkInDate: '2028-06-16', checkOutDate: '2028-06-19', balanceDueDate: '2028-04-16', name: text('Race weekend 2028'),
+      editionId: target.id, saleStatus: 'draft', version: 0, checkInDate: daysFromToday(534), checkOutDate: daysFromToday(537), balanceDueDate: daysFromToday(473), name: text(`Race weekend ${trip.year + 1}`),
       deposit: { mode: 'per_person', amountMinor: '50000' }, maxTravellers: 4, currency: 'AUD', publishedAt: null,
     });
     expect(copy.participationOptions.map((o: { type: string }) => o.type).sort()).toEqual(['runner_with_entry', 'supporter']);
@@ -72,17 +73,17 @@ describe('duplicate a package to another edition', () => {
     await announceEdition(admin, w.edition.id);
     ok(await admin.post(`${base}/races/${w.race.id}/status`, { status: 'published', version: w.race.version }), 'publish');
     await driveTo(admin, w.pkg.id, 'open');
-    const target = await nextEdition(w, 2028);
+    const target = await nextEdition(w, trip.year + 1);
     const copy = ok(await admin.post(`${base}/packages/${w.pkg.id}/duplicate`, dupBody(target.id)), 'duplicate').body;
     expect(copy.saleStatus).toBe('draft');
-    expect((await anonymous(t).get(`/catalogue/races/${w.race.slug}/editions/2028/packages/${copy.slug}`)).status).toBe(404);
+    expect((await anonymous(t).get(`/catalogue/races/${w.race.slug}/editions/${trip.year + 1}/packages/${copy.slug}`)).status).toBe(404);
   });
 
   it('a pool shared by two rooms stays shared in the copy', async () => {
     const w = await buildWorld(admin);
     const pkg = (await admin.get(`${base}/packages/${w.pkg.id}`)).body;
     ok(await admin.post(`${base}/packages/${w.pkg.id}/hotels/${pkg.hotels[0].id}/rooms`, { roomType: 'twin', name: text('Twin room'), minOccupancy: 1, maxOccupancy: 2, roomPoolId: w.roomPoolId }), 'second room');
-    const target = await nextEdition(w, 2028);
+    const target = await nextEdition(w, trip.year + 1);
     const copy = ok(await admin.post(`${base}/packages/${w.pkg.id}/duplicate`, dupBody(target.id)), 'duplicate').body;
     const ids = copy.hotels[0].rooms.map((r: { roomPoolId: string }) => r.roomPoolId);
     expect(ids).toHaveLength(2);
@@ -93,7 +94,7 @@ describe('duplicate a package to another edition', () => {
   it('refuses an edition of another race, a missing edition, a repeated slug and bad dates; nothing is left behind', async () => {
     const w = await buildWorld(admin);
     const other = await buildWorld(admin);
-    const mine = await nextEdition(w, 2028);
+    const mine = await nextEdition(w, trip.year + 1);
     const pools = () => t.prisma.inventoryPool.count();
     const start = await pools();
 
@@ -101,9 +102,9 @@ describe('duplicate a package to another edition', () => {
     expect([wrongRace.status, wrongRace.body.code]).toEqual([422, 'duplicate_other_race']);
     expect((await admin.post(`${base}/packages/${w.pkg.id}/duplicate`, dupBody(crypto.randomUUID()))).status).toBe(404);
     expect((await admin.post(`${base}/packages/${crypto.randomUUID()}/duplicate`, dupBody(mine.id))).status).toBe(404);
-    const dates = await admin.post(`${base}/packages/${w.pkg.id}/duplicate`, dupBody(mine.id, { checkOutDate: '2028-06-15' }));
+    const dates = await admin.post(`${base}/packages/${w.pkg.id}/duplicate`, dupBody(mine.id, { checkOutDate: daysFromToday(533) }));
     expect([dates.status, dates.body.code]).toEqual([422, 'package_dates_invalid']);
-    const balance = await admin.post(`${base}/packages/${w.pkg.id}/duplicate`, dupBody(mine.id, { balanceDueDate: '2028-06-17' }));
+    const balance = await admin.post(`${base}/packages/${w.pkg.id}/duplicate`, dupBody(mine.id, { balanceDueDate: daysFromToday(535) }));
     expect([balance.status, balance.body.code]).toEqual([422, 'balance_due_after_check_in']);
     expect((await admin.post(`${base}/packages/${w.pkg.id}/duplicate`, dupBody(mine.id, { isDemo: true }))).status).toBe(422);
     expect((await admin.post(`${base}/packages/${w.pkg.id}/duplicate`, dupBody(mine.id, { slug: 'Not A Slug' }))).status).toBe(422);
@@ -119,7 +120,7 @@ describe('duplicate a package to another edition', () => {
 
   it('needs the package manage permission', async () => {
     const w = await buildWorld(admin);
-    const target = await nextEdition(w, 2028);
+    const target = await nextEdition(w, trip.year + 1);
     const reader = await staffClient(t, [P.packageRead, P.raceRead]);
     expect((await reader.post(`${base}/packages/${w.pkg.id}/duplicate`, dupBody(target.id))).status).toBe(403);
   });
@@ -293,7 +294,7 @@ describe('CSV: races', () => {
 describe('CSV: packages of an edition', () => {
   const header = 'slug,name,checkInDate,checkOutDate,balanceDueDate,minTravellers,maxTravellers,maxExtraNightsBefore,maxExtraNightsAfter,instantBooking,autoConfirmOnDeposit';
   const row = (s: string, over: Partial<Record<string, string>> = {}) => {
-    const v = { slug: s, name: 'Weekend', checkInDate: '2028-06-16', checkOutDate: '2028-06-19', balanceDueDate: '2028-04-16', minTravellers: '1', maxTravellers: '4', before: '1', after: '2', instant: 'false', auto: 'true', ...over };
+    const v = { slug: s, name: 'Weekend', checkInDate: daysFromToday(534), checkOutDate: daysFromToday(537), balanceDueDate: daysFromToday(473), minTravellers: '1', maxTravellers: '4', before: '1', after: '2', instant: 'false', auto: 'true', ...over };
     return [v.slug, v.name, v.checkInDate, v.checkOutDate, v.balanceDueDate, v.minTravellers, v.maxTravellers, v.before, v.after, v.instant, v.auto].join(',');
   };
 
@@ -346,8 +347,8 @@ describe('CSV: packages of an edition', () => {
     const url = `${base}/editions/${w.edition.id}/packages/import`;
     const good = slug('pkg-csv');
     const csv = [
-      header, row(good), row(slug('pkg-csv'), { checkOutDate: '2028-06-15' }), row(slug('pkg-csv'), { balanceDueDate: '2028-06-17' }), row(slug('pkg-csv'), { minTravellers: '5' }),
-      row(slug('pkg-csv'), { maxTravellers: 'four' }), row(slug('pkg-csv'), { instant: 'yes' }), row(slug('pkg-csv'), { checkInDate: '2028-02-30' }),
+      header, row(good), row(slug('pkg-csv'), { checkOutDate: daysFromToday(533) }), row(slug('pkg-csv'), { balanceDueDate: daysFromToday(535) }), row(slug('pkg-csv'), { minTravellers: '5' }),
+      row(slug('pkg-csv'), { maxTravellers: 'four' }), row(slug('pkg-csv'), { instant: 'yes' }), row(slug('pkg-csv'), { checkInDate: `${trip.year + 1}-02-30` }),
     ].join('\n');
     const res = await admin.post(url, { csv, dryRun: false });
     expect(res.body.committed).toBe(false);

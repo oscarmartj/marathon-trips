@@ -1,7 +1,8 @@
-import { Global, Inject, Injectable, Module, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
+import { Global, Inject, Injectable, Module, OnApplicationBootstrap, OnApplicationShutdown, OnModuleDestroy } from '@nestjs/common';
 import { loadConfig } from './config/config';
 import type { AppConfig } from './config/config';
 import { APP_CONFIG, PrismaService } from './database/prisma.service';
+import { traces } from './errors/error-trace';
 import { AccessGuard } from './access/access.guard';
 import { AccessService } from './access/access.service';
 import { PermissionRegistry } from './access/permissions';
@@ -18,6 +19,9 @@ import { RequiresFlagGuard } from './flags/requires-flag.guard';
 import { RequiresModuleGuard } from './flags/requires-module.guard';
 import { MaintenanceGuard } from './http/maintenance.guard';
 import { RawBodyRoutes } from './http/raw-body';
+import { MonitorAlertService } from './monitor/monitor-alert.service';
+import { SecretHealth } from './crypto/secret-health';
+import { SecretKeysService } from './crypto/secret-keys.service';
 import { SystemMonitorService } from './monitor/system-monitor.service';
 import { ApiKeyAuthService } from './integrations/api-key-auth.service';
 import { CsrfGuard } from './http/csrf.guard';
@@ -41,7 +45,7 @@ export const QUEUE_DEFS = Symbol('QUEUE_DEFS');
 
 /** Starts pg-boss, registers the workers and runs the outbox poller. Nothing else in the API starts jobs. */
 @Injectable()
-class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
+class PlatformLifecycle implements OnApplicationBootstrap, OnApplicationShutdown, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -50,17 +54,19 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
     @Inject(EventsService) private readonly events: EventsService,
     @Inject(MailService) private readonly mail: MailService,
     @Inject(ImageAssetService) private readonly media: ImageAssetService,
+    @Inject(MonitorAlertService) private readonly monitorAlert: MonitorAlertService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
     await this.jobs.start(); // throws, and the API does not start, when pgboss or a declared queue is missing
     if (this.config.JOBS_WORKERS !== 'on') return;
     await this.jobs.work<{ deliveryId: string }>(QUEUES.eventsDeliver, async (d) => void (await this.events.processDelivery(d.deliveryId)));
-    await this.jobs.work<{ outboundEmailId: string }>(QUEUES.mailSend, async (d) => void (await this.mail.processSend(d.outboundEmailId)));
+    await this.jobs.work<{ outboundEmailId: string }>(QUEUES.mailSend, async (d) => this.mail.runJob(d.outboundEmailId));
     await this.jobs.work(QUEUES.eventsMaintenance, async () => this.events.maintenance());
     await this.jobs.schedule(QUEUES.eventsMaintenance, '*/5 * * * *');
     // Task 15.2a: due media purges, stuck uploads and the orphan sweep, every 15 minutes.
     await this.media.startWorkers();
+    await this.monitorAlert.startWorkers();
     let running = false;
     this.timer = setInterval(() => {
       if (running) return;
@@ -72,6 +78,11 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
 
   async onModuleDestroy(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
+  }
+
+  /** Last of all, when no request or job is left: the count of traces withheld in this minute is not lost (task 24.1). */
+  onApplicationShutdown(): void {
+    traces.flush();
   }
 }
 
@@ -85,7 +96,7 @@ class PlatformLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
     ConsumerRegistry, OutboxService, EventsService, FeatureFlagService, SettingsService, RequiresModuleGuard,
     IdempotencyService, NumberSequenceService, EntityRegistry, MailTemplateRegistry, MailService, StoredFileService,
     AuditService, PermissionRegistry, AccessService, SessionService, CustomerStepUpPolicy, FlagRegistry,
-    RequiresFlagGuard, CsrfGuard, AuthRateLimitGuard, AccessGuard, MaintenanceGuard, SystemMonitorService, ApiKeyAuthService, RawBodyRoutes,
+    RequiresFlagGuard, CsrfGuard, AuthRateLimitGuard, AccessGuard, MaintenanceGuard, SecretKeysService, SecretHealth, SystemMonitorService, MonitorAlertService, ApiKeyAuthService, RawBodyRoutes,
     {
       provide: FILE_STORAGE,
       useFactory: (c: AppConfig): FileStorage =>

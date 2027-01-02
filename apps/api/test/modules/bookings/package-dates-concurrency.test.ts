@@ -12,6 +12,7 @@ import type { Client } from '../../support/catalogue';
 import { SalesFlows, ownerClient, salesStaff } from '../../support/closed-edition';
 import { PackageDates, SOLD, amend, cancelOwn, daysUntil, editPackage, footprint, moveDates, packageOf, requested, shifted, soldIn, ymd } from '../../support/package-dates';
 import { cleanPayments, ensureTerms, onlyAccount, resetGatewayHealth, simulatorAccount } from '../../support/payments';
+import { daysFromToday, trip } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -76,6 +77,8 @@ async function expectTogether(w: AmendWorld, dates: PackageDates): Promise<void>
     expect([ymd(b.departureDate), ymd(b.returnDate), ymd(b.balanceDueDate)]).toEqual([dates.checkInDate, dates.checkOutDate, dates.balanceDueDate]);
   }
 }
+/** Nights added at the end and more time to pay: a move nobody has to be asked about, so it can race with a sale. */
+const longer = (days: number): PackageDates => ({ ...shifted(days), checkInDate: SOLD.checkInDate });
 const POOL = 'SELECT 1 FROM inventory_pools WHERE id = $1::uuid FOR UPDATE';
 
 describe('a request that is being saved', () => {
@@ -87,13 +90,13 @@ describe('a request that is being saved', () => {
     await holding(POOL, [w.roomPoolId], async () => {
       request = requested(t, w);
       await untilBlocked(1);
-      move = start(moveDates(admin, w.pkgId, shifted(21)));
+      move = start(moveDates(admin, w.pkgId, longer(21)));
       await untilBlocked(2);
     });
     await request;
     expect((await move).status).toBe(201);
     expect((await bookingsOf(w)).map((b) => b.currentSnapshotVersion)).toEqual([2, 2]);
-    await expectTogether(w, shifted(21));
+    await expectTogether(w, longer(21));
     const [task] = await t.prisma.task.findMany({ where: { entityId: w.pkgId } });
     for (const b of await bookingsOf(w)) expect(task!.description).toContain(b.reference);
   });
@@ -105,7 +108,7 @@ describe('a request that is being saved', () => {
     await holding(POOL, [w.roomPoolId], async () => {
       request = requested(t, w);
       await untilBlocked(1);
-      edit = start(editPackage(admin, w.pkgId, shifted(21)));
+      edit = start(editPackage(admin, w.pkgId, longer(21)));
       await untilBlocked(2);
     });
     await request;
@@ -123,7 +126,7 @@ describe('a request that is being saved', () => {
       let request!: Promise<unknown>;
       // What the package offers is read after the package is locked: holding it stops both changes with the package in their hands.
       await holding('LOCK TABLE package_entry_options IN ACCESS EXCLUSIVE MODE', [], async () => {
-        moved = start(how === 'move' ? moveDates(admin, w.pkgId, shifted(21), { version }) : admin.patch(`/admin/catalogue/packages/${w.pkgId}`, { version, ...shifted(21) }));
+        moved = start(how === 'move' ? moveDates(admin, w.pkgId, longer(21), { version }) : admin.patch(`/admin/catalogue/packages/${w.pkgId}`, { version, ...longer(21) }));
         await untilBlocked(1);
         request = requested(t, w);
         await untilBlocked(2);
@@ -131,17 +134,17 @@ describe('a request that is being saved', () => {
       expect((await moved).status).toBe(how === 'move' ? 201 : 200);
       await request;
       expect((await bookingsOf(w)).at(-1)!.currentSnapshotVersion).toBe(1);
-      await expectTogether(w, shifted(21));
+      await expectTogether(w, longer(21));
     }
   });
 
   it('all at once, again and again: never one with the old dates', async () => {
     const w = await amendWorld(admin);
     for (const days of [3, 6, 9]) {
-      const results = await Promise.allSettled([requested(t, w), requested(t, w), start(moveDates(admin, w.pkgId, shifted(days))), requested(t, w)]);
+      const results = await Promise.allSettled([requested(t, w), requested(t, w), start(moveDates(admin, w.pkgId, longer(days))), requested(t, w)]);
       for (const r of results) if (r.status === 'rejected') expect(String(r.reason)).toMatch(/busy_try_again/);
-      const { checkInDate } = await packageOf(admin, w.pkgId);
-      await expectTogether(w, checkInDate === shifted(days).checkInDate ? shifted(days) : shifted(daysUntil(checkInDate) - daysUntil(SOLD.checkInDate)));
+      const { checkOutDate } = await packageOf(admin, w.pkgId);
+      await expectTogether(w, checkOutDate === longer(days).checkOutDate ? longer(days) : longer(daysUntil(checkOutDate) - daysUntil(SOLD.checkOutDate)));
     }
   });
 });
@@ -151,11 +154,11 @@ describe('two moves at once', () => {
     const w = await amendWorld(admin);
     const s = await soldIn(f, w, 'confirmed');
     const { version } = await packageOf(admin, w.pkgId);
-    const results = await Promise.all([7, 14].map(async (days) => ({ days, ...(await start(moveDates(admin, w.pkgId, shifted(days), { version }))) })));
+    const results = await Promise.all([7, 14].map(async (days) => ({ days, ...(await start(moveDates(admin, w.pkgId, longer(days), { version }))) })));
     expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
     expect(results.find((r) => r.status === 409)!.code).toBe('version_conflict');
     expect((await f.booking(s.bookingId)).currentSnapshotVersion).toBe(2);
-    await expectTogether(w, shifted(results.find((r) => r.status === 201)!.days));
+    await expectTogether(w, longer(results.find((r) => r.status === 201)!.days));
     expect(await t.prisma.packageDateMove.count({ where: { packageId: w.pkgId } })).toBe(1);
   });
 
@@ -164,11 +167,11 @@ describe('two moves at once', () => {
     if (bookings > 0) await soldIn(f, w, 'confirmed');
     const { version } = await packageOf(admin, w.pkgId);
     const key = randomUUID();
-    const results = await Promise.all([1, 2].map(() => moveDates(admin, w.pkgId, shifted(7), { key, version })));
+    const results = await Promise.all([1, 2].map(() => moveDates(admin, w.pkgId, longer(7), { key, version })));
     expect(results.map((r) => r.status).sort()).toEqual([200, 201]);
     expect(new Set(results.map((r) => r.body.moveId)).size).toBe(1);
     expect(await t.prisma.packageDateMove.count({ where: { packageId: w.pkgId } })).toBe(1);
-    await expectTogether(w, shifted(7));
+    await expectTogether(w, longer(7));
   });
 });
 
@@ -178,8 +181,13 @@ describe('a booking that is changing', () => {
       const w = await amendWorld(admin);
       await assignPolicy(admin, w.pkgId, (await activePolicy(admin, [pct(daysUntil(SOLD.checkInDate) + 10, 1000), pct(0, 10_000)])).id);
       const s = await soldIn(f, w, 'confirmed');
-      const [own, move] = await Promise.all([cancelOwn(t, s), start(moveDates(admin, w.pkgId, shifted(21)))]);
-      expect(move.status).toBe(201);
+      const confirm = (await moveDates(admin, w.pkgId, shifted(21))).body.confirmationDigest as string;
+      const [own, move] = await Promise.all([cancelOwn(t, s), start(moveDates(admin, w.pkgId, shifted(21), { confirm }))]);
+      // Cancelled first, the booking is no longer on the list somebody said yes to: they are asked again, about nobody.
+      if (move.status === 409) {
+        expect([move.code, own.cancelled.status]).toEqual(['package_move_needs_confirmation', 201]);
+        expect((await moveDates(admin, w.pkgId, shifted(21))).status).toBe(201);
+      } else expect(move.status).toBe(201);
       const record = await t.prisma.cancellation.findUnique({ where: { bookingId: s.bookingId } });
       if (own.cancelled.status === 201) expect(record!.penaltyMinor.toString()).toBe(own.quote.body.penaltyMinor);
       else expect([own.cancelled.status, own.cancelled.body.code, record]).toEqual([409, 'cancellation_quote_changed', null]);
@@ -190,20 +198,20 @@ describe('a booking that is changing', () => {
   it('staff change a booking while the package moves: the dates of the move stay, whichever comes first', async () => {
     const w = await amendWorld(admin);
     const s = await soldIn(f, w, 'confirmed');
-    const [change, move] = await Promise.allSettled([amend(t, admin, s.bookingId, { extraNightsAfter: 1 }), start(moveDates(admin, w.pkgId, shifted(21)))]);
+    const [change, move] = await Promise.allSettled([amend(t, admin, s.bookingId, { extraNightsAfter: 1 }), start(moveDates(admin, w.pkgId, longer(21)))]);
     expect(move).toMatchObject({ status: 'fulfilled', value: { status: 201 } });
     const b = await f.booking(s.bookingId);
     if (change.status === 'rejected') expect(String(change.reason)).toMatch(/version_conflict/);
-    expect([ymd(b.departureDate), ymd(b.returnDate)]).toEqual(['2027-07-09', change.status === 'fulfilled' ? '2027-07-13' : '2027-07-12']);
+    expect([ymd(b.departureDate), ymd(b.returnDate)]).toEqual([trip.start, change.status === 'fulfilled' ? daysFromToday(195) : daysFromToday(194)]);
   });
 
   it('a payment that starts while the package moves is waited for, and stops the move', async () => {
     const w = await amendWorld(admin);
     const s = await soldIn(f, w, 'confirmed');
     const before = await packageOf(admin, w.pkgId);
-    const [paid, move] = await Promise.all([start(s.c.pay(s.reference, { method: 'card' })), start(moveDates(admin, w.pkgId, shifted(21)))]);
+    const [paid, move] = await Promise.all([start(s.c.pay(s.reference, { method: 'card' })), start(moveDates(admin, w.pkgId, longer(21)))]);
     if (move.status === 201) {
-      await expectTogether(w, shifted(21));
+      await expectTogether(w, longer(21));
       // The payment that came second is for the new plan.
       expect([201, 409]).toContain(paid.status);
     } else {

@@ -21,6 +21,7 @@ import {
 import { pricedWorld } from '../../support/pricing';
 import type { PricedWorld } from '../../support/pricing';
 import { ALL_SUPPLIER_PERMISSIONS, adminWith, must, setSuppliersFlag, supplierBody } from '../../support/suppliers';
+import { daysFromToday } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -240,9 +241,10 @@ describe('the cash forecast (plan section 4)', () => {
     const b1 = await t.prisma.booking.findUniqueOrThrow({ where: { id: live.bookingId } });
     const b2 = await t.prisma.booking.findUniqueOrThrow({ where: { id: tentative.bookingId } });
     const s = await supplier();
-    await cost(s.id, w.pkg.id, '9000', 'AUD', '2027-01-15');
+    const due = daysFromToday(16);
+    await cost(s.id, w.pkg.id, '9000', 'AUD', due);
     await cost(s.id, w.pkg.id, '1000');
-    const f = must(await admin.get('/admin/payments/reports/cash-forecast?from=2026-01-01&to=2027-12-31'), 'forecast').body as {
+    const f = must(await admin.get(`/admin/payments/reports/cash-forecast?from=${daysFromToday(-363)}&to=${daysFromToday(366)}`), 'forecast').body as {
       currencies: Array<{ currency: string; days: Array<Record<string, string>>; undated: Record<string, string>; customerDebtMinor: string; toGiveBackMinor: string; refundsInFlightMinor: string }>;
       trips: Array<{ packageId: string | null; currency: string; instalmentsInMinor: string; tentativeInMinor: string; supplierOutMinor: string; firmNetMinor: string }>;
     };
@@ -250,7 +252,7 @@ describe('the cash forecast (plan section 4)', () => {
     expect(trip).toMatchObject({ currency: 'AUD', instalmentsInMinor: (b1.totalMinor - dep.amountMinor).toString(), tentativeInMinor: b2.totalMinor.toString(), supplierOutMinor: '10000' });
     expect(trip.firmNetMinor).toBe((b1.totalMinor - dep.amountMinor - 10_000n).toString());
     const aud = f.currencies.find((x) => x.currency === 'AUD')!;
-    expect(aud.days.find((d) => d.date === '2027-01-15')!.supplierOutMinor).not.toBe('0');
+    expect(aud.days.find((d) => d.date === due)!.supplierOutMinor).not.toBe('0');
     for (const k of ['customerDebtMinor', 'toGiveBackMinor', 'refundsInFlightMinor'] as const) expect(aud[k]).toMatch(/^\d+$/);
     // Every row's net is instalments less suppliers, nothing else, and the running figure is the sum of the nets.
     let running = 0n;
@@ -262,8 +264,16 @@ describe('the cash forecast (plan section 4)', () => {
   });
 
   it('forecast_brisbane_dates: a payment due today is due until the end of the day in Brisbane (13:59:59.999Z and 14:00Z)', async () => {
-    // A date of its own (the database is shared and costs stay), a few years ahead of every other test's dates.
-    const day = new Date(Date.UTC(2040, 0, 1) + Math.floor(Math.random() * 3000) * 86_400_000).toISOString().slice(0, 10);
+    // A date of its own: the database is shared and costs stay, also those of a run that was cut short. It is after every
+    // CAD date already there (and not before 2040), so whatever is left over is overdue at all three instants below and
+    // never a day of the window (task 23.4: a random day could catch a leftover of an earlier run).
+    const [costs, instalments] = await Promise.all([
+      t.prisma.costItem.aggregate({ where: { currency: 'CAD' }, _max: { dueDate: true } }),
+      t.prisma.paymentScheduleItem.aggregate({ where: { currency: 'CAD' }, _max: { dueDate: true } }),
+    ]);
+    const latest = Math.max(Date.UTC(2040, 0, 1), costs._max.dueDate?.getTime() ?? 0, instalments._max.dueDate?.getTime() ?? 0);
+    // Two days on: the day before `day` is empty too.
+    const day = new Date(latest + 2 * 86_400_000).toISOString().slice(0, 10);
     const prev = new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
     const s = await supplier('CAD');
     const w = await pricedWorld(admin);

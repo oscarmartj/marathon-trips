@@ -10,6 +10,7 @@ import { Client, anonymous, closeCatalogue, packageBody, raceBody, setSale, slug
 import { announceEdition } from '../../support/catalogue';
 import { createCode, createRule, freshCode } from '../../support/adjustments';
 import { draftWith, lastOf, must, publishDraft, text } from '../../support/pricing';
+import { daysFromToday, trip } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 120_000 });
 
@@ -66,7 +67,7 @@ const ok = async <B>(r: Promise<{ status: number; body: B }>, what: string): Pro
 /** A published race and announced edition with one package built from `spec`, priced and (unless open: false) open. */
 async function world(spec: Spec): Promise<Built> {
   const race = await ok(admin.post('/admin/catalogue/races', raceBody()), 'race');
-  const edition = await ok(admin.post(`/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' }), 'edition');
+  const edition = await ok(admin.post(`/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' }), 'edition');
   const pool = async (kind: string, capacity = 60) => (await ok(admin.post(`/admin/catalogue/editions/${edition.id}/pools`, { kind, label: `${kind} ${slug('p')}`, capacity, lowStockThreshold: 1 }), 'pool')).id as string;
   const pkg = await ok(admin.post(`/admin/catalogue/editions/${edition.id}/packages`, packageBody({ minTravellers: spec.minTravellers ?? 1, maxTravellers: spec.maxTravellers ?? 4 })), 'package');
   const distanceIds: string[] = [];
@@ -239,24 +240,24 @@ describe('rules and promo codes', () => {
 
   it('early bird at Brisbane midnight: applies through 23:59:59.999 of its date, not from 00:00', async () => {
     const w = await base();
-    await pkgRule(w.pkgId, { kind: 'early_bird', direction: 'discount', effectMode: 'percent', valueBps: 1000, appliesTo: 'subtotal', conditions: { bookedOnOrBefore: '2027-01-10' } });
-    const last = await priced(w.pkgId, new Date('2027-01-10T13:59:59.999Z'));
-    const after = await priced(w.pkgId, new Date('2027-01-10T14:00:00.000Z'));
+    await pkgRule(w.pkgId, { kind: 'early_bird', direction: 'discount', effectMode: 'percent', valueBps: 1000, appliesTo: 'subtotal', conditions: { bookedOnOrBefore: daysFromToday(11) } });
+    const last = await priced(w.pkgId, new Date(`${daysFromToday(11)}T13:59:59.999Z`));
+    const after = await priced(w.pkgId, new Date(`${daysFromToday(11)}T14:00:00.000Z`));
     expect([last.fromPrice!.totalMinor, after.fromPrice!.totalMinor]).toEqual(['72000', '80000']);
   });
 
-  it('late supplement on the day maxDaysBeforeCheckIn switches (check-in 2027-06-18, 30 days)', async () => {
+  it('late supplement on the day maxDaysBeforeCheckIn switches (30 days before check-in)', async () => {
     const w = await base();
     await pkgRule(w.pkgId, { kind: 'late_supplement', direction: 'surcharge', effectMode: 'fixed', valueBps: null, valueMinor: '5000', currency: 'AUD', per: 'person', appliesTo: 'subtotal', conditions: { maxDaysBeforeCheckIn: 30 } });
-    const before = await priced(w.pkgId, new Date('2027-05-18T13:59:59.999Z'));
-    const on = await priced(w.pkgId, new Date('2027-05-18T14:00:00.000Z'));
+    const before = await priced(w.pkgId, new Date(`${daysFromToday(139)}T13:59:59.999Z`));
+    const on = await priced(w.pkgId, new Date(`${daysFromToday(139)}T14:00:00.000Z`));
     expect([before.fromPrice!.perPersonMinor, on.fromPrice!.perPersonMinor]).toEqual(['40000', '45000']);
   });
 
   it('a rule counts from its validFrom instant and stops at its validTo instant', async () => {
     const w = await base();
-    const from = new Date('2027-02-01T00:00:00.000Z');
-    const to = new Date('2027-03-01T00:00:00.000Z');
+    const from = new Date(`${daysFromToday(33)}T00:00:00.000Z`);
+    const to = new Date(`${daysFromToday(61)}T00:00:00.000Z`);
     await pkgRule(w.pkgId, { kind: 'custom', direction: 'discount', effectMode: 'fixed', valueBps: null, valueMinor: '1000', currency: 'AUD', per: 'person', appliesTo: 'accommodation', validFrom: from.toISOString(), validTo: to.toISOString() });
     const at = async (ms: number) => (await priced(w.pkgId, new Date(ms))).fromPrice!.perPersonMinor;
     expect([await at(from.getTime() - 1), await at(from.getTime()), await at(to.getTime() - 1), await at(to.getTime())]).toEqual(['40000', '39000', '39000', '40000']);
@@ -369,8 +370,8 @@ describe('packages that show no from-price', () => {
 
   it('departed: null from check-in day 00:00 in Brisbane, priced 1 ms before', async () => {
     const w = await world({ rooms: [{ 2: '40000' }], kinds: ['runner_own_entry'], ownEntry: '0' });
-    expect((await priced(w.pkgId, new Date('2027-06-17T13:59:59.999Z'))).fromPrice).not.toBeNull();
-    expect((await priced(w.pkgId, new Date('2027-06-17T14:00:00.000Z'))).fromPrice).toBeNull();
+    expect((await priced(w.pkgId, new Date(`${daysFromToday(169)}T13:59:59.999Z`))).fromPrice).not.toBeNull();
+    expect((await priced(w.pkgId, new Date(`${daysFromToday(169)}T14:00:00.000Z`))).fromPrice).toBeNull();
   });
 
   it('a past edition left open shows no from-price on its race page', async () => {

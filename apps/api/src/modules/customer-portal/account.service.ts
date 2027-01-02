@@ -3,9 +3,10 @@ import type { AccountBookingItem, BookingStatus, CustomerDocumentKind } from '@m
 import { PrismaService } from '../../platform/database/prisma.service';
 import { conflict, notFound } from '../../platform/http/api-error';
 import { EDITION_SALE_SELECT, editionCalledOff, editionTakesSales } from '../catalogue';
+import { BOUGHT_NAMES, boughtNames } from '../../platform/claims';
 import { AMENDABLE_STATES, AMENDMENT_SETTINGS, BookingCancellationService, CANCELLATION_SETTINGS, customerView } from '../bookings';
 import { SettingsService } from '../../platform/flags/flags.service';
-import { PaymentAttemptsService, ReceiptsService } from '../payments';
+import { PaymentAttemptsService, PaymentPlanReader, ReceiptsService } from '../payments';
 import { TemplatesService } from '../templates';
 import { documentsFor, formatMinor, longDate } from './documents';
 
@@ -26,6 +27,7 @@ export class CustomerAccountService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(PaymentAttemptsService) private readonly payments: PaymentAttemptsService,
+    @Inject(PaymentPlanReader) private readonly plans: PaymentPlanReader,
     @Inject(TemplatesService) private readonly templates: TemplatesService,
     @Inject(SettingsService) private readonly settings: SettingsService,
     @Inject(BookingCancellationService) private readonly cancellations: BookingCancellationService,
@@ -56,17 +58,21 @@ export class CustomerAccountService {
       select: {
         reference: true, status: true, requestedAt: true, departureDate: true, returnDate: true, currency: true, totalMinor: true,
         package: { select: { name: true, slug: true, edition: { select: { year: true, race: { select: { name: true, slug: true } } } } } },
+        snapshots: BOUGHT_NAMES,
       },
     });
     return {
-      items: rows.map((b) => ({
-        reference: b.reference, status: b.status, requestedAt: b.requestedAt.toISOString(), departureDate: day(b.departureDate), returnDate: day(b.returnDate),
-        currency: b.currency, totalMinor: b.totalMinor.toString(),
-        package: {
-          name: b.package.name as Record<string, string>, slug: b.package.slug, editionYear: b.package.edition.year,
-          race: { name: b.package.edition.race.name as Record<string, string>, slug: b.package.edition.race.slug },
-        },
-      })),
+      items: rows.map((b) => {
+        const names = boughtNames(b.snapshots, b.package.edition.race.name, b.package.name);
+        return {
+          reference: b.reference, status: b.status, requestedAt: b.requestedAt.toISOString(), departureDate: day(b.departureDate), returnDate: day(b.returnDate),
+          currency: b.currency, totalMinor: b.totalMinor.toString(),
+          package: {
+            name: names.packageName as Record<string, string>, slug: b.package.slug, editionYear: b.package.edition.year,
+            race: { name: names.raceName as Record<string, string>, slug: b.package.edition.race.slug },
+          },
+        };
+      }),
     };
   }
 
@@ -74,7 +80,7 @@ export class CustomerAccountService {
   async detail(reference: string) {
     const booking = await customerView(this.prisma, { reference });
     if (!booking) throw notFound();
-    const plan = await this.payments.planView(reference);
+    const plan = await this.plans.planView(reference);
     const payments = await this.payments.paymentRecords(reference);
     return { booking, plan, payments, documents: documentsFor((booking as { status: BookingStatus }).status), changes: await this.changes(reference), cancellation: await this.cancellation(reference) };
   }
@@ -121,11 +127,13 @@ export class CustomerAccountService {
         reference: true, status: true, departureDate: true, returnDate: true, currency: true, totalMinor: true,
         customer: { select: { givenName: true, familyName: true, preferredLocale: true } },
         package: { select: { name: true, edition: { select: { year: true, startDate: true, race: { select: { name: true } } } } } },
+        snapshots: BOUGHT_NAMES,
       },
     });
     if (!b) throw notFound();
     if (!documentsFor(b.status as BookingStatus).includes(kind)) throw conflict('document_not_available', 'This document is not available for this booking yet');
-    const race = en(b.package.edition.race.name);
+    const names = boughtNames(b.snapshots, b.package.edition.race.name, b.package.name);
+    const race = en(names.raceName);
     // The race day is the edition's start date as the catalogue holds it now (the snapshot has none), a calendar date.
     const startDate = b.package.edition.startDate;
     const itinerary = [
@@ -136,7 +144,7 @@ export class CustomerAccountService {
     const { pdf } = await this.templates.renderDocument(this.prisma, kind, 'en-AU', {
       customerName: `${b.customer.givenName} ${b.customer.familyName}`.trim(),
       reference: b.reference,
-      trip: `${race} ${b.package.edition.year}: ${en(b.package.name)}`,
+      trip: `${race} ${b.package.edition.year}: ${en(names.packageName)}`,
       departureDate: longDate(b.departureDate),
       returnDate: longDate(b.returnDate),
       total: formatMinor(b.totalMinor, b.currency),

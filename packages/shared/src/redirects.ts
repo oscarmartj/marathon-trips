@@ -20,7 +20,7 @@ export const TOKEN_PAGES = ['/account/sign-in/verify', '/pay', '/pay/return', '/
  * (`isReservedRedirectSource`). The API also refuses the address of a race that exists.
  */
 const APP_SEGMENTS: ReadonlySet<string> = new Set([
-  'about', 'account', 'admin', 'alerts', 'api', 'checkout', 'contact', 'docs', 'faq', 'health', 'legal', 'media', 'pay', 'payments', 'quotes', 'races', 'trips', 'unsubscribe', 'waitlist',
+  'about', 'account', 'admin', 'alerts', 'api', 'checkout', 'contact', 'docs', 'faq', 'form-not-sent', 'health', 'legal', 'media', 'pay', 'payments', 'quotes', 'races', 'trips', 'unsubscribe', 'waitlist',
 ]);
 /** Images the framework serves at the top level, with the suffix it may add to the name. */
 const METADATA_IMAGE = /^(opengraph-image|twitter-image|apple-icon|icon)(-[a-z0-9]+)?$/;

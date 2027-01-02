@@ -12,7 +12,9 @@ const configSchema = z.object({
   API_PORT: portSchema.default(4000),
   // The API's own role (mt_app). Migrations use MIGRATION_DATABASE_URL (mt_owner) via prisma.config.ts.
   DATABASE_URL: z.string().min(1),
-  API_BASE_URL: z.string().url().default('http://localhost:4000'),
+  // The public address of the API (behind the web app: https://<site>/api). Links in mail (one-click unsubscribe), signed
+  // file addresses and gateway webhook addresses are built from it. Required outside development, test and ci.
+  API_BASE_URL: blankIsUnset(z.string().optional()), // checked below, to say what to edit
 
   // Mail (plan 4.6). MAIL_MODE=live only counts together with APP_ENV=production (see mail guard);
   // any other value, including a typo, is treated as "not live".
@@ -40,7 +42,7 @@ const configSchema = z.object({
   MEDIA_MAX_BYTES: z.coerce.number().int().min(1).max(20 * 1024 * 1024).default(20 * 1024 * 1024),
   PUBLIC_MEDIA_DIR: z.string().min(1).default('./var/public-media'),
   PUBLIC_MEDIA_BASE_URL: z.string().regex(/^(\/[a-z0-9-]+)+$|^https:\/\/[^\s?#]+[^/\s?#]$/).default('/media'),
-  MEDIA_PROCESSING: z.enum(['on', 'off']).default('on'),
+  MEDIA_PROCESSING: blankIsUnset(z.enum(['on', 'off']).default('on')),
   MEDIA_UPLOADS_PER_10_MIN: z.coerce.number().int().min(1).default(30),
 
   // Auth (task 0.3). The browser talks only to the web app, which proxies /api; WEB_ORIGIN is the only accepted Origin.
@@ -48,7 +50,12 @@ const configSchema = z.object({
   WEB_ORIGIN: z.string().url().optional(),
   // AES-256-GCM key for secrets at rest (TOTP secrets now, gateway credentials later): base64 of 32 bytes.
   APP_ENCRYPTION_KEY: z.string().optional(),
-  APP_ENCRYPTION_KEY_VERSION: z.coerce.number().int().min(1).default(1),
+  // The number of that key, kept beside each secret. Task 24.5: a new key needs a number never used before, and the key it
+  // replaces goes to the two PREVIOUS variables, for reading only, until `keys:status` says nothing needs it. Both are text
+  // here and judged by previousEncryptionKey(), so that each fault gets a line of its own.
+  APP_ENCRYPTION_KEY_VERSION: blankIsUnset(z.coerce.number().int().min(1).max(2147483647).default(1)),
+  APP_ENCRYPTION_KEY_PREVIOUS: blankIsUnset(z.string().optional()),
+  APP_ENCRYPTION_KEY_PREVIOUS_VERSION: blankIsUnset(z.string().optional()),
   // HMAC key for recovery codes.
   AUTH_HMAC_KEY: z.string().min(32).optional(),
   // Express "trust proxy": false (default) ignores X-Forwarded-For; a hop count or address list trusts that proxy.
@@ -64,11 +71,11 @@ const configSchema = z.object({
   // in production the list is ignored with a warning at start-up. Empty by default.
   WEBHOOK_DEV_ALLOWLIST: z.string().default(''),
   // Requests per minute per API key, and failed API key authentications per minute per IP.
-  API_KEY_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(120),
-  API_KEY_FAILED_PER_MINUTE: z.coerce.number().int().min(1).default(30),
+  API_KEY_RATE_LIMIT_PER_MINUTE: blankIsUnset(z.coerce.number().int().min(1).default(120)),
+  API_KEY_FAILED_PER_MINUTE: blankIsUnset(z.coerce.number().int().min(1).default(30)),
   // Task 2.4: booking requests per hour, per customer and per IP (in memory, like the other limits).
-  BOOKING_REQUESTS_PER_HOUR_PER_USER: z.coerce.number().int().min(1).default(10),
-  BOOKING_REQUESTS_PER_HOUR_PER_IP: z.coerce.number().int().min(1).default(30),
+  BOOKING_REQUESTS_PER_HOUR_PER_USER: blankIsUnset(z.coerce.number().int().min(1).default(10)),
+  BOOKING_REQUESTS_PER_HOUR_PER_IP: blankIsUnset(z.coerce.number().int().min(1).default(30)),
   // Task 3.1: payment attempts per hour, per customer and per IP; incoming gateway webhooks per minute and IP (checked
   // before the body is read).
   PAYMENT_ATTEMPTS_PER_HOUR_PER_USER: z.coerce.number().int().min(1).default(10),
@@ -89,12 +96,15 @@ const configSchema = z.object({
 });
 
 type ParsedConfig = z.infer<typeof configSchema>;
-export type AppConfig = Omit<ParsedConfig, 'SMTP_HOST' | 'EMAIL_HASH_KEY' | 'FILE_SIGNING_KEY' | 'APP_ENCRYPTION_KEY' | 'AUTH_HMAC_KEY' | 'COOKIE_SECURE' | 'TRUST_PROXY' | 'WEB_ORIGIN'> & {
+export type AppConfig = Omit<ParsedConfig, 'SMTP_HOST' | 'EMAIL_HASH_KEY' | 'FILE_SIGNING_KEY' | 'APP_ENCRYPTION_KEY' | 'AUTH_HMAC_KEY' | 'COOKIE_SECURE' | 'TRUST_PROXY' | 'WEB_ORIGIN' | 'API_BASE_URL' | 'APP_ENCRYPTION_KEY_PREVIOUS' | 'APP_ENCRYPTION_KEY_PREVIOUS_VERSION'> & {
   SMTP_HOST: string;
   WEB_ORIGIN: string;
+  API_BASE_URL: string;
   EMAIL_HASH_KEY: string;
   FILE_SIGNING_KEY: string;
   APP_ENCRYPTION_KEY: Buffer;
+  /** Task 24.5: the key that was replaced, for reading only. */
+  APP_ENCRYPTION_PREVIOUS: { key: Buffer; version: number } | null;
   AUTH_HMAC_KEY: string;
   COOKIE_SECURE: boolean;
   TRUST_PROXY: boolean | number | string;
@@ -175,8 +185,26 @@ function ipv6Groups(addr: string): number[] | null {
 }
 
 /**
+ * Task 24.7: what the server's owner edits is SITE_ADDRESS and WEB_ORIGIN (the compose files build API_BASE_URL), so a
+ * refused address is said in those words.
+ */
+const ADDRESS_REFUSAL = 'Refusing to start: SITE_ADDRESS must be the host name only (no https://, no trailing dot or slash, one name) and WEB_ORIGIN must be https:// followed by that same name (API_BASE_URL is built from SITE_ADDRESS)';
+
+/**
+ * Task 24.7: the address the deployments use, https://<site>/api: the web origin plus /api, with nothing to break the paths
+ * appended to it (no query, fragment or trailing slash).
+ */
+function publicApiAddress(address: string, webOrigin: string | undefined): boolean {
+  if (/[?#]|\/$/.test(address) || !URL.canParse(address)) return false;
+  const url = new URL(address);
+  if (url.protocol !== 'https:') return false;
+  return !webOrigin || (url.origin === new URL(webOrigin).origin && url.pathname === '/api');
+}
+
+/**
  * Task 8.5 (S-05): outside development, test and ci, the published dev-only keys, one value for two keys, a proxy setting
- * that trusts every address (any client could then choose its own IP) and a web origin without TLS are all refused.
+ * that trusts every address (any client could then choose its own IP) and a web origin or API address without TLS are all
+ * refused.
  */
 function productionRefusals(data: ParsedConfig): string[] {
   const bad: string[] = [];
@@ -191,6 +219,7 @@ function productionRefusals(data: ParsedConfig): string[] {
   }
   if (!narrowTrustProxy(data.TRUST_PROXY)) bad.push('TRUST_PROXY');
   if (data.WEB_ORIGIN && new URL(data.WEB_ORIGIN).protocol !== 'https:') bad.push('WEB_ORIGIN');
+  if (data.API_BASE_URL && !publicApiAddress(data.API_BASE_URL, data.WEB_ORIGIN)) bad.push('API_BASE_URL');
   return bad;
 }
 
@@ -211,12 +240,37 @@ function smtpRefusals(data: ParsedConfig): string[] {
   return bad;
 }
 
+/** Task 24.5: the key being replaced, or null; throws one line that names the variable when it is not clear which key reads what. */
+function previousEncryptionKey(data: ParsedConfig, current: Buffer, dev: boolean): { key: Buffer; version: number } | null {
+  const { APP_ENCRYPTION_KEY_PREVIOUS: text, APP_ENCRYPTION_KEY_PREVIOUS_VERSION: number } = data;
+  const refuse = (what: string): never => {
+    throw new ConfigRefusalError(`Refusing to start: ${what} (docs/deploy/guide.md, "Cambiar la clave de cifrado")`);
+  };
+  if (text === undefined && number === undefined) return null;
+  if (text === undefined) return refuse('APP_ENCRYPTION_KEY_PREVIOUS_VERSION is set without APP_ENCRYPTION_KEY_PREVIOUS');
+  if (number === undefined) return refuse('APP_ENCRYPTION_KEY_PREVIOUS is set without APP_ENCRYPTION_KEY_PREVIOUS_VERSION');
+  const key = encryptionKey(text);
+  if (!key) return refuse('APP_ENCRYPTION_KEY_PREVIOUS is not base64 of exactly 32 bytes');
+  const version = /^[1-9]\d{0,9}$/.test(number) ? Number(number) : 0;
+  if (version < 1 || version > 2147483647) return refuse('APP_ENCRYPTION_KEY_PREVIOUS_VERSION is not a whole number from 1 up');
+  if (version === data.APP_ENCRYPTION_KEY_VERSION) return refuse('APP_ENCRYPTION_KEY_PREVIOUS_VERSION is the same number as APP_ENCRYPTION_KEY_VERSION');
+  if (key.equals(current)) return refuse('APP_ENCRYPTION_KEY_PREVIOUS is the same key as APP_ENCRYPTION_KEY');
+  if (!dev) {
+    if (text === DEV_ENCRYPTION_KEY) return refuse('APP_ENCRYPTION_KEY_PREVIOUS is the published development key');
+    for (const name of ['EMAIL_HASH_KEY', 'FILE_SIGNING_KEY', 'AUTH_HMAC_KEY'] as const) if (data[name] === text) return refuse(`APP_ENCRYPTION_KEY_PREVIOUS is the same value as ${name}`);
+  }
+  return { key, version };
+}
+
+/** The configuration is not accepted: an expected answer, whose text is fixed and names variables, never their values. */
+export class ConfigRefusalError extends Error {}
+
 /** Validates environment variables; throws a readable error naming each bad variable (never its value). */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = configSchema.safeParse(env);
   if (!parsed.success) {
     const names = [...new Set(parsed.error.issues.map((i) => i.path.join('.')))].join(', ');
-    throw new Error(`Invalid configuration: check ${names}`);
+    throw new ConfigRefusalError(`Invalid configuration: check ${names}`);
   }
   const data = parsed.data;
   const dev = DEV_ENVS.includes(data.APP_ENV);
@@ -226,6 +280,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (!data.APP_ENCRYPTION_KEY && !dev) missing.push('APP_ENCRYPTION_KEY');
   if (!data.AUTH_HMAC_KEY && !dev) missing.push('AUTH_HMAC_KEY');
   if (!data.WEB_ORIGIN && !dev) missing.push('WEB_ORIGIN');
+  if (!data.API_BASE_URL && !dev) missing.push('API_BASE_URL');
   const encKey = encryptionKey(data.APP_ENCRYPTION_KEY ?? DEV_ENCRYPTION_KEY);
   if (!encKey) missing.push('APP_ENCRYPTION_KEY');
   // Cookies without Secure only where everything runs on http://localhost (plan 4.1).
@@ -233,16 +288,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   // A user without a password (or the reverse) is a mistake everywhere: nothing would sign in.
   if (data.SMTP_USER && !data.SMTP_PASSWORD) missing.push('SMTP_PASSWORD');
   if (data.SMTP_PASSWORD && !data.SMTP_USER) missing.push('SMTP_USER');
+  if (dev && data.API_BASE_URL && !URL.canParse(data.API_BASE_URL)) missing.push('API_BASE_URL');
   if (!dev) missing.push(...productionRefusals(data), ...smtpRefusals(data));
-  if (missing.length > 0) throw new Error(`Invalid configuration: check ${[...new Set(missing)].join(', ')}`);
+  if (!dev && data.API_BASE_URL && missing.includes('API_BASE_URL')) {
+    const others = [...new Set(missing)].filter((name) => name !== 'API_BASE_URL' && name !== 'WEB_ORIGIN');
+    throw new ConfigRefusalError(others.length > 0 ? `${ADDRESS_REFUSAL}; also check ${others.join(', ')}` : ADDRESS_REFUSAL);
+  }
+  if (missing.length > 0) throw new ConfigRefusalError(`Invalid configuration: check ${[...new Set(missing)].join(', ')}`);
+  const { APP_ENCRYPTION_KEY_PREVIOUS: _text, APP_ENCRYPTION_KEY_PREVIOUS_VERSION: _number, ...rest } = data;
   return {
-    ...data,
+    ...rest,
+    APP_ENCRYPTION_PREVIOUS: previousEncryptionKey(data, encKey!, dev),
     SMTP_HOST: data.SMTP_HOST ?? 'localhost',
     EMAIL_HASH_KEY: data.EMAIL_HASH_KEY ?? DEV_EMAIL_HASH_KEY,
     FILE_SIGNING_KEY: data.FILE_SIGNING_KEY ?? DEV_FILE_SIGNING_KEY,
     APP_ENCRYPTION_KEY: encKey!,
     AUTH_HMAC_KEY: data.AUTH_HMAC_KEY ?? DEV_AUTH_HMAC_KEY,
     WEB_ORIGIN: data.WEB_ORIGIN ?? 'http://localhost:3000',
+    API_BASE_URL: data.API_BASE_URL ?? 'http://localhost:4000',
     COOKIE_SECURE: data.COOKIE_SECURE ? data.COOKIE_SECURE === 'true' : !dev,
     TRUST_PROXY: trustProxy(data.TRUST_PROXY),
   };

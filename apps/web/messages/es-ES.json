@@ -56,6 +56,7 @@
     "company": "Empresa",
     "legal": "Legal",
     "comingSoon": "Esta página es un marcador de posición y se completará pronto.",
+    "beingUpdated": "Estamos actualizando esta página.",
     "legalPending": "Contenido provisional, pendiente de revisión legal.",
     "backToRaces": "Volver a las carreras",
     "logoLabel": "Inicio de {brand}",
@@ -67,7 +68,10 @@
       "info": "Novedad",
       "notice": "Aviso",
       "warning": "Advertencia"
-    }
+    },
+    "unconfirmed": "No hemos podido confirmarlo. Comprueba si se ha hecho antes de volver a intentarlo.",
+    "errorReference": "Si nos escribes por este problema, danos esta referencia:",
+    "closeReference": "Cerrar"
   },
   "nav": {
     "findRace": "Buscar carrera",
@@ -386,7 +390,8 @@
       "beingChecked": "Hemos recibido un pago de esta reserva y lo estamos comprobando. No vuelvas a pagar: nos pondremos en contacto contigo. ¿Tienes dudas? Escríbenos: {contact}.",
       "instantUnavailable": "Esta solicitud ya no se puede confirmar al momento, así que ahora no podemos empezar un pago. La revisaremos. Si tienes dudas, escríbenos: {contact}.",
       "instantExpired": "Ya no queda tiempo en esta solicitud para empezar otro pago. La revisaremos. Si tienes dudas, escríbenos: {contact}.",
-      "instantWaiting": "Ya no queda tiempo en esta solicitud para empezar otro pago. Todavía puedes terminar el que está esperando. Si no, revisaremos tu solicitud. Si tienes dudas, escríbenos: {contact}."
+      "instantWaiting": "Ya no queda tiempo en esta solicitud para empezar otro pago. Todavía puedes terminar el que está esperando. Si no, revisaremos tu solicitud. Si tienes dudas, escríbenos: {contact}.",
+      "outcomeUnconfirmed": "No hemos podido confirmarlo. Mira tu reserva antes de volver a intentar pagar."
     },
     "detailsNote": "Los datos de pago se escriben en el formulario seguro del proveedor de pagos, en esta web o en su página. Nunca los vemos ni los guardamos.",
     "closeAndRestart": "Cerrar ese pago y empezar de nuevo"
@@ -591,6 +596,19 @@
     "notFoundTitle": "Página no encontrada",
     "notFoundIntro": "Esa página se ha movido o no existe. Vuelve al inicio o busca tu próxima carrera."
   },
+  "formNotSent": {
+    "title": "Esta página aún no estaba lista",
+    "what": "El formulario se ha enviado antes de que la página terminara de cargar, así que no lo hemos usado. No se ha guardado, reservado ni pagado nada, y no hemos conservado lo que has escrito.",
+    "next": "Vuelve a abrir la página, espera un momento a que termine de cargar, rellena el formulario y envíalo.",
+    "fromEmail": "Si has llegado desde un enlace de un correo electrónico, abre de nuevo ese enlace.",
+    "stillHappening": "Si sigue ocurriendo, comprueba que JavaScript está activado en tu navegador o prueba con otro navegador.",
+    "link": "Volver a abrir la página",
+    "payment": {
+      "what": "Desde aquí no podemos saber si tu pago se ha completado.",
+      "next": "Antes de intentar pagar otra vez, vuelve a abrir la página o consulta tu reserva en tu cuenta. Si sigues sin saberlo, contacta con nosotros antes de pagar.",
+      "account": "Ir a tu cuenta"
+    }
+  },
   "waitlist": {
     "heading": "Estás en la lista de espera: esto no es una solicitud de reserva",
     "notABooking": "Te hemos añadido a la lista de espera de {name}. Esto no es una solicitud de reserva ni una reserva.",
@@ -764,6 +782,8 @@
     "bookingStatus": "Estado de la reserva",
     "invalidTitle": "No hemos podido mostrar este pago",
     "invalidBody": "Abre tu reserva desde el enlace de tu correo, o inicia sesión y búscala en tu cuenta.",
+    "invalidPaid": "Si acabas de pagar, puede que el pago se haya hecho. Comprueba tu reserva antes de volver a pagar.",
+    "contact": "¿Necesitas ayuda? Escríbenos: {contact}.",
     "signedOut": "Tu sesión ha terminado. Inicia sesión para ver este pago.",
     "signIn": "Inicia sesión para continuar",
     "network": "No hemos podido conectar con nuestro servidor. Comprueba tu conexión e inténtalo de nuevo.",
@@ -772,7 +792,8 @@
     "unavailable": "El servicio de pago todavía no responde. No se ha perdido nada. Vuelve a comprobarlo dentro de un momento.",
     "notFinishedHeading": "Tu pago no está terminado",
     "notFinished": "El proveedor de pagos dice que este pago todavía te está esperando. Si saliste sin pagar, continúa desde la página de pago. Si ya pagaste, vuelve a comprobarlo en un momento.",
-    "carryOn": "Continuar desde la página de pago"
+    "carryOn": "Continuar desde la página de pago",
+    "unconfirmed": "No hemos podido confirmar en qué estado está este pago. Mira tu reserva antes de volver a intentar pagar."
   },
   "account": {
     "title": "Tu cuenta",
@@ -898,7 +919,8 @@
         "rejected": "Algunos datos no se han aceptado. Revisa los campos e inténtalo de nuevo.",
         "tooMany": "Demasiados intentos. Espera un poco e inténtalo de nuevo.",
         "generic": "No hemos podido guardar estos datos. Inténtalo de nuevo dentro de un momento.",
-        "network": "No hemos podido conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo."
+        "network": "No hemos podido conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.",
+        "outcomeUnconfirmed": "No hemos podido confirmar que estos datos se hayan guardado. Recarga la página para comprobarlo antes de volver a intentarlo."
       }
     },
     "privacy": {
@@ -1076,7 +1098,8 @@
       "approval_expired": "Ha terminado el plazo para pagar el depósito de esta reserva.",
       "edition_closed": "Las reservas y los pagos de esta carrera están cerrados. Contacta con nosotros sobre tu reserva.",
       "booking_not_payable": "Esta reserva no admite pagos en este momento.",
-      "generic": "Algo ha ido mal. No se ha cobrado nada. Inténtalo de nuevo en breve."
+      "generic": "Algo ha ido mal. No se ha cobrado nada. Inténtalo de nuevo en breve.",
+      "outcomeUnconfirmed": "No hemos podido confirmarlo. Mira tu reserva antes de volver a intentar pagar."
     }
   },
   "mailUnsubscribe": {
@@ -1151,7 +1174,8 @@
       "place_missing": "Hay que mantener todas las plazas de la reserva.",
       "amendment_limit_reached": "Esta reserva no admite más cambios de viajeros.",
       "terms_not_accepted": "Acepta primero las condiciones de reserva vigentes, desde la página de pago.",
-      "generic": "No se ha podido hacer el cambio. Inténtalo de nuevo."
+      "generic": "No se ha podido hacer el cambio. Inténtalo de nuevo.",
+      "outcomeUnconfirmed": "No hemos podido confirmar si la reserva se ha modificado. Compruébalo antes de volver a intentarlo."
     }
   },
   "cancellation": {
@@ -1212,7 +1236,8 @@
       "errors": {
         "cancellation_quote_changed": "Lo que supone cancelar ha cambiado desde que abriste esta página. Revisa los nuevos importes y confirma de nuevo.",
         "generic": "No hemos podido cancelar tu reserva. Inténtalo de nuevo en breve o contacta con nosotros.",
-        "network": "No hemos podido conectar con nuestro servidor. Comprueba tu conexión e inténtalo de nuevo."
+        "network": "No hemos podido conectar con nuestro servidor. Comprueba tu conexión e inténtalo de nuevo.",
+        "outcomeUnconfirmed": "No hemos podido confirmar si tu reserva se ha cancelado. Compruébalo antes de volver a intentarlo."
       }
     },
     "calledOff": {
@@ -1261,7 +1286,8 @@
       "network": "No hemos podido conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.",
       "generic": "Algo ha ido mal. Empieza de nuevo desde tu reserva.",
       "phoneRequired": "Tu banco necesita tu nombre completo y un número de teléfono para confirmar los pagos con tarjeta. Añádelos a los datos de tu cuenta e inténtalo de nuevo.",
-      "challengeUnavailable": "No se ha podido mostrar la comprobación de tu banco. Recarga la página o inténtalo más tarde."
+      "challengeUnavailable": "No se ha podido mostrar la comprobación de tu banco. Recarga la página o inténtalo más tarde.",
+      "outcomeUnconfirmed": "No hemos podido confirmarlo. Mira tu reserva antes de volver a intentar pagar."
     },
     "secureFieldsNote": "Los campos de la tarjeta los gestiona nuestro proveedor de pagos con tarjeta. Tu banco te pedirá confirmar el pago antes de que se cobre nada."
   },
@@ -1295,7 +1321,8 @@
       "network": "No pudimos conectar con el servidor. Revisa tu conexión y vuelve a intentarlo.",
       "generic": "Algo ha fallado. Empieza de nuevo desde tu reserva.",
       "componentFailed": "No se ha podido cargar el formulario de pago. Puedes intentarlo de nuevo o pagar de otra forma.",
-      "componentUnavailable": "Este pago no se puede mostrar en esta página. Puedes pagar de otra forma."
+      "componentUnavailable": "Este pago no se puede mostrar en esta página. Puedes pagar de otra forma.",
+      "outcomeUnconfirmed": "No hemos podido confirmarlo. Mira tu reserva antes de volver a intentar pagar."
     },
     "stripeNote": "Los datos de la tarjeta se escriben en el formulario de nuestro proveedor de pagos, Stripe, aquí abajo, y van directamente a Stripe.",
     "leaving": "Te llevamos a otra forma de pago…",

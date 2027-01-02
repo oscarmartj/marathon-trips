@@ -150,6 +150,7 @@ export function CheckoutForm({ plan: initialPlan, initialTerms }: { plan: Paymen
   const waiting = !live ? null : onItsWay ? 'pending' : live.resumable === false ? 'stuck' : live.hostedComponent ? 'hosted' : 'open';
   return (
     <form
+      method="post"
       className="stack"
       noValidate
       onSubmit={(e) => {

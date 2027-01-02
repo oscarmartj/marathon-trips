@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { trip } from '../../api/test/support/trip';
 
 // Task 16.1b: a race's extras are set up once in the race page and each package offers them by ticking. Prices stay in the package's price version.
 interface Staff {
@@ -37,7 +38,7 @@ const call = async (page: Page, method: 'post' | 'put' | 'get', path: string, da
 async function world(page: Page) {
   const run = Date.now().toString(36);
   const race = await call(page, 'post', '/admin/catalogue/races', { slug: `extras-${run}`, name: text(`Extras Run ${run}`), countryCode: 'AU', city: 'Cairns', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A warm one.') });
-  const edition = await call(page, 'post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' });
+  const edition = await call(page, 'post', `/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' });
   const marathon = await call(page, 'post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') });
   const pool = async (kind: string, label: string) => (await call(page, 'post', `/admin/catalogue/editions/${edition.id}/pools`, { kind, label, capacity: 20 })).id as string;
   const entries = await pool('entry', 'Marathon entries');
@@ -45,7 +46,7 @@ async function world(page: Page) {
   const hotel = await call(page, 'post', '/admin/catalogue/hotels', { name: `Extras Hotel ${run}`, address: '1 Main Street', city: 'Cairns', countryCode: 'AU', starRating: 4 });
   const packages: Array<{ id: string; slug: string }> = [];
   for (const n of [1, 2]) {
-    const pkg = await call(page, 'post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: `weekend-${n}-${run}`, name: text(`Weekend ${n}`), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' } });
+    const pkg = await call(page, 'post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: `weekend-${n}-${run}`, name: text(`Weekend ${n}`), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' } });
     await call(page, 'post', `/admin/catalogue/packages/${pkg.id}/entry-options`, { raceDistanceId: marathon.id, entryPoolId: entries });
     const linked = await call(page, 'post', `/admin/catalogue/packages/${pkg.id}/hotels`, { hotelId: hotel.id });
     await call(page, 'post', `/admin/catalogue/packages/${pkg.id}/hotels/${linked.hotels[0].id}/rooms`, { roomType: 'double', name: text('Double room'), minOccupancy: 1, maxOccupancy: 2, roomPoolId: rooms });
@@ -135,9 +136,9 @@ test('two_extras_created_on_the_race_offered_in_two_packages_and_seen_in_the_bui
   await publishRace(page, w);
   for (const pkg of w.packages) await priceAndOpen(page, pkg.id, w);
   for (const pkg of w.packages) {
-    const pub = await call(page, 'get', `/catalogue/races/${w.race.slug}/editions/2027/packages/${pkg.slug}`);
+    const pub = await call(page, 'get', `/catalogue/races/${w.race.slug}/editions/${trip.year}/packages/${pkg.slug}`);
     expect((pub.extras as Array<{ name: { 'en-AU': string } }>).map((x) => x.name['en-AU']).sort()).toEqual(['City tour', 'Sunrise clinic']);
-    await page.goto(`/races/${w.race.slug}/build?edition=2027&package=${pkg.slug}`);
+    await page.goto(`/races/${w.race.slug}/build?edition=${trip.year}&package=${pkg.slug}`);
     await expect(page.getByText('City tour').first()).toBeVisible();
     await expect(page.getByText('Sunrise clinic').first()).toBeVisible();
   }
@@ -150,7 +151,7 @@ test('two_extras_created_on_the_race_offered_in_two_packages_and_seen_in_the_bui
   await page.goto(`/admin/packages/${w.packages[0]!.id}`);
   await expect(page.getByText('archived in the race').first()).toBeVisible();
   await expect(page.getByLabel('Offer City tour in this package')).toBeChecked();
-  await page.goto(`/races/${w.race.slug}/build?edition=2027&package=${w.packages[0]!.slug}`);
+  await page.goto(`/races/${w.race.slug}/build?edition=${trip.year}&package=${w.packages[0]!.slug}`);
   await expect(page.getByText('City tour').first()).toBeVisible();
 });
 

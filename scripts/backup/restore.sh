@@ -67,7 +67,21 @@ REVOKE ALL ON DATABASE "$db" FROM PUBLIC;
 GRANT CONNECT ON DATABASE "$db" TO mt_app, mt_owner;
 REVOKE CREATE, TEMPORARY ON DATABASE "$db" FROM mt_app;
 SQL
+# Extensions: pg_restore would create them as the superuser running it, and PostgreSQL has no ALTER EXTENSION ... OWNER TO,
+# so a later migration (as mt_owner) could not update them. The dump's own CREATE EXTENSION statements run first as
+# mt_owner, as the migrations did; pg_restore's "IF NOT EXISTS" then does nothing. Only a trusted extension can be created
+# that way: any other is left to pg_restore, and said.
+pg_restore --section=pre-data --file="$work/pre-data.sql" "$work/db.dump" || die "could not read db.dump"
+while IFS= read -r statement; do
+  psql -X -q -v ON_ERROR_STOP=1 -d "$db" -c 'SET ROLE mt_owner' -c "$statement" >/dev/null 2>&1 \
+    || log "not owned by mt_owner, left to pg_restore: $statement"
+done < <(sed -n '/^CREATE EXTENSION IF NOT EXISTS /p' "$work/pre-data.sql")
 pg_restore --dbname="$db" --exit-on-error --no-password "$work/db.dump" || die "pg_restore failed; $db was left for inspection"
+
+# The time of this restore, kept as a setting of the database: it is in no dump and survives a rename. The console orders
+# that run afterwards (restore:report, mail:discard-queued) read it to tell what was already there from what is new.
+printf '%s\n' "SELECT format('ALTER DATABASE %I SET mt.restored_at = %L', '$db', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')) \\gexec" \
+  | psql -X -q -v ON_ERROR_STOP=1 -d postgres || die "could not record the time of the restore in $db"
 
 # 4. Files.
 if [ -d "$files_dir" ] && [ "$replace" = yes ]; then find "$files_dir" -mindepth 1 -delete; fi

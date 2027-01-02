@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { delaySeconds } from '../../src/platform/auth/attempt-limiter';
+import { attemptKeys } from '../../src/platform/auth/sign-in-attempts';
 import { StaffAuthService } from '../../src/platform/auth/staff-auth.service';
 import { tokenHash } from '../../src/platform/auth/tokens';
 import { totpCode, verifyTotp } from '../../src/platform/auth/totp';
 import { SYSTEM_ACTOR } from '../../src/platform/audit/audit.service';
 import {
-  STATE_HEADERS, StaffFixture, TestApp, clearDelay, cookieFrom, createStaff, freshCode, makeApp, signInStaff, uniqueEmail,
+  STATE_HEADERS, StaffFixture, TestApp, accountKeyOf, clearDelay, cookieFrom, createStaff, freshCode, makeApp, signInStaff, uniqueEmail,
 } from '../support/auth';
 
 let t: TestApp;
@@ -21,6 +22,8 @@ async function mfaCookie(s: StaffFixture): Promise<string> {
   expect(r.status).toBe(200);
   return cookieFrom(r, 'mt_staff_mfa')!;
 }
+/** Password failures in a row on this address, from the only source these tests use (task 22.4). */
+const passwordFailures = async (email: string) => (await t.prisma.staffSignInSource.findFirst({ where: { accountKey: accountKeyOf(t, email) } }))?.failures ?? 0;
 const sessionsOf = (userId: string) => t.prisma.session.count({ where: { userId, revokedAt: null } });
 
 describe('TOTP primitives', () => {
@@ -83,11 +86,12 @@ describe('staff sign-in', () => {
     expect(blocked.status).toBe(429);
     expect(Number(blocked.headers['retry-after'])).toBeGreaterThanOrEqual(1);
     // Checked before argon2: a blocked attempt is not counted and not verified, even with the right password.
-    expect((await t.prisma.user.findUniqueOrThrow({ where: { id: s.id } })).failedLoginCount).toBe(3);
+    expect(await passwordFailures(s.email)).toBe(3);
     // Once the delay has passed the right password works again: no permanent lock-out.
-    await t.prisma.user.update({ where: { id: s.id }, data: { nextLoginAllowedAt: new Date(Date.now() - 1000) } });
+    await t.prisma.staffSignInSource.updateMany({ where: { accountKey: accountKeyOf(t, s.email), nextAllowedAt: { not: null } }, data: { nextAllowedAt: new Date(Date.now() - 1000) } });
     const cookie = await signInStaff(t, s);
     expect(cookie).toMatch(/^mt_staff_session=/);
+    expect(await passwordFailures(s.email)).toBe(0);
     expect((await t.prisma.user.findUniqueOrThrow({ where: { id: s.id } })).failedLoginCount).toBe(0);
   });
 
@@ -172,14 +176,18 @@ describe('staff sign-in', () => {
   it('failure_count_window_symmetric: known and unknown addresses start again after an hour without attempts', async () => {
     const s = await createStaff(t);
     // A known account with old failures behaves like an unknown address whose memory entry expired: two free tries.
-    await t.prisma.user.update({ where: { id: s.id }, data: { failedLoginCount: 9, lastFailedLoginAt: new Date(Date.now() - 3601_000), nextLoginAllowedAt: null } });
+    await t.prisma.staffSignInSource.create({
+      data: { accountKey: accountKeyOf(t, s.email), sourceKey: attemptKeys(t.config.AUTH_HMAC_KEY, s.email, '127.0.0.1').sourceKey, failures: 9, lastAttemptAt: new Date(Date.now() - 3601_000) },
+    });
     const ghost = uniqueEmail('nobody');
     for (const email of [s.email, ghost]) {
       const statuses: number[] = [];
       for (let i = 0; i < 4; i++) statuses.push((await passwordStep({ email, password: 'definitely-wrong-password' })).status);
       expect(statuses, email).toEqual([401, 401, 401, 429]);
     }
-    expect((await t.prisma.user.findUniqueOrThrow({ where: { id: s.id } })).failedLoginCount).toBe(3);
+    expect(await passwordFailures(s.email)).toBe(3);
+    // The old row really was from the same source as these attempts.
+    expect(await t.prisma.staffSignInSource.count({ where: { accountKey: accountKeyOf(t, s.email) } })).toBe(1);
     const { UnknownAccountDelay } = await import('../../src/platform/auth/attempt-limiter');
     const d = new UnknownAccountDelay();
     const t0 = 1_000_000;

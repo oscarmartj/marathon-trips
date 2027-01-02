@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { trip } from '../../api/test/support/trip';
 
 // Task 16.5: "Add a hotel" lists the race's city first (or only), and the public builder names the hotel on each room.
 interface Staff {
@@ -37,9 +38,9 @@ test('hotel_picker_by_race_city_and_hotel_names_on_rooms', async ({ page }) => {
   const raceSlug = `picker-${run}`;
   const packageSlug = `weekend-${run}`;
   const race = await call('post', '/admin/catalogue/races', { slug: raceSlug, name: text(`Picker Run ${run}`), countryCode: 'AU', city: 'Hobart', timeZone: 'Australia/Hobart', raceType: 'road', summary: text('A hilly course.') });
-  const edition = await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-06-20', endDate: '2027-06-20', dateStatus: 'confirmed' });
+  const edition = await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: trip.year, startDate: trip.raceDay, endDate: trip.raceDay, dateStatus: 'confirmed' });
   const roomPool = (await call('post', `/admin/catalogue/editions/${edition.id}/pools`, { kind: 'room', label: 'Rooms', capacity: 10, lowStockThreshold: 2 })).id as string;
-  const pkg = await call('post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: packageSlug, name: text(`Weekend ${run}`), checkInDate: '2027-06-18', checkOutDate: '2027-06-21', balanceDueDate: '2027-04-18', maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' } });
+  const pkg = await call('post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: packageSlug, name: text(`Weekend ${run}`), checkInDate: trip.start, checkOutDate: trip.end, balanceDueDate: trip.balanceDue, maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' } });
   const mkHotel = (name: string, city: string, countryCode: string) => call('post', '/admin/catalogue/hotels', { name, address: '1 Main Street', city, countryCode, starRating: 4 });
   const near = await mkHotel(`Waterfront ${run}`, 'Hobart', 'AU');
   const nearTwo = await mkHotel(`Harbour ${run}`, 'Hobart', 'AU');
@@ -77,7 +78,7 @@ test('hotel_picker_by_race_city_and_hotel_names_on_rooms', async ({ page }) => {
   const fresh = await call('get', `/admin/catalogue/packages/${pkg.id}`);
   await call('post', `/admin/catalogue/packages/${pkg.id}/sale-status`, { status: 'open', version: fresh.version });
 
-  await page.goto(`/races/${raceSlug}/build?edition=2027&package=${packageSlug}`);
+  await page.goto(`/races/${raceSlug}/build?edition=${trip.year}&package=${packageSlug}`);
   const room = page.locator('#room-0');
   await expect(room.locator('option', { hasText: `Waterfront ${run}: Double or twin room` })).toHaveCount(1);
   await expect(room.locator('option', { hasText: `Harbour ${run}: Double or twin room` })).toHaveCount(1);

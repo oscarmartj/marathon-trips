@@ -4,6 +4,7 @@ import { join, relative } from 'node:path';
 import { STATE_HEADERS, type TestApp, createStaff, makeApp, signInStaff } from './auth';
 import { raceBody } from './catalogue';
 import { jpeg } from './media';
+import { daysFromToday } from './trip';
 
 /** Task 15.2a: an app whose private and public media areas are fresh temporary folders. */
 export async function mediaApp(env: Record<string, string> = {}) {
@@ -65,7 +66,7 @@ export async function newRace(c: MediaClient, over: Record<string, unknown> = {}
 }
 
 export async function publishedRace(c: MediaClient) {
-  const r = await newRace(c, { firstEdition: { startDate: '2027-07-04' } });
+  const r = await newRace(c, { firstEdition: { startDate: daysFromToday(186) } });
   const res = await c.post(`/admin/catalogue/races/${r.id}/status`, { status: 'published', version: r.version });
   if (res.status !== 200) throw new Error(`publish failed: ${res.status} ${JSON.stringify(res.body)}`);
   return res.body as { id: string; slug: string; version: number };

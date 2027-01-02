@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { daysFromToday, yearOf } from '../../api/test/support/trip';
 
 // Task 16.3: a package set up from nothing to open for booking without leaving its page. The checklist and the "Open for
 // booking" button follow the API's readiness check; prices go into a draft and are published from the same page with the
@@ -39,11 +40,11 @@ async function emptyPackage(page: Page, run: string) {
   };
   const race = await call('post', '/admin/catalogue/races', { slug: `setup-${run}`, name: text(`Setup Run ${run}`), countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A river course.') });
   await call('post', `/admin/catalogue/races/${race.id}/distances`, { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') });
-  const edition = await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: 2027, startDate: '2027-08-01', endDate: '2027-08-01', dateStatus: 'confirmed' });
+  const edition = await call('post', `/admin/catalogue/races/${race.id}/editions`, { year: yearOf(daysFromToday(214)), startDate: daysFromToday(214), endDate: daysFromToday(214), dateStatus: 'confirmed' });
   await call('post', '/admin/catalogue/hotels', { name: `0 ${run} Setup Lodge`, address: '1 River Street', city: 'Brisbane', countryCode: 'AU', starRating: 4 });
   await call('post', `/admin/catalogue/races/${race.id}/extras`, { kind: 'excursion', name: text(`Harbour cruise ${run}`), pricingUnit: 'per_person', availableTo: 'all' });
   // No deposit, no kind of traveller, no entry, no hotel, no prices.
-  const pkg = await call('post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: `weekend-${run}`, name: text(`Weekend ${run}`), checkInDate: '2027-07-30', checkOutDate: '2027-08-02', balanceDueDate: '2027-06-01', maxTravellers: 4 });
+  const pkg = await call('post', `/admin/catalogue/editions/${edition.id}/packages`, { slug: `weekend-${run}`, name: text(`Weekend ${run}`), checkInDate: daysFromToday(212), checkOutDate: daysFromToday(215), balanceDueDate: daysFromToday(153), maxTravellers: 4 });
   return { call, pkg };
 }
 

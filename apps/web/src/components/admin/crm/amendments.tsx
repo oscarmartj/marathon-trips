@@ -144,7 +144,7 @@ export function AmendmentPanel(props: {
       <AmendmentHistory rows={props.rows} currency={props.currency} creditNowMinor={money?.allocation?.overpaidMinor ?? null} />
       <h3>{t('admin.crm.amendments.formHeading')}</h3>
       {!amendable ? <p>{t('admin.crm.amendments.notAmendable')}</p> : !current || !pkg ? <p role="status">{t('admin.common.loading')}</p> : (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); void run(false); }}>
+        <form method="post" className="stack" onSubmit={(e) => { e.preventDefault(); void run(false); }}>
           {current.rooms.map((room, ri) => (
             <fieldset key={ri}>
               <legend>{t('admin.crm.amendments.room', { n: ri + 1 })}</legend>

@@ -12,6 +12,7 @@ import type { AuditActor } from '../../audit/audit.service';
 import { AuditService } from '../../audit/audit.service';
 import { PrismaService } from '../../database/prisma.service';
 import { conflict, notFound, unprocessable } from '../../http/api-error';
+import { NO_CLAIMS, assertClaimFree } from '../../claims';
 import { filterCondition, fromCsvCell, isBlank, ownValue, toCsvCell, validateValue, type CustomValue, type JsonCondition, type RuleDef } from './values';
 
 type Actor = AuditActor & { id: string };
@@ -93,6 +94,7 @@ export class CustomFieldsService {
     this.checkFlags(data.entityType, data);
     try {
       const row = await this.prisma.$transaction(async (tx) => {
+        assertClaimFree('CustomFieldDefinition', data, NO_CLAIMS);
         const created = await tx.customFieldDefinition.create({
           data: { ...data, options: (data.options ?? Prisma.DbNull) as Prisma.InputJsonValue, validation: (data.validation ?? Prisma.DbNull) as Prisma.InputJsonValue },
         });
@@ -137,6 +139,7 @@ export class CustomFieldsService {
       const validation = patch.validation ?? (before.validation as CustomFieldValidation | null) ?? undefined;
       const problem = definitionProblem(before.type, options, validation);
       if (problem) throw unprocessable('custom_field_definition_invalid', problem);
+      assertClaimFree('CustomFieldDefinition', patch, NO_CLAIMS, { previous: before });
       if (patch.options) {
         const kept = new Set(patch.options.map((o) => o.value));
         for (const o of (before.options as CustomFieldOption[] | null) ?? []) if (!kept.has(o.value)) throw unprocessable('option_cannot_be_removed', 'An option cannot be removed; retire it instead');

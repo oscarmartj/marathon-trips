@@ -1,5 +1,6 @@
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { brand } from '@mt/shared';
+import type { Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AppConfig } from '../config/config';
 import { APP_CONFIG, PrismaService } from '../database/prisma.service';
@@ -10,6 +11,7 @@ import { MailService } from '../mail/mail.service';
 import { MailTemplateRegistry, RenderContext } from '../mail/templates';
 import type { RequestMeta } from './request-meta';
 import { SessionService } from './session.service';
+import { singleUseDelivery } from './customer-security-mail';
 import { looksLikeToken, newToken, tokenHash } from './tokens';
 
 export const MAGIC_LINK_MS = 15 * 60_000;
@@ -40,14 +42,18 @@ export class CustomerAuthService implements OnModuleInit {
 
   onModuleInit(): void {
     if (this.templates.get(MAGIC_LINK_TEMPLATE.key, MAGIC_LINK_TEMPLATE.version)) return;
-    this.templates.register({ ...MAGIC_LINK_TEMPLATE, render: (ctx) => this.renderMagicLink(ctx) });
+    this.templates.register({ ...MAGIC_LINK_TEMPLATE, render: (ctx) => this.renderMagicLink(ctx), delivery: singleUseDelivery });
   }
 
-  /** Same work and same answer whether or not the address has an account (T2). */
+  /**
+   * Same work and same answer whether or not the address has an account (T2). Task 22.4: a request that sends nothing
+   * because the address has had its emails keeps the newest link already sent usable instead, so whoever used the emails
+   * up, and from however many places, the person has a working link in their inbox.
+   */
   async requestLink(email: string, requestId?: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       // Task 8.5 (S-07): counted in the database, so neither a restart nor a flood of other addresses resets the cap.
-      if (!(await this.mail.withinAddressCap(tx, { to: email, templateKey: MAGIC_LINK_TEMPLATE.key, max: MAGIC_LINKS_PER_ADDRESS, windowMs: MAGIC_LINK_CAP_WINDOW_MS }))) return;
+      if (!(await this.mail.withinAddressCap(tx, { to: email, templateKey: MAGIC_LINK_TEMPLATE.key, max: MAGIC_LINKS_PER_ADDRESS, windowMs: MAGIC_LINK_CAP_WINDOW_MS }))) return this.renewNewestLink(tx, email);
       const user = await tx.user.findUnique({ where: { kind_email: { kind: 'customer', email } }, select: { id: true } });
       const token = await tx.loginToken.create({
         data: { purpose: 'magic_link', email, userId: user?.id ?? null, tokenHash: null, expiresAt: new Date(Date.now() + MAGIC_LINK_MS) },
@@ -63,6 +69,18 @@ export class CustomerAuthService implements OnModuleInit {
         context: { purpose: 'magic_link', knownAccount: !!user },
       });
     });
+  }
+
+  /**
+   * Gives the newest unused link of the last 15 minutes another 15. Only links that recent are renewed, so none lives more
+   * than 30 minutes, however often anyone asks. A used link stays used.
+   */
+  private async renewNewestLink(tx: Prisma.TransactionClient, email: string): Promise<void> {
+    const now = Date.now();
+    const newest = await tx.loginToken.findFirst({
+      where: { purpose: 'magic_link', email, consumedAt: null, createdAt: { gt: new Date(now - MAGIC_LINK_CAP_WINDOW_MS) } }, orderBy: { createdAt: 'desc' }, select: { id: true },
+    });
+    if (newest) await tx.loginToken.updateMany({ where: { id: newest.id, consumedAt: null }, data: { expiresAt: new Date(now + MAGIC_LINK_MS) } });
   }
 
   /** Runs in the send step's transaction: a retry mints a new token and the previous one stops working. */

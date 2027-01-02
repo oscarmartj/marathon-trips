@@ -4,6 +4,8 @@ import { useRef, useState, type FormEvent } from 'react';
 import { api, type ApiResult } from '@/lib/api-client';
 import { t } from '@/lib/i18n-admin';
 import { Field, Status } from '../auth/field';
+import { claimRefusal } from '@/components/admin/claim-refusal';
+import { isUnconfirmed, serverFailureText } from '@/lib/unanswered';
 
 /**
  * Runs an admin action; if the API answers step_up_required, asks for a fresh authenticator code and runs it again.
@@ -36,7 +38,7 @@ export function useStepUp() {
     const r = await api('/auth/staff/step-up', { method: 'POST', body: { code } });
     if (r.status !== 200) {
       if (r.body.code === 'session_revoked') window.location.assign('/admin/sign-in');
-      setError(r.status === 429 ? t('auth.staff.rateLimited') : t('auth.staff.invalidCode'));
+      setError(r.status === 429 ? t('auth.staff.rateLimited') : serverFailureText(r.status) ?? t('auth.staff.invalidCode'));
       return;
     }
     setAsking(false);
@@ -59,7 +61,7 @@ export function useStepUp() {
   }
 
   const prompt = asking ? (
-    <form className="card stack form" onSubmit={confirm} aria-labelledby="step-up-title">
+    <form method="post" className="card stack form" onSubmit={confirm} aria-labelledby="step-up-title">
       <h2 id="step-up-title">{t('auth.stepUp.title')}</h2>
       <p>{t('auth.stepUp.help')}</p>
       <Status message={error} />
@@ -77,7 +79,10 @@ export function useStepUp() {
   return { run, prompt };
 }
 
-export const errorMessage = (r: { status: number }): string => {
+export const errorMessage = (r: { status: number; body?: unknown }): string => {
+  const claim = claimRefusal(r.body);
+  if (claim) return claim;
+  if (isUnconfirmed((r.body as { code?: string } | undefined)?.code)) return t('admin.common.unconfirmed');
   if (r.status === 403) return t('admin.common.forbidden');
   if (r.status === 409) return t('admin.common.conflict');
   return t('admin.common.error');

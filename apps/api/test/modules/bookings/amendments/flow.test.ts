@@ -18,6 +18,7 @@ import {
 } from '../../../support/payments';
 import { AmendWorld, amendWorld, requestIn, runner, setCustomerAmendments, supporter } from '../../../support/amendments';
 import { retireAmendWorlds } from '../../../support/amendments';
+import { addDays, trip } from '../../../support/trip';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
@@ -285,7 +286,7 @@ describe('what a change records and does', () => {
     expect([a.fromVersion, a.toVersion, a.previousTotalMinor, a.newTotalMinor, a.priceDifferenceMinor, a.collectedMinor, a.outstandingMinor, a.creditPendingMinor])
       .toEqual([1, 2, 132500n, 162500n, 30000n, 100000n, 62500n, 0n]);
     const bk = await row(b.bookingId);
-    expect([bk.currentSnapshotVersion, bk.totalMinor, bk.returnDate.toISOString().slice(0, 10)]).toEqual([2, 162500n, '2027-06-22']);
+    expect([bk.currentSnapshotVersion, bk.totalMinor, bk.returnDate.toISOString().slice(0, 10)]).toEqual([2, 162500n, addDays(trip.end, 1)]);
     // The audit entry has no personal data.
     const audit = await t.prisma.auditLog.findFirstOrThrow({ where: { entityId: b.bookingId, action: 'bookings.booking.amended' } });
     expect(JSON.stringify(audit)).not.toMatch(/Ada|Runner|example\.test/);

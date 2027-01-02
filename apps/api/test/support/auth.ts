@@ -3,10 +3,12 @@ import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { OWNER_ROLE } from '../../src/platform/access/access.service';
 import { hashPassword } from '../../src/platform/auth/passwords';
+import { forgetAttempts } from '../../src/platform/auth/sign-in-attempts';
 import { SECRET_BOX } from '../../src/platform/auth/staff-auth.service';
 import { newRecoveryCode, recoveryCodeHash } from '../../src/platform/auth/tokens';
 import { currentStep, newTotpSecret, totpCode } from '../../src/platform/auth/totp';
 import type { AppConfig } from '../../src/platform/config/config';
+import { emailHash } from '../../src/platform/crypto/hmac';
 import { SecretBox } from '../../src/platform/crypto/secret-box';
 import { APP_CONFIG, PrismaService } from '../../src/platform/database/prisma.service';
 import { FeatureFlagService } from '../../src/platform/flags/flags.service';
@@ -27,7 +29,7 @@ export class CapturingMailSender implements MailSender {
 }
 
 /** The whole API, as main.ts builds it, with a capturing mail sender. Rate limit high unless a test asks otherwise. */
-export async function makeApp(env: Record<string, string> = {}, opts: { allLogs?: boolean; controllers?: Array<new (...a: never[]) => object> } = {}) {
+export async function makeApp(env: Record<string, string> = {}, opts: { allLogs?: boolean; controllers?: Array<new (...a: never[]) => object>; sender?: MailSender } = {}) {
   const saved: Record<string, string | undefined> = {};
   const all = { AUTH_RATE_LIMIT_PER_MINUTE: '10000', AUTH_SIGN_IN_ATTEMPTS_PER_HOUR_PER_CLIENT: '100000', BOOKING_REQUESTS_PER_HOUR_PER_USER: '10000', BOOKING_REQUESTS_PER_HOUR_PER_IP: '10000', PAYMENT_ATTEMPTS_PER_HOUR_PER_USER: '10000', PAYMENT_ATTEMPTS_PER_HOUR_PER_IP: '10000', PAYMENT_WEBHOOKS_PER_MINUTE_PER_IP: '100000', CARD_SUBMITS_PER_10_MIN_PER_IP: '100000', CARD_AUTHENTICATED_PER_10_MIN_PER_IP: '100000', WEB_ORIGIN, ...env };
   for (const [k, v] of Object.entries(all)) {
@@ -36,7 +38,7 @@ export async function makeApp(env: Record<string, string> = {}, opts: { allLogs?
   }
   const mail = new CapturingMailSender();
   try {
-    const mod = await Test.createTestingModule({ imports: [AppModule], controllers: opts.controllers ?? [] }).overrideProvider(MAIL_SENDER).useValue(mail).compile();
+    const mod = await Test.createTestingModule({ imports: [AppModule], controllers: opts.controllers ?? [] }).overrideProvider(MAIL_SENDER).useValue(opts.sender ?? mail).compile();
     const app = mod.createNestApplication({ logger: opts.allLogs ? ['error', 'warn', 'log', 'debug', 'verbose'] : ['error'] });
     const config = app.get<AppConfig>(APP_CONFIG);
     configureApp(app, config);
@@ -117,9 +119,14 @@ export async function freshCode(t: TestApp, s: StaffFixture): Promise<string> {
   return totpCode(s.secret);
 }
 
+/** Every delay of the account: second factor and step-up (users) and passwords, from every source (task 22.4). */
 export async function clearDelay(t: TestApp, userId: string): Promise<void> {
-  await t.prisma.user.update({ where: { id: userId }, data: { failedLoginCount: 0, nextLoginAllowedAt: null } });
+  const user = await t.prisma.user.update({ where: { id: userId }, data: { failedLoginCount: 0, nextLoginAllowedAt: null }, select: { email: true } });
+  await forgetAttempts(t.prisma, t.config.AUTH_HMAC_KEY, user.email);
 }
+
+/** The key the password attempts of an address are counted under (task 22.4). */
+export const accountKeyOf = (t: TestApp, email: string): string => emailHash(t.config.AUTH_HMAC_KEY, email);
 
 export const cookieFrom = (res: { headers: Record<string, unknown> }, name: string): string | undefined => {
   const raw = res.headers['set-cookie'];

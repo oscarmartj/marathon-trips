@@ -6,7 +6,8 @@ import type { Response } from 'express';
 import { OwnedBy, Public } from '../access/access.decorators';
 import { AccessService, STEP_UP_WINDOW_MS } from '../access/access.service';
 import { sessionOf } from '../access/actor';
-import { PrismaService } from '../database/prisma.service';
+import type { AppConfig } from '../config/config';
+import { APP_CONFIG, PrismaService } from '../database/prisma.service';
 import { RequiresFlag } from '../flags/requires-flag.guard';
 import { FLAGS } from '../flags/flag-registry';
 import { unauthorised } from '../http/api-error';
@@ -38,6 +39,7 @@ export class AuthController {
     @Inject(CustomerTwoFactorService) private readonly twoFactor: CustomerTwoFactorService,
     @Inject(CustomerStepUpService) private readonly customerStepUp: CustomerStepUpService,
     @Inject(SessionListService) private readonly sessionList: SessionListService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   private get secure(): boolean {
@@ -48,7 +50,7 @@ export class AuthController {
 
   @Post('staff/sign-in')
   @HttpCode(200)
-  @Public('password check; on success only a short-lived second-factor step cookie, never a session')
+  @Public('password check; answers with a short-lived second-factor step cookie, never a session')
   @AuthRateLimit()
   async staffSignIn(@Body(new ZodPipe(staffSignInSchema)) body: { email: string; password: string }, @Req() req: ApiRequest, @Res({ passthrough: true }) res: Response) {
     const step = await this.staff.signIn(body.email, body.password, req.requestId, rateLimitKey(req.ip));
@@ -61,7 +63,7 @@ export class AuthController {
   @Public('second-factor check for the holder of the step cookie; creates the staff session')
   @AuthRateLimit()
   async staffSecondFactor(@Body(new ZodPipe(staffMfaSchema)) body: { code?: string; recoveryCode?: string }, @Req() req: ApiRequest, @Res({ passthrough: true }) res: Response) {
-    const session = await this.staff.verifySecondFactor(readCookie(req, 'staff_mfa', this.secure), body, requestMeta(req), req.requestId);
+    const session = await this.staff.verifySecondFactor(readCookie(req, 'staff_mfa', this.secure), body, requestMeta(req), req.requestId, rateLimitKey(req.ip));
     clearCookie(res, 'staff_mfa', this.secure);
     setCookie(res, 'staff', this.secure, session.token, session.maxAgeSeconds);
     return { signedIn: true };
@@ -97,6 +99,8 @@ export class AuthController {
       // Task 19.1: the modules whose routes answer (a switched-off module answers 404). The panel menu hides their links;
       // it only shapes the menu, the API still refuses every call on its own.
       enabledModules: await this.enabledModules(),
+      // Task 24.4: with the jobs off nothing is sent, expired or reminded; every panel page says so.
+      backgroundWorkPaused: this.config.JOBS_WORKERS !== 'on',
       stepUpValidUntil: until && until > now ? until.toISOString() : null,
       ...this.access.stepUpView(auth, eff, now),
     };

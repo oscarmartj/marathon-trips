@@ -1,5 +1,6 @@
 import { t } from '@/lib/i18n-admin';
 import { errorMessage } from '../step-up';
+import { claimRefusal } from '@/components/admin/claim-refusal';
 
 export interface ColumnMeta {
   key: string;
@@ -66,6 +67,8 @@ export function queryParams(q: QueryState, page: number, pageSize: number): stri
 
 /** A message for an API error: the specific one when the catalogue has it, else the general one. */
 export function errText(r: { status: number; body: { code?: string } }): string {
+  const claim = claimRefusal(r.body);
+  if (claim) return claim;
   const code = r.body?.code;
   if (code) {
     try {

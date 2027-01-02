@@ -80,7 +80,7 @@ export function PreviewPanel({ pkg, versions, defaultVersionId, rules, packageId
     <Section id="preview" title={t('admin.pricing.preview.title')}>
       <p>{t('admin.pricing.preview.help')}</p>
       {runner.prompt}
-      <form className="form stack" onSubmit={price} aria-label={t('admin.pricing.preview.formLabel')}>
+      <form method="post" className="form stack" onSubmit={price} aria-label={t('admin.pricing.preview.formLabel')}>
         <SelectField
           id="preview-version" label={t('admin.pricing.preview.version')} value={form.priceVersionId} onChange={(v) => set({ priceVersionId: v })}
           options={versions.filter((v) => v.status !== 'archived').map((v) => ({ value: v.id, label: `${v.label} (${t(`admin.pricing.statuses.${v.status}`)})` }))}

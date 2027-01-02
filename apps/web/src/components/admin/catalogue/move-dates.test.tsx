@@ -1,9 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { PACKAGE_MOVE_BLOCKERS } from '@mt/shared';
+import { PACKAGE_MOVE_BLOCKERS, PACKAGE_MOVE_WORSE } from '@mt/shared';
 import { t } from '@/lib/i18n-admin';
 import { catalogueError } from './kit';
-import { ConfirmLists, MoveBlockers, MoveDatesPanel, alignText, blockersOf, bookingCount, moveErrorText, outOfStepText, raceDayWarning, refusedDates, refusedText, toConfirm } from './move-dates';
+import { ConfirmLists, MoveBlockers, MoveDatesPanel, alignText, blockersOf, bookingCount, moveErrorText, outOfStepText, raceDayWarning, refusedDates, refusedText, toConfirm, worseReasons } from './move-dates';
 
 // Task 22.1: the panel says how many bookings stop a change of dates and offers to move them with the package. The whole
 // flow, with a real booking, runs in e2e/package-move-dates.spec.ts.
@@ -48,8 +48,10 @@ describe('the panel', () => {
 
 describe('what a person confirms', () => {
   const worseOff = [
-    { bookingId: 'b1', reference: 'MT-000001', why: 'penalty_higher_today', currency: 'AUD', penaltyBeforeMinor: '13250', penaltyAfterMinor: '100000', departureBefore: '2027-06-18', departureAfter: '2027-05-28' },
-    { bookingId: 'b2', reference: 'MT-000002', why: 'penalty_rises_sooner', currency: 'AUD', penaltyBeforeMinor: '0', penaltyAfterMinor: '0', departureBefore: '2027-06-17', departureAfter: '2027-05-27' },
+    { bookingId: 'b1', reference: 'MT-000001', why: ['penalty_higher_today', 'penalty_rises_sooner', 'other_nights', 'payment_due_sooner'], currency: 'AUD', penaltyBeforeMinor: '13250', penaltyAfterMinor: '100000', departureBefore: '2027-06-18', departureAfter: '2027-05-28',
+      returnBefore: '2027-06-21', returnAfter: '2027-05-31', nightsBefore: 3, nightsAfter: 3, dueSooner: [{ amountMinor: '32500', before: '2027-04-18', after: '2027-03-28' }] },
+    { bookingId: 'b2', reference: 'MT-000002', why: ['fewer_nights'], currency: 'AUD', penaltyBeforeMinor: '0', penaltyAfterMinor: '0', departureBefore: '2027-06-18', departureAfter: '2027-06-18',
+      returnBefore: '2027-06-21', returnAfter: '2027-06-19', nightsBefore: 3, nightsAfter: 1, dueSooner: [] },
   ];
   const paidInFull = [{ bookingId: 'b3', reference: 'MT-000003' }];
   const answer = (body: object) => ({ status: 409, body: { code: 'package_move_needs_confirmation', confirmationDigest: 'd', stale: false, worseOff, paidInFull, ...body } });
@@ -65,8 +67,12 @@ describe('what a person confirms', () => {
   it('shows each booking with its amounts and dates, and a required box for each list', () => {
     const html = renderToStaticMarkup(<ConfirmLists ask={{ worseOff, paidInFull, digest: 'd' }} />);
     const s = words(html);
-    expect(s).toContain('cancelling today would cost $1,000.00 instead of $132.50. The trip leaves on 28 May 2027, not 18 June 2027.');
-    expect(s).toContain('the cancellation penalty goes up sooner. The trip leaves on 27 May 2027, not 17 June 2027.');
+    expect(s).toContain('Cancelling today would cost $1,000.00 instead of $132.50.');
+    expect(s).toContain('The cancellation penalty goes up sooner. The trip leaves on 28 May 2027, not 18 June 2027.');
+    expect(s).toContain('The stay is not on all the nights they booked: 28 May 2027 to 31 May 2027, not 18 June 2027 to 21 June 2027.');
+    expect(s).toContain('$325.00 is due on 28 Mar 2027, not 18 Apr 2027.');
+    expect(s).toContain('Nights in the stay: 1 instead of 3. 18 June 2027 to 19 June 2027, not 18 June 2027 to 21 June 2027.');
+    for (const why of PACKAGE_MOVE_WORSE) expect(worseReasons({ ...worseOff[0]!, why: [why] }).join(), why).not.toBe('');
     for (const ref of ['MT-000001', 'MT-000002', 'MT-000003']) expect(html).toContain(ref);
     expect(html.match(/type="checkbox"[^>]*required=""|required=""[^>]*type="checkbox"/g)).toHaveLength(2);
     expect(renderToStaticMarkup(<ConfirmLists ask={{ worseOff: [], paidInFull, digest: 'd' }} />)).not.toContain('move-dates-worse');

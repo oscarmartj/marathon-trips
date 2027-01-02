@@ -9,7 +9,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { CALENDAR_ITEM_KINDS } from '@mt/shared';
+import { CALENDAR_ITEM_KINDS, CLAIM_KINDS } from '@mt/shared';
 import { BookingAmendmentChange } from '../../src/generated/prisma/enums';
 import { editionCancelledRef } from '../../src/modules/bookings';
 import { KeyDatesService } from '../../src/modules/keydates/keydates.service';
@@ -45,6 +45,7 @@ const VALUES: Record<string, () => Array<Record<string, string>>> = {
   '`bookings:amendment_inform:${e.bookingId}:v${to}`': () => [{ to: INT }],
   '`bookings:amendment_basis_drift:${b.id}:v${b.currentSnapshotVersion}`': () => [{ 'b.currentSnapshotVersion': INT }],
   '`bookings:cancellation_requested:${b.id}:${date}`': () => [{ date: DATE }],
+  '`catalogue:claim_off:${raceId}:${kind}`': () => CLAIM_KINDS.map((kind) => ({ kind })),
   '`payments:card_${kind}:${subject}`': () => Object.entries(CARD).map(([kind, subject]) => ({ kind, subject })),
   // The reasons are read from the method's own type.
   '`automations:${reason}:${rule.id}`': () => {

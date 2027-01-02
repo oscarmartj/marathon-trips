@@ -2,10 +2,11 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import type { AccountSecurityView, SessionList, SessionListItem } from '@mt/shared';
-import { api } from '@/lib/api-client';
+import { api, type ApiResult } from '@/lib/api-client';
 import { currentLocale, t, lp } from '@/lib/i18n';
 import { Field, Status } from '../auth/field';
 import { useCustomerStepUp } from './customer-step-up';
+import { isUnconfirmed } from '@/lib/unanswered';
 
 /** Date and time in the page's language; the API sends instants, the browser only formats them. */
 export const when = (iso: string): string =>
@@ -58,13 +59,13 @@ export function AccountSecurity({ initial }: { initial?: { view: AccountSecurity
     if (initial === undefined) void load();
   }, [initial]);
 
-  const error = () => setMessage({ text: t('account.security.error'), tone: 'error' });
+  const error = (r: ApiResult) => setMessage({ text: isUnconfirmed(r.body.code) ? t('common.unconfirmed') : t('account.security.error'), tone: 'error' });
 
   async function startSetup() {
     setMessage(null);
     const r = await run(() => api('/account/security/two-factor/setup', { method: 'POST', body: {} }));
     if (r.status === 200) setSetup(r.body as unknown as { secret: string; uri: string });
-    else if (r.body.code !== 'step_up_required') error();
+    else if (r.body.code !== 'step_up_required') error(r);
   }
 
   async function confirmSetup(e: FormEvent<HTMLFormElement>) {
@@ -75,7 +76,7 @@ export function AccountSecurity({ initial }: { initial?: { view: AccountSecurity
       setSetup(null);
       setCodes((r.body as unknown as { recoveryCodes: string[] }).recoveryCodes);
     } else if (r.status === 422 && r.body.code === 'invalid_code') setMessage({ text: t('account.security.twoFactor.invalidCode'), tone: 'error' });
-    else if (r.body.code !== 'step_up_required') error();
+    else if (r.body.code !== 'step_up_required') error(r);
   }
 
   async function savedCodes() {
@@ -90,7 +91,7 @@ export function AccountSecurity({ initial }: { initial?: { view: AccountSecurity
     if (r.status === 200) {
       setMessage({ text: t('account.security.twoFactor.disabled'), tone: 'info' });
       await load();
-    } else if (r.body.code !== 'step_up_required') error();
+    } else if (r.body.code !== 'step_up_required') error(r);
   }
 
   async function revokeOne(id: string) {
@@ -98,7 +99,7 @@ export function AccountSecurity({ initial }: { initial?: { view: AccountSecurity
     if (r.status === 200) {
       setMessage({ text: t('account.security.sessions.oneDone'), tone: 'info' });
       await load();
-    } else if (r.body.code !== 'step_up_required') error();
+    } else if (r.body.code !== 'step_up_required') error(r);
   }
 
   async function revokeOthers() {
@@ -106,7 +107,7 @@ export function AccountSecurity({ initial }: { initial?: { view: AccountSecurity
     if (r.status === 200) {
       setMessage({ text: t('account.security.sessions.done', { count: String((r.body as unknown as { revoked: number }).revoked) }), tone: 'info' });
       await load();
-    } else if (r.body.code !== 'step_up_required') error();
+    } else if (r.body.code !== 'step_up_required') error(r);
   }
 
   async function copyCodes() {
@@ -165,7 +166,7 @@ export function AccountSecurity({ initial }: { initial?: { view: AccountSecurity
             </div>
           </>
         ) : setup ? (
-          <form className="stack form" onSubmit={confirmSetup}>
+          <form method="post" className="stack form" onSubmit={confirmSetup}>
             <p>{t('account.security.twoFactor.scanHelp')}</p>
             <p>
               {t('account.security.twoFactor.secretLabel')}: <code className="secret">{setup.secret}</code>

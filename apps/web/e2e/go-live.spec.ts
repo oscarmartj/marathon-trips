@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { auditPage } from './a11y-audit';
+import { daysFromToday } from '../../api/test/support/trip';
 
 // Task 19.5: "What's left before this trip is on sale". A trip set up through the API (race and edition still drafts, a
 // complete package not open yet) goes from "Blocked" to visible on the public site using only the checklist's buttons.
@@ -35,7 +36,7 @@ async function seedTrip(api: APIRequestContext, run: string) {
   const slug = `golive-${run}-marathon`;
   const race = await must(api.post('/api/admin/catalogue/races', {
     headers: WRITE,
-    data: { slug, name: text(`Go live ${run} Marathon`), countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A flat, fast course.'), firstEdition: { startDate: '2027-07-04' } },
+    data: { slug, name: text(`Go live ${run} Marathon`), countryCode: 'AU', city: 'Brisbane', timeZone: 'Australia/Brisbane', raceType: 'road', summary: text('A flat, fast course.'), firstEdition: { startDate: daysFromToday(186) } },
   }), 'race');
   const editionId = (await (await api.get(`/api/admin/catalogue/races/${race.id}`)).json()).editions[0].id as string;
   const distance = await must(api.post(`/api/admin/catalogue/races/${race.id}/distances`, { headers: WRITE, data: { kind: 'marathon', distanceMetres: 42195, name: text('Marathon') } }), 'distance');
@@ -44,7 +45,7 @@ async function seedTrip(api: APIRequestContext, run: string) {
   const pkgName = `Go live ${run} weekend`;
   const pkg = await must(api.post(`/api/admin/catalogue/editions/${editionId}/packages`, {
     headers: WRITE,
-    data: { slug: `golive-${run}-weekend`, name: text(pkgName), checkInDate: '2027-07-02', checkOutDate: '2027-07-05', balanceDueDate: '2027-05-01', maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' } },
+    data: { slug: `golive-${run}-weekend`, name: text(pkgName), checkInDate: daysFromToday(184), checkOutDate: daysFromToday(187), balanceDueDate: daysFromToday(122), maxTravellers: 4, deposit: { mode: 'per_person', amountMinor: '50000' } },
   }), 'package');
   await must(api.post(`/api/admin/catalogue/packages/${pkg.id}/entry-options`, { headers: WRITE, data: { raceDistanceId: distance.id, entryPoolId } }), 'entry option');
   const hotel = await must(api.post('/api/admin/catalogue/hotels', { headers: WRITE, data: { name: `Go live ${run} Hotel`, address: '1 Main Street', city: 'Brisbane', countryCode: 'AU', starRating: 4 } }), 'hotel');

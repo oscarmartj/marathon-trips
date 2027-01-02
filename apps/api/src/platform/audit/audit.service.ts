@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
 import { EntityRegistry } from '../entities/entity-registry';
 import { AppError } from '../errors/safe-error';
+import { uuidv7 } from '../media/media-storage';
 import { FIELD_CLASSES, FieldClass } from './field-classes.generated';
 
 export type AuditActorType = 'staff' | 'customer' | 'system' | 'automation' | 'api_key' | 'payment_link';
@@ -68,6 +69,13 @@ function plain(v: unknown): Prisma.InputJsonValue | null {
   return v as Prisma.InputJsonValue;
 }
 
+function codesOnly(context: AuditContext): Prisma.InputJsonValue {
+  for (const [k, v] of Object.entries(context)) {
+    if (!CONTEXT_KEY.test(k) || (typeof v === 'string' && !isAuditCode(v))) throw new AppError('audit_context_not_a_code', 'Audit context holds codes only');
+  }
+  return context as Prisma.InputJsonValue;
+}
+
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
 
 /**
@@ -117,14 +125,7 @@ export class AuditService {
       pii.push({ field: '_reason', before: null, after: input.reason });
     }
     const context: AuditContext | undefined = input.actor.stepUp ? { ...input.context, stepUp: input.actor.stepUp } : input.context;
-    if (context) {
-      for (const [k, v] of Object.entries(context)) {
-        if (!CONTEXT_KEY.test(k) || (typeof v === 'string' && !isAuditCode(v))) {
-          throw new AppError('audit_context_not_a_code', 'Audit context holds codes only');
-        }
-      }
-      changes._context = context as Prisma.InputJsonValue;
-    }
+    if (context) changes._context = codesOnly(context);
 
     const log = await tx.auditLog.create({
       data: {
@@ -144,6 +145,23 @@ export class AuditService {
       });
     }
     return log.id;
+  }
+
+  /**
+   * Task 22.8: writes an event that holds only codes, or does `otherwise` in its place. One statement whose text is the
+   * same whichever it was, for a caller whose answer must not tell the two apart. `otherwise` is a statement that changes
+   * rows and does nothing when `write` is true.
+   */
+  async recordOr(db: Pick<Prisma.TransactionClient, '$executeRaw'>, input: Pick<AuditRecordInput, 'actor' | 'action' | 'entityType' | 'entityId'> & { context: AuditContext }, write: boolean, otherwise: Prisma.Sql): Promise<void> {
+    const changes = JSON.stringify({ _context: codesOnly(input.context) });
+    await db.$executeRaw`
+      WITH written AS (
+        INSERT INTO audit_logs (id, "actorType", "actorId", action, "entityType", "entityId", changes, "requestId", "sessionId")
+        SELECT ${uuidv7()}::uuid, ${input.actor.type}::"AuditActorType", ${input.actor.id}::uuid, ${input.action}::text, ${input.entityType}::text, ${input.entityId}::uuid, ${changes}::jsonb,
+          ${input.actor.requestId ?? null}::text, ${input.actor.sessionId ?? null}::uuid
+        WHERE ${write}::boolean
+      ), other AS (${otherwise})
+      SELECT 1`;
   }
 
   /** The data subject of a record, from a registered resolver or the entity's customerLink. */

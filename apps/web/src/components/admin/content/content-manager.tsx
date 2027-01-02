@@ -4,14 +4,14 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { BANNER_TONES, MENU_LOCATIONS, PAGE_KINDS, REDIRECT_CODES } from '@mt/shared';
 import { api } from '@/lib/api-client';
-import { type AdminKind, CREATE_ONLY, HAS_STATUS, type Row, contentBody, contentInitial, loadAllPages, publicPath, racePagePath } from '@/lib/content-admin';
-import { formatMoment } from '@/lib/business-time';
+import { type AdminKind, CREATE_ONLY, type Row, asRead, canOpen, contentBody, contentInitial, loadAllPages, racePagePath, rowForForm } from '@/lib/content-admin';
 import { t } from '@/lib/i18n-admin';
 import { Status } from '../../auth/field';
 import { useStepUp } from '../step-up';
-import { ActionButton, EntityForm, type FieldDef, Section, label, outcome, useLoad } from '../catalogue/kit';
+import { EntityForm, type FieldDef, Section, label, outcome, useLoad } from '../catalogue/kit';
+import { ContentRow } from './content-row';
 
-interface ListResponse { items: Row[]; total?: number }
+interface ListResponse { items: Row[]; total?: number; allowed?: { create: boolean } }
 interface Option { value: string; label: string }
 
 const keyed = (keys: readonly string[], prefix: string): Option[] => keys.map((k) => ({ value: k, label: t(`${prefix}.${k}`) }));
@@ -133,13 +133,13 @@ function useAllRaces(enabled: boolean): { data: ListResponse | null; error: stri
   return state;
 }
 
-/** Lists one kind of content with its actions, an edit form and an add form. The API decides what each person may do. */
+/** Lists one kind of content with its actions, an edit form and an add form. The API says what each person may do (`allowed`), and checks it again. */
 export function ContentManager({ kind }: { kind: AdminKind }) {
   const list = useLoad<ListResponse>(listPath(kind));
   const media = useLoad<ListResponse>(kind === 'pages' || kind === 'guides' ? '/admin/content/media?pageSize=200' : null);
   const races = useAllRaces(kind === 'guides');
   const [editing, setEditing] = useState<string | null>(null);
-  // Task 21.5: the API asks for an authenticator code when a redirect leads outside the site.
+  // The API asks for an authenticator code when a redirect leads outside the site (21.5) and for a published legal page (22.3).
   const stepUp = useStepUp();
   const images = (media.data?.items ?? []).map((m) => ({ value: m.id, label: str(m.label) }));
   const raceOptions = (races.data?.items ?? []).map((r) => ({ value: r.id, label: str(r.slug) }));
@@ -147,6 +147,7 @@ export function ContentManager({ kind }: { kind: AdminKind }) {
   const createOnly = CREATE_ONLY[kind];
   const editFields = all.filter((x) => !createOnly.includes(x.key));
   const row = list.data?.items.find((r) => r.id === editing) ?? null;
+  const suggesting = row !== null && row.allowed?.edit !== true;
   const kindName = t(`admin.content.kinds.${kind}`);
   function reload(): void {
     void list.reload();
@@ -163,75 +164,53 @@ export function ContentManager({ kind }: { kind: AdminKind }) {
           <p role="status">{t('admin.content.empty')}</p>
         ) : (
           <ul className="stack">
-            {list.data.items.map((r) => {
-              const name = summaryOf(kind, r);
-              const path = publicPath(kind, r);
-              return (
-                <li key={r.id} className="stack">
-                  <span>
-                    {name}
-                    {kind === 'pages' && r.kind === 'legal' ? <span className="badge">{r.legalReviewPending === true ? t('admin.content.legalPending') : t('admin.content.legalReviewed')}</span> : null}
-                  </span>
-                  {path && HAS_STATUS[kind] && r.status === 'published' ? <span className="field__hint">{t('admin.content.previewHint', { path })}</span> : null}
-                  {kind === 'redirects' && typeof r.notApplied === 'string' ? <span className="badge">{label(`admin.content.redirectNotApplied.${r.notApplied}`, r.notApplied)}</span> : null}
-                  {typeof r.updatedAt === 'string' ? <span className="field__hint">{formatMoment(r.updatedAt)}</span> : null}
-                  <span className="actions">
-                    <button type="button" className="btn" aria-expanded={editing === r.id} onClick={() => setEditing(editing === r.id ? null : r.id)}>
-                      {editing === r.id ? t('admin.content.close') : t('admin.content.edit')}
-                    </button>
-                    {HAS_STATUS[kind] ? (
-                      <ActionButton
-                        text={r.status === 'published' ? t('admin.content.unpublishItem', { name }) : t('admin.content.publishItem', { name })}
-                        run={() => api(`/admin/content/${kind}/${r.id}/status`, { method: 'POST', body: { status: r.status === 'published' ? 'draft' : 'published', version: r.version } })}
-                        onDone={reload}
-                      />
-                    ) : null}
-                    {kind === 'pages' && r.kind === 'legal' ? (
-                      <ActionButton
-                        text={r.legalReviewPending === true ? t('admin.content.markReviewed') : t('admin.content.markPending')}
-                        run={() => api(`/admin/content/pages/${r.id}/legal-review`, { method: 'POST', body: { pending: r.legalReviewPending !== true, version: r.version } })}
-                        onDone={reload}
-                      />
-                    ) : null}
-                    <ActionButton danger text={t('admin.content.deleteItem', { name })} run={() => stepUp.run(() => api(`/admin/content/${kind}/${r.id}`, { method: 'DELETE' }))} onDone={() => { if (editing === r.id) setEditing(null); reload(); }} />
-                  </span>
-                </li>
-              );
-            })}
+            {list.data.items.map((r) => (
+              <ContentRow
+                key={r.id} kind={kind} row={r} name={summaryOf(kind, r)} fields={all} open={editing === r.id} run={stepUp.run}
+                onToggle={() => setEditing(editing === r.id ? null : r.id)}
+                onDone={(deleted) => { if (deleted && editing === r.id) setEditing(null); reload(); }}
+              />
+            ))}
           </ul>
         )}
       </Section>
       {stepUp.prompt}
-      {row ? (
-        <Section id="content-edit" title={t('admin.content.editTitle', { name: summaryOf(kind, row) })}>
+      {row && canOpen(row) ? (
+        <Section id="content-edit" title={t(suggesting ? 'admin.content.suggestTitle' : 'admin.content.editTitle', { name: summaryOf(kind, row) })}>
+          {suggesting ? <p className="notice" role="note">{t('admin.content.suggestNote')}</p> : null}
           <EntityForm
-            key={`${row.id}:${row.version}`}
+            key={`${row.id}:${row.version}:${row.pendingChange?.digest ?? ''}`}
             id={`edit-${kind}`}
             fields={editFields}
-            initial={contentInitial(kind, row)}
-            submit={t('admin.content.save')}
+            initial={contentInitial(kind, rowForForm(row))}
+            submit={suggesting ? t('admin.content.suggestSave') : t('admin.content.save')}
             onSubmit={async (v) => {
-              const out = await outcome(() => stepUp.run(() => api(`/admin/content/${kind}/${row.id}`, { method: 'PATCH', body: { ...contentBody(kind, v, 'update'), version: row.version } })), t('admin.content.saved'));
+              const changes = contentBody(kind, v, 'update');
+              const out = suggesting
+                ? await outcome(() => api(`/admin/content/${kind}/${row.id}/pending`, { method: 'PUT', body: { changes, version: row.version, replaces: row.pendingChange ? asRead(row.pendingChange) : null } }), t('admin.content.suggested'))
+                : await outcome(() => stepUp.run(() => api(`/admin/content/${kind}/${row.id}`, { method: 'PATCH', body: { ...changes, version: row.version } })), t('admin.content.saved'));
               if (out.ok) reload();
               return out;
             }}
           />
         </Section>
       ) : null}
-      <Section id="content-new" title={t('admin.content.newTitle')}>
-        <EntityForm
-          id={`new-${kind}`}
-          fields={all}
-          initial={contentInitial(kind)}
-          submit={t('admin.content.create')}
-          resetOnSuccess
-          onSubmit={async (v) => {
-            const out = await outcome(() => stepUp.run(() => api(`/admin/content/${kind}`, { method: 'POST', body: contentBody(kind, v, 'create') })), t('admin.content.created'));
-            if (out.ok) reload();
-            return out;
-          }}
-        />
-      </Section>
+      {list.data?.allowed?.create ? (
+        <Section id="content-new" title={t('admin.content.newTitle')}>
+          <EntityForm
+            id={`new-${kind}`}
+            fields={all}
+            initial={contentInitial(kind)}
+            submit={t('admin.content.create')}
+            resetOnSuccess
+            onSubmit={async (v) => {
+              const out = await outcome(() => stepUp.run(() => api(`/admin/content/${kind}`, { method: 'POST', body: contentBody(kind, v, 'create') })), t('admin.content.created'));
+              if (out.ok) reload();
+              return out;
+            }}
+          />
+        </Section>
+      ) : null}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import { STATE_HEADERS, TestApp, createStaff, makeApp, signInStaff } from '../..
 import { CATALOGUE_AND_PRICING, Client, buildWorld, closeCatalogue, raceBody, staffClient } from '../../support/catalogue';
 import { ALL_BOOKING_PERMISSIONS, makeBookingFor, makeCustomer } from '../../support/bookings';
 import { ALL_CUSTOMER_PERMISSIONS } from '../../support/crm';
+import { trip } from '../../support/trip';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -79,9 +80,9 @@ describe('matching', () => {
     const g = groupsOf((await search(owner, `nandu ${tag}`)).body);
     expect(g.races!.items).toEqual([{ id: raceId, name: `Ñandú ${tag} Marathon`, city: 'São Paulo', status: 'draft' }]);
     const p = groupsOf((await search(owner, `cafe ${tag}`)).body);
-    expect(p.packages!.items).toEqual([expect.objectContaining({ id: packageId, name: `Café ${tag} weekend`, year: 2027 })]);
+    expect(p.packages!.items).toEqual([expect.objectContaining({ id: packageId, name: `Café ${tag} weekend`, year: trip.year })]);
     const b = groupsOf((await search(owner, bookingReference.toLowerCase())).body);
-    expect(b.bookings!.items).toEqual([{ id: bookingId, reference: bookingReference, status: 'requested', raceName: 'Test Marathon', year: 2027 }]);
+    expect(b.bookings!.items).toEqual([{ id: bookingId, reference: bookingReference, status: 'requested', raceName: 'Test Marathon', year: trip.year }]);
     const k = groupsOf((await search(owner, `zoe ${tag}`)).body);
     expect(k.tasks!.items).toEqual([{ id: taskId, title: `Ring Zoë ${tag} about her visa` }]);
   });

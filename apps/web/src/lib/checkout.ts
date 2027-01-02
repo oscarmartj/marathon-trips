@@ -1,6 +1,7 @@
 import { currentLocale } from './i18n';
 import type { CheckoutTermsView, EmbeddedComponent, PaymentMethod, PaymentRefreshView } from '@mt/shared';
 import { PAYMENT_METHODS_LIST } from './account';
+import { isUnconfirmed } from './unanswered';
 
 // Task 8.3: the two bodies below are checked here by hand (the same rules as the shared package's strict schemas), because importing
 // the schemas would put the validation library in the browser bundle of every page that pays. checkout.test.ts compares both with the schemas.
@@ -84,6 +85,7 @@ export function safeRedirect(url: unknown, here: string | undefined = typeof win
 
 /** Message key (under checkout.errors) for an answer of the start-payment or accept-terms routes. */
 export function checkoutErrorKey(status: number, code: string | undefined): string {
+  if (isUnconfirmed(code)) return 'outcomeUnconfirmed';
   if (status === 401) return 'signedOut';
   if (status === 429) return 'tooMany';
   if (code === 'payment_being_checked') return 'beingChecked';
@@ -138,10 +140,11 @@ export const formatInstant = (iso: string): string =>
 /** A fresh idempotency key: 36 characters of hex and hyphens, inside the API's 16 to 64 rule. */
 export const newIdempotencyKey = (): string => globalThis.crypto.randomUUID();
 
-export type RefreshError = 'signedOut' | 'delayed' | 'unavailable' | 'network';
+export type RefreshError = 'signedOut' | 'unconfirmed' | 'delayed' | 'unavailable' | 'network';
 
 /** What the return page says when the refresh call is not a 200: a 503 "being processed", other 503 and 409 "not answering". */
 export function refreshErrorOf(status: number, code: string | undefined): RefreshError {
+  if (isUnconfirmed(code)) return 'unconfirmed';
   if (status === 401 || status === 404) return 'signedOut';
   if (status === 503) return code === 'payment_processing_delayed' ? 'delayed' : 'unavailable';
   if (status === 409) return 'unavailable';

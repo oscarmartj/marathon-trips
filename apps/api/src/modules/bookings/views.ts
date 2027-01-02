@@ -1,4 +1,5 @@
-import { publicPromoStatus } from '../pricing';
+import { boughtNames } from '../../platform/claims';
+import { publicPromoStatus, withBalanceDue } from '../pricing';
 import type { SnapshotBreakdown } from './snapshot-schema';
 import { Tx, jsonOf } from './support';
 
@@ -12,20 +13,22 @@ export async function customerView(db: Db, where: { id: string } | { reference: 
   const b = await db.booking.findUnique({
     where,
     select: {
-      reference: true, status: true, requestedAt: true, requestExpiresAt: true, departureDate: true, returnDate: true, balanceDueDate: true,
+      reference: true, status: true, requestedAt: true, requestExpiresAt: true, departureDate: true, returnDate: true,
       currency: true, totalMinor: true, depositMinor: true, currentSnapshotVersion: true,
       package: { select: { id: true, slug: true, name: true, edition: { select: { year: true, race: { select: { slug: true, name: true } } } } } },
-      snapshots: { select: { version: true, priceBreakdown: true } },
+      snapshots: { select: { version: true, priceBreakdown: true, shownNames: true } },
     },
   });
   if (!b) return null;
   const snapshot = b.snapshots.find((s) => s.version === b.currentSnapshotVersion)!;
-  const { trace: _trace, depositTerms: _terms, ...price } = snapshot.priceBreakdown as unknown as SnapshotBreakdown;
+  const names = boughtNames(b.snapshots, b.package.edition.race.name, b.package.name);
+  // Task 22.8: the customer reads the day the balance is really due, never one after they leave.
+  const { trace: _trace, depositTerms: _terms, ...price } = withBalanceDue(snapshot.priceBreakdown as unknown as SnapshotBreakdown);
   return jsonOf({
     reference: b.reference, status: b.status, isRequest: b.status === 'requested',
-    requestedAt: b.requestedAt, requestExpiresAt: b.requestExpiresAt, departureDate: b.departureDate, returnDate: b.returnDate, balanceDueDate: b.balanceDueDate,
+    requestedAt: b.requestedAt, requestExpiresAt: b.requestExpiresAt, departureDate: b.departureDate, returnDate: b.returnDate, balanceDueDate: price.balanceDueDate,
     currency: b.currency, totalMinor: b.totalMinor, depositMinor: b.depositMinor, currentSnapshotVersion: b.currentSnapshotVersion,
-    package: { id: b.package.id, slug: b.package.slug, name: b.package.name, editionYear: b.package.edition.year, race: b.package.edition.race },
+    package: { id: b.package.id, slug: b.package.slug, name: names.packageName, editionYear: b.package.edition.year, race: { ...b.package.edition.race, name: names.raceName } },
     price: { ...price, promo: { status: publicPromoStatus(price.promo.status) } },
   });
 }
@@ -40,10 +43,10 @@ export async function staffView(db: Db, id: string) {
       snapshots: { orderBy: { version: 'asc' } },
       travellers: { orderBy: { slot: 'asc' } },
       // As the booking stands (task 6.3: a change marks the rows it replaces removed); the snapshots keep the history.
-      rooms: { where: { removedInVersion: null } },
-      extras: { where: { removedInVersion: null } },
+      rooms: { where: { removedInVersion: null }, orderBy: { id: 'asc' } },
+      extras: { where: { removedInVersion: null }, orderBy: { id: 'asc' } },
       amendments: { orderBy: { toVersion: 'asc' }, omit: { requestKeyHash: true, requestBodyHash: true } },
-      claims: { orderBy: { poolId: 'asc' } },
+      claims: { orderBy: [{ poolId: 'asc' }, { id: 'asc' }] },
       promoRedemptions: { select: { promoCodeId: true, redeemedAt: true, releasedAt: true } },
     },
   });

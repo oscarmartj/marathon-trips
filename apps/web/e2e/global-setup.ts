@@ -166,8 +166,21 @@ export default function globalSetup(): void {
   process.env.E2E_STAFF_2150 = create('--permissions', 'content.content.read,content.redirect.manage');
   // A race whose address changes (redirects.spec.ts): an owner.
   process.env.E2E_STAFF_2151 = create();
+  // Task 22.3: someone who writes drafts, someone who publishes, and an owner to set the page up.
+  process.env.E2E_STAFF_2230 = create('--permissions', 'content.content.read,content.content.manage');
+  process.env.E2E_STAFF_2231 = create('--permissions', 'content.content.read,content.content.manage,content.content.publish');
+  process.env.E2E_STAFF_2232 = create();
   // Moving the dates of a package with a booking (package-move-dates.spec.ts, task 22.1): an owner.
   process.env.E2E_STAFF_2210 = create();
   // Signing out that the server refuses, then accepts (sign-out-and-unsubscribe.spec.ts, task 22.6): an owner.
   process.env.E2E_STAFF_2260 = create();
+  // The "New race" card while the list of races loads (race-form-geo.spec.ts, task 22.9): an owner.
+  process.env.E2E_STAFF_2290 = create();
+  // The switches a live site needs (live-site-switches.spec.ts, task 23.7): an owner.
+  process.env.E2E_STAFF_2370 = create();
+  // Forms before the page's scripts (forms-before-scripts.spec.ts, task 23.10): the second step of sign-in and the payment
+  // gateways (owners), and someone who manages redirects, so the authenticator code is asked for.
+  process.env.E2E_STAFF_2310 = create();
+  process.env.E2E_STAFF_2311 = create('--permissions', 'content.content.read,content.redirect.manage');
+  process.env.E2E_STAFF_2312 = create();
 }

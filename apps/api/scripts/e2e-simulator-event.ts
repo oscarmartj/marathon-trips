@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { loadConfig } from '../src/platform/config/config';
-import { SecretBox } from '../src/platform/crypto/secret-box';
+import { secretBoxOf } from '../src/platform/crypto/secret-box';
 import { SIMULATOR_SIGNATURE_HEADER, signSimulator } from '../src/modules/payments/adapters/simulator/simulator';
 import { webhookSecretAad } from '../src/modules/payments/core/gateway';
 import { WEBHOOK_PATH_PREFIX, webhookPathTokenHash } from '../src/modules/payments/core/webhooks.service';
@@ -28,7 +28,7 @@ async function main(): Promise<void> {
       select: { id: true, adapterKey: true, mode: true, webhookSecretCiphertext: true, webhookKeyVersion: true },
     });
     if (!row || row.adapterKey !== 'simulator' || row.mode !== 'test' || !row.webhookSecretCiphertext || row.webhookKeyVersion === null) throw new Error('not a test-mode simulator account');
-    const box = new SecretBox(config.APP_ENCRYPTION_KEY, config.APP_ENCRYPTION_KEY_VERSION);
+    const box = secretBoxOf(config);
     const secret = bad ? randomBytes(32).toString('hex') : box.decrypt(row.webhookSecretCiphertext, row.webhookKeyVersion, webhookSecretAad(row.id));
     const body = Buffer.from(JSON.stringify({
       id: `sim_evt_${randomBytes(10).toString('hex')}`,

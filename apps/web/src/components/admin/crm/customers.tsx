@@ -46,7 +46,7 @@ export function CustomersPanel() {
   };
   return (
     <div className="stack">
-      <form className="form" role="search" onSubmit={search}>
+      <form method="post" className="form" role="search" onSubmit={search}>
         <div className="field">
           <label htmlFor="customer-search">{t('admin.crm.customers.searchLabel')}</label>
           <input id="customer-search" type="search" value={draft} maxLength={100} onChange={(e) => setDraft(e.target.value)} />

@@ -1,6 +1,6 @@
 # fix-owner-step-up El owner no repite el código salvo en acciones críticas
 
-- **Estado:** hecha con pendientes · **PR:** #129 · **Modelo:** Opus · **Revisor:** pendiente (sin herramienta de subagentes en el hilo)
+- **Estado:** hecha con pendientes · **PR:** #129 · **Modelo:** Opus · **Revisor:** ronda 1, "no aprobar"; ronda 2, aprobar (`docs/reviews/fix-owner-step-up.md`, 23.5)
 
 ## Qué se hizo
 
