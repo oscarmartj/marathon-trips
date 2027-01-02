@@ -11,6 +11,7 @@ import type { LockedBooking } from '../../bookings';
 import { PAYMENT_EVENTS } from './attempt-state';
 import type { LockedPayment } from './attempt-state';
 import { PaymentCoverageService } from './coverage.service';
+import { formatMinor } from './format';
 import { LedgerService } from './ledger.service';
 import { allocatableSql, moneyOnHold } from './payable';
 import type { ProviderRefund, ProviderRefundStatus } from './provider';
@@ -42,6 +43,28 @@ export const refundEventOf = (s: ProviderRefundStatus): 'pending' | 'succeeded' 
 /** The refund table of plan 0.1, 6.2 (rows without app requests): null is "no change". Forward only. */
 /** Task 9.3: the task opened when a refund fails at the gateway after it was accepted. */
 export const refundFailedTaskRef = (refundId: string): string => `payments:refund_failed:${refundId}`;
+
+/** The task of a refund made on the gateway's dashboard. */
+export const externalRefundTaskRef = (refundId: string): string => `payments:external_refund:${refundId}`;
+
+/** Task 23.8: the task of a refund the gateway undid after it succeeded: the customer does not have the money. */
+export const refundReversedTaskRef = (refundId: string): string => `payments:refund_reversed:${refundId}`;
+
+/**
+ * Task 23.8: the failure code of a refund that was undone here, or failed at the gateway's own site, and that the gateway
+ * shows as sent after all. No status leads there, so it cannot be recorded, and the books still count its money as ours.
+ */
+export const UNDONE_SENT_CODE = 'undone_sent_at_gateway';
+
+/**
+ * Task 23.8: whether the booking has one. While it does, nothing that would give that money back again starts: no refund
+ * from here and no cancellation. It is what the gateway says that counts, not whether staff closed the task about it: only
+ * the gateway saying that it did not go out lifts it.
+ */
+export const undoneRefundToCheckSql = (bookingId: Prisma.Sql, mode: 'test' | 'live'): Prisma.Sql => Prisma.sql`
+  EXISTS (SELECT 1 FROM refunds ur WHERE ur."bookingId" = ${bookingId} AND ur.mode = ${mode}::"PaymentMode" AND ur."failureCode" = ${UNDONE_SENT_CODE})`;
+
+export const undoneRefundToCheck = () => conflict('undone_refund_to_check', 'A refund of this booking that did not go through now shows as sent at the payment gateway. Nothing more is refunded from here unless the gateway says that it did not go out.');
 
 export function nextRefundStatus(from: RefundStatusName, event: RefundEvent): RefundStatusName | null {
   switch (event) {
@@ -156,12 +179,14 @@ export class PaymentRefundStateMachine {
       actor: SYSTEM_ACTOR, action: 'payments.refund.recorded_external', entityType: 'Refund', entityId: r.id,
       after: { status: 'pending', amountMinor: r.amountMinor.toString(), currency: r.currency }, context: { bookingId: booking.id, paymentId: p.id },
     });
-    await this.tasks.createSystemIn(tx, {
+    const event = refundEventOf(remote.status);
+    // Task 23.8: one first heard of when it has already failed was not made; its own task says so (apply).
+    if (event !== 'failed') await this.tasks.createSystemIn(tx, {
       title: `Refund made at the payment gateway on booking ${booking.reference}`,
       description: 'A refund was made on the payment gateway\'s own dashboard, not in this app. It is recorded and in the ledger. Check the booking: cancel or change it if needed.',
-      entityType: 'Refund', entityId: r.id, sourceRef: `payments:external_refund:${r.id}`,
+      entityType: 'Refund', entityId: r.id, sourceRef: externalRefundTaskRef(r.id),
     });
-    await this.apply(tx, booking, p, r, refundEventOf(remote.status), { source: 'webhook', failureCode: remote.failureCode });
+    await this.apply(tx, booking, p, r, event, { source: 'webhook', failureCode: remote.failureCode });
     return r;
   }
 
@@ -206,17 +231,16 @@ export class PaymentRefundStateMachine {
       await this.afterMoneyOut(tx, booking, { refundId: r.id }, actor);
       // Task 22.2: money of another amount that has gone back whole needs no decision any more, and the booking goes on.
       if (await this.heldMoved(tx, booking, r.paymentId, 'refunded')) await this.coverage.holdEnded(tx, booking.id, actor);
+      await this.closeUndoneCoveredBy(tx, r);
     }
     if (to === 'failed' && r.origin === 'app' && !r.manualRefund && (ctx.source === 'webhook' || ctx.source === 'sweep')) {
       // Task 9.3 (plan docs/plans/9.3-stripe-pay-later.md, 19 point 2b): the gateway reported the failure after our
       // request, so nobody saw it (a refusal at request time is a 409 to staff; staff actions are seen by staff). One
       // task per refund: createSystemIn returns the open one, and a duplicate event makes no transition.
-      await this.tasks.createSystemIn(tx, {
-        title: `Refund failed at the payment gateway on booking ${booking.reference}`,
-        description: 'The payment gateway accepted a refund and later reported that it failed, so the customer has not received this money. Refund the customer another way and keep the bank reference for the accountant, then check the booking.',
-        entityType: 'Refund', entityId: r.id, sourceRef: refundFailedTaskRef(r.id),
-      });
+      await this.failedTask(tx, booking, r);
     }
+    // Task 23.8: nor does anyone see one made at the gateway's own site fail, and its task said that it was made.
+    if (to === 'failed' && r.origin === 'external') await this.failedTask(tx, booking, r);
     if (to === 'failed' && r.origin === 'app') {
       // The money it held back is free again (plan 0.1, P10): the plan may now be filled with it.
       await this.ledger.reallocate(tx, booking, r.mode, `refund:${r.id}:released`);
@@ -226,10 +250,145 @@ export class PaymentRefundStateMachine {
       // On hold again first: the posting puts the money where it is held, never in the plan.
       await this.heldMoved(tx, booking, r.paymentId, 'came_back');
       await this.ledger.postRefundReversed(tx, booking, r);
+      await this.undoneTask(tx, booking, r);
       // Money back in: the coverage rule may move the booking forward again (it never moves it back).
       await this.coverage.apply(tx, booking, actor);
     }
     return to;
+  }
+
+  /** Task 9.3 (from the app) and 23.8 (from the gateway's own site): a refund that did not go through, for staff. */
+  private async failedTask(tx: Tx, booking: LockedBooking, r: LockedRefund): Promise<void> {
+    if (r.origin === 'external') await this.tasks.closeSystemIn(tx, externalRefundTaskRef(r.id));
+    await this.tasks.createSystemIn(tx, {
+      title: `Refund failed at the payment gateway on booking ${booking.reference}`,
+      description: r.origin === 'app'
+        ? 'The payment gateway accepted a refund and later reported that it failed, so the customer has not received this money. Refund the customer another way and keep the bank reference for the accountant, then check the booking.'
+        : `A refund of ${formatMinor(r.amountMinor, r.currency)} made at the payment gateway's own site, not in this app, failed, so the customer has not received it. Check first whether it was already repeated there and whether the customer is still owed this money. If they are, refund it from the booking's payments, or another way and keep the bank reference for the accountant. If not, close this task and say why.`,
+      entityType: 'Refund', entityId: r.id, sourceRef: refundFailedTaskRef(r.id),
+    });
+  }
+
+  /** What a payment's customer does not have back yet, and what the bank took for them (task 23.8). */
+  private async notGivenBack(tx: Tx, paymentId: string): Promise<{ leftMinor: bigint; withdrawnMinor: bigint }> {
+    const [x] = await tx.$queryRaw<Array<{ amount: bigint; refunded: bigint; withdrawn: bigint }>>`
+      SELECT p."amountMinor" AS amount,
+        COALESCE((SELECT sum(r."amountMinor") FROM refunds r WHERE r."paymentId" = p.id AND r.status = 'succeeded'), 0)::bigint AS refunded,
+        COALESCE((SELECT sum(d."amountMinor") FROM disputes d WHERE d."paymentId" = p.id AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL), 0)::bigint AS withdrawn
+      FROM payments p WHERE p.id = ${paymentId}::uuid`;
+    return { leftMinor: x!.amount - x!.refunded - x!.withdrawn, withdrawnMinor: x!.withdrawn };
+  }
+
+  /**
+   * Task 23.8: the gateway made a refund and later undid it, so the customer does not have the money and may think they do.
+   * Money that is on hold again has its own task, which already asks for it to be given back (heldMoved), so it gets no
+   * second one. If the customer has all of the payment back another way (the bank took it for them), staff are told not to
+   * refund it again and to look at what the booking asks of them.
+   */
+  private async undoneTask(tx: Tx, booking: LockedBooking, r: LockedRefund): Promise<void> {
+    // These say that the refund was made: over.
+    await this.tasks.closeSystemIn(tx, refundReviewTaskRef(r.id));
+    await this.tasks.closeSystemIn(tx, externalRefundTaskRef(r.id));
+    if ((await tx.paymentMismatch.count({ where: { paymentId: r.paymentId, state: 'held' } })) > 0) return;
+    const { leftMinor, withdrawnMinor } = await this.notGivenBack(tx, r.paymentId);
+    const amount = formatMinor(r.amountMinor, r.currency);
+    const app = r.origin === 'app';
+    const what = app ? `We refunded ${amount} and the payment gateway confirmed it, but it later undid the refund.` : `A refund of ${amount} made at the payment gateway's own site, not in this app, was confirmed and later undone by the gateway.`;
+    if (leftMinor <= 0n) {
+      await this.tasks.createSystemIn(tx, {
+        title: `Refund undone by the payment gateway on booking ${booking.reference}: do not refund it again`,
+        description: `${what} The money came back to us, but the customer already has all of this payment back another way: their bank took it from us, or a later refund gave it back. Do not refund it again. Check what this booking says the customer owes, and do not ask them for money they no longer owe. Close this task once you have checked it.`,
+        entityType: 'Refund', entityId: r.id, sourceRef: refundReversedTaskRef(r.id),
+      });
+      return;
+    }
+    await this.tasks.createSystemIn(tx, {
+      title: `Refund undone by the payment gateway on booking ${booking.reference}: the customer does not have the money`,
+      description: [
+        what,
+        'The money came back to us and the customer has NOT received it. The usual reason is a closed card or account.',
+        ...(withdrawnMinor > 0n ? [`Their bank has already given them ${formatMinor(withdrawnMinor, r.currency)} of this payment.`] : []),
+        `Check first ${app ? '' : 'whether it was already repeated there and '}whether the customer is still owed this money: look at the refunds made on this booking since, and at any change to it.`,
+        'If they are, refund it again from the booking\'s payments. If it comes back again or cannot be refunded there, agree another way with the customer and keep the bank reference for the accountant.',
+        'We have not written to the customer, but they may see a "Refund reversal note" in their account.',
+        'This task closes by itself when a later refund from the booking covers this money. If you settle it another way, close it and say how.',
+      ].join(' '),
+      entityType: 'Refund', entityId: r.id, sourceRef: refundReversedTaskRef(r.id),
+    });
+  }
+
+  /**
+   * Task 23.8: a refund went through, so the undone ones of its payment that it gives back are settled. When the customer
+   * has all of the payment back, that is every one of them, and those that failed at the gateway's own site. Otherwise only
+   * a refund from the app counts: its amount is all that could be refunded (never chosen by staff), so they are taken oldest
+   * first while they fit whole. Only those undone before it was asked for (both instants are the database's, the undone one's
+   * taken under the lock), and for the same purpose; one made at the gateway's own site has none, and only an overpayment
+   * return takes everything. In any doubt the task stays open for staff.
+   */
+  private async closeUndoneCoveredBy(tx: Tx, r: LockedRefund): Promise<void> {
+    if ((await this.notGivenBack(tx, r.paymentId)).leftMinor <= 0n) {
+      const all = await tx.refund.findMany({ where: { paymentId: r.paymentId, OR: [{ status: 'reversed' }, { status: 'failed', origin: 'external' }] }, select: { id: true, status: true } });
+      for (const u of all) await this.tasks.closeSystemIn(tx, u.status === 'reversed' ? refundReversedTaskRef(u.id) : refundFailedTaskRef(u.id));
+      return;
+    }
+    if (r.origin !== 'app') return;
+    const undone = await tx.$queryRaw<Array<{ id: string; amountMinor: bigint }>>`
+      SELECT u.id::text AS id, u."amountMinor" FROM refunds u JOIN refunds n ON n.id = ${r.id}::uuid
+      WHERE u."paymentId" = n."paymentId" AND u.status = 'reversed' AND u."updatedAt" < n."createdAt"
+        AND n.purpose = COALESCE(u.purpose, 'overpayment_return'::"RefundPurpose")
+        AND EXISTS (SELECT 1 FROM tasks t WHERE t."sourceRef" = 'payments:refund_reversed:' || u.id::text AND t.source = 'system' AND t.status = 'open' AND t."deletedAt" IS NULL)
+      ORDER BY u."updatedAt", u.id`;
+    let left = r.amountMinor;
+    for (const u of undone) {
+      if (u.amountMinor > left) return;
+      left -= u.amountMinor;
+      await this.tasks.closeSystemIn(tx, refundReversedTaskRef(u.id));
+    }
+  }
+
+  /**
+   * Task 23.8: what the gateway says now of a refund that was undone here, or that failed at the gateway's own site. Sent
+   * after all, or on its way again: it is marked (UNDONE_SENT_CODE), which holds the booking's refunds and its cancellation,
+   * and the task that asks for the money to be given back becomes one that says to check first. Failed again: the mark goes
+   * and the first task comes back, even if staff had closed the other. `null`: nothing of this.
+   */
+  async undoneRefundWentOut(tx: Tx, booking: LockedBooking, r: LockedRefund, status: ProviderRefundStatus): Promise<'to_check' | 'cleared' | null> {
+    if (r.status !== 'reversed' && !(r.status === 'failed' && r.origin === 'external')) return null;
+    if (refundEventOf(status) === 'failed') {
+      const n = await tx.$executeRaw`
+        UPDATE refunds SET "failureCode" = CASE WHEN status = 'failed' THEN 'refund_failed' END, version = version + 1, "updatedAt" = clock_timestamp()
+        WHERE id = ${r.id}::uuid AND "failureCode" = ${UNDONE_SENT_CODE}`;
+      if (n !== 1) return null;
+      r.version += 1;
+      await this.tasks.closeSystemIn(tx, refundReviewTaskRef(r.id));
+      await (r.status === 'reversed' ? this.undoneTask(tx, booking, r) : this.failedTask(tx, booking, r));
+      return 'cleared';
+    }
+    r.version += await tx.$executeRaw`
+      UPDATE refunds SET "failureCode" = ${UNDONE_SENT_CODE}, version = version + 1, "updatedAt" = clock_timestamp()
+      WHERE id = ${r.id}::uuid AND "failureCode" IS DISTINCT FROM ${UNDONE_SENT_CODE}`;
+    const [since] = await tx.$queryRaw<Array<{ another: boolean }>>`
+      SELECT EXISTS (SELECT 1 FROM refunds n JOIN refunds u ON u.id = ${r.id}::uuid WHERE n."bookingId" = u."bookingId" AND n.mode = u.mode AND n.id <> u.id
+        AND n."createdAt" > u."createdAt" AND n.status IN ('requested', 'pending', 'succeeded')) AS another`;
+    await this.tasks.closeSystemIn(tx, r.status === 'reversed' ? refundReversedTaskRef(r.id) : refundFailedTaskRef(r.id));
+    await this.tasks.createSystemIn(tx, {
+      title: `Check before refunding again on booking ${booking.reference}: a refund that did not go through now shows as sent`,
+      description: [
+        `The payment gateway told us that a refund of ${formatMinor(r.amountMinor, r.currency)}${r.origin === 'app' ? '' : ', made at the gateway\'s own site,'} did not go through, and now shows it as ${status === 'succeeded' ? 'sent' : 'in progress'} after all. The customer may have the money.`,
+        ...(since!.another ? ['Another refund of this booking has been asked for or made since: make sure first that the customer is not paid twice.'] : []),
+        'Nothing was recorded: the ledger and the booking still count this money as ours.',
+        'So no refund of this booking can be asked for here, those not sent yet are held, the account for a bank transfer is not shown or saved, and the booking cannot be cancelled. A transfer already sent from the bank can still be confirmed.',
+        'Look for the refund at the gateway. If it did go out, leave this task open, do not refund it again and tell the accountant. If it did not go out, all of this is lifted once the gateway says so: closing this task does not lift it.',
+      ].join(' '),
+      entityType: 'Refund', entityId: r.id, sourceRef: refundReviewTaskRef(r.id),
+    }, { refresh: true });
+    return 'to_check';
+  }
+
+  /** Whether the task above is open for this refund: it already says what the daily reconciliation would. */
+  async undoneRefundUnderCheck(tx: Tx, refundId: string): Promise<boolean> {
+    return (await tx.refund.count({ where: { id: refundId, failureCode: UNDONE_SENT_CODE } })) > 0
+      && (await tx.task.count({ where: { sourceRef: refundReviewTaskRef(refundId), source: 'system', status: 'open', deletedAt: null } })) > 0;
   }
 
   /**

@@ -2,7 +2,7 @@
 // The plan itself follows in the schedule's `cancel` hook; here: what the booking holds and what blocks it, and the
 // after phase (Booking → pools → Payment): the open transfer request is cancelled and coverage C applied.
 import { Inject, Injectable } from '@nestjs/common';
-import type { Prisma } from '../../../generated/prisma/client';
+import { Prisma } from '../../../generated/prisma/client';
 import { BookingCancellationHooks, BookingTransitionHooks } from '../../bookings';
 import type { BookingHookContext, CancellationMoneyFacts, CancellationMoneyPort, HookedBooking } from '../../bookings';
 import { readBookingForPayments } from '../../bookings';
@@ -10,7 +10,7 @@ import { PaymentStateMachine, lockPayment } from './attempt-state';
 import { PaymentCoverageService } from './coverage.service';
 import { ProviderGateway } from './gateway';
 import { bookingCash } from './payable';
-import { LATE_PENDING_CODE } from './refunds.service';
+import { LATE_PENDING_CODE, undoneRefundToCheckSql } from './refunds.service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -39,9 +39,11 @@ export class PaymentCancellationService implements CancellationMoneyPort {
                    AND d.status IN ('open', 'evidence_submitted') AND (d."fundsWithdrawnAt" IS NULL OR d."fundsReinstatedAt" IS NOT NULL)
                    AND NOT EXISTS (SELECT 1 FROM payment_mismatches m WHERE m."paymentId" = d."paymentId" AND m.state IN ('held', 'returned', 'charged_back'))), 0)::bigint AS disputed,
         EXISTS (SELECT 1 FROM payments p WHERE p."liveBookingId" = ${bookingId}::uuid AND p.status = 'pending') AS "pendingDebit",
-        EXISTS (SELECT 1 FROM refunds r WHERE r."bookingId" = ${bookingId}::uuid AND r.mode = ${mode}::"PaymentMode"
+        (EXISTS (SELECT 1 FROM refunds r WHERE r."bookingId" = ${bookingId}::uuid AND r.mode = ${mode}::"PaymentMode"
                  AND ((r.origin = 'app' AND r.status IN ('requested', 'pending')) OR (r.origin = 'external' AND r.status = 'pending')
-                      OR (r.origin = 'app' AND r.status = 'failed' AND r."failureCode" = ${LATE_PENDING_CODE}))) AS "refundInFlight",
+                      OR (r.origin = 'app' AND r.status = 'failed' AND r."failureCode" = ${LATE_PENDING_CODE})))
+         -- Task 23.8: nor while one that was undone shows as sent: what it says is refundable is kept for good.
+         OR ${undoneRefundToCheckSql(Prisma.sql`${bookingId}::uuid`, mode)}) AS "refundInFlight",
         EXISTS (SELECT 1 FROM disputes d WHERE d."bookingId" = ${bookingId}::uuid AND d.mode = ${mode}::"PaymentMode" AND d.status IN ('open', 'evidence_submitted')) AS "disputeOpen"`;
     // Task 22.2: money held for staff is not the booking's yet: no penalty is kept from it, and it goes back on its own.
     return { collectedMinor: cash.collectedMinor - cash.heldMinor, disputedMinor: r!.disputed, pendingDebit: r!.pendingDebit, refundInFlight: r!.refundInFlight, disputeOpen: r!.disputeOpen };

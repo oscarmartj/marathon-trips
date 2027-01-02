@@ -4401,7 +4401,8 @@
           "partial_refund_not_supported": "This gateway only refunds a payment in full.",
           "external_refund_in_progress": "A refund made at the gateway is still in progress on this booking: wait for it to settle.",
           "booking_dispute_open": "A payment of this booking is disputed: nothing is refunded from here until the dispute ends.",
-          "late_refund_in_progress": "One of our refunds on this booking, marked as not made, is still being processed by the gateway: check it with the gateway first."
+          "late_refund_in_progress": "One of our refunds on this booking, marked as not made, is still being processed by the gateway: check it with the gateway first.",
+          "undone_refund_to_check": "A refund of this booking that did not go through now shows as sent at the gateway: nothing more is refunded from here unless the gateway says that it did not go out. Its task says what to do."
         },
         "request": "Refund it",
         "gatewayWarning": "{amount} goes back to the customer through the payment gateway. This cannot be undone.",
@@ -4538,6 +4539,7 @@
           "refund_send_in_progress": "This refund is being sent to the gateway right now. Try again in a few minutes.",
           "booking_dispute_open": "A payment of this booking is disputed. Nothing is refunded from here until the dispute ends.",
           "late_refund_in_progress": "One of our refunds on this booking is still being processed by the gateway. Check it with the gateway first.",
+          "undone_refund_to_check": "A refund of this booking that did not go through now shows as sent at the gateway. Nothing more is refunded from here unless the gateway says that it did not go out. Its task says what to do.",
           "cancellation_refund_cap_reached": "Everything this cancellation left refundable has been refunded or is on its way.",
           "referenceRequired": "Enter the gateway's reference of the refund.",
           "refund_not_at_gateway": "The gateway has no such refund of this payment. Check the reference and try again.",
@@ -5432,7 +5434,7 @@
     },
     "reconciliation": {
       "title": "Payment checks",
-      "intro": "Every day at 4:10 am (Brisbane time) each payment gateway account is compared with what the gateway reports: payments, refunds, disputes and payouts. Each difference also opens a task. Nothing is changed by a reconciliation except the gateway fees of a payout, which are recorded once.",
+      "intro": "Every day at 4:10 am (Brisbane time) each payment gateway account is compared with what the gateway reports: payments, refunds, disputes and payouts. Each difference also opens a task. The difference itself is left as it is. A run only records, once, what the gateway confirms and we had not been told: the fees of a payout, a change in a dispute, a payment that went through after we had closed it, refunds of money on hold in another currency, and a refund that the gateway undid after making it (the money goes back to the booking and a task opens).",
       "runsHeading": "Recent reconciliations",
       "none": "No reconciliation has run yet.",
       "row": "{account}, {date}, check {attempt}: {status}, {count} differences found, {checked} items compared",

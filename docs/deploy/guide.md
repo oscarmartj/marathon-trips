@@ -161,7 +161,7 @@ Solo si se ha filtrado: hay un corte. En este orden:
 
 1. Copia de seguridad, clave nueva en el archivo, guárdalo fuera y `up -d`.
 2. **Después de ese `up`**, no antes, genera otra dirección de webhook para cada cuenta en **Payment gateways** y ponla en la pasarela. Una generada antes dependería de la clave antigua.
-3. Desde el panel de cada pasarela, reenvía los avisos perdidos entre medias. En **Payment checks**, "Run now": **solo señala diferencias, no corrige nada**. Los reembolsos y disputas de ese rato los arreglas tú a mano.
+3. Desde el panel de cada pasarela, reenvía los avisos perdidos entre medias. En **Payment checks**, "Run now": **señala las diferencias y casi nunca las corrige**. Sí apunta las disputas y los reembolsos que la pasarela deshizo después de hacerlos (el dinero vuelve a la reserva y se abre una tarea). Los demás reembolsos de ese rato los arreglas tú a mano.
 4. Crea de nuevo las claves de API. Personal: `staff:reset` para tener códigos de recuperación nuevos. Clientes con verificación en dos pasos: el autenticador les sigue valiendo; para tener códigos nuevos, que la quiten y la vuelvan a poner.
 
 ### Si se pierde `EMAIL_HASH_KEY`
@@ -358,7 +358,7 @@ Hay dos casos y los pasos son los mismos salvo donde se indica: **el mismo servi
    DC up -d --build
    ```
    Repasa en el panel lo que quede: **Team** (`/admin/staff`), **Roles** (`/admin/roles`), **Connections** (`/admin/integrations`: borra los webhooks que habías borrado; si cambiaste un secreto, cámbialo otra vez), **Payment gateways** (`/admin/gateways`: vuelve a poner las credenciales nuevas y el estado de cada cuenta) y **Feature switches** (`/admin/flags`). Revoca los enlaces de pago que ya habías revocado. El panel avisa de que las tareas están paradas ("Background work is paused") y el monitor da el motivo `jobs_paused`.
-10. **Concilia los pagos del hueco, antes de encender las tareas.** En **Payment checks** (`/admin/reconciliation`) pulsa "Run now" en cada cuenta de pasarela (pide permiso y código del autenticador; 5 veces por hora). Mira además el panel de cada pasarela desde la hora de la copia. La conciliación solo señala diferencias; lo demás lo haces tú:
+10. **Concilia los pagos del hueco, antes de encender las tareas.** En **Payment checks** (`/admin/reconciliation`) pulsa "Run now" en cada cuenta de pasarela (pide permiso y código del autenticador; 5 veces por hora). Mira además el panel de cada pasarela desde la hora de la copia. La conciliación apunta sola las disputas y los reembolsos que la pasarela deshizo después de hacerlos (abre una tarea por cada uno); el resto solo lo señala y lo haces tú:
     - **Transferencias bancarias** del hueco: anótalas en la reserva ("Record a transfer") según el extracto del banco.
     - **Aprobaciones** del hueco: vuelve a aprobarlas en el panel. Si el plazo de la solicitud ya venció, el panel la rechaza y no se puede alargar: el cliente tiene que pedirla otra vez.
     - **Pagos con tarjeta** del hueco: si la copia ya conocía el intento de pago, no caduca mientras siga vivo y se sincroniza al encender las tareas. Para que la pasarela vuelva a avisar, reenvía sus eventos desde su panel; con el modo mantenimiento puesto se rechazan (503), así que quítalo unos minutos (`maintenance:off`, la web enseña datos antiguos mientras tanto) y ponlo otra vez. Los eventos se guardan y se procesan al encender las tareas.
