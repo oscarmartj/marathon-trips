@@ -172,7 +172,7 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
                   </p>
                 ) : null}
                 {m.action === 'record_return' ? (
-                  <form className="stack" onSubmit={(e) => void recordReturn(e, m)}>
+                  <form method="post" className="stack" onSubmit={(e) => void recordReturn(e, m)}>
                     <p>{t('admin.crm.refunds.recordReturnIntro')}</p>
                     <Field label={t('admin.crm.refunds.gatewayReference')} id={`mismatch-ref-${m.paymentId}`} {...{ name: 'reference' }} autoComplete="off" maxLength={255} required />
                     <p><button className="btn" type="submit" disabled={busy}>{t('admin.crm.refunds.recordReturn')}</button></p>
@@ -221,7 +221,7 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
                 {canResolve(r) ? <> <button className="link-button" type="button" disabled={busy} onClick={() => void run(() => api(`/admin/payments/refunds/${r.id}/resolve`, { method: 'POST', body: { version: r.version } }), 'admin.crm.refunds.resolved')}>{t('admin.crm.refunds.resolve')}</button></> : null}
                 {canMarkRefunded(r) && marking !== r.id ? <> <button className="link-button" type="button" disabled={busy} onClick={() => setMarking(r.id)}>{t('admin.crm.refunds.markRefunded')}</button></> : null}
                 {canMarkRefunded(r) && marking === r.id ? (
-                  <form className="stack" onSubmit={(e) => void markRefunded(e, r)}>
+                  <form method="post" className="stack" onSubmit={(e) => void markRefunded(e, r)}>
                     <p>{t('admin.crm.refunds.markRefundedIntro')}</p>
                     <Field label={t('admin.crm.refunds.gatewayReference')} id={`refund-ref-${r.id}`} {...{ name: 'reference' }} autoComplete="off" maxLength={255} required />
                     <div className="actions">
