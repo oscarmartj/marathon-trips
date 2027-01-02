@@ -141,8 +141,9 @@ export class SettlementsService {
     }
     if ((l.kind === 'dispute_withdrawal' || l.kind === 'dispute_reinstatement') && l.disputeRef) {
       const withdrawal = l.kind === 'dispute_withdrawal';
+      // Task 25.1: one in another currency than the booking's is not matched, as its payment and its refunds are not.
       const d = await this.prisma.dispute.findFirst({
-        where: { providerAccountId: accountId, mode, providerDisputeRef: l.disputeRef, ...(withdrawal ? { fundsWithdrawnAt: { not: null } } : { fundsReinstatedAt: { not: null } }) },
+        where: { providerAccountId: accountId, mode, providerDisputeRef: l.disputeRef, payment: { status: 'succeeded' }, ...(withdrawal ? { fundsWithdrawnAt: { not: null } } : { fundsReinstatedAt: { not: null } }) },
         select: { id: true, bookingId: true, amountMinor: true, currency: true },
       });
       return d ? { ...none, disputeId: d.id, bookingId: d.bookingId, currency: d.currency, expectedMinor: withdrawal ? -d.amountMinor : d.amountMinor } : null;

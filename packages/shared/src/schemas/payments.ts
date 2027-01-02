@@ -404,6 +404,8 @@ export interface PaymentMismatchView {
   /** The gateway collected what we asked, while other money of the booking was on hold. */
   extra: boolean;
   heldMinor: string;
+  /** Task 25.1, money in another currency: what left beyond what came in (refunded, and taken by the bank too). The customer owes it. */
+  owedMinor: string;
   returnedRef: string | null;
   /** Money in another currency: each part that left or came back, oldest first, with the gateway's reference. */
   movements: Array<{ kind: 'refund' | 'refund_reversed' | 'chargeback' | 'chargeback_reversed'; providerRef: string; amountMinor: string; at: string }>;

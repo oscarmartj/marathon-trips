@@ -672,6 +672,27 @@ describe('a request that holds money (plan 10.4, D13)', () => {
     expect(refundable.find((x) => x.paymentId === p.id)).toMatchObject({ refundableMinor: p.amountMinor.toString(), blockedReason: null });
   });
 
+  it('disputed_money_in_another_currency (task 25.1): it is not taken from the money the request holds, so staff still get its task', async () => {
+    const w = await instantWorld();
+    const r = await request(w);
+    // The first payment came in NZD and went back; the second, in AUD, could not confirm the request.
+    const first = await payDeposit(r);
+    sim.alterPayment(acc.id, first.providerPaymentRef!, { currency: 'NZD' });
+    sim.settle(acc.id, first.providerPaymentRef!, 'succeeded');
+    expect((await deliver(t, acc, await eventFor(t, acc, first.id, { status: 'succeeded', currency: 'NZD' }))).outcome).toBe('processed');
+    const back = sim.gatewayRefund(acc.id, first.providerPaymentRef!, first.amountMinor);
+    expect((await deliver(t, acc, sim.refundEvent(acc.secret, acc.id, back.ref))).outcome).toBe('processed');
+    const second = await payDeposit(r);
+    await setInstant(w.pkg.id, false);
+    expect((await collect(second.id)).outcome).toBe('processed');
+    const d = sim.openDispute(acc.id, first.providerPaymentRef!, { withdrawn: true });
+    expect((await deliver(t, acc, sim.disputeEvent(acc.secret, acc.id, d.ref))).outcome).toBe('processed');
+    await expireNowSql(r.bookingId);
+    expect((await t.app.get(BookingExpiryService).run()).failed).toBe(0);
+    expect((await booking(r.bookingId)).status).toBe('requested');
+    expect(await openTask(`bookings:expired_request_payment:${r.bookingId}`)).not.toBeNull();
+  });
+
   it('request_holds_payment: the sweep leaves a request with money alone until the money is refunded, then it expires', async () => {
     const { r, p } = await requestWithMoney();
     await expireNowSql(r.bookingId);

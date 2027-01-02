@@ -760,11 +760,12 @@ export class SimulatorControl {
     return disputeView(d);
   }
 
-  /** Moves a dispute on the gateway side: its status and its cumulative funds flags. */
-  moveDispute(accountId: string, ref: string, to: { status?: ProviderDisputeStatus; fundsWithdrawn?: boolean; fundsReinstated?: boolean }): ProviderDispute {
+  /** Moves a dispute on the gateway side: its status, its cumulative funds flags, or the currency it is told in. */
+  moveDispute(accountId: string, ref: string, to: { status?: ProviderDisputeStatus; fundsWithdrawn?: boolean; fundsReinstated?: boolean; currency?: string }): ProviderDispute {
     const d = this.world.account(accountId).disputes.get(ref);
     if (!d) throw new Error('simulator: unknown dispute');
     if (to.status) d.status = to.status;
+    if (to.currency) d.amount = { ...d.amount, currency: to.currency };
     if (to.fundsWithdrawn !== undefined) d.fundsWithdrawn = to.fundsWithdrawn;
     if (to.fundsReinstated !== undefined) d.fundsReinstated = to.fundsReinstated;
     return disputeView(d);

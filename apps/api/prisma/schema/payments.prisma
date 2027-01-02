@@ -304,6 +304,8 @@ model Payment {
   @@unique([id, bookingId, currency])
   @@unique([id, mode])
   @@unique([id, bookingId, providerAccountId, mode, currency])
+  /// Task 25.1: a dispute names its payment by everything but the currency, which its guard checks.
+  @@unique([id, bookingId, providerAccountId, mode])
   /// Task 4.6: a receipt carries its payment's booking, mode, currency and amount.
   @@unique([id, bookingId, mode, currency, amountMinor])
   @@unique([bookingId, attemptNumber])
@@ -627,9 +629,9 @@ model Dispute {
   providerAccountId     String        @db.Uuid
   /// @nopii test or live, the payment's
   mode                  PaymentMode
-  /// @nopii ISO 4217, the payment's
+  /// @nopii ISO 4217, what the gateway collected: the payment's, or the one of its mismatch (task 25.1, guard of 0072)
   currency              String        @db.Char(3)
-  payment               Payment       @relation(fields: [paymentId, bookingId, providerAccountId, mode, currency], references: [id, bookingId, providerAccountId, mode, currency], onDelete: Restrict, onUpdate: Restrict, map: "disputes_payment_fkey")
+  payment               Payment       @relation(fields: [paymentId, bookingId, providerAccountId, mode], references: [id, bookingId, providerAccountId, mode], onDelete: Restrict, onUpdate: Restrict, map: "disputes_payment_fkey")
   /// @nopii the gateway's dispute id
   providerDisputeRef    String
   /// @nopii minor units, in `currency`, as the gateway reports it

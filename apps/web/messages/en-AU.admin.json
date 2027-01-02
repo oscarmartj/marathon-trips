@@ -4505,6 +4505,7 @@
         "mismatchRefundOnly": "This booking can no longer take this money, so it can only be given back: refund this payment below.",
         "mismatchLeft": "{amount} on hold.",
         "mismatchDone": "Nothing is left on hold.",
+        "mismatchOwed": "{amount} more has left than came in: it was refunded and the bank took it too. The customer owes it unless the dispute is won.",
         "mismatchRefundHint": "To give it back, refund this payment below.",
         "acceptMismatch": "Accept this money",
         "acceptMismatchConfirm": "{amount} will count towards what this booking owes and may move the booking to its next step. This cannot be undone: afterwards only what is beyond what the booking owes can be refunded.",

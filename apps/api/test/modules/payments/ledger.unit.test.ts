@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { allocate } from '../../../src/modules/payments/core/allocation';
-import { LEDGER_ACCOUNTS, assertBalanced, contentSha256, customerSide } from '../../../src/modules/payments/core/ledger';
+import { LEDGER_ACCOUNTS, assertBalanced, contentSha256, customerSide, otherCurrencySide } from '../../../src/modules/payments/core/ledger';
 import type { LedgerLine } from '../../../src/modules/payments/core/ledger';
 import { REFUND_STATUS_PAIRS, nextRefundStatus } from '../../../src/modules/payments/core/refunds.service';
 import type { RefundEvent, RefundStatusName } from '../../../src/modules/payments/core/refunds.service';
@@ -17,6 +17,34 @@ const target = (its: ReturnType<typeof items>, net: bigint) => {
   const a = allocate(its, net);
   return { fundsMinor: a.items.reduce((s, i) => s + i.paidMinor, 0n), overpaymentsMinor: a.overpaidMinor };
 };
+
+describe('money collected in another currency (task 25.1)', () => {
+  const R = LEDGER_ACCOUNTS.receivable;
+  it.each([
+    ['collected and returned', 100_000n, 0n, { [O]: 100_000n }],
+    ['taken by the bank after it was returned', 0n, -100_000n, { [R]: 100_000n }],
+    ['400.00 taken with 300.00 on hold', 30_000n, -10_000n, { [O]: 30_000n, [R]: 10_000n }],
+    ['given back: first what was owed, then on hold', -10_000n, 30_000n, { [O]: -30_000n, [R]: -10_000n }],
+    ['nothing below 0', 100_000n, 60_000n, { [O]: 40_000n }],
+  ] as const)('%s', (_l, before, after, expected) => expect(lines(otherCurrencySide(before, after))).toEqual(expected));
+
+  it('whatever the movements and their order: each posting balances, and what we hold and what is owed follow from what is left', () => {
+    let seed = 7;
+    const next = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+    for (let run = 0; run < 300; run++) {
+      const books = { [O]: 0n, [R]: 0n } as Record<string, bigint>;
+      let left = 0n;
+      for (let i = 0; i < 12; i++) {
+        const after = left + BigInt(next(200_001) - 100_000);
+        const side = otherCurrencySide(left, after);
+        expect(side.reduce((s, l) => s + l.amountMinor, 0n) + after - left).toBe(0n);
+        for (const l of side) books[l.accountCode] = books[l.accountCode]! + l.amountMinor;
+        left = after;
+        expect([-books[O]!, books[R]]).toEqual(left > 0n ? [left, 0n] : [0n, -left]);
+      }
+    }
+  });
+});
 
 describe('customer_side_table (plan 3.3, 1.4 and 12.7)', () => {
   const plan = items(30_000n, 70_000n);

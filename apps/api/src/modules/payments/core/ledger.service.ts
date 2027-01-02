@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client';
 import { AppError } from '../../../platform/errors/safe-error';
 import { allocate } from './allocation';
-import { CUSTOMER_ACCOUNTS, LEDGER_ACCOUNTS, LedgerLine, accountKind, assertBalanced, contentSha256, customerSide, settlementFeeKey, supplierPaymentKey, supplierPaymentLines, supplierPaymentVoidedKey } from './ledger';
+import { CUSTOMER_ACCOUNTS, LEDGER_ACCOUNTS, LedgerLine, accountKind, assertBalanced, contentSha256, customerSide, otherCurrencySide, settlementFeeKey, supplierPaymentKey, supplierPaymentLines, supplierPaymentVoidedKey } from './ledger';
 import { netCollectedSource } from './payable';
 
 type Tx = Prisma.TransactionClient;
@@ -122,9 +122,11 @@ export class LedgerService {
 
   /**
    * Task 22.2: part of that money left (a refund at the gateway, a chargeback) or came back, `mismatch_movement:<id>`: one
-   * posting per movement, in its own currency. What comes back is a reversal of the posting it undoes.
+   * posting per movement, in its own currency. What comes back is a reversal of the posting it undoes. Task 25.1: what the
+   * bank took, or gave back, names its dispute too, and `beforeMinor` (what was left, below 0 when more had gone than came
+   * in) says whether it is the customer's money or ours.
    */
-  async postOtherCurrencyMovement(tx: Tx, booking: BookingRef, p: { id: string; providerAccountId: string; mode: Mode }, m: { id: string; kind: 'refund' | 'refund_reversed' | 'chargeback' | 'chargeback_reversed'; amountMinor: bigint; currency: string; undoes?: string }): Promise<string | null> {
+  async postOtherCurrencyMovement(tx: Tx, booking: BookingRef, p: { id: string; providerAccountId: string; mode: Mode }, m: { id: string; kind: 'refund' | 'refund_reversed' | 'chargeback' | 'chargeback_reversed'; amountMinor: bigint; currency: string; beforeMinor: bigint; disputeId?: string; undoes?: string }): Promise<string | null> {
     const back = m.kind === 'refund_reversed' || m.kind === 'chargeback_reversed';
     let reversesId: string | null = null;
     if (back) {
@@ -133,10 +135,9 @@ export class LedgerService {
       reversesId = original.id;
     }
     const amount = back ? m.amountMinor : -m.amountMinor;
-    return this.insert(tx, { id: booking.id, currency: m.currency }, { key: mismatchMovementKey(m.id), kind: back ? 'reversal' : 'adjustment', mode: p.mode, description: `other_currency_${m.kind}`, paymentId: p.id }, [
-      { accountCode: LEDGER_ACCOUNTS.clearing(p.providerAccountId), amountMinor: amount },
-      { accountCode: LEDGER_ACCOUNTS.overpayments, amountMinor: -amount },
-    ], reversesId);
+    const lines: LedgerLine[] = [{ accountCode: LEDGER_ACCOUNTS.clearing(p.providerAccountId), amountMinor: amount }, ...otherCurrencySide(m.beforeMinor, m.beforeMinor + amount)];
+    assertBalanced(lines);
+    return this.insert(tx, { id: booking.id, currency: m.currency }, { key: mismatchMovementKey(m.id), kind: back ? 'reversal' : m.kind === 'chargeback' ? 'chargeback' : 'adjustment', mode: p.mode, description: `other_currency_${m.kind}`, paymentId: p.id, disputeId: m.disputeId }, lines, reversesId);
   }
 
   /** The plan changed (approval, expiry, cancellation, amendment): funds and overpayments follow it. Nothing if no change. */

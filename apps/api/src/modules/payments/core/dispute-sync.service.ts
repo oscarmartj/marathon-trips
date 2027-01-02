@@ -22,7 +22,7 @@ import type { GatewayCaller } from './settlements.service';
 type Mode = 'test' | 'live';
 const FINAL = new Set(['won', 'lost', 'closed']);
 
-const sameFacts = (d: { status: string; fundsWithdrawnAt: Date | null; fundsReinstatedAt: Date | null }, r: ProviderDispute): boolean =>
+export const sameFacts = (d: { status: string; fundsWithdrawnAt: Date | null; fundsReinstatedAt: Date | null }, r: ProviderDispute): boolean =>
   d.status === r.status && (d.fundsWithdrawnAt !== null) === r.fundsWithdrawn && (d.fundsReinstatedAt !== null) === r.fundsReinstated;
 
 @Injectable()
@@ -75,7 +75,7 @@ export class DisputeSyncService {
   /**
    * Applies what the gateway says of a dispute under the locks the webhook takes (Booking → its payments → payment →
    * dispute). `seen` is the dispute as read before the gateway was asked (review R5): if it changed meanwhile (a webhook
-   * got there first) or is already final, nothing is applied. Without `seen`, a dispute we do not know yet is created;
+   * got there first) or is already final, nothing is applied (except the funds of one in another currency, task 25.1). Without `seen`, a dispute we do not know yet is created;
    * `skipped` then says that it is recorded after all (its webhook won the race, task 22.2).
    * Its payment is asked for at the gateway through `call`, which counts the run's errors (task 21.6).
    */
@@ -91,13 +91,15 @@ export class DisputeSyncService {
       if (!b) return 'not_our_payment';
       await tx.$queryRaw`SELECT id FROM payments WHERE "bookingId" = ${b.id}::uuid ORDER BY id FOR UPDATE`;
       const p = await lockPayment(tx, b, payment.id);
-      // Task 22.2: money that came in another currency has no dispute of ours; what the bank took is posted on its hold.
-      if (p && p.providerPaymentRef === remotePayment.ref && (await this.mismatch.inOtherCurrency(tx, p.id))) return (await this.mismatch.disputedByGateway(tx, b, p, remote)) ?? 'applied';
-      // As the webhook does: money collected, and by this very object (another one carrying our id is not our payment).
-      if (!p || p.status !== 'succeeded' || p.providerPaymentRef !== remotePayment.ref) return 'not_our_payment';
+      // As the webhook does: money collected, in whatever currency (task 25.1), and by this very object (another one
+      // carrying our id is not our payment).
+      const other = p !== null && (await this.mismatch.inOtherCurrency(tx, p.id));
+      if (!p || p.providerPaymentRef !== remotePayment.ref || !(p.status === 'succeeded' || other)) return 'not_our_payment';
       const [now] = await tx.$queryRaw<Array<{ id: string; version: number; status: string; paymentId: string }>>`
         SELECT id::text AS id, version, status::text AS status, "paymentId"::text AS "paymentId" FROM disputes WHERE "providerAccountId" = ${accountId}::uuid AND "providerDisputeRef" = ${remote.ref}`;
-      if (seen ? !now || now.id !== seen.id || now.version !== seen.version || FINAL.has(now.status) : !!now) return 'skipped';
+      // Money in another currency can move after its dispute ended, and is then posted as its notice would (task 25.1).
+      const over = now !== undefined && FINAL.has(now.status) && !(other && now.status === remote.status);
+      if (seen ? !now || now.id !== seen.id || now.version !== seen.version || over : !!now) return 'skipped';
       // The gateway now names another payment of ours for it: never moved from one to the other, staff check it.
       if (now && now.paymentId !== p.id) return 'dispute_of_another_payment';
       const out = await this.disputes.applyRemote(tx, b, p, accountId, remote, eventId);

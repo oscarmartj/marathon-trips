@@ -17,6 +17,7 @@ import { MailService } from '../../../src/platform/mail/mail.service';
 import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
 import { cleanBookingEvents, staffCancel } from '../../support/bookings';
 import { Client, closeCatalogue } from '../../support/catalogue';
+import { oldChargeback } from '../../support/foreign-money';
 import { balancesOf, connect, ledgerOf, txError } from '../../support/ledger';
 import { addDays, editPackage, todayHere } from '../../support/package-dates';
 import { must, pricedWorld } from '../../support/pricing';
@@ -300,22 +301,36 @@ describe('money in another currency after it was recorded (22.2 B)', () => {
     expect(await checkLedger(a.bookingId)).toEqual([]);
   });
 
-  it('more_than_is_left: refused with a task, and nothing is posted', async () => {
+  it('more_than_is_left: recorded, with its dispute, and what had already gone back is owed (task 25.1)', async () => {
     const a = await collectedFor(inNzd);
     await g.notifyRefund(g.dashboardRefund(a.p.providerPaymentRef!, 400n));
     const d = await dispute(a);
-    expect(await tellDispute(d.ref)).toBe('ignored');
-    expect(await movementsOf(a)).toEqual([['refund', 400n]]);
-    expect(await t.prisma.task.count({ where: { entityId: a.p.id, sourceRef: { startsWith: 'payments:dispute_refused:' }, status: 'open' } })).toBe(1);
-    expect((await rowOf(a.p.id)).state).toBe('held');
+    expect(await tellDispute(d.ref)).toBe('processed');
+    expect(await movementsOf(a)).toEqual([['refund', 400n], ['chargeback', a.p.amountMinor]]);
+    expect(await clearing(a.bookingId)).toBe(-400n);
+    expect(await balancesOf(t, a.bookingId, 'NZD')).toEqual({ fundsMinor: 0n, overpaymentsMinor: 0n, receivableMinor: 400n });
+    expect((await rowOf(a.p.id)).state).toBe('charged_back');
+    const row = await t.prisma.dispute.findFirstOrThrow({ where: { providerDisputeRef: d.ref } });
+    expect(row).toMatchObject({ status: 'open', currency: 'NZD', amountMinor: a.p.amountMinor, evidenceDueBy: d.evidenceDueBy });
+    expect(await t.prisma.task.count({ where: { sourceRef: `payments:dispute:${row.id}`, status: 'open' } })).toBe(1);
+    expect(await t.prisma.task.count({ where: { entityId: a.p.id, sourceRef: { startsWith: 'payments:dispute_refused:' } } })).toBe(0);
+    expect(await tellDispute(d.ref)).toBe('processed');
+    expect(await movementsOf(a)).toHaveLength(2);
+    expect(await checkLedger(a.bookingId)).toEqual([]);
   });
 
-  it('a_dispute_that_took_nothing_yet: staff are told, and the money stays on hold', async () => {
+  it('a_dispute_that_took_nothing_yet: registered with its deadline, and the money stays on hold (task 25.1)', async () => {
     const a = await collectedFor(inNzd);
     const d = await dispute(a, { withdrawn: false });
-    expect(await tellDispute(d.ref)).toBe('ignored');
+    expect(await tellDispute(d.ref)).toBe('processed');
     expect(await movementsOf(a)).toEqual([]);
-    expect(await t.prisma.task.count({ where: { entityId: a.p.id, sourceRef: { startsWith: 'payments:dispute_refused:' }, status: 'open' } })).toBe(1);
+    expect(await t.prisma.dispute.findFirstOrThrow({ where: { providerDisputeRef: d.ref } })).toMatchObject({ status: 'open', currency: 'NZD', evidenceDueBy: d.evidenceDueBy, fundsWithdrawnAt: null });
+    expect(await t.prisma.task.count({ where: { entityId: a.p.id, sourceRef: { startsWith: 'payments:dispute_refused:' } } })).toBe(0);
+    expect((await rowOf(a.p.id)).state).toBe('held');
+    expect((await c.plan(a.reference)).body.payable).toBe(false);
+    sim.moveDispute(g.acc.id, d.ref, { fundsWithdrawn: true });
+    for (let i = 0; i < 2; i++) expect(await tellDispute(d.ref)).toBe('processed');
+    expect(await movementsOf(a)).toEqual([['chargeback', a.p.amountMinor]]);
   });
 
   it('a_return_that_comes_back: reversed in the ledger, on hold again with its task, and it can be returned once more', async () => {
@@ -360,7 +375,8 @@ describe('money in another currency after it was recorded (22.2 B)', () => {
     await reconcile();
     expect(await rowOf(a.p.id)).toMatchObject({ state: 'held' });
     expect((await mismatch(a)).heldMinor).toBe('600');
-    expect(await t.app.get(DisputeSyncService).apply(g.acc.id, d, 'sweep:test')).toBe('applied');
+    // Registered by the first run (task 25.1), so it is known, as any dispute is.
+    expect(await t.app.get(DisputeSyncService).apply(g.acc.id, d, 'sweep:test')).toBe('skipped');
     expect(await movementsOf(a)).toHaveLength(3);
     expect(await checkLedger(a.bookingId)).toEqual([]);
   });
@@ -676,6 +692,38 @@ describe('the database keeps it so (22.2 B)', () => {
     }
   });
 
+  it('caps_and_currency_in_another_currency: each way out up to what was collected, by hand up to what is left, and a dispute in the currency collected (task 25.1)', async () => {
+    const taken = await collectedFor(inNzd);
+    await deliver(t, g.acc, sim.disputeEvent(g.acc.secret, g.acc.id, sim.openDispute(g.acc.id, taken.p.providerPaymentRef!, { withdrawn: true, amountMinor: 40000n }).ref));
+    const plain = await attempt();
+    g.collect(plain.p.providerPaymentRef!);
+    await g.notify(plain.p.id);
+    const move = (kind: string, amount: bigint, by: string | null = null): [string, unknown[]] => [`
+      INSERT INTO payment_mismatch_movements (id, "mismatchId", kind, "providerRef", "amountMinor", currency, "recordedById") SELECT gen_random_uuid(), id, $2::"PaymentMismatchMovementKind", $3, $4, 'NZD', $5::uuid FROM payment_mismatches WHERE "paymentId" = $1::uuid`, [taken.p.id, kind, randomUUID(), amount.toString(), by]];
+    const dispute = (a: Attempt, currency: string): [string, unknown[]] => [`
+      INSERT INTO disputes (id, "paymentId", "bookingId", "providerAccountId", mode, currency, "providerDisputeRef", "amountMinor", "reasonCode", status, "updatedAt")
+      VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, 'test', $4, $5, 100, 'other', 'open', now())`, [a.p.id, a.bookingId, g.acc.id, currency, randomUUID()]];
+    for (const role of ['app', 'owner'] as const) {
+      const db = await connect(role);
+      const tried = async (...changes: Array<[string, unknown[]]>) => {
+        const code = await txError(db, [...changes, [`DO $$ BEGIN RAISE EXCEPTION 'undo' USING ERRCODE = 'UUNDO'; END $$`]]);
+        return code === 'UUNDO' ? null : code;
+      };
+      try {
+        expect(await tried(move('refund', 100000n))).toBeNull();
+        expect(await tried(move('refund', 100001n))).toBe('23514');
+        expect(await tried(move('refund', 60000n), move('refund', 40001n))).toBe('23514');
+        expect(await tried(move('refund', 60000n, randomUUID()))).toBeNull();
+        expect(await tried(move('refund', 60001n, randomUUID()))).toBe('23514');
+        expect(await tried(move('chargeback', 1n))).toBe('23514');
+        expect([await tried(dispute(taken, 'NZD')), await tried(dispute(taken, 'AUD')), await tried(dispute(taken, 'USD'))]).toEqual([null, '23514', '23514']);
+        expect([await tried(dispute(plain, 'AUD')), await tried(dispute(plain, 'NZD'))]).toEqual([null, '23514']);
+      } finally {
+        await db.end();
+      }
+    }
+  });
+
   it('every_other_change_of_state: refused, whoever asks; returned and charged back change places only when the bank says so', async () => {
     const states = ['no_money', 'held', 'accepted', 'returned', 'charged_back'] as const;
     type State = (typeof states)[number];
@@ -700,15 +748,22 @@ describe('the database keeps it so (22.2 B)', () => {
     await g.notifyRefund(g.dashboardRefund(returnedNzd.p.providerPaymentRef!));
     const takenNzd = await collectedFor(inNzd);
     await disputed(takenNzd, { withdrawn: true });
+    // Task 25.1: the same as before its dispute was kept, when only the movement says that the bank took it.
+    const oldNzd = await collectedFor(inNzd);
+    await oldChargeback(oldNzd.p.id, `old_${randomUUID()}`, oldNzd.p.amountMinor);
     const rows: Array<[string, Attempt, State]> = [
       ['AUD', ended, 'no_money'], ['AUD', held, 'held'], ['AUD', accepted, 'accepted'], ['AUD', returned, 'returned'], ['AUD', taken, 'charged_back'],
-      ['NZD', heldNzd, 'held'], ['NZD', returnedNzd, 'returned'], ['NZD', takenNzd, 'charged_back'],
+      ['NZD', heldNzd, 'held'], ['NZD', returnedNzd, 'returned'], ['NZD', takenNzd, 'charged_back'], ['NZD', oldNzd, 'charged_back'],
     ];
     for (const [, a, from] of rows) expect((await rowOf(a.p.id)).state).toBe(from);
     // Returned, with a dispute open that has taken nothing yet.
     const waiting = await collectedFor(more);
     await refund(waiting);
     const disputeId = await disputed(waiting, { withdrawn: false });
+    const waitingNzd = await collectedFor(inNzd);
+    const nzdRefund = g.dashboardRefund(waitingNzd.p.providerPaymentRef!);
+    await g.notifyRefund(nzdRefund);
+    const nzdDispute = (await disputed(waitingNzd, { withdrawn: false }))!;
 
     // Well formed for its new state, so only the guard can refuse it.
     const to = (a: Attempt, state: State, version = 'version + 1'): [string, unknown[]] => [`
@@ -739,6 +794,26 @@ describe('the database keeps it so (22.2 B)', () => {
         expect(await tried(bank('fundsWithdrawnAt'), to(waiting, 'charged_back'), to(waiting, 'held'))).toBe('23514');
         expect(await tried(bank('fundsWithdrawnAt'), to(waiting, 'charged_back'), to(waiting, 'accepted'))).toBe('23514');
         expect(await tried(bank('fundsWithdrawnAt'), to(waiting, 'charged_back'), bank('fundsReinstatedAt'), to(waiting, 'returned'))).toBeNull();
+        // Task 25.1: the same in another currency, where the movements say who has it, not the dispute alone, and the refund
+        // that returned it has to be one of its own that stands.
+        const bankNzd = (column: 'fundsWithdrawnAt' | 'fundsReinstatedAt'): [string, unknown[]] => [`UPDATE disputes SET "${column}" = now(), version = version + 1 WHERE id = $1::uuid`, [nzdDispute]];
+        const moved = (kind: string): [string, unknown[]] => [`INSERT INTO payment_mismatch_movements (id, "mismatchId", kind, "providerRef", "amountMinor", currency)
+          SELECT gen_random_uuid(), m.id, $2::"PaymentMismatchMovementKind", d."providerDisputeRef", d."amountMinor", d.currency FROM payment_mismatches m JOIN disputes d ON d."paymentId" = m."paymentId" WHERE d.id = $1::uuid`, [nzdDispute, kind]];
+        const back = (ref: string): [string, unknown[]] => [`UPDATE payment_mismatches SET state = 'returned', "returnedRef" = $2, "resolvedAt" = now(), version = version + 1 WHERE "paymentId" = $1::uuid`, [waitingNzd.p.id, ref]];
+        const taken = [bankNzd('fundsWithdrawnAt'), moved('chargeback')];
+        const won = [bankNzd('fundsReinstatedAt'), moved('chargeback_reversed')];
+        expect(await tried(to(waitingNzd, 'charged_back'))).toBe('23514');
+        expect(await tried(bankNzd('fundsWithdrawnAt'), to(waitingNzd, 'charged_back'))).toBe('23514');
+        expect(await tried(moved('chargeback'))).toBe('23514');
+        expect(await tried(...taken, to(waitingNzd, 'charged_back'))).toBeNull();
+        expect(await tried(...taken, to(waitingNzd, 'charged_back', 'version'))).toBe('23514');
+        for (const state of ['held', 'accepted'] as const) expect(await tried(...taken, to(waitingNzd, 'charged_back'), to(waitingNzd, state))).toBe('23514');
+        expect(await tried(...taken, to(waitingNzd, 'charged_back'), back(nzdRefund))).toBe('23514');
+        expect(await tried(...taken, moved('chargeback_reversed'))).toBe('23514');
+        expect(await tried(...taken, to(waitingNzd, 'charged_back'), ...won, back(nzdRefund))).toBeNull();
+        expect(await tried(...taken, to(waitingNzd, 'charged_back'), ...won, back('x'))).toBe('23514');
+        // An old chargeback has no dispute to ask, so a reference alone never makes it returned.
+        expect(await tried([`UPDATE payment_mismatches SET state = 'returned', "returnedRef" = 'x', "resolvedAt" = now(), version = version + 1 WHERE "paymentId" = $1::uuid`, [oldNzd.p.id]])).toBe('23514');
       } finally {
         await db.end();
       }
