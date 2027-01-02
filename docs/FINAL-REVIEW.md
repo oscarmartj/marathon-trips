@@ -8,15 +8,19 @@ Fase 24 = operaciones: actualizar, restaurar, claves, registros, correo y CI (#2
 
 ### Qué hacer
 
-1. **Contesta sobre la 22.2** (PR #197): ¿permites una cuarta ronda de revisión, limitada al contracargo sobre dinero ya devuelto? Frena la 23.2, 23.8, 23.9, la 24.16 y parte del cambio de claves.
+1. **22.2 fusionada el 2027-01-02 tras la cuarta ronda («aprobar»)** (#197). Qué significa para ti:
+   - la próxima actualización del servidor aplica también la migración `0070`;
+   - el personal tiene ahora una salida para el dinero retenido (aceptarlo o devolverlo), los pagos que no cuadran, las credenciales que la pasarela rechaza y los avisos de la pasarela atascados ("Procesar otra vez"). Los dos permisos nuevos (`payments.payment.resolveMismatch` y `payments.webhookEvent.process`) solo los tiene el propietario hasta que los repartas;
+   - lee el aviso al cliente de que estamos comprobando su pago y los textos nuevos del panel (`docs/done/22.2.md`);
+   - quedan desbloqueadas, sin hacer, y esperan que des el visto bueno y el orden: 23.2 (ejemplos de firma fijos para las pasarelas y pruebas de disputas, reembolsos y conciliación contra el Stripe falso), 23.8 (avisar al personal cuando una pasarela deshace un reembolso que había salido bien), 23.9 (corregir una transferencia apuntada en la reserva equivocada), 24.16 (cambiar todas las credenciales de una cuenta de pasarela cuando las guardadas no se pueden leer) y el cambio de la clave `AUTH_HMAC_KEY` en lo que afecta a las direcciones de aviso de las pasarelas (la 24.5 solo lo diseñó).
 2. **GitHub, en los ajustes del repositorio:** enciende «Dependabot alerts» y «Dependabot security updates» (hoy apagados). Sin eso `.github/dependabot.yml` no hace nada y no te enteras de fallos conocidos en las librerías. Las imágenes base (fijadas por digest) y las acciones de GitHub (fijadas por commit) se renuevan a mano de vez en cuando; no está confirmado que Dependabot renueve los digest.
-3. **Antes del próximo despliegue, lee "Actualizaciones" en la guía**, que está reescrita: las migraciones las aplica ahora un servicio aparte (`migrate`), y `config:check` y `keys:status` se ejecutan **antes** de parar la web. Nadie lo ha ensayado en un servidor: ensáyalo en staging primero. La actualización aplica las cuatro migraciones de arriba y descarga exactamente las imágenes de PostgreSQL y Caddy fijadas.
+3. **Antes del próximo despliegue, lee "Actualizaciones" en la guía**, que está reescrita: las migraciones las aplica ahora un servicio aparte (`migrate`), y `config:check` y `keys:status` se ejecutan **antes** de parar la web. Nadie lo ha ensayado en un servidor: ensáyalo en staging primero. La actualización aplica las cuatro migraciones de arriba y la `0070` de la 22.2, y descarga exactamente las imágenes de PostgreSQL y Caddy fijadas.
 4. **Claves** (guía, "Claves del servidor"), porque sin ellas se pierden datos:
    - guarda fuera del servidor `production.env`, el archivo de la contraseña de las copias y `rclone.conf`, y compara su `sha256sum` en los dos lados;
    - apunta cada clave de cifrado con su número y sus fechas;
    - si tu archivo tiene `APP_ENCRYPTION_KEY_VERSION` con un número distinto de 1, ponle 1;
    - ensaya un cambio de clave en staging.
-   Si se pierde la clave de cifrado, hoy no se pueden volver a escribir las credenciales en la misma cuenta de pasarela (24.16, después de la 22.2).
+   Si se pierde la clave de cifrado, hoy no se pueden volver a escribir las credenciales en la misma cuenta de pasarela (24.16, desbloqueada y sin empezar).
 5. **Cosas nuevas que mirar cuando esté desplegado:** da `https://<dominio>/api/uptime` a un servicio de vigilancia externo (así sabes que la web ha caído); el correo diario del monitor a los propietarios (se apaga en `/admin/settings`, sección «System monitor»); la lista del personal con los correos fallidos y el botón "Send again"; las líneas de error del registro, con su referencia (cómo leerlas: guía, "Cuando un cliente avisa de un error"); y el registro de acceso de Caddy.
 6. **Si alguna vez restauras una copia, sigue los pasos nuevos al pie de la letra** (tareas apagadas, informe, descartar el correo en cola, automatizaciones apagadas y solo después encender las tareas), y no pongas un paquete en `open` sin leer el aviso del paso 12. Si se pierde el disco, se pierden los borrados de datos y las bajas de correo posteriores a la última copia: las listas guardadas junto a cada copia lo reducen, no lo eliminan.
 7. **Pagos con tarjeta con verificación del banco:** la vuelta acaba ahora siempre en una página nuestra. No se ha comprobado contra una pasarela real (el adaptador que lo usa es `experimental`) ni en un navegador a través de Docker y Caddy.
@@ -25,7 +29,7 @@ Fase 24 = operaciones: actualizar, restaurar, claves, registros, correo y CI (#2
 
 ### Elecciones que esperan tu confirmación
 
-- La 24.13 (correo) se fusionó después de una tercera ronda de revisión que terminó en "cambios necesarios" con un cambio exacto, y que según el revisor bastaba aplicar sin otra revisión; el coordinador lo comparó byte a byte. (La 22.2 sigue parada porque su tercera ronda no dio esa condición.)
+- La 24.13 (correo) se fusionó después de una tercera ronda de revisión que terminó en "cambios necesarios" con un cambio exacto, y que según el revisor bastaba aplicar sin otra revisión; el coordinador lo comparó byte a byte.
 - En la 24.5 se amplió una línea de una prueba que protege los pagos (un tercer archivo puede nombrar las columnas de credenciales), compensada con guardas nuevas; el revisor independiente lo juzgó aceptable.
 - Si un servidor de correo rechaza por su política con el código 5.7.1, se reintenta unas 12 horas y el motivo habla de nuestra cuenta: es el precio de no culpar nunca al destinatario de una caída nuestra.
 - Cuando una orden de consola falla por un error de una librería, en pantalla solo sale la clase y el código del error y la remisión al registro.
@@ -41,7 +45,10 @@ Fase 24 = operaciones: actualizar, restaurar, claves, registros, correo y CI (#2
 - Tiempos de espera de la web.
 - Clasificación de rechazos de correo.
 - Comprobador de la configuración de despliegue y filtro del registro de Caddy.
-- Avisos de pagos (necesita la 22.2).
+- Avisos de pagos (la 22.2 ya está; sin empezar).
+- Contracargos en otra moneda sobre dinero ya devuelto.
+- Endurecer una guarda de la migración de pagos.
+- Una prueba del portal del cliente sensible a la medianoche.
 - Listas permitidas de las pruebas y los detalles menores anotados al cerrar la fase 23.
 
 ## Prioridad al cerrar la fase 23 (2026-12-31)
@@ -50,8 +57,8 @@ Fase 23 = hacer que las pruebas signifiquen algo (#205 a #211). No hay migracion
 
 ### Qué hacer
 
-1. **Contesta sobre la 22.2** (¿apruebas una cuarta ronda de revisión?). Ahora también frena tres tareas: 23.2 (pruebas de las pasarelas), 23.8 y 23.9.
-2. **Pagos, después de la 22.2:** la revisión de tareas antiguas dejó pendiente trabajo en dos áreas, los avisos al personal sobre reembolsos (23.8) y la corrección de una transferencia ya registrada (23.9). Todavía no hay ningún pago real.
+1. **La 22.2 ya está fusionada** (2027-01-02). Las tres tareas que frenaba, 23.2 (pruebas de las pasarelas), 23.8 y 23.9, esperan ahora tu visto bueno y el orden.
+2. **Pagos, pendiente:** la revisión de tareas antiguas dejó pendiente trabajo en dos áreas, los avisos al personal sobre reembolsos (23.8) y la corrección de una transferencia ya registrada (23.9). Todavía no hay ningún pago real.
 3. **Confirma un comportamiento:** la víspera de la salida, en la última hora antes de medianoche (con el intento de pago en 60 minutos, que es lo normal), un cliente puede pedir la reserva pero no pagarla al momento. La solicitud caduca a medianoche si el personal no la aprueba, aunque el texto que ve dice que se revisará.
 4. **En staging (solo tú tienes acceso):**
    - queda una comprobación pendiente sobre los registros del servidor web;
@@ -79,11 +86,11 @@ Fase 23 = hacer que las pruebas signifiquen algo (#205 a #211). No hay migracion
 
 ## Prioridad al cerrar la fase 22 (2026-12-30)
 
-Fase 22 = segunda tanda de arreglos (#195, #196 y #198 a #203). La 22.2 (#197) **no está fusionada**. Detalle en `docs/done/22.*.md` y `docs/reviews/22.*.md`.
+Fase 22 = segunda tanda de arreglos (#195, #196 y #198 a #203). La 22.2 (#197) se fusionó después, el 2027-01-02. Detalle en `docs/done/22.*.md` y `docs/reviews/22.*.md`.
 
 ### Qué hacer
 
-1. **Actualiza el servidor.** `main` añade las migraciones `0055`, `0057`, `0058`, `0059` y `0060` (la `0056` es de la 22.2 y no está). Si todavía no habías pasado de la `0054`, ejecuta antes la consulta de comprobación de `docs/done/21.4.md`.
+1. **Actualiza el servidor.** `main` añade las migraciones `0055`, `0057`, `0058`, `0059`, `0060` y, de la 22.2, la `0070` (era la `0056`; ese número no se usa). Si todavía no habías pasado de la `0054`, ejecuta antes la consulta de comprobación de `docs/done/21.4.md`.
 2. **Revisa las páginas legales.** Al aplicar la `0057`, cualquier página normal que estuviera en una dirección legal pasa a ser legal, muestra "pendiente de revisión legal" y abre una tarea por cada una. Si es `terms`, quien tenga el pago abierto tendrá que volver a aceptar las condiciones una vez.
 3. **Corrige los textos con palabras de acreditación.** Lee la tarea que se abre al primer arranque, o ejecuta `pnpm api:cli claims:report` dentro del contenedor de la API, y corrige lo que liste.
 4. **Privacidad:** si ya creaste una página de privacidad a partir del borrador, edita a mano la sección 7.2 en el panel (conserva la frase antigua de baja en un clic). La marca de revisión legal pendiente se mantiene.
@@ -92,9 +99,9 @@ Fase 22 = segunda tanda de arreglos (#195, #196 y #198 a #203). La 22.2 (#197) *
 7. **Sigue pendiente de la fase 21:** reconstruir las imágenes de staging, contratar un proveedor SMTP y encender el acceso de clientes.
 8. **Sin probar:** nada se ha probado contra Stripe real ni con Docker en marcha.
 
-### La decisión que bloquea la 22.2
+### La decisión que bloqueaba la 22.2
 
-**¿Apruebas una cuarta ronda de revisión, limitada a un punto, para la PR #197?** El proyecto permite tres. La tercera encontró un fallo introducido en esa misma ronda (no se puede apuntar un contracargo sobre dinero retenido que ya se devolvió); lo demás se comprobó con ejecuciones reales. Hasta entonces la PR no se fusiona.
+Resuelta: el 2027-01-02 autorizaste una cuarta ronda de revisión, limitada al contracargo sobre dinero retenido que ya se había devuelto. Terminó en «aprobar» y la PR #197 está fusionada.
 
 ### Elecciones que esperan tu confirmación
 
@@ -109,7 +116,7 @@ Fase 22 = segunda tanda de arreglos (#195, #196 y #198 a #203). La 22.2 (#197) *
 
 ### Seguimientos anotados, sin hacer
 
-Van con la 22.2:
+Anotados al revisar la 22.2:
 
 - "Dismiss" debería volver a preguntar a la pasarela.
 - El Stripe falso rechaza un reembolso tras una disputa perdida en parte y el simulador lo permite.

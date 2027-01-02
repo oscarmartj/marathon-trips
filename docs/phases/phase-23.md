@@ -7,14 +7,14 @@
 | # | Tarea | PR | Riesgo | Depende de | Estado |
 |---|---|---|---|---|---|
 | 23.1 | Una prueba arranca la aplicación real con tareas y programaciones; el despliegue pasa `JOBS_WORKERS`. | #205 (`fd6cd91f`) | Medio | — | Hecha |
-| 23.2 | Ejemplos de firma fijos para Stripe, Pin y Airwallex, y las baterías de disputas, reembolsos y conciliación contra el Stripe falso. | — | Alto | 22.2 | Pendiente: toca el mismo código de pagos que la 22.2 |
+| 23.2 | Ejemplos de firma fijos para Stripe, Pin y Airwallex, y las baterías de disputas, reembolsos y conciliación contra el Stripe falso. | — | Alto | 22.2 | Pendiente: desbloqueada por la 22.2; espera el visto bueno de Oscar |
 | 23.3 | Las fechas de las pruebas salen de hoy; simulador de reloj y guarda contra fechas escritas a mano. | #210 (`1fdda90b`) | Medio | — | Hecha con pendientes |
 | 23.4 | Orden de filas detrás de un cambio de reserva que fallaba, y pruebas intermitentes. | #206 (`e01a2bba`) | Medio | — | Hecha con pendientes |
 | 23.5 | Revisión independiente de diez tareas antiguas que la tenían pendiente. | #209 (`83b5d48c`) | Medio | — | Hecha |
 | 23.6 | Pruebas que fijan duraciones, topes de peticiones y la tabla de rutas y quién puede llamarlas. | #208 (`096f0a7b`) | Medio | — | Hecha |
 | 23.7 | El panel dice qué interruptores necesita un sitio en marcha; primer arranque en la guía. | #207 (`a34926ae`) | Medio | — | Hecha |
-| 23.8 | Avisos al personal sobre reembolsos. | — | Alto | 22.2 | Pendiente: toca el mismo código de pagos que la 22.2 |
-| 23.9 | Corregir una transferencia ya registrada. | — | Alto | 22.2 | Pendiente: toca el mismo código de pagos que la 22.2 |
+| 23.8 | Avisos al personal sobre reembolsos. | — | Alto | 22.2 | Pendiente: desbloqueada por la 22.2; espera el visto bueno de Oscar |
+| 23.9 | Corregir una transferencia ya registrada. | — | Alto | 22.2 | Pendiente: desbloqueada por la 22.2; espera el visto bueno de Oscar |
 | 23.10 | Cada formulario declara cómo se envía y se comporta bien antes de que carguen los scripts. | #211 (`ff3eb39a`) | Alto | — | Hecha |
 | 23.close | Cierre de fase 23 y documentos de cierre. | #212 | Bajo | todas las hechas | Hecha |
 
