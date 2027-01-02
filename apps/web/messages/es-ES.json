@@ -349,6 +349,7 @@
       "nothing_to_pay": "No hay nada que pagar en esta reserva en este momento.",
       "no_payment_method_available": "Todavía no podemos aceptar pagos en línea para esta reserva. Tu solicitud sigue en pie y no se ha cobrado nada. Nos pondremos en contacto contigo para indicarte cómo pagar.",
       "booking_payment_under_review": "Estamos revisando esta reserva, así que ahora no admite pagos. Escríbenos antes de pagar.",
+      "payment_being_checked": "Hemos recibido un pago de esta reserva y lo estamos comprobando. No vuelvas a pagar: nos pondremos en contacto contigo.",
       "generic": "Esta reserva no admite pagos en este momento."
     },
     "attempt": {
@@ -386,6 +387,7 @@
       "unconfirmed_expired": "Todavía no podemos empezar otro pago. El último caducó, pero el proveedor de pagos no ha confirmado que esté cerrado y podrían cobrarte dos veces. No hace falta que lo repitas: lo estamos comprobando. Para pagar de otra forma, escríbenos: {contact}.",
       "startLimit": "Has empezado muchos pagos en la última hora y todavía no podemos empezar otro. Inténtalo dentro de una hora o escríbenos: {contact}.",
       "underReview": "Estamos revisando esta reserva. Escríbenos antes de pagar: {contact}.",
+      "beingChecked": "Hemos recibido un pago de esta reserva y lo estamos comprobando. No vuelvas a pagar: nos pondremos en contacto contigo. ¿Tienes dudas? Escríbenos: {contact}.",
       "instantUnavailable": "Esta solicitud ya no se puede confirmar al momento, así que ahora no podemos empezar un pago. La revisaremos. Si tienes dudas, escríbenos: {contact}.",
       "instantExpired": "Ya no queda tiempo en esta solicitud para empezar otro pago. La revisaremos. Si tienes dudas, escríbenos: {contact}.",
       "instantWaiting": "Ya no queda tiempo en esta solicitud para empezar otro pago. Todavía puedes terminar el que está esperando. Si no, revisaremos tu solicitud. Si tienes dudas, escríbenos: {contact}.",
@@ -765,6 +767,8 @@
     "checking": "Comprobando tu pago…",
     "paidHeading": "Pago recibido",
     "paid": "Gracias. Hemos recibido tu pago.",
+    "beingCheckedHeading": "Estamos comprobando tu pago",
+    "beingChecked": "Hemos recibido un pago de esta reserva y lo estamos comprobando. No vuelvas a pagar: nos pondremos en contacto contigo.",
     "paidUnderReview": "Tu pago ha entrado. Estamos revisando tu solicitud y nos pondremos en contacto contigo en breve.",
     "processingHeading": "Tu pago todavía se está procesando",
     "processing": "Todavía no hemos recibido la respuesta final del proveedor de pagos. Esta página no confirma un pago hasta que lo haga el proveedor. Puedes volver a comprobarlo dentro de un momento.",
@@ -844,6 +848,7 @@
       "payNow": "Pagar {amount} ahora",
       "paymentsHeading": "Pagos recibidos",
       "noPayments": "Todavía no hay pagos.",
+      "paymentBeingChecked": "Estamos comprobando un pago.",
       "paymentLine": "{amount} el {when} (hora de Brisbane), con {method}",
       "receiptsNote": "Este es el registro de los pagos que hemos recibido. Cada pago tiene su propio recibo en Recibos.",
       "documentsHeading": "Documentos",
@@ -1072,12 +1077,14 @@
     "returnNoToken": "No hemos podido saber desde esta página cómo ha ido tu pago. Inicia sesión en tu cuenta para ver tu reserva.",
     "return": {
       "paid": "Hemos recibido tu pago. Gracias. Tu reserva lo refleja en tu cuenta.",
+      "beingChecked": "Hemos recibido un pago de esta reserva y lo estamos comprobando. No vuelvas a pagar: nos pondremos en contacto contigo.",
       "processing": "Tu pago todavía se está procesando. Puede tardar un momento.",
       "failed": "El pago no se ha completado. No se ha cobrado nada. Puedes volver a intentarlo con el mismo enlace.",
       "none": "Todavía no hemos recibido ningún pago a través de este enlace."
     },
     "errors": {
       "notFound": "Este enlace de pago no es válido. Puede que ya se haya usado, que lo haya sustituido uno más reciente o que haya caducado, o que la reserva no admita pagos en este momento. Inicia sesión en tu cuenta para ver tu reserva.",
+      "beingChecked": "Hemos recibido un pago de esta reserva y lo estamos comprobando. No vuelvas a pagar: nos pondremos en contacto contigo.",
       "tooMany": "Demasiados intentos. Espera un poco e inténtalo de nuevo.",
       "network": "No hemos podido conectar con nuestro servidor. Comprueba tu conexión e inténtalo de nuevo.",
       "chooseMethod": "Elige un método de pago.",
@@ -1271,6 +1278,7 @@
       "notOpen": "Este pago ya no está abierto. Empieza de nuevo desde tu reserva.",
       "bookingClosed": "Los pagos de esta carrera están cerrados. No hace falta ninguna tarjeta y no se ha cobrado nada. Entra en tu reserva para ver cómo está.",
       "underReview": "Esta reserva está en revisión. Contacta con nosotros antes de pagar.",
+      "beingChecked": "Hemos recibido un pago de esta reserva y lo estamos comprobando. No vuelvas a pagar: nos pondremos en contacto contigo.",
       "invalid": "Algún dato de la tarjeta no es correcto. Revísalos e inténtalo de nuevo.",
       "tooMany": "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",
       "checkCard": "Revisa los datos de tu tarjeta e inténtalo de nuevo.",
@@ -1306,6 +1314,7 @@
       "notEmbedded": "Este pago continúa en la página del proveedor de pagos.",
       "notPayable": "Esta reserva no puede recibir un pago ahora mismo. Revisa tu reserva.",
       "underReview": "Estamos revisando esta reserva. Escríbenos antes de pagar.",
+      "beingChecked": "Ya nos ha llegado un pago de esta reserva y lo estamos comprobando. No vuelvas a pagar: nos pondremos en contacto contigo.",
       "notAvailable": "Este pago no puede continuar ahora mismo. Puedes intentarlo de nuevo o pagar de otra forma.",
       "tooMany": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
       "unavailable": "El servicio de pagos no responde. Inténtalo de nuevo en un momento.",

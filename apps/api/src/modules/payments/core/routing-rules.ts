@@ -236,7 +236,14 @@ export interface HealthCounters extends HealthRow {
   lastFailureAt: Date | null;
   lastFailureCode: string | null;
   lastSuccessAt: Date | null;
+  /** Task 22.2: when the sweep tests refused credentials again (null: not refused), and how many tests it has made. */
+  retestAt: Date | null;
+  retests: number;
 }
+
+/** Minutes to wait before each automatic test of refused credentials (task 22.2); the last one repeats. */
+export const RETEST_WAITS_MINUTES = [10, 30, 60, 360] as const;
+export const retestAfter = (tests: number, from: Date): Date => new Date(from.getTime() + RETEST_WAITS_MINUTES[Math.min(Math.max(tests, 0), RETEST_WAITS_MINUTES.length - 1)]! * 60_000);
 
 /** The codes that count as the gateway not answering (plan 3). */
 export const BREAKER_CODES = ['provider_unavailable', 'provider_timeout', 'provider_auth_failed'] as const;
@@ -246,13 +253,15 @@ export const countsForBreaker = (code: string): code is BreakerCode => (BREAKER_
 /**
  * The health after a failure at `now` (plan 3, 15.2, 15.3). A closed breaker counts failures within the window and
  * opens at the threshold; once opened (no success since), every failure reopens or extends it at once, whatever the
- * window, and frees the probe. Opened by a refused credential, it stays open until a success (no automatic half-open).
+ * window, and frees the probe. A refused credential opens it at the first refusal (task 22.2: with a sale every few
+ * minutes a count would never be reached, and every one of them would be lost) and it stays open until a success (no
+ * automatic half-open).
  */
 export function afterFailure(h: HealthCounters | undefined, code: BreakerCode, now: Date, s: BreakerSettings): HealthCounters {
-  const prev: HealthCounters = h ?? { consecutiveFailures: 0, lastFailureAt: null, lastFailureCode: null, openedAt: null, openUntil: null, probeUntil: null, lastSuccessAt: null };
+  const prev: HealthCounters = h ?? { consecutiveFailures: 0, lastFailureAt: null, lastFailureCode: null, openedAt: null, openUntil: null, probeUntil: null, lastSuccessAt: null, retestAt: null, retests: 0 };
   const inWindow = prev.lastFailureAt !== null && now.getTime() - prev.lastFailureAt.getTime() <= s.windowSeconds * 1000;
   const count = prev.openedAt !== null || inWindow ? prev.consecutiveFailures + 1 : 1;
-  const opens = prev.openedAt !== null || count >= s.failures;
+  const opens = prev.openedAt !== null || count >= s.failures || code === 'provider_auth_failed';
   const cooldownEnd = new Date(now.getTime() + s.cooldownSeconds * 1000);
   let openUntil = prev.openUntil;
   if (opens) {
@@ -261,12 +270,26 @@ export function afterFailure(h: HealthCounters | undefined, code: BreakerCode, n
   }
   return {
     ...prev, consecutiveFailures: count, lastFailureAt: now, lastFailureCode: code,
+    // The first refusal starts the automatic tests; a later one, of a charge or of a test, leaves their pace as it is.
+    retestAt: code === 'provider_auth_failed' ? (prev.retestAt ?? retestAfter(prev.retests, now)) : prev.retestAt,
     openedAt: opens ? (prev.openedAt ?? now) : prev.openedAt, openUntil, probeUntil: opens ? null : prev.probeUntil,
   };
 }
 
-/** The health after a success of a call that started at `startedAt`: ignored if a failure was recorded since (15.6). */
-export function afterSuccess(h: HealthCounters | undefined, startedAt: Date, now: Date): HealthCounters | null {
+/**
+ * Task 22.2: whether the gateway refuses the account's credentials. Until it accepts them (a charge, the connection test or
+ * new ones), routing sends it nothing and "Can customers pay?" counts it out: both read the breaker, so they never differ.
+ */
+export function credentialsRejected(h: Pick<HealthRow, 'openUntil'> | null | undefined): boolean {
+  return !!h?.openUntil && h.openUntil.getTime() >= AUTH_FAILED_OPEN_UNTIL.getTime();
+}
+
+/**
+ * The health after a success of a call that started at `startedAt`: ignored if a failure was recorded since (15.6). A
+ * connection test that passes (task 22.2) opens the account again, but only a charge starts the waits from the beginning:
+ * a key that can read and not charge would otherwise lose a sale every ten minutes.
+ */
+export function afterSuccess(h: HealthCounters | undefined, startedAt: Date, now: Date, by: 'charge' | 'test' = 'charge'): HealthCounters | null {
   if (h?.lastFailureAt && h.lastFailureAt.getTime() > startedAt.getTime()) return null;
-  return { consecutiveFailures: 0, lastFailureAt: h?.lastFailureAt ?? null, lastFailureCode: h?.lastFailureCode ?? null, openedAt: null, openUntil: null, probeUntil: null, lastSuccessAt: now };
+  return { consecutiveFailures: 0, lastFailureAt: h?.lastFailureAt ?? null, lastFailureCode: h?.lastFailureCode ?? null, openedAt: null, openUntil: null, probeUntil: null, lastSuccessAt: now, retestAt: null, retests: by === 'test' ? (h?.retests ?? 0) : 0 };
 }

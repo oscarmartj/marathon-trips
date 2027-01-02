@@ -24,9 +24,9 @@ import type { LockedPayment } from './attempt-state';
 import { ProviderGateway } from './gateway';
 import { PAYMENT_TX_OPTIONS } from './payable-states';
 import { ProviderError } from './provider';
-import type { ProviderRefund } from './provider';
+import type { ProviderPayment, ProviderRefund } from './provider';
 import { loadRefundable } from './refundable';
-import { LATE_PENDING_CODE, PaymentRefundStateMachine, lockRefund, refundEventOf, refundReviewTaskRef } from './refunds.service';
+import { LATE_PENDING_CODE, PaymentRefundStateMachine, lockRefund, refundEventOf, refundPendingTaskRef, refundReviewTaskRef } from './refunds.service';
 import type { LockedRefund } from './refunds.service';
 
 type Tx = Prisma.TransactionClient;
@@ -140,7 +140,7 @@ export class AppRefundsService {
         : r.refundableMinor === 0n ? 'nothing_to_refund'
           : !manual && caps === 'none' ? 'refunds_not_supported'
             : !manual && caps === 'full' && r.refundableMinor < r.netMinor ? 'partial_refund_not_supported' : null;
-      const forCancellation = cap && booking?.status === 'cancelled' ? (blockedReason || cap.remainingMinor <= 0n ? 0n : cap.remainingMinor < r.refundableMinor ? cap.remainingMinor : r.refundableMinor) : null;
+      const forCancellation = cap && booking?.status === 'cancelled' && !r.held ? (blockedReason || cap.remainingMinor <= 0n ? 0n : cap.remainingMinor < r.refundableMinor ? cap.remainingMinor : r.refundableMinor) : null;
       return {
         paymentId: p.id, paymentVersion: p.version, method: p.method, manual, refundableMinor: blockedReason ? '0' : r.refundableMinor.toString(), currency: p.currency, blockedReason,
         cancellationRefundableMinor: forCancellation === null ? null : forCancellation.toString(),
@@ -204,6 +204,8 @@ export class AppRefundsService {
       // above what it left refundable; money that came in later goes back as an overpayment return.
       let cap: Awaited<ReturnType<typeof cancellationRefundCap>> = null;
       if (input.purpose === 'cancellation') {
+        // Task 22.2: money held for staff was never the cancelled booking's: it goes back whole, as an overpayment.
+        if (entry.held) throw conflict('refund_held_payment_as_overpayment', 'This payment was for another amount and is on hold. Return it as an overpayment.');
         cap = await cancellationRefundCap(tx, b.id);
         if (!cap || b.status !== 'cancelled') throw conflict('cancellation_refund_rejected_until_cancellations_exist', 'This booking has no cancellation to refund.');
         if (cap.remainingMinor <= 0n) throw conflict('cancellation_refund_cap_reached', 'Everything this cancellation left refundable has been refunded or is on its way. Money paid since goes back as an overpayment.');
@@ -374,6 +376,53 @@ export class AppRefundsService {
     return this.view(refundId);
   }
 
+  /**
+   * Task 22.2: staff found at the gateway a refund whose reference we never got, and the gateway could not be asked for it
+   * by our key. It is recorded with that reference only if the gateway confirms it there: a refund of this payment, for
+   * this amount, that is not another of ours. The gateway's state is what is applied, once; a repeat answers the same.
+   */
+  async markRefunded(refundId: string, input: { version: number; providerRefundRef: string }, actor: AuditActor): Promise<RefundView> {
+    const row = await this.prisma.refund.findUnique({ where: { id: refundId }, select: { bookingId: true, paymentId: true, providerAccountId: true, origin: true, manualRefund: true, status: true, version: true, providerRefundRef: true, payment: { select: { providerPaymentRef: true } } } });
+    if (!row) throw notFound('refund_not_found', 'Refund not found');
+    if (row.providerRefundRef === input.providerRefundRef && (row.status === 'succeeded' || row.status === 'pending')) return this.view(refundId);
+    if (row.origin !== 'app' || row.manualRefund || row.status !== 'requested' || row.providerRefundRef !== null) throw conflict('refund_not_markable', 'Only a refund from the app that never got its gateway reference can be marked here');
+    if (row.version !== input.version) throw conflict('version_conflict', 'Someone else changed this. Reload and try again.');
+    // The same lease as a send: nothing is sent to the gateway while staff decide (H1).
+    if (!(await this.lease(refundId, true))) throw conflict('refund_send_in_progress', 'This refund is being sent to the gateway right now. Try again in a few minutes.');
+    let found: ProviderRefund | null;
+    let refunded: ProviderPayment | null;
+    try {
+      found = await this.gateway.call(row.providerAccountId, 'retrieve', (provider, ctx) => provider.retrieveRefund(ctx, { ref: input.providerRefundRef }));
+      refunded = found ? await this.gateway.call(row.providerAccountId, 'retrieve', (provider, ctx) => provider.retrievePayment(ctx, { ref: found!.paymentRef })) : null;
+    } catch {
+      await this.release(refundId);
+      throw new ApiError(502, 'gateway_unavailable', 'The payment gateway did not answer. Nothing was changed; try again later.');
+    }
+    try {
+      if (!found || !refunded || refunded.ref !== row.payment.providerPaymentRef || (found.ourRefundId && found.ourRefundId !== refundId)) throw conflict('refund_not_at_gateway', 'The payment gateway has no such refund of this payment. Check the reference and try again.');
+      if (found.status === 'failed' || found.status === 'cancelled') throw conflict('refund_not_made_at_gateway', 'The payment gateway says that refund was not made. Check this refund with the gateway instead.');
+      const made = found;
+      await runTransaction(this.prisma, async (tx) => {
+        const { b, p, r } = await this.lockRefundChain(tx, row.bookingId, row.paymentId, refundId);
+        if (r.version !== input.version || r.status !== 'requested' || r.providerRefundRef !== null) throw conflict('version_conflict', 'Someone else changed this. Reload and try again.');
+        if (made.amount.amountMinor !== r.amountMinor || made.amount.currency !== r.currency) throw conflict('refund_amount_mismatch', 'The gateway holds this refund with another amount. Check it at the gateway.');
+        if ((await tx.refund.count({ where: { providerAccountId: row.providerAccountId, providerRefundRef: made.ref } })) > 0) throw conflict('refund_reference_already_recorded', 'That gateway refund is already recorded in this app. Check this one with the gateway instead.');
+        await this.machine.apply(tx, b, p, r, refundEventOf(made.status), { source: 'staff', actor, providerRefundRef: made.ref });
+        await this.audit.record(tx, { actor, action: 'payments.refund.marked_refunded', entityType: 'Refund', entityId: r.id, model: 'Refund', after: { providerRefundRef: made.ref, status: r.status }, context: { bookingId: b.id } });
+        await this.tasks.closeSystemIn(tx, refundReviewTaskRef(r.id));
+        await this.tasks.closeSystemIn(tx, refundPendingTaskRef(r.id));
+      }, PAYMENT_TX_OPTIONS);
+    } catch (err) {
+      await this.release(refundId);
+      throw err;
+    }
+    return this.view(refundId);
+  }
+
+  private async release(refundId: string): Promise<void> {
+    await this.prisma.$executeRaw`UPDATE refunds SET "sendingUntil" = NULL WHERE id = ${refundId}::uuid AND "sendingUntil" IS NOT NULL`;
+  }
+
   // ---- Manual refunds (P13) ----
 
   /** Stores where a manual refund goes (plan review, 11: its own step, outside any idempotency record). Once. */
@@ -496,7 +545,8 @@ export class AppRefundsService {
     const mode = this.gateway.mode;
     const [x] = await db.$queryRaw<Array<{ risk: boolean }>>`
       SELECT (EXISTS (SELECT 1 FROM disputes d WHERE d."bookingId" = ${row.bookingId}::uuid AND d.mode = ${mode}::"PaymentMode"
-                        AND (d.status IN ('open', 'evidence_submitted') OR (d.status = 'lost' AND d."paymentId" = ${row.paymentId}::uuid)))
+                        AND (d.status IN ('open', 'evidence_submitted') OR (d.status = 'lost' AND d."paymentId" = ${row.paymentId}::uuid
+                             AND NOT EXISTS (SELECT 1 FROM payment_mismatches m WHERE m."paymentId" = d."paymentId" AND m.state = 'held'))))
            OR EXISTS (SELECT 1 FROM refunds r WHERE r."bookingId" = ${row.bookingId}::uuid AND r.mode = ${mode}::"PaymentMode" AND r.origin = 'external' AND r."createdAt" >= ${row.createdAt}
                         AND r.status IN ('pending', 'succeeded'))) AS risk`;
     return x?.risk === true;
@@ -520,7 +570,7 @@ export class AppRefundsService {
   private async reviewTask(tx: Tx, reference: string, refundId: string, code: string): Promise<void> {
     await this.tasks.createSystemIn(tx, {
       title: `Refund on booking ${reference} needs checking at the payment gateway`,
-      description: `A refund asked for in the app has not been sent or has no answer (${code.slice(0, 64)}). Nothing more is sent automatically. Check the gateway, then resolve the refund in the booking's payments.`,
+      description: `A refund asked for in the app has not been sent or has no answer (${code.slice(0, 64)}). Nothing more is sent automatically. Look for it at the gateway, then open the booking's payments: "Mark as refunded" with its reference if it was made, or "Check with the gateway" to have the app ask it again.`,
       entityType: 'Refund', entityId: refundId, sourceRef: refundReviewTaskRef(refundId),
     });
     await this.audit.record(tx, { actor: { type: 'system', id: null }, action: 'payments.refund.review', entityType: 'Refund', entityId: refundId, context: { code: code.slice(0, 64) } });

@@ -34,6 +34,12 @@ describe('payReadinessLine (task 20.2, criteria 1 and 2)', () => {
     expect(payLineText(bare)).toContain('Make a test payment through a payment account');
   });
 
+  it('credentials the gateway refuses (task 22.2): says so in words, and links to the account', () => {
+    const l = payReadinessLine([readiness({ ways: [], verdict: 'nobody', missing: [{ code: 'credentials_rejected', accountId: SIM_ACCOUNT, adapterKey: 'simulator', displayName: 'sim-a1' }] })], true);
+    expect([l.nobody, l.items[0]!.href]).toEqual([true, `/admin/gateways/connect/simulator?account=${SIM_ACCOUNT}`]);
+    expect(payLineText(l)).toContain('Change the credentials of sim-a1: the gateway refuses them');
+  });
+
   it('no_overpromise_table: environment × state; "can pay" only with "test mode" while the API says test_only', () => {
     const rows: Array<[string, PayReadinessView[] | null, boolean, RegExp, RegExp | null]> = [
       ['test env, card in test mode', [readiness()], true, /^Customers can pay with Card \(through sim-a1\), in test mode only: no real money is taken\.$/, null],

@@ -81,6 +81,15 @@ describe('customer area pages', () => {
     expect(renderToStaticMarkup(<BookingOverview view={detail()} />)).not.toContain('receipts-heading');
   });
 
+  it('a payment being checked (task 22.2): said beside the plan, whatever the plan holds, and nothing asks to pay or says there was no payment', () => {
+    for (const items of [detail().plan.items, []]) {
+      const html = renderToStaticMarkup(<BookingOverview view={detail({ payments: [], plan: { ...detail().plan, items, payable: false, notPayableReason: 'payment_being_checked' } })} />);
+      expect(text(html)).toContain('We have received a payment for this booking and we are checking it.');
+      expect(html).not.toContain('/checkout/');
+      expect(text(html)).not.toMatch(/No payments yet|Pay by |pay the deposit/);
+    }
+  });
+
   it('payments received are listed with their method; the plan is a table with headers', () => {
     const html = renderToStaticMarkup(<BookingOverview view={detail({ payments: [{ succeededAt: '2026-11-13T00:30:00.000Z', amountMinor: '100000', currency: 'AUD', method: 'card' }] })} />);
     expect(text(html)).toContain('$1,000.00 on 13 November 2026');

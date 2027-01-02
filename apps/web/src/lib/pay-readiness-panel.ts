@@ -60,6 +60,7 @@ function itemOf(m: PayReadinessMissing): PayLineItem {
     case 'no_gateway_account': return { code: m.code, key, href: CONNECT_HREF };
     case 'account_paused':
     case 'methods_off':
+    case 'credentials_rejected':
     case 'no_test_payment':
       return { code: m.code, key, values: { account: m.displayName ?? t(`${K}.anAccount`) }, href: accountHref(m.adapterKey, m.accountId) };
     case 'bank_details_missing':

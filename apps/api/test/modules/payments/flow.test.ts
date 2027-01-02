@@ -4,6 +4,7 @@ import { ManualMethodsService } from '../../../src/modules/payments/core/manual-
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PaymentsMaintenanceService } from '../../../src/modules/payments/core/maintenance.service';
 import { PaymentAttemptSyncService } from '../../../src/modules/payments/core/attempt-sync.service';
 import { PaymentAttemptsService } from '../../../src/modules/payments/core/attempts.service';
 import { ProviderGateway, modeForEnv } from '../../../src/modules/payments/core/gateway';
@@ -21,8 +22,7 @@ import { pricedWorld } from '../../support/pricing';
 import type { PricedWorld } from '../../support/pricing';
 import {
   PayingCustomer, SimAccount, approvedBooking, cleanPayments, resetGatewayHealth, deliver, eventFor, expireNow, insertValidSchedule, onlyAccount, payingCustomer, paymentsStaff, sim, simulatorAccount,
-  acceptCurrentTerms,
-} from '../../support/payments';
+  acceptCurrentTerms, gatewayEnds } from '../../support/payments';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -459,7 +459,7 @@ describe('expiry and cancellation of attempts (plan 3.1, 5.3 and 14.3)', () => {
     const { reference, bookingId } = await fresh();
     await c.pay(reference, { method: 'card' });
     const [p1] = await paymentsOf(bookingId);
-    expect((await deliver(t, acc, await eventFor(t, acc, p1!.id, { status: 'failed' }))).outcome).toBe('processed');
+    expect((await gatewayEnds(t, acc, p1!.id, 'failed')).outcome).toBe('processed');
     expect((await c.pay(reference, { method: 'card', upToSequence: 2 })).status).toBe(201);
     const p2 = (await paymentsOf(bookingId))[1]!;
     sim.settle(acc.id, p2.providerPaymentRef!, 'succeeded');
@@ -524,7 +524,9 @@ describe('gateway errors never end a live attempt by themselves (review G1)', ()
     const [p] = await paymentsOf(bookingId);
     const remote = sim.find(acc.id, { paymentId: p!.id })!;
     // Our row ended (a failure reported for it) while the gateway object is still waiting for the customer.
+    sim.settle(acc.id, remote.ref, 'failed');
     await deliver(t, acc, sim.paymentEvent(acc.secret, { ref: remote.ref, status: 'failed', amountMinor: p!.amountMinor, currency: 'AUD', paymentId: p!.id }));
+    sim.settle(acc.id, remote.ref, 'requires_action');
     expect((await paymentsOf(bookingId))[0]!.status).toBe('failed');
     expect(remote.status).toBe('requires_action');
     expect(await t.app.get(PaymentAttemptsService).record(p!.id, { ...remote, status: 'requires_action' }, 'api')).toBe(false);
@@ -658,6 +660,8 @@ describe('gateway errors never end a live attempt by themselves (review G1)', ()
     sim.queue(acc.id, 'auth_failed');
     expect((await c.pay(one.reference, { method: 'card' })).body.status).toBe('failed');
     expect((await paymentsOf(one.bookingId))[0]).toMatchObject({ status: 'failed', failureCode: 'provider_auth_failed', liveBookingId: null });
+    // A refused credential takes the account out of routing at once (task 22.2), until the sweep's own test passes.
+    await t.app.get(PaymentsMaintenanceService).run(new Date(Date.now() + 11 * 60_000));
     const two = await fresh();
     sim.queue(acc.id, 'rejected');
     sim.failNextRetrieve(acc.id, 'unavailable');
@@ -670,7 +674,7 @@ describe('gateway errors never end a live attempt by themselves (review G1)', ()
     const { reference, bookingId } = await smallDepositBooking(50000n, 300000n);
     await c.pay(reference, { method: 'card' });
     const [p1] = await paymentsOf(bookingId);
-    await deliver(t, acc, await eventFor(t, acc, p1!.id, { status: 'failed' }));
+    await gatewayEnds(t, acc, p1!.id, 'failed');
     await c.pay(reference, { method: 'card' });
     const p2 = (await paymentsOf(bookingId))[1]!;
     sim.settle(acc.id, p2.providerPaymentRef!, 'succeeded');

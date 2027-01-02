@@ -11,8 +11,7 @@ import type { Client } from '../../support/catalogue';
 import { ALL_BOOKING_PERMISSIONS, cleanBookingEvents } from '../../support/bookings';
 import { pricedWorld } from '../../support/pricing';
 import {
-  ALL_PAYMENT_PERMISSIONS, PayingCustomer, SimAccount, acceptCurrentTerms, approvedBooking, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, sim, simulatorAccount,
-} from '../../support/payments';
+  ALL_PAYMENT_PERMISSIONS, PayingCustomer, SimAccount, acceptCurrentTerms, approvedBooking, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, sim, simulatorAccount, gatewayEnds } from '../../support/payments';
 import { AmendWorld, amendWorld, requestIn, retireAmendWorlds, runner, supporter } from '../../support/amendments';
 import { balancesOf, connect, ledgerOf, txError } from '../../support/ledger';
 
@@ -253,7 +252,7 @@ describe('ledger_postings_table (plan 3.3, 1.4)', () => {
     const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
     expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
     const first = await t.prisma.payment.findFirstOrThrow({ where: { bookingId } });
-    expect((await deliver(t, acc, await eventFor(t, acc, first.id, { status: 'failed' }))).outcome).toBe('processed');
+    expect((await gatewayEnds(t, acc, first.id, 'failed')).outcome).toBe('processed');
     const second = await payNext(reference, bookingId);
     sim.settle(acc.id, first.providerPaymentRef!, 'succeeded');
     expect((await deliver(t, acc, await eventFor(t, acc, first.id))).outcome).toBe('processed');
@@ -289,7 +288,7 @@ describe('postings under concurrency (plan 3.3, 1.2)', () => {
     // A balance attempt fails; its money arrives late (no attempt is live, so a change is allowed) while staff lower the total.
     expect((await c.pay(b.reference, { method: 'card' })).status).toBe(201);
     const bal = (await t.prisma.payment.findMany({ where: { bookingId: b.bookingId }, orderBy: { attemptNumber: 'desc' } }))[0]!;
-    expect((await deliver(t, acc, await eventFor(t, acc, bal.id, { status: 'failed' }))).outcome).toBe('processed');
+    expect((await gatewayEnds(t, acc, bal.id, 'failed')).outcome).toBe('processed');
     sim.settle(acc.id, bal.providerPaymentRef!, 'succeeded');
     const body = keep(world, 1, { rooms: [{ roomOptionId: world.doubleId, travellers: [{ keepSlot: 1 }] }], reasonCode: 'correction' });
     const preview = await admin.post(`/admin/bookings/${b.bookingId}/amendments/preview`, body);

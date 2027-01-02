@@ -18,7 +18,7 @@ import { lockPayment } from '../attempt-state';
 import { ProviderGateway } from '../gateway';
 import { PAYMENT_TX_OPTIONS } from '../payable-states';
 import { CARD_DECLINE_CODES, ProviderError } from '../provider';
-import { bookingUnderPaymentReview, underReview } from '../refunds.service';
+import { paymentBlock, paymentBlocked } from '../refunds.service';
 import { CardSessionProvider } from './provider';
 import type { CardPayer } from './provider';
 import type { CardSession } from './store';
@@ -143,7 +143,8 @@ export class CardSessionsService {
       if (!p || p.status !== 'requires_action' || p.providerPaymentRef !== ref || p.providerAccountId !== accountId) throw conflict('card_session_not_open', 'This payment is no longer open. Start again from your booking.');
       const [{ at }] = (await tx.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at`) as [{ at: Date }];
       this.attempts.assertPayable(b, at);
-      if (await bookingUnderPaymentReview(tx, b.id, this.gateway.mode)) throw underReview();
+      const blocked = await paymentBlock(tx, b.id, this.gateway.mode);
+      if (blocked) throw paymentBlocked(blocked);
       const [payer] = await tx.$queryRaw<Array<{ email: string | null; givenName: string | null; familyName: string | null; phone: string | null }>>`
         SELECT c.email, c."givenName", c."familyName", c.phone FROM payments p JOIN customers c ON c.id = p."payerCustomerId" WHERE p.id = ${session.paymentId}::uuid`;
       if (!payer?.email) throw conflict('card_session_not_open', 'This payment is no longer open. Start again from your booking.');

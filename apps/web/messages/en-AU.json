@@ -349,6 +349,7 @@
       "nothing_to_pay": "There is nothing to pay on this booking right now.",
       "no_payment_method_available": "We cannot take online payments for this booking yet. Your request stands and nothing has been charged. We will contact you about how to pay.",
       "booking_payment_under_review": "This booking is being reviewed, so it can't take a payment right now. Contact us before paying.",
+      "payment_being_checked": "We have received a payment for this booking and we are checking it. Please don't pay again: we will be in touch.",
       "generic": "This booking cannot take a payment right now."
     },
     "attempt": {
@@ -386,6 +387,7 @@
       "unconfirmed_expired": "We can't start another payment yet. Your last one ran out of time, but the payment provider has not confirmed that it is closed, and you could be charged twice. You don't need to repeat it: we are checking it. To pay another way, contact us: {contact}.",
       "startLimit": "You have started many payments in the last hour, so we can't start another one yet. Try again in an hour, or contact us: {contact}.",
       "underReview": "This booking is being reviewed. Contact us before paying: {contact}.",
+      "beingChecked": "We have received a payment for this booking and we are checking it. Please don't pay again: we will be in touch. Questions? Contact us: {contact}.",
       "instantUnavailable": "This request can't be confirmed straight away any more, so we can't start a payment now. We will review it. Questions? Contact us: {contact}.",
       "instantExpired": "There isn't enough time left on this request to start another payment. We will review it. Questions? Contact us: {contact}.",
       "instantWaiting": "There isn't enough time left on this request to start another payment. You can still finish the one that is waiting. Otherwise we will review your request. Questions? Contact us: {contact}.",
@@ -807,6 +809,8 @@
     "checking": "Checking your payment…",
     "paidHeading": "Payment received",
     "paid": "Thank you. We have received your payment.",
+    "beingCheckedHeading": "We are checking your payment",
+    "beingChecked": "We have received a payment for this booking and we are checking it. Please don't pay again: we will be in touch.",
     "paidUnderReview": "Your payment is in. We are reviewing your request and will be in touch shortly.",
     "processingHeading": "Your payment is still being processed",
     "processing": "We have not had the final answer from the payment provider yet. This page does not confirm a payment until the provider does. You can check again in a moment.",
@@ -886,6 +890,7 @@
       "payNow": "Pay {amount} now",
       "paymentsHeading": "Payments received",
       "noPayments": "No payments yet.",
+      "paymentBeingChecked": "We are checking a payment.",
       "paymentLine": "{amount} on {when} (Brisbane time), by {method}",
       "receiptsNote": "This is a record of the payments we have received. Each payment has its own receipt under Receipts.",
       "documentsHeading": "Documents",
@@ -1114,12 +1119,14 @@
     "returnNoToken": "We could not tell how your payment went from this page. Sign in to your account to see your booking.",
     "return": {
       "paid": "We have received your payment. Thank you. Your booking shows it in your account.",
+      "beingChecked": "We have received a payment for this booking and we are checking it. Please don't pay again: we will be in touch.",
       "processing": "Your payment is still being processed. This can take a moment.",
       "failed": "The payment did not go through. Nothing has been charged. You can try again with the same link.",
       "none": "We have not received a payment through this link yet."
     },
     "errors": {
       "notFound": "This payment link is not valid. It may have been used already, replaced by a newer one or expired, or the booking may not take a payment right now. Sign in to your account to see your booking.",
+      "beingChecked": "We have received a payment for this booking and we are checking it. Please don't pay again: we will be in touch.",
       "tooMany": "Too many attempts. Wait a little and try again.",
       "network": "We could not reach our server. Check your connection and try again.",
       "chooseMethod": "Choose a payment method.",
@@ -1313,6 +1320,7 @@
       "notOpen": "This payment is no longer open. Start again from your booking.",
       "bookingClosed": "Payments for this race are closed. No card details are needed and nothing has been charged. Go to your booking to see where it stands.",
       "underReview": "This booking is being reviewed. Contact us before paying.",
+      "beingChecked": "We have received a payment for this booking and we are checking it. Please don't pay again: we will be in touch.",
       "invalid": "Something was wrong with the card details. Check them and try again.",
       "tooMany": "Too many attempts. Wait a few minutes and try again.",
       "checkCard": "Check your card details and try again.",
@@ -1348,6 +1356,7 @@
       "notEmbedded": "This payment continues on the payment provider's page.",
       "notPayable": "This booking cannot take a payment right now. Check your booking.",
       "underReview": "This booking is being reviewed. Contact us before paying.",
+      "beingChecked": "A payment for this booking has already come in and we are checking it. Please don't pay again: we will be in touch.",
       "notAvailable": "This payment can't continue right now. You can try again or pay another way.",
       "tooMany": "Too many attempts. Wait a few minutes and try again.",
       "unavailable": "The payment service is not answering. Try again in a moment.",

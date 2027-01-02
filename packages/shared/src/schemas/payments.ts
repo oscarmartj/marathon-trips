@@ -224,6 +224,8 @@ export type CheckoutTermsView = z.infer<typeof checkoutTermsViewSchema>;
 /** Answer of POST /booking-requests/:reference/payments/refresh: where the latest attempt stands, as the gateway says. */
 export const paymentRefreshViewSchema = z.object({
   bookingStatus: z.string(),
+  /** Task 22.2: a payment came in that is not in the plan yet: we are checking it, and the customer is not asked to pay again. */
+  moneyOnHold: z.boolean(),
   attempt: paymentAttemptViewSchema.omit({ nextAction: true, manual: true }).nullable(),
 });
 export type PaymentRefreshView = z.infer<typeof paymentRefreshViewSchema>;
@@ -263,6 +265,8 @@ export type PaymentLinkView = z.infer<typeof paymentLinkViewSchema>;
 /** Answer of POST /payment-links/refresh: the latest attempt started through this link, and whether the link has served. */
 export const paymentLinkRefreshViewSchema = z.strictObject({
   used: z.boolean(),
+  /** Task 22.2: as in paymentRefreshViewSchema. */
+  moneyOnHold: z.boolean(),
   attempt: paymentAttemptViewSchema.omit({ nextAction: true, manual: true }).nullable(),
 });
 export type PaymentLinkRefreshView = z.infer<typeof paymentLinkRefreshViewSchema>;
@@ -373,6 +377,54 @@ export const confirmManualRefundSchema = z.strictObject({
   bankReference: z.string().min(1).max(100).transform(normaliseBankReference).refine((v) => BANK_REFERENCE.test(v), 'Not a bank reference').refine((v) => !BOOKING_REFERENCE_SHAPE.test(v), 'A booking reference is not a bank statement ID'),
 });
 export type ConfirmManualRefund = z.infer<typeof confirmManualRefundSchema>;
+
+/**
+ * Task 22.2: the gateway's own reference of a refund, as staff copy it from its dashboard. Only looked up at the gateway,
+ * which has to confirm it; the shape keeps out anything that is not one.
+ */
+const gatewayReference = z.string().trim().min(3).max(255).regex(/^[A-Za-z0-9_.:-]+$/, 'Not a payment gateway reference');
+
+/** Body of POST /admin/payments/refunds/:id/mark-refunded and /admin/payments/payments/:id/mismatch/returned (task 22.2). */
+export const gatewayRefundReferenceSchema = z.strictObject({ version: z.number().int().min(0), providerRefundRef: gatewayReference });
+export type GatewayRefundReference = z.infer<typeof gatewayRefundReferenceSchema>;
+
+/**
+ * Task 22.2: a payment the gateway holds for another amount or currency than we asked. `held`: collected, and waiting for
+ * staff outside the booking's plan; `heldMinor` is what is left of it, in `reportedCurrency`. Amounts are strings of digits.
+ */
+export interface PaymentMismatchView {
+  paymentId: string;
+  /** `returned` and `charged_back`: none is left on hold (`charged_back`: the bank took some of it). */
+  state: 'no_money' | 'held' | 'accepted' | 'returned' | 'charged_back';
+  version: number;
+  expectedMinor: string;
+  expectedCurrency: string;
+  reportedMinor: string;
+  reportedCurrency: string;
+  /** The gateway collected what we asked, while other money of the booking was on hold. */
+  extra: boolean;
+  heldMinor: string;
+  returnedRef: string | null;
+  /** Money in another currency: each part that left or came back, oldest first, with the gateway's reference. */
+  movements: Array<{ kind: 'refund' | 'refund_reversed' | 'chargeback' | 'chargeback_reversed'; providerRef: string; amountMinor: string; at: string }>;
+  /** What staff can do now; null when nothing is on hold. `refund`: the booking can no longer take the money. */
+  action: 'accept_or_refund' | 'refund' | 'record_return' | null;
+}
+
+/** Task 22.2: a gateway event whose processing keeps failing: codes, dates and its booking, never its body. */
+export interface FailedWebhookEventView {
+  id: string;
+  type: string;
+  attempts: number;
+  errorCode: string | null;
+  /** The gateway says it does not know what the event is about: it can only be put away. */
+  dismissible: boolean;
+  receivedAt: string;
+  lastTriedAt: string;
+  accountName: string;
+  bookingId: string | null;
+  bookingReference: string | null;
+}
 
 /** Body of the refund and dispute actions that only need the version read (cancel, resolve, evidence submitted). */
 export const refundVersionSchema = z.strictObject({ version: z.number().int().min(0) });

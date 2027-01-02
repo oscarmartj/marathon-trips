@@ -10,6 +10,8 @@ import type { AttemptEvent } from './attempt-state';
 import { PAYMENT_TX_OPTIONS, PaymentAttemptsService } from './attempts.service';
 import type { ReplaceOutcome } from './attempts.service';
 import { ProviderGateway } from './gateway';
+import { moneyOnHold } from './payable';
+import { PaymentMismatchService, amountDiffers } from './payment-mismatch.service';
 import { LOST_CREATE, lostCreateClosesAt } from './lost-create';
 import type { ProviderPayment } from './provider';
 
@@ -57,6 +59,7 @@ export class PaymentAttemptSyncService {
     @Inject(PaymentAttemptsService) private readonly attempts: PaymentAttemptsService,
     @Inject(PaymentStateMachine) private readonly machine: PaymentStateMachine,
     @Inject(TasksService) private readonly tasks: TasksService,
+    @Inject(PaymentMismatchService) private readonly mismatch: PaymentMismatchService,
   ) {
     attempts.useReplacer((id) => this.replace(id));
   }
@@ -98,6 +101,7 @@ export class PaymentAttemptSyncService {
     const after = await readBookingForPayments(this.prisma, { id: b.id });
     return {
       bookingStatus: (after ?? b).status,
+      moneyOnHold: await moneyOnHold(this.prisma, b.id),
       attempt: latest ? { status: latest.status, method: latest.method as PaymentMethod, amountMinor: latest.amountMinor.toString(), currency: latest.currency } : null,
     };
   }
@@ -152,7 +156,8 @@ export class PaymentAttemptSyncService {
     const after = remote.status === 'requires_action'
       ? await this.gateway.call(accountId, 'cancel', (provider, ctx) => provider.cancelPayment(ctx, ref, `orphan:${paymentId}:cancel`))
       : remote;
-    if (after.status === 'succeeded') await this.attempts.record(paymentId, after, 'sweep');
+    // Money is recorded; an end without money changes nothing, except what was waiting for it (a mismatch, task 22.2).
+    if (after.status !== 'requires_action' && after.status !== 'pending') await this.attempts.record(paymentId, after, 'sweep');
     if (after.status === 'cancelled' || after.status === 'failed') {
       // The gateway confirmed nothing can be paid any more: the orphan task is done (review round 3, point 2).
       await this.prisma.$transaction((tx) => this.tasks.closeSystemIn(tx, `payments:orphan:${paymentId}`));
@@ -206,7 +211,7 @@ export class PaymentAttemptSyncService {
         const p = await lockPayment(tx, b, paymentId);
         if (!p) throw notFound();
         await this.machine.setReference(tx, p, remote.ref);
-        if (remote.amount.amountMinor !== p.amountMinor || remote.amount.currency !== p.currency) return this.attempts.mismatchTask(tx, p, b.reference);
+        if (amountDiffers(p, remote)) return void (await this.mismatch.settle(tx, b, p, remote, 'sweep'));
         await this.machine.apply(tx, b, p, event, { source: 'sweep' });
       }, PAYMENT_TX_OPTIONS);
       return 'applied';

@@ -128,15 +128,16 @@ export class ClientMoneyService {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SET TRANSACTION READ ONLY`;
       const rows = await tx.$queryRaw<Array<{ id: string; packageId: string; currency: string; returnDate: Date | null; funds: bigint; over: bigint; receivable: bigint; fees: bigint; unimportedFees: boolean }>>`
-        SELECT b.id::text AS id, b."packageId"::text AS "packageId", b.currency, b."returnDate",
+        SELECT b.id::text AS id, b."packageId"::text AS "packageId", e.currency, b."returnDate",
           COALESCE(-SUM(e."amountMinor") FILTER (WHERE e."accountCode" = ${LEDGER_ACCOUNTS.funds}), 0)::bigint AS funds,
           COALESCE(-SUM(e."amountMinor") FILTER (WHERE e."accountCode" = ${LEDGER_ACCOUNTS.overpayments}), 0)::bigint AS over,
           COALESCE(SUM(e."amountMinor") FILTER (WHERE e."accountCode" = ${LEDGER_ACCOUNTS.receivable}), 0)::bigint AS receivable,
           COALESCE(SUM(e."amountMinor") FILTER (WHERE e."accountCode" = ${LEDGER_ACCOUNTS.fees}), 0)::bigint AS fees,
           EXISTS (SELECT 1 FROM payments p JOIN provider_accounts a ON a.id = p."providerAccountId"
                   WHERE p."bookingId" = b.id AND p.mode = ${mode}::"PaymentMode" AND p.status = 'succeeded' AND a."adapterKey" = ANY(${withoutSettlements}::text[])) AS "unimportedFees"
-        FROM bookings b JOIN ledger_entries e ON e."bookingId" = b.id AND e.mode = ${mode}::"PaymentMode" AND e.currency = b.currency
-        GROUP BY b.id ORDER BY b."packageId", b.id`;
+        -- Task 22.2: money a gateway collected in another currency is a row of its own, in that currency.
+        FROM bookings b JOIN ledger_entries e ON e."bookingId" = b.id AND e.mode = ${mode}::"PaymentMode"
+        GROUP BY b.id, e.currency ORDER BY b."packageId", b.id, e.currency`;
       // Task 6.2: what recorded supplier payments of this environment's mode paid, per trip and cost currency.
       const paid = await tx.$queryRaw<Array<{ packageId: string | null; currency: string; paid: bigint }>>`
         SELECT c."packageId"::text AS "packageId", i.currency, SUM(i."amountMinor")::bigint AS paid

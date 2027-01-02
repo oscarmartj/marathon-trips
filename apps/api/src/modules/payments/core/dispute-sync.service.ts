@@ -10,6 +10,7 @@ import { readBookingForPayments } from '../../bookings';
 import { lockPayment } from './attempt-state';
 import { PaymentDisputesService } from './disputes.service';
 import { ProviderGateway } from './gateway';
+import { PaymentMismatchService } from './payment-mismatch.service';
 import { resolveGatewayPayment } from './gateway-payment';
 import { PAYMENT_TX_OPTIONS } from './payable-states';
 import type { ProviderDispute } from './provider';
@@ -30,6 +31,7 @@ export class DisputeSyncService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(PaymentDisputesService) private readonly disputes: PaymentDisputesService,
     @Inject(ProviderGateway) private readonly gateway: ProviderGateway,
+    @Inject(PaymentMismatchService) private readonly mismatch: PaymentMismatchService,
   ) {}
 
   /**
@@ -73,7 +75,8 @@ export class DisputeSyncService {
   /**
    * Applies what the gateway says of a dispute under the locks the webhook takes (Booking → its payments → payment →
    * dispute). `seen` is the dispute as read before the gateway was asked (review R5): if it changed meanwhile (a webhook
-   * got there first) or is already final, nothing is applied. Without `seen`, a dispute we do not know yet is created.
+   * got there first) or is already final, nothing is applied. Without `seen`, a dispute we do not know yet is created;
+   * `skipped` then says that it is recorded after all (its webhook won the race, task 22.2).
    * Its payment is asked for at the gateway through `call`, which counts the run's errors (task 21.6).
    */
   async apply(
@@ -88,6 +91,8 @@ export class DisputeSyncService {
       if (!b) return 'not_our_payment';
       await tx.$queryRaw`SELECT id FROM payments WHERE "bookingId" = ${b.id}::uuid ORDER BY id FOR UPDATE`;
       const p = await lockPayment(tx, b, payment.id);
+      // Task 22.2: money that came in another currency has no dispute of ours; what the bank took is posted on its hold.
+      if (p && p.providerPaymentRef === remotePayment.ref && (await this.mismatch.inOtherCurrency(tx, p.id))) return (await this.mismatch.disputedByGateway(tx, b, p, remote)) ?? 'applied';
       // As the webhook does: money collected, and by this very object (another one carrying our id is not our payment).
       if (!p || p.status !== 'succeeded' || p.providerPaymentRef !== remotePayment.ref) return 'not_our_payment';
       const [now] = await tx.$queryRaw<Array<{ id: string; version: number; status: string; paymentId: string }>>`

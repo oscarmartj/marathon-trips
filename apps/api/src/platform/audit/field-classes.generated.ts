@@ -1014,6 +1014,33 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     createdAt: 'nopii',
     updatedAt: 'nopii'
   },
+  PaymentMismatch: {
+    id: 'nopii',
+    paymentId: 'nopii',
+    bookingId: 'nopii',
+    expectedMinor: 'nopii',
+    expectedCurrency: 'nopii',
+    reportedMinor: 'nopii',
+    reportedCurrency: 'nopii',
+    state: 'nopii',
+    extra: 'nopii',
+    returnedRef: 'nopii',
+    resolvedById: 'nopii',
+    resolvedAt: 'nopii',
+    version: 'nopii',
+    createdAt: 'nopii',
+    updatedAt: 'nopii'
+  },
+  PaymentMismatchMovement: {
+    id: 'nopii',
+    mismatchId: 'nopii',
+    kind: 'nopii',
+    providerRef: 'nopii',
+    amountMinor: 'nopii',
+    currency: 'nopii',
+    recordedById: 'nopii',
+    createdAt: 'nopii'
+  },
   PaymentSchedule: {
     id: 'nopii',
     bookingId: 'nopii',
@@ -1161,6 +1188,8 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     openUntil: 'nopii',
     probeUntil: 'nopii',
     lastSuccessAt: 'nopii',
+    retestAt: 'nopii',
+    retests: 'nopii',
     updatedAt: 'nopii'
   },
   Quote: {
@@ -1367,6 +1396,7 @@ export const FIELD_CLASSES: Readonly<Record<string, Readonly<Record<string, Fiel
     errorCode: 'nopii',
     checkedObjects: 'nopii',
     differences: 'nopii',
+    unreadItems: 'nopii',
     startedAt: 'nopii',
     finishedAt: 'nopii'
   },

@@ -10,7 +10,7 @@ import { allocate, coverageFacts } from './allocation';
 import type { Allocation, CoverageFacts } from './allocation';
 import { TasksService } from '../../../platform/common/tasks/tasks.service';
 import { ProviderGateway } from './gateway';
-import { bookingCash } from './payable';
+import { bookingCash, moneyOnHold } from './payable';
 import type { BookingCash } from './payable';
 
 type Tx = Prisma.TransactionClient;
@@ -67,10 +67,11 @@ export class PaymentCoverageService {
    */
   private async afterDeclineWithMoney(tx: Tx, b: HookedBooking): Promise<void> {
     if (b.from !== 'requested') return;
+    await this.tasks.closeSystemIn(tx, `bookings:expired_request_payment:${b.id}`);
+    // Money in another currency is not in these figures: its own task says that it has to go back (task 22.2).
     if ((await bookingCash(tx, b.id, this.gateway.mode)).collectedMinor <= 0n) return;
     const paid = await tx.payment.findMany({ where: { bookingId: b.id, status: 'succeeded' }, select: { id: true } });
     for (const p of paid) await this.tasks.closeSystemIn(tx, `payments:instant_review:${p.id}`);
-    await this.tasks.closeSystemIn(tx, `bookings:expired_request_payment:${b.id}`);
     const ref = await tx.booking.findUnique({ where: { id: b.id }, select: { reference: true } });
     await this.tasks.createSystemIn(tx, {
       title: `Overpayment on booking ${ref?.reference ?? 'unknown'}`,
@@ -85,7 +86,7 @@ export class PaymentCoverageService {
     if (live) throw conflict('payment_attempt_in_progress', 'A payment for this booking is in progress. Try again once it has finished.');
     // A request that holds money (an instant payment that could not confirm it) waits for Oscar's decision: the sweep
     // never expires it and releases its stock on its own.
-    if (event === 'expire_request' && (await bookingCash(tx, b.id, this.gateway.mode)).collectedMinor > 0n) throw conflict('request_holds_payment', 'A payment was received for this request: it waits for review.');
+    if (event === 'expire_request' && ((await bookingCash(tx, b.id, this.gateway.mode)).collectedMinor > 0n || (await moneyOnHold(tx, b.id)))) throw conflict('request_holds_payment', 'A payment was received for this request: it waits for review.');
   }
 
   /** Active items, what was collected in this environment's mode, its split and the coverage facts. */
@@ -103,6 +104,14 @@ export class PaymentCoverageService {
       depositCovered: m.depositCovered, totalCovered: m.totalCovered, cash: { collectedMinor: m.cash.collectedMinor, everCollected: m.cash.everCollected },
       ...(opts.reopenDeposit ? { reopenDeposit: true } : {}),
     }, actor);
+  }
+
+  /**
+   * Task 22.2: staff decided on money that was on hold, or it went back. While it was, the customer could not pay and the
+   * approval did not expire; its time to pay starts again, or the booking would expire at once or almost.
+   */
+  async holdEnded(tx: Tx, bookingId: string, actor: AuditActor): Promise<void> {
+    if (!(await moneyOnHold(tx, bookingId))) await this.coverage.restartApproval(tx, bookingId, actor);
   }
 
   async applyById(tx: Tx, bookingId: string, actor: AuditActor): Promise<void> {

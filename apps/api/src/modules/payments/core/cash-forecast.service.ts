@@ -11,6 +11,7 @@ import { allocate } from './allocation';
 import { type CurrencyForecast, type ForecastIn, type ForecastOut, type TripForecast, addDays, buildForecast } from './cash-forecast';
 import { ProviderGateway } from './gateway';
 import { LEDGER_ACCOUNTS } from './ledger';
+import { allocatableByBooking } from './payable';
 
 type Query = z.infer<typeof cashForecastQuerySchema>;
 
@@ -52,14 +53,7 @@ export class CashForecastService {
         WHERE i.state = 'active' AND b.status IN ('approved', 'deposit_paid', 'confirmed', 'balance_paid', 'cancelled')`;
       const ids = [...new Set(items.map((i) => i.bookingId))];
       // What each booking has collected and not promised back, as bookingCash() reads it, for all of them at once.
-      const cash = ids.length === 0 ? [] : await tx.$queryRaw<Array<{ bookingId: string; allocatable: bigint }>>`
-        SELECT b.id::text AS "bookingId",
-          (COALESCE((SELECT sum("amountMinor") FROM payments p WHERE p."bookingId" = b.id AND p.mode = ${mode}::"PaymentMode" AND p.status = 'succeeded'), 0)
-          - COALESCE((SELECT sum("amountMinor") FROM refunds r WHERE r."bookingId" = b.id AND r.mode = ${mode}::"PaymentMode" AND r.status = 'succeeded'), 0)
-          - COALESCE((SELECT sum("amountMinor") FROM disputes d WHERE d."bookingId" = b.id AND d.mode = ${mode}::"PaymentMode" AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL), 0)
-          - COALESCE((SELECT sum("amountMinor") FROM refunds r WHERE r."bookingId" = b.id AND r.mode = ${mode}::"PaymentMode" AND ((r.origin = 'app' AND r.status IN ('requested', 'pending')) OR (r.origin = 'app' AND r.status = 'failed' AND r."failureCode" = 'late_pending_at_gateway'))), 0))::bigint AS allocatable
-        FROM bookings b WHERE b.id = ANY(${ids}::uuid[])`;
-      const allocatable = new Map(cash.map((c) => [c.bookingId, c.allocatable]));
+      const allocatable = await allocatableByBooking(tx, ids, mode);
       const ins: ForecastIn[] = [];
       for (const id of ids) {
         const own = items.filter((i) => i.bookingId === id);

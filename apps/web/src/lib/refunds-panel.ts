@@ -72,6 +72,15 @@ export function manualStep(r: RefundRow): 'destination' | 'transfer' | null {
 export const canResolve = (r: RefundRow): boolean => r.origin === 'app' && !r.manualRefund
   && (r.status === 'requested' || r.status === 'pending' || (r.status === 'failed' && r.failureCode === 'late_pending_at_gateway'));
 
+/** Task 22.2: ours, sent, and the gateway's reference never reached us: staff can give it, and the gateway confirms it. */
+export const canMarkRefunded = (r: RefundRow): boolean => r.origin === 'app' && !r.manualRefund && r.status === 'requested' && r.providerRefundRef === null;
+
+/** Task 22.2: a refund's reference as typed, or null when it cannot be one (the API and the gateway check it again). */
+export function gatewayReference(typed: string): string | null {
+  const v = typed.trim();
+  return /^[A-Za-z0-9_.:-]{3,255}$/.test(v) ? v : null;
+}
+
 /** Ours, marked as not made, still being processed by the gateway: shown with its own explanation. */
 export const isLatePending = (r: RefundRow): boolean => r.status === 'failed' && r.failureCode === 'late_pending_at_gateway';
 

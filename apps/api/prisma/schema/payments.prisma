@@ -264,7 +264,7 @@ model Payment {
   adapterKey           String
   /// @nopii the method the customer chose; never changes the amount
   method               PaymentMethod
-  /// @nopii minor units, in `currency`, computed by the server
+  /// @nopii minor units, in `currency`, computed by the server; task 22.2: what the gateway really collected when that was another amount (payment_mismatches)
   amountMinor          BigInt
   /// @nopii state of the attempt (plan 3.1, section 5.2)
   status               PaymentStatus
@@ -299,6 +299,7 @@ model Payment {
   ledgerTransactions   LedgerTransaction[]
   receipts             Receipt[]
   settlementMatches    SettlementLineMatch[]
+  mismatch             PaymentMismatch?
 
   @@unique([id, bookingId, currency])
   @@unique([id, mode])
@@ -316,6 +317,92 @@ model Payment {
 
 /// A gateway webhook that passed its signature check, stored raw (plan 0.1, 5.5). The body is personal data: emptied
 /// when the customer is erased and after 180 days. Never deleted.
+/// Task 22.2: what a gateway says of a payment when it is not what we asked for.
+enum PaymentMismatchState {
+  /// it ended without money
+  no_money
+  /// it was collected: the money waits for staff, outside the payment plan
+  held
+  /// staff applied it to the booking
+  accepted
+  /// all of it went back to the customer
+  returned
+  /// none is left, and the customer's bank took some of it
+  charged_back
+}
+
+enum PaymentMismatchMovementKind {
+  /// a refund at the gateway gave this part back
+  refund
+  /// that refund came back
+  refund_reversed
+  /// the customer's bank took this part
+  chargeback
+  /// the bank gave it back to us
+  chargeback_reversed
+}
+
+/// Task 22.2 (plan docs/plans/22.2-stuck-payment-states.md, section 3): a payment the gateway holds for another amount or
+/// currency than ours, one row per payment. The guard only lets it move as its refunds, disputes and movements say; it is never deleted.
+model PaymentMismatch {
+  id                  String               @id @default(uuid(7)) @db.Uuid
+  paymentId           String               @unique @db.Uuid
+  bookingId           String               @db.Uuid
+  payment             Payment              @relation(fields: [paymentId, bookingId, expectedCurrency], references: [id, bookingId, currency], onDelete: Restrict, onUpdate: Restrict, map: "payment_mismatches_payment_fkey")
+  /// @nopii minor units, what the server asked for
+  expectedMinor       BigInt
+  /// @nopii ISO 4217, the booking's
+  expectedCurrency    String               @db.Char(3)
+  /// @nopii minor units, what the gateway reports
+  reportedMinor       BigInt
+  /// @nopii ISO 4217, what the gateway reports
+  reportedCurrency    String               @db.Char(3)
+  /// @nopii
+  state               PaymentMismatchState
+  /// @nopii the gateway collected what we asked, while other money of the booking was on hold
+  extra               Boolean              @default(false)
+  /// @nopii the gateway's reference of the refund that gave back the last of the money
+  returnedRef         String?
+  /// staff who resolved it (null when the gateway's own event did); the audit log names them too
+  resolvedById        String?              @db.Uuid
+  /// @nopii timestamp
+  resolvedAt          DateTime?            @db.Timestamptz(3)
+  /// @nopii bumped with every change of state
+  version             Int                  @default(0)
+  /// @nopii timestamp
+  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
+  /// @nopii timestamp
+  updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
+  movements           PaymentMismatchMovement[]
+
+  @@unique([paymentId, bookingId, expectedCurrency])
+  @@index([bookingId])
+  @@map("payment_mismatches")
+}
+
+/// Task 22.2: one part of the money collected in another currency that went back, was taken by the bank or came back to us.
+/// Append-only; each has its ledger posting, `mismatch_movement:<id>`.
+model PaymentMismatchMovement {
+  id           String                      @id @default(uuid(7)) @db.Uuid
+  mismatchId   String                      @db.Uuid
+  mismatch     PaymentMismatch             @relation(fields: [mismatchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// @nopii
+  kind         PaymentMismatchMovementKind
+  /// @nopii the gateway's reference of the refund or the dispute
+  providerRef  String
+  /// @nopii minor units
+  amountMinor  BigInt
+  /// @nopii ISO 4217, the currency it was collected in
+  currency     String                      @db.Char(3)
+  /// staff who recorded it (null when the gateway told us); the audit log names them too
+  recordedById String?                     @db.Uuid
+  /// @nopii timestamp
+  createdAt    DateTime                    @default(now()) @db.Timestamptz(3)
+
+  @@unique([mismatchId, kind, providerRef])
+  @@map("payment_mismatch_movements")
+}
+
 model WebhookEvent {
   id                String                     @id @default(uuid(7)) @db.Uuid
   providerAccountId String                     @db.Uuid
@@ -777,6 +864,10 @@ model ProviderAccountHealth {
   probeUntil          DateTime?       @db.Timestamptz(3)
   /// @nopii timestamp
   lastSuccessAt       DateTime?       @db.Timestamptz(3)
+  /// @nopii when the sweep tests refused credentials again (task 22.2); null when they are not refused
+  retestAt            DateTime?       @db.Timestamptz(3)
+  /// @nopii automatic tests made since the last charge that went through
+  retests             Int             @default(0)
   /// @nopii timestamp
   updatedAt           DateTime        @default(now()) @db.Timestamptz(3)
 
@@ -936,6 +1027,8 @@ model ReconciliationRun {
   checkedObjects    Int                     @default(0)
   /// @nopii codes, entity ids, statuses and amounts only (validated before it is written)
   differences       Json                    @default("[]")
+  /// @nopii task 22.2: gateway items that could not be read (kind, reference and code; validated before it is written)
+  unreadItems       Json                    @default("[]")
   /// @nopii timestamp
   startedAt         DateTime                @default(now()) @db.Timestamptz(3)
   /// @nopii timestamp

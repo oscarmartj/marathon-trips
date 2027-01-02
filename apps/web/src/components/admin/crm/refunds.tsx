@@ -5,14 +5,15 @@ import { Field, Status } from '../../auth/field';
 import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/builder';
 import { t } from '@/lib/i18n-admin';
-import { canMarkEvidence, canRequest, canResolve, destinationBody, isLatePending, manualStep, newIdempotencyKey, refundAmount, refundBody, refundPurpose } from '@/lib/refunds-panel';
+import type { PaymentMismatchView } from '@mt/shared';
+import { canMarkEvidence, canMarkRefunded, canRequest, canResolve, destinationBody, gatewayReference, isLatePending, manualStep, newIdempotencyKey, refundAmount, refundBody, refundPurpose } from '@/lib/refunds-panel';
 import type { DisputeRow, RefundRow, RefundableRow } from '@/lib/refunds-panel';
 import { Section, useLoad } from '../catalogue/kit';
 import { ConfirmButton } from '../kit';
 import { useStepUp } from '../step-up';
 import { crmError, formatMoment } from './crm-kit';
 
-type Loaded = { refundable: RefundableRow[]; refunds: RefundRow[]; disputes: DisputeRow[]; depositReversed: boolean };
+type Loaded = { refundable: RefundableRow[]; refunds: RefundRow[]; disputes: DisputeRow[]; mismatches?: PaymentMismatchView[]; depositReversed: boolean };
 type Message = { text: string; tone: 'error' | 'info' } | null;
 type Call = Parameters<ReturnType<typeof useStepUp>['run']>[0];
 type Revealed = { accountName: string; payId: { value: string } | null; bank: { bsb: string; accountNumber: string } | null };
@@ -31,6 +32,7 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
   const [message, setMessage] = useState<Message>(null);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
+  const [marking, setMarking] = useState<string | null>(null);
   const [shown, setShown] = useState<Record<string, string>>({});
   const stepUp = useStepUp();
   if (!data) return null;
@@ -76,6 +78,24 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
     }
     const key = newIdempotencyKey();
     if (await run(() => api(`/admin/payments/payments/${row.paymentId}/refunds`, { method: 'POST', body: refundBody(row, reason), headers: { 'Idempotency-Key': key } }), 'admin.crm.refunds.requested')) setAsking(null);
+  }
+
+  /** Task 22.2: the reference staff copied from the gateway, or null with a message when it cannot be one. */
+  function referenceOf(e: FormEvent<HTMLFormElement>): string | null {
+    e.preventDefault();
+    const ref = gatewayReference(String(new FormData(e.currentTarget).get('reference') ?? ''));
+    if (!ref) setMessage({ text: t('admin.crm.refunds.errors.referenceRequired'), tone: 'error' });
+    return ref;
+  }
+
+  async function markRefunded(e: FormEvent<HTMLFormElement>, r: RefundRow) {
+    const providerRefundRef = referenceOf(e);
+    if (providerRefundRef && (await run(() => api(`/admin/payments/refunds/${r.id}/mark-refunded`, { method: 'POST', body: { version: r.version, providerRefundRef } }), 'admin.crm.refunds.markedRefunded'))) setMarking(null);
+  }
+
+  async function recordReturn(e: FormEvent<HTMLFormElement>, m: PaymentMismatchView) {
+    const providerRefundRef = referenceOf(e);
+    if (providerRefundRef) await run(() => api(`/admin/payments/payments/${m.paymentId}/mismatch/returned`, { method: 'POST', body: { version: m.version, providerRefundRef } }), 'admin.crm.refunds.returnRecorded');
   }
 
   async function destination(e: FormEvent<HTMLFormElement>, r: RefundRow) {
@@ -130,6 +150,39 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
     <Section id="booking-refunds" title={t('admin.crm.refunds.title')}>
       <p>{t('admin.crm.refunds.intro')}</p>
       {data.depositReversed ? <p className="notice" role="status">{t('admin.crm.refunds.depositReversed')}</p> : null}
+      {data.mismatches && data.mismatches.length > 0 ? (
+        <>
+          <h3>{t('admin.crm.refunds.mismatchHeading')}</h3>
+          <p>{t('admin.crm.refunds.mismatchIntro')}</p>
+          <ul>
+            {data.mismatches.map((m) => (
+              <li key={m.paymentId}>
+                {t(m.extra ? 'admin.crm.refunds.mismatchExtraRow' : 'admin.crm.refunds.mismatchRow', { expected: amountOf(m.expectedMinor, m.expectedCurrency), reported: amountOf(m.reportedMinor, m.reportedCurrency), state: t(`admin.crm.refunds.mismatchStates.${m.state}`) })}
+                {m.state === 'held' ? <> {m.heldMinor === '0' ? t('admin.crm.refunds.mismatchDone') : t('admin.crm.refunds.mismatchLeft', { amount: amountOf(m.heldMinor, m.reportedCurrency) })}</> : null}
+                {m.movements.length > 0 ? (
+                  <ul>
+                    {m.movements.map((v) => <li key={`${v.kind}:${v.providerRef}`}>{t(`admin.crm.refunds.mismatchMovements.${v.kind}`, { amount: amountOf(v.amountMinor, m.reportedCurrency), when: formatMoment(v.at), reference: v.providerRef })}</li>)}
+                  </ul>
+                ) : null}
+                {m.action === 'refund' ? <p>{t('admin.crm.refunds.mismatchRefundOnly')}</p> : null}
+                {m.action === 'accept_or_refund' ? (
+                  <p>
+                    <ConfirmButton className="btn" text={t('admin.crm.refunds.acceptMismatch')} body={t('admin.crm.refunds.acceptMismatchConfirm', { amount: amountOf(m.heldMinor, m.reportedCurrency) })} disabled={busy} onConfirm={async () => { await run(() => api(`/admin/payments/payments/${m.paymentId}/mismatch/accept`, { method: 'POST', body: { version: m.version } }), 'admin.crm.refunds.mismatchAccepted'); }} />
+                    {' '}{t('admin.crm.refunds.mismatchRefundHint')}
+                  </p>
+                ) : null}
+                {m.action === 'record_return' ? (
+                  <form method="post" className="stack" onSubmit={(e) => void recordReturn(e, m)}>
+                    <p>{t('admin.crm.refunds.recordReturnIntro')}</p>
+                    <Field label={t('admin.crm.refunds.gatewayReference')} id={`mismatch-ref-${m.paymentId}`} {...{ name: 'reference' }} autoComplete="off" maxLength={255} required />
+                    <p><button className="btn" type="submit" disabled={busy}>{t('admin.crm.refunds.recordReturn')}</button></p>
+                  </form>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
       <h3>{t('admin.crm.refunds.paymentsHeading')}</h3>
       {data.refundable.length === 0 ? <p>{t('admin.crm.refunds.noPayments')}</p> : (
         <ul>
@@ -166,6 +219,17 @@ export function RefundsPanel({ bookingId, onChanged }: { bookingId: string; onCh
                 {r.destinationHint ? <> {t('admin.crm.refunds.hint', { hint: r.destinationHint })}</> : null}
                 {isLatePending(r) ? <> {t('admin.crm.refunds.latePending')}</> : null}
                 {canResolve(r) ? <> <button className="link-button" type="button" disabled={busy} onClick={() => void run(() => api(`/admin/payments/refunds/${r.id}/resolve`, { method: 'POST', body: { version: r.version } }), 'admin.crm.refunds.resolved')}>{t('admin.crm.refunds.resolve')}</button></> : null}
+                {canMarkRefunded(r) && marking !== r.id ? <> <button className="link-button" type="button" disabled={busy} onClick={() => setMarking(r.id)}>{t('admin.crm.refunds.markRefunded')}</button></> : null}
+                {canMarkRefunded(r) && marking === r.id ? (
+                  <form method="post" className="stack" onSubmit={(e) => void markRefunded(e, r)}>
+                    <p>{t('admin.crm.refunds.markRefundedIntro')}</p>
+                    <Field label={t('admin.crm.refunds.gatewayReference')} id={`refund-ref-${r.id}`} {...{ name: 'reference' }} autoComplete="off" maxLength={255} required />
+                    <div className="actions">
+                      <button className="btn" type="submit" disabled={busy}>{t('admin.crm.refunds.markRefunded')}</button>
+                      <button className="link-button" type="button" onClick={() => setMarking(null)}>{t('admin.crm.refunds.back')}</button>
+                    </div>
+                  </form>
+                ) : null}
                 {step === 'destination' ? (
                   <form method="post" className="stack form" onSubmit={(e) => void destination(e, r)}>
                     <Field label={t('admin.crm.refunds.accountName')} id={`acct-name-${r.id}`} {...{ name: 'accountName' }} autoComplete="off" maxLength={140} required />

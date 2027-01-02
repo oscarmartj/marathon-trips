@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Prisma } from '../../../generated/prisma/client';
+import { Prisma } from '../../../generated/prisma/client';
 import { AuditService, SYSTEM_ACTOR } from '../../../platform/audit/audit.service';
 import type { AuditActor } from '../../../platform/audit/audit.service';
 import { TasksService } from '../../../platform/common/tasks/tasks.service';
@@ -12,6 +12,7 @@ import { PAYMENT_EVENTS } from './attempt-state';
 import type { LockedPayment } from './attempt-state';
 import { PaymentCoverageService } from './coverage.service';
 import { LedgerService } from './ledger.service';
+import { allocatableSql, moneyOnHold } from './payable';
 import type { ProviderRefund, ProviderRefundStatus } from './provider';
 
 type Tx = Prisma.TransactionClient;
@@ -84,6 +85,12 @@ export async function lockRefund(tx: Tx, payment: LockedPayment, refundId: strin
   return r;
 }
 
+/** The task of a refund still open a day later, whatever the gateway said of it. */
+export const refundPendingTaskRef = (refundId: string): string => `payments:refund_pending:${refundId}`;
+
+/** Task 22.2: the one task about a payment the gateway holds for another amount or currency than ours. */
+export const mismatchTaskRef = (paymentId: string): string => `payments:mismatch:${paymentId}`;
+
 /** The task that puts a booking under review after money went out (plan 3.3, 12.3). */
 export const coverageLostTaskRef = (bookingId: string) => `payments:coverage_lost:${bookingId}`;
 
@@ -100,14 +107,24 @@ export async function bookingUnderPaymentReview(db: Pick<Tx, '$queryRaw'>, booki
          -- Review of the code, M1: while the customer owes money beyond the plan (a receivable), checkout, links and
          -- reminders stay off even after the task is closed: what came in would pay the debt, not the plan. Oscar
          -- settles it (a transfer, a change of the booking) first.
-         OR (SELECT COALESCE(sum("amountMinor"), 0) FROM payments WHERE "bookingId" = ${bookingId}::uuid AND mode = ${mode}::"PaymentMode" AND status = 'succeeded')
-            - (SELECT COALESCE(sum("amountMinor"), 0) FROM refunds WHERE "bookingId" = ${bookingId}::uuid AND mode = ${mode}::"PaymentMode" AND (status = 'succeeded' OR (origin = 'app' AND status IN ('requested', 'pending'))
-                OR (origin = 'app' AND status = 'failed' AND "failureCode" = 'late_pending_at_gateway')))
-            - (SELECT COALESCE(sum("amountMinor"), 0) FROM disputes WHERE "bookingId" = ${bookingId}::uuid AND mode = ${mode}::"PaymentMode" AND "fundsWithdrawnAt" IS NOT NULL AND "fundsReinstatedAt" IS NULL) < 0) AS open`;
+         OR ${allocatableSql(Prisma.sql`${bookingId}::uuid`, mode)} < 0) AS open`;
   return rows[0]?.open === true;
 }
 
-export const underReview = () => conflict('booking_payment_under_review', 'This booking is being reviewed after a refund. Contact us before paying.');
+/**
+ * Why the customer is not asked to pay now although the plan owes money (task 22.2), or null. `payment_being_checked`: we
+ * have money of theirs that is not in the plan yet, so asking again could charge them twice. It goes first: it is what the
+ * customer has to know. One answer for checkout, the account, links, cards and reminders.
+ */
+export type PaymentBlock = 'payment_being_checked' | 'booking_payment_under_review';
+export async function paymentBlock(db: Pick<Tx, '$queryRaw'>, bookingId: string, mode: 'test' | 'live'): Promise<PaymentBlock | null> {
+  if (await moneyOnHold(db, bookingId)) return 'payment_being_checked';
+  return (await bookingUnderPaymentReview(db, bookingId, mode)) ? 'booking_payment_under_review' : null;
+}
+
+export const paymentBlocked = (why: PaymentBlock) => (why === 'payment_being_checked'
+  ? conflict(why, 'We have received a payment for this booking and are checking it. Do not pay again: we will be in touch.')
+  : conflict(why, 'This booking is being reviewed after a refund. Contact us before paying.'));
 
 /**
  * The only code that writes refunds.status (checked by a test). One change, in the caller's transaction, with booking,
@@ -177,11 +194,18 @@ export class PaymentRefundStateMachine {
       actor, action: 'payments.refund.status_changed', entityType: 'Refund', entityId: r.id,
       before: { status: from }, after: { status: to }, context: { from, to, source: ctx.source, bookingId: r.bookingId, paymentId: r.paymentId },
     });
+    // Task 22.2: it is settled, so what asked staff to find out how it ended is done (an own late one opens its own review).
+    if ((from === 'requested' || from === 'pending') && (to === 'succeeded' || to === 'failed')) {
+      await this.tasks.closeSystemIn(tx, refundPendingTaskRef(r.id));
+      await this.tasks.closeSystemIn(tx, refundReviewTaskRef(r.id));
+    }
     const type = to === 'succeeded' ? PAYMENT_EVENTS.refundSucceeded : to === 'failed' ? PAYMENT_EVENTS.refundFailed : to === 'reversed' ? PAYMENT_EVENTS.refundReversed : null;
     if (type) await this.outbox.publish(tx, { type, aggregateType: 'Refund', aggregateId: r.id, aggregateVersion: r.version, payload: { refundId: r.id, paymentId: r.paymentId, bookingId: r.bookingId }, actorType: 'system' });
     if (to === 'succeeded') {
       await this.ledger.postRefundSucceeded(tx, booking, r);
       await this.afterMoneyOut(tx, booking, { refundId: r.id }, actor);
+      // Task 22.2: money of another amount that has gone back whole needs no decision any more, and the booking goes on.
+      if (await this.heldMoved(tx, booking, r.paymentId, 'refunded')) await this.coverage.holdEnded(tx, booking.id, actor);
     }
     if (to === 'failed' && r.origin === 'app' && !r.manualRefund && (ctx.source === 'webhook' || ctx.source === 'sweep')) {
       // Task 9.3 (plan docs/plans/9.3-stripe-pay-later.md, 19 point 2b): the gateway reported the failure after our
@@ -199,11 +223,47 @@ export class PaymentRefundStateMachine {
       await this.coverage.apply(tx, booking, actor);
     }
     if (to === 'reversed') {
+      // On hold again first: the posting puts the money where it is held, never in the plan.
+      await this.heldMoved(tx, booking, r.paymentId, 'came_back');
       await this.ledger.postRefundReversed(tx, booking, r);
       // Money back in: the coverage rule may move the booking forward again (it never moves it back).
       await this.coverage.apply(tx, booking, actor);
     }
     return to;
+  }
+
+  /**
+   * Task 22.2: money left, or came back to, a payment that is on hold in the booking's currency (a refund, a chargeback).
+   * When nothing is left its row ends and its task closes; when some comes back it is on hold again, with its task. The bank
+   * can also take, or give back, money that had already gone: the row then says who has it, with nothing on hold. Returns
+   * whether it just stopped holding any. Money in another currency has its own movements (PaymentMismatchService).
+   */
+  async heldMoved(tx: Tx, booking: LockedBooking, paymentId: string, what: 'refunded' | 'taken' | 'came_back'): Promise<boolean> {
+    const [row] = await tx.$queryRaw<Array<{ id: string; state: string; version: number; left: bigint; byBank: boolean; ref: string | null }>>`
+      SELECT m.id::text AS id, m.state::text AS state, m.version, public.mt_mismatch_left(m.id) AS left,
+             EXISTS (SELECT 1 FROM disputes d WHERE d."paymentId" = m."paymentId" AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL) AS "byBank",
+             (SELECT r."providerRefundRef" FROM refunds r WHERE r."paymentId" = m."paymentId" AND r.status = 'succeeded' ORDER BY r."succeededAt" DESC, r.id DESC LIMIT 1) AS ref
+      FROM payment_mismatches m WHERE m."paymentId" = ${paymentId}::uuid AND m."reportedCurrency" = m."expectedCurrency" AND m.state IN ('held', 'returned', 'charged_back') FOR UPDATE OF m`;
+    if (!row) return false;
+    const state = row.left > 0n ? 'held' as const : row.byBank ? 'charged_back' as const : 'returned' as const;
+    if (state !== row.state) {
+      await tx.paymentMismatch.update({
+        where: { id: row.id },
+        data: { state, version: { increment: 1 }, resolvedById: null, resolvedAt: state === 'held' ? null : new Date(), returnedRef: state === 'returned' ? row.ref : null },
+      });
+    }
+    if (state !== 'held') {
+      await this.tasks.closeSystemIn(tx, mismatchTaskRef(paymentId));
+      return true;
+    }
+    if (what === 'came_back') {
+      await this.tasks.createSystemIn(tx, {
+        title: `Payment amount mismatch on booking ${booking.reference}`,
+        description: 'Money of a payment on hold came back to us (a refund that did not go through, or a dispute we won). In the booking\'s payments, refund it or accept it as part of what the booking owes.',
+        entityType: 'Payment', entityId: paymentId, sourceRef: mismatchTaskRef(paymentId),
+      });
+    }
+    return false;
   }
 
   /**

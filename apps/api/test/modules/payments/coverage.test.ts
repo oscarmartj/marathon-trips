@@ -21,8 +21,7 @@ import { ALL_BOOKING_PERMISSIONS, cleanBookingEvents, makeBookingFor, staffCance
 import { pricedWorld } from '../../support/pricing';
 import {
   PayingCustomer, SimAccount, approvedBooking, cleanPayments, deliver, eventFor, expireNow, insertValidSchedule, onlyAccount, payingCustomer, paymentsStaff, sendWebhook, sim, simulatorAccount,
-  acceptCurrentTerms,
-} from '../../support/payments';
+  acceptCurrentTerms, gatewayEnds } from '../../support/payments';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -140,7 +139,7 @@ describe('the coverage rule with the simulator (sections 1.2 and 1.4)', () => {
     // The same event again, a different event saying the same, then a late "failed".
     const again = await eventFor(t, acc, p.id);
     expect((await deliver(t, acc, again)).outcome).toBe('processed');
-    expect((await deliver(t, acc, await eventFor(t, acc, p.id, { status: 'failed' }))).outcome).toBe('processed');
+    expect((await gatewayEnds(t, acc, p.id, 'failed')).outcome).toBe('processed');
     expect(await statusOf(bookingId)).toBe('confirmed');
     expect((await paymentsOf(bookingId))[0]!.status).toBe('succeeded');
     expect(await eventsOf(bookingId, 'bookings.booking.deposit_paid')).toBe(1);
@@ -151,7 +150,7 @@ describe('the coverage rule with the simulator (sections 1.2 and 1.4)', () => {
     const { reference, bookingId } = await booked();
     await c.pay(reference, { method: 'card' });
     const [p] = await paymentsOf(bookingId);
-    expect((await deliver(t, acc, await eventFor(t, acc, p!.id, { status: 'cancelled' }))).outcome).toBe('processed');
+    expect((await gatewayEnds(t, acc, p!.id, 'cancelled')).outcome).toBe('processed');
     expect((await paymentsOf(bookingId))[0]!.status).toBe('cancelled');
     sim.settle(acc.id, p!.providerPaymentRef!, 'succeeded');
     expect((await deliver(t, acc, await eventFor(t, acc, p!.id))).outcome).toBe('processed');
@@ -167,7 +166,7 @@ describe('the coverage rule with the simulator (sections 1.2 and 1.4)', () => {
     const [p] = await paymentsOf(bookingId);
     // The attempt ends at the gateway, the booking is cancelled, then the money arrives late.
     sim.settle(acc.id, p!.providerPaymentRef!, 'failed');
-    await deliver(t, acc, await eventFor(t, acc, p!.id, { status: 'failed' }));
+    await gatewayEnds(t, acc, p!.id, 'failed');
     const cancel = await staffCancel(admin, bookingId, { version: (await bookingRow(bookingId)).version, reason: 'Gone' });
     expect(cancel.status).toBe(200);
     sim.settle(acc.id, p!.providerPaymentRef!, 'succeeded');
@@ -401,7 +400,7 @@ describe('the approval expiry (section 3)', () => {
     await pastApproval(bookingId);
     expect(await t.app.get(BookingExpiryService).expireApproval(bookingId)).toBe('blocked');
     sim.settle(acc.id, p!.providerPaymentRef!, 'failed');
-    expect((await deliver(t, acc, await eventFor(t, acc, p!.id, { status: 'failed' }))).outcome).toBe('processed');
+    expect((await gatewayEnds(t, acc, p!.id, 'failed')).outcome).toBe('processed');
     // The attempt's own transaction did not expire the booking (it holds a payment): it queued a job for it.
     expect(await statusOf(bookingId)).toBe('approved');
     const jobs = await t.prisma.$queryRawUnsafe<Array<{ data: { bookingId: string }; singletonKey: string }>>(
@@ -430,7 +429,7 @@ describe('the approval expiry (section 3)', () => {
     await c.pay(reference, { method: 'card' });
     const [p] = await paymentsOf(bookingId);
     sim.settle(acc.id, p!.providerPaymentRef!, 'failed');
-    await deliver(t, acc, await eventFor(t, acc, p!.id, { status: 'failed' }));
+    await gatewayEnds(t, acc, p!.id, 'failed');
     await pastApproval(bookingId);
     expect(await t.app.get(BookingExpiryService).expireApproval(bookingId)).toBe('changed');
     sim.settle(acc.id, p!.providerPaymentRef!, 'succeeded');
@@ -451,7 +450,7 @@ describe('the approval expiry (section 3)', () => {
       const [p] = await paymentsOf(bookingId);
       // The attempt failed, then the gateway collects it late while the sweep expires the approval.
       sim.settle(acc.id, p!.providerPaymentRef!, 'failed');
-      await deliver(t, acc, await eventFor(t, acc, p!.id, { status: 'failed' }));
+      await gatewayEnds(t, acc, p!.id, 'failed');
       await pastApproval(bookingId);
       sim.settle(acc.id, p!.providerPaymentRef!, 'succeeded');
       const ev = await eventFor(t, acc, p!.id);

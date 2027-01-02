@@ -35,14 +35,16 @@ export function payLinkErrorKey(status: number, code: string | undefined): strin
   if (isUnconfirmed(code)) return 'outcomeUnconfirmed';
   if (status === 404) return 'notFound';
   if (status === 429) return 'tooMany';
+  if (code === 'payment_being_checked') return 'beingChecked';
   const known = ['terms_not_accepted', 'terms_unavailable', 'payment_attempt_in_progress', 'payment_already_recorded', 'no_payment_method_available', 'provider_unavailable', 'nothing_to_pay', 'approval_expired', 'edition_closed', 'booking_not_payable'];
   if (code && known.includes(code)) return code;
   if (status === 503) return 'provider_unavailable';
   return 'generic';
 }
 
-/** What the link's return page says, from the API's answer only. */
-export function linkOutcome(view: PaymentLinkRefreshView): 'paid' | 'processing' | 'failed' | 'none' {
+/** What the link's return page says, from the API's answer only. A payment we are checking goes first (task 22.2). */
+export function linkOutcome(view: PaymentLinkRefreshView): 'beingChecked' | 'paid' | 'processing' | 'failed' | 'none' {
+  if (view.moneyOnHold) return 'beingChecked';
   if (view.used || view.attempt?.status === 'succeeded') return 'paid';
   const a = view.attempt;
   if (!a) return 'none';

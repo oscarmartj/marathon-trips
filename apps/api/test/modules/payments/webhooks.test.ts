@@ -17,8 +17,7 @@ import { closeCatalogue } from '../../support/catalogue';
 import { cleanBookingEvents, staffCancel } from '../../support/bookings';
 import { pricedWorld } from '../../support/pricing';
 import {
-  PayingCustomer, SimAccount, approvedBooking, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, paymentsStaff, sendWebhook, sim, simulatorAccount,
-} from '../../support/payments';
+  PayingCustomer, SimAccount, approvedBooking, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, paymentsStaff, sendWebhook, sim, simulatorAccount, gatewayEnds } from '../../support/payments';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -66,7 +65,7 @@ describe('webhook_duplicate_out_of_order_bad_signature (plan 0.1, P6)', () => {
     expect(await t.prisma.outboxEvent.count({ where: { type: 'payments.payment.succeeded', aggregateId: p.id } })).toBe(1);
 
     const second = await attempt();
-    await deliver(t, acc, await eventFor(t, acc, second.p.id, { status: 'failed' }));
+    await gatewayEnds(t, acc, second.p.id, 'failed');
     expect(await statusOf(second.p.id)).toBe('failed');
     await deliver(t, acc, await eventFor(t, acc, second.p.id, { status: 'succeeded' }));
     expect(await statusOf(second.p.id)).toBe('succeeded');
@@ -173,6 +172,8 @@ describe('matching events to payments (plan 0.1, P5)', () => {
 
   it('webhook_processing_failure_retried_and_visible', async () => {
     const { p } = await attempt();
+    // An event that is retried is read again at the gateway (task 22.2), so the gateway has to hold the money too.
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
     const w = await eventFor(t, acc, p.id);
     expect((await sendWebhook(t, acc, w)).status).toBe(200);
     const ev = await eventRow(w.eventId);
@@ -410,6 +411,8 @@ describe('SQL nets (plan 3.1, section 3)', () => {
     const before = TRANSACTION_RETRIES.deadlock;
     for (let i = 0; i < 3; i++) {
       const { p, bookingId } = await attempt();
+      // Held as failed by the gateway too, or the event would end nothing and there would be no race (task 22.2).
+      sim.settle(acc.id, p.providerPaymentRef!, 'failed');
       const w = await eventFor(t, acc, p.id, { status: 'failed' });
       await sendWebhook(t, acc, w);
       const ev = await eventRow(w.eventId);

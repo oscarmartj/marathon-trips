@@ -164,6 +164,8 @@ export const REQUEST_WITHOUT_BODY: Readonly<Record<string, string>> = {
   'POST /admin/payments/payment-links/:id/revoke': ACTOR,
   'POST /admin/payments/provider-accounts/:id/connection-test': ACTOR,
   'POST /admin/payments/reconciliation/accounts/:id/run': ACTOR,
+  'POST /admin/payments/webhook-events/:id/process': ACTOR,
+  'POST /admin/payments/webhook-events/:id/dismiss': ACTOR,
   'POST /admin/pricing/cancellation-policies/:id/duplicate': ACTOR,
   'DELETE /admin/pricing/price-versions/:id': ACTOR,
   'POST /admin/privacy/customers/:id/erasure': ACTOR,

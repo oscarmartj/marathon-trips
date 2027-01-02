@@ -22,6 +22,12 @@ const HELD_MONEY = Prisma.sql`(
   - (SELECT COALESCE(sum(r."amountMinor"), 0) FROM refunds r WHERE r."bookingId" = b.id AND r.status = 'succeeded')
   - (SELECT COALESCE(sum(d."amountMinor"), 0) FROM disputes d WHERE d."bookingId" = b.id AND d."fundsWithdrawnAt" IS NOT NULL AND d."fundsReinstatedAt" IS NULL))`;
 
+/**
+ * Task 22.2: money of the booking waits for staff to decide on it (payments' moneyOnHold, the same function in the
+ * database). The booking does not expire meanwhile, so both ways out stay open; payments' task names the booking.
+ */
+const MONEY_ON_HOLD = Prisma.sql`public.mt_booking_money_on_hold(b.id)`;
+
 /** The job payments queues when an attempt ends on an approval already past its time (plan 3.2, section 11, point 9). */
 export const approvalExpiryJob = (bookingId: string) => ({ data: { bookingId }, singletonKey: `expire-approval:${bookingId}` });
 
@@ -29,7 +35,7 @@ export const approvalExpiryJob = (bookingId: string) => ({ data: { bookingId }, 
  * Expires requests nobody reviewed in time (plan 0.1, 6.2, "request expiry"; plan 2.4, section 5), every ten minutes,
  * each in its own transaction. A booking already changed by someone else is no change; one failure does not stop the
  * rest. Task 3.2 adds approvals whose deposit time ran out (plan 0.1, 6.2): payments' hook refuses (409, counted as
- * blocked) while a payment attempt is live or the deposit is covered. A job with a booking id evaluates that one only.
+ * blocked) while a payment attempt is live, money is on hold (task 22.2) or the deposit is covered. A job with a booking id evaluates that one only.
  */
 @Injectable()
 export class BookingExpiryService implements OnApplicationBootstrap {
@@ -63,7 +69,7 @@ export class BookingExpiryService implements OnApplicationBootstrap {
     const due = await this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT b.id FROM bookings b WHERE b.status = 'requested' AND b."requestExpiresAt" <= clock_timestamp()
         AND NOT EXISTS (SELECT 1 FROM payments p WHERE p."liveBookingId" = b.id)
-        AND ${HELD_MONEY} <= 0
+        AND ${HELD_MONEY} <= 0 AND NOT ${MONEY_ON_HOLD}
       ORDER BY b."requestExpiresAt", b.id LIMIT ${limit * 5}`;
     let expired = 0;
     let failed = 0;
@@ -75,7 +81,7 @@ export class BookingExpiryService implements OnApplicationBootstrap {
     const held = await this.prisma.$queryRaw<Array<{ id: string; reference: string }>>`
       SELECT b.id, b.reference FROM bookings b WHERE b.status = 'requested' AND b."requestExpiresAt" <= clock_timestamp()
         AND NOT EXISTS (SELECT 1 FROM payments p WHERE p."liveBookingId" = b.id)
-        AND ${HELD_MONEY} > 0
+        AND (${HELD_MONEY} > 0 OR ${MONEY_ON_HOLD})
       ORDER BY b."requestExpiresAt", b.id LIMIT ${limit}`;
     for (const h of held) {
       try {
@@ -87,8 +93,8 @@ export class BookingExpiryService implements OnApplicationBootstrap {
     }
     // Approvals: blocked ones stay first in the order, so the batch is larger than the number that can be blocked at once.
     const approvals = await this.prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM bookings WHERE status = 'approved' AND "approvalExpiresAt" <= clock_timestamp()
-      ORDER BY "approvalExpiresAt", id LIMIT ${limit * 5}`;
+      SELECT b.id FROM bookings b WHERE b.status = 'approved' AND b."approvalExpiresAt" <= clock_timestamp() AND NOT ${MONEY_ON_HOLD}
+      ORDER BY b."approvalExpiresAt", b.id LIMIT ${limit * 5}`;
     let approvalsExpired = 0;
     let approvalsBlocked = 0;
     for (const { id } of approvals) {

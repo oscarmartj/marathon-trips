@@ -167,17 +167,18 @@ const disputeView = (d: SimDispute): ProviderDispute => ({
 });
 
 /** Like Stripe (charge_disputed): a payment with a dispute that is not won or closed cannot be refunded. */
-const disputed = (acc: SimAccount, paymentRef: string): boolean => [...acc.disputes.values()].some((d) => d.paymentRef === paymentRef && (d.status === 'open' || d.status === 'evidence_submitted' || d.status === 'lost'));
+const disputed = (acc: SimAccount, paymentRef: string): boolean => [...acc.disputes.values()].some((d) => d.paymentRef === paymentRef && (d.status === 'open' || d.status === 'evidence_submitted'));
 
 const refundView = (r: SimRefund): ProviderRefund => ({
   ref: r.ref, status: r.status, amount: { ...r.amount }, paymentRef: r.paymentRef,
   ...(r.refundId ? { ourRefundId: r.refundId } : {}), ...(r.failureCode ? { failureCode: r.failureCode } : {}),
 });
 
-/** What is still refundable on a payment: its amount less every refund not failed or cancelled. */
+/** What is still refundable on a payment: its amount less every refund not failed or cancelled, and less what a lost dispute took. */
 function refundable(acc: SimAccount, p: SimPayment): bigint {
   let left = p.amount.amountMinor;
   for (const r of acc.refunds.values()) if (r.paymentRef === p.ref && r.status !== 'failed' && r.status !== 'cancelled') left -= r.amount.amountMinor;
+  for (const d of acc.disputes.values()) if (d.paymentRef === p.ref && d.status === 'lost') left -= d.amount.amountMinor;
   return left;
 }
 
@@ -709,10 +710,11 @@ export class SimulatorControl {
   }
 
   /** Task 4.6: the gateway's record of a payment changes behind our back (an injected difference). */
-  alterPayment(accountId: string, ref: string, change: { amountMinor?: bigint; status?: ProviderPaymentStatus }): void {
+  alterPayment(accountId: string, ref: string, change: { amountMinor?: bigint; currency?: string; status?: ProviderPaymentStatus }): void {
     const p = this.world.account(accountId).payments.get(ref);
     if (!p) throw new Error('simulator: unknown payment');
     if (change.amountMinor !== undefined) p.amount = { ...p.amount, amountMinor: change.amountMinor };
+    if (change.currency) p.amount = { ...p.amount, currency: change.currency };
     if (change.status) p.status = change.status;
   }
 

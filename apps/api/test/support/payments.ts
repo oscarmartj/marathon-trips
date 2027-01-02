@@ -66,7 +66,7 @@ const id8 = () => Math.random().toString(36).slice(2, 10);
  * open the breaker for the next test on the same account. Suites that share an account reset it before each test.
  */
 export async function resetGatewayHealth(t: TestApp): Promise<void> {
-  await t.prisma.$executeRawUnsafe(`UPDATE provider_account_health SET "consecutiveFailures" = 0, "lastFailureAt" = NULL, "lastFailureCode" = NULL, "openedAt" = NULL, "openUntil" = NULL, "probeUntil" = NULL`);
+  await t.prisma.$executeRawUnsafe(`UPDATE provider_account_health SET "consecutiveFailures" = 0, "lastFailureAt" = NULL, "lastFailureCode" = NULL, "openedAt" = NULL, "openUntil" = NULL, "probeUntil" = NULL, "retestAt" = NULL, retests = 0`);
 }
 
 export async function onlyAccount(t: TestApp, keep: string | null): Promise<void> {
@@ -177,5 +177,39 @@ export async function deliver(t: TestApp, a: SimAccount, w: SignedWebhook): Prom
 }
 
 /** The digest the API gives a page's words (the same function the server uses). */
+/**
+ * The gateway ends a payment without money and tells us (task 22.2): it holds it as ended too, because an event that says
+ * so is only believed once the gateway confirms it.
+ */
+export async function gatewayEnds(t: TestApp, a: SimAccount, paymentId: string, status: 'failed' | 'cancelled'): Promise<{ status: number; outcome?: string }> {
+  const p = await t.prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
+  sim.settle(a.id, p.providerPaymentRef!, status);
+  return deliver(t, a, await eventFor(t, a, paymentId, { status }));
+}
+
+/**
+ * An attempt of the booking that ended here (on its own simulator account), and whose object the gateway charges later in
+ * another currency (task 22.2): call it before the attempt under test, and `charged` once that one is open. Leaves only
+ * `account` taking payments.
+ */
+export async function chargedLater(t: TestApp, c: PayingCustomer, b: { reference: string; bookingId: string }, account: string): Promise<{ charged: () => Promise<void> }> {
+  const first = await simulatorAccount(t);
+  await onlyAccount(t, first.id);
+  const started = await c.pay(b.reference, { method: 'card' });
+  if (started.status !== 201) throw new Error(`chargedLater: ${started.status}`);
+  const p = await t.prisma.payment.findFirstOrThrow({ where: { bookingId: b.bookingId }, orderBy: { attemptNumber: 'desc' } });
+  await gatewayEnds(t, first, p.id, 'failed');
+  await t.prisma.providerAccount.update({ where: { id: account }, data: { status: 'active', lastConnectionTestResult: 'ok', lastConnectionTestAt: new Date() } });
+  await onlyAccount(t, account);
+  return {
+    charged: async () => {
+      sim.alterPayment(first.id, p.providerPaymentRef!, { currency: 'NZD' });
+      sim.settle(first.id, p.providerPaymentRef!, 'succeeded');
+      const r = await deliver(t, first, await eventFor(t, first, p.id, { currency: 'NZD' }));
+      if (r.outcome !== 'processed') throw new Error(`chargedLater: ${r.outcome}`);
+    },
+  };
+}
+
 export const digestOf = (p: { title: string; intro?: string; body: string }, intro = 'Read these before you pay.'): string =>
   termsDigest({ slug: 'terms', locale: 'en-AU', title: p.title, intro: p.intro ?? intro, body: p.body });

@@ -63,23 +63,30 @@ export function PaymentReturn({ reference }: { reference: string }) {
       </div>
     );
   }
+  return <PaymentReturnPanel reference={reference} view={answer.view} tries={tries} checking={checking} check={() => { setTries(0); void check(); }} />;
+}
+
+/** What the page says of an answer of the API. It has no state of its own, so it is tested without a browser. */
+export function PaymentReturnPanel({ reference, view, tries, checking, check }: { reference: string; view: PaymentRefreshView; tries: number; checking: boolean; check: () => void }) {
+  const outcome = outcomeOf(view);
+  const booking = lp(`/account/bookings/${encodeURIComponent(reference)}`);
   // Task 20.4: they came back without paying (the provider's own "back"): it is not "being processed", it is not finished.
-  const unfinished = canCarryOn(answer.view, tries);
-  const key = unfinished ? 'notFinished' : outcome === 'paid' ? 'paid' : outcome === 'processing' ? 'processing' : outcome === 'failed' ? 'failed' : 'none';
+  const unfinished = canCarryOn(view, tries);
+  const key = unfinished ? 'notFinished' : outcome;
   return (
     <div className="stack" aria-live="polite">
       <h2>{t(`paymentReturn.${key}Heading`)}</h2>
-      <p className={outcome === 'paid' ? 'notice' : undefined} role="status">{t(`paymentReturn.${key}`)}</p>
+      <p className={outcome === 'paid' || outcome === 'beingChecked' ? 'notice' : undefined} role="status">{t(`paymentReturn.${key}`)}</p>
       {/* Task 10.4: money in for a request that was not confirmed on its own (it waits for review); never "confirmed" here. */}
-      {outcome === 'paid' && answer.view.bookingStatus === 'requested' ? <p>{t('paymentReturn.paidUnderReview')}</p> : null}
+      {outcome === 'paid' && view.bookingStatus === 'requested' ? <p>{t('paymentReturn.paidUnderReview')}</p> : null}
       <dl>
         <div>
           <dt>{t('paymentReturn.bookingStatus')}</dt>
-          <dd>{t(`bookingRequest.status.${answer.view.bookingStatus}`)}</dd>
+          <dd>{t(`bookingRequest.status.${view.bookingStatus}`)}</dd>
         </div>
       </dl>
       {unfinished ? <p><Link className="btn" href={lp(`/checkout/${encodeURIComponent(reference)}`)}>{t('paymentReturn.carryOn')}</Link></p> : null}
-      {outcome === 'processing' && tries >= REFRESH_MAX_TRIES ? <p><button className={unfinished ? 'btn btn--plain' : 'btn'} type="button" disabled={checking} onClick={() => { setTries(0); void check(); }}>{t('paymentReturn.checkAgain')}</button></p> : null}
+      {outcome === 'processing' && tries >= REFRESH_MAX_TRIES ? <p><button className={unfinished ? 'btn btn--plain' : 'btn'} type="button" disabled={checking} onClick={check}>{t('paymentReturn.checkAgain')}</button></p> : null}
       {outcome === 'failed' || outcome === 'none' ? <p><Link className="btn" href={lp(`/checkout/${encodeURIComponent(reference)}`)}>{t('paymentReturn.tryAgain')}</Link></p> : null}
       <p><Link href={booking}>{t('paymentReturn.viewBooking')}</Link></p>
     </div>

@@ -50,10 +50,10 @@ describe('customer area helpers', () => {
   });
 
   it('the return page says paid only when the API says so', () => {
-    expect(linkOutcome({ used: true, attempt: null })).toBe('paid');
-    expect(linkOutcome({ used: false, attempt: { status: 'succeeded', method: 'card', amountMinor: '1', currency: 'AUD' } })).toBe('paid');
-    expect(linkOutcome({ used: false, attempt: { status: 'requires_action', method: 'card', amountMinor: '1', currency: 'AUD' } })).toBe('processing');
-    expect(linkOutcome({ used: false, attempt: { status: 'failed', method: 'card', amountMinor: '1', currency: 'AUD' } })).toBe('failed');
-    expect(linkOutcome({ used: false, attempt: null })).toBe('none');
+    expect(linkOutcome({ used: true, moneyOnHold: false, attempt: null })).toBe('paid');
+    expect(linkOutcome({ used: false, moneyOnHold: false, attempt: { status: 'succeeded', method: 'card', amountMinor: '1', currency: 'AUD' } })).toBe('paid');
+    expect(linkOutcome({ used: false, moneyOnHold: false, attempt: { status: 'requires_action', method: 'card', amountMinor: '1', currency: 'AUD' } })).toBe('processing');
+    expect(linkOutcome({ used: false, moneyOnHold: false, attempt: { status: 'failed', method: 'card', amountMinor: '1', currency: 'AUD' } })).toBe('failed');
+    expect(linkOutcome({ used: false, moneyOnHold: false, attempt: null })).toBe('none');
   });
 });

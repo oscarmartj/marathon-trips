@@ -138,6 +138,14 @@ export interface TransitionInput {
 export type TransitionResult = { changed: true; from: BookingStatus; to: BookingStatus; at: Date } | { changed: false; status: BookingStatus };
 
 /**
+ * When an approval given, or restarted, at `at` ends. Task 22.8: never after the trip leaves. The approvals left once it has
+ * are a voided transfer (`deposit_uncovered`) and money that was on hold (task 22.2): not a sale, so they keep the usual hours
+ * instead of losing the place of someone who may be travelling.
+ */
+const approvalUntil = (at: Date, hours: number, departure: string): Date =>
+  departure <= todayInBrisbane(at) ? new Date(at.getTime() + hours * 3_600_000) : approvalEndsAt(at, hours, departure);
+
+/**
  * The only code that changes `bookings.status` (plan 2.4, section 5; checked by a test). One transition, in the
  * caller's transaction: lock the booking, check the table and the version, compare-and-set the status, run the hooks,
  * give back the code and the stock (Booking → PromoCode → pools by id, plan 0.1, 6.3), audit and publish. All or nothing.
@@ -153,6 +161,23 @@ export class BookingStateMachine {
     @Inject(SettingsService) private readonly settings: SettingsService,
     @Inject(WaitlistOffersService) private readonly offers: WaitlistOffersService,
   ) {}
+
+  /**
+   * Task 22.2: while money of theirs was on hold the customer could not pay. When that ends, an approval has its usual time
+   * to pay again, whether it had run out or was about to, as when a voided transfer reopens it, and never past the day before
+   * departure. Not a new approval: its date and status stay. Nothing for a booking in another state, or with more time than that left.
+   */
+  async restartApproval(tx: Tx, bookingId: string, actor: AuditActor): Promise<boolean> {
+    const hours = await this.settings.get(BOOKING_SETTINGS.approvalExpiryHours.key, BOOKING_SETTINGS.approvalExpiryHours.fallback);
+    const [b] = await tx.$queryRaw<Array<Pick<LockedBooking, 'status' | 'departureDate' | 'approvalExpiresAt'>>>`
+      SELECT status::text AS status, "departureDate", "approvalExpiresAt" FROM bookings WHERE id = ${bookingId}::uuid FOR UPDATE`;
+    if (b?.status !== 'approved' || !b.approvalExpiresAt) return false;
+    const until = approvalUntil(await dbNow(tx), hours, b.departureDate.toISOString().slice(0, 10));
+    if (b.approvalExpiresAt.getTime() >= until.getTime()) return false;
+    await tx.$executeRaw`UPDATE bookings SET "approvalExpiresAt" = ${until}, version = version + 1, "updatedAt" = clock_timestamp() WHERE id = ${bookingId}::uuid`;
+    await this.audit.record(tx, { actor, action: 'bookings.booking.approval_restarted', entityType: 'Booking', entityId: bookingId, context: { approvalExpiresAt: until.toISOString() } });
+    return true;
+  }
 
   async transition(tx: Tx, bookingId: string, event: BookingEvent, input: TransitionInput): Promise<TransitionResult> {
     const approvalHours = APPROVAL_HOURS.has(event) ? (input.approvalHours ?? (await this.settings.get(BOOKING_SETTINGS.approvalExpiryHours.key, BOOKING_SETTINGS.approvalExpiryHours.fallback))) : 0;
@@ -184,9 +209,7 @@ export class BookingStateMachine {
       if (event === 'confirm') await assertEditionNotCancelled(tx, b.editionId);
     }
 
-    // Task 22.8: never after the trip leaves. The one approval left once it has is a voided transfer (`deposit_uncovered`):
-    // not a sale, so it keeps the usual hours instead of losing the place of someone who may be travelling.
-    const approvalExpiresAt = to !== 'approved' ? null : departed ? new Date(at.getTime() + approvalHours * 3_600_000) : approvalEndsAt(at, approvalHours, departure);
+    const approvalExpiresAt = to !== 'approved' ? null : approvalUntil(at, approvalHours, departure);
     const hooked = { id: b.id, customerId: b.customerId, packageId: b.packageId, currency: b.currency, from: b.status };
     const hookedEvent = HOOK_OF[event] ?? null;
     const hookCtx = { actor: input.actor, at, approvalExpiresAt, ...(input.cancellation ? { cancellation: input.cancellation } : {}) };

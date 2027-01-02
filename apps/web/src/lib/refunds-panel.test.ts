@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canMarkEvidence, canRequest, canResolve, destinationBody, isLatePending, manualStep, refundBody } from './refunds-panel';
+import { canMarkEvidence, canMarkRefunded, canRequest, canResolve, destinationBody, gatewayReference, isLatePending, manualStep, refundBody } from './refunds-panel';
 import type { DisputeRow, RefundRow } from './refunds-panel';
 
 const refund = (over: Partial<RefundRow> = {}): RefundRow => ({
@@ -48,5 +48,17 @@ describe('refunds panel rules (task 4.5)', () => {
     const d = { status: 'open' } as DisputeRow;
     expect(canMarkEvidence(d)).toBe(true);
     expect(canMarkEvidence({ ...d, status: 'lost' })).toBe(false);
+  });
+});
+
+describe('a refund whose gateway reference never arrived (task 22.2)', () => {
+  it('offers "Mark as refunded" only while it waits for its reference', () => {
+    expect(canMarkRefunded(refund())).toBe(true);
+    for (const over of [{ providerRefundRef: 're_1' }, { status: 'pending' }, { status: 'succeeded' }, { status: 'failed' }, { manualRefund: true }, { origin: 'external' }]) expect(canMarkRefunded(refund(over)), JSON.stringify(over)).toBe(false);
+  });
+
+  it('takes a reference as copied, and nothing that cannot be one', () => {
+    expect(gatewayReference('  re_3PabcDEF ')).toBe('re_3PabcDEF');
+    for (const typed of ['', 're', 're 123', '../refunds', 'https://example.test/re_1', 'x'.repeat(256)]) expect(gatewayReference(typed), typed.slice(0, 20)).toBeNull();
   });
 });

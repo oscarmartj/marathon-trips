@@ -15,6 +15,9 @@ export const PAYMENTS_PERMISSIONS = {
   methodManage: 'payments.method.manage',
   confirmTransfer: 'payments.payment.confirmTransfer',
   voidTransfer: 'payments.payment.void',
+  // Task 22.2: money of another amount or currency, and gateway events that gave up.
+  resolveMismatch: 'payments.payment.resolveMismatch',
+  webhookEventProcess: 'payments.webhookEvent.process',
   // Task 4.5: refunds from the app and disputes.
   refundRequest: 'payments.refund.request',
   refundConfirmManual: 'payments.refund.confirmManual',
@@ -53,6 +56,9 @@ export const paymentsManifest = {
     { ...def(PAYMENTS_PERMISSIONS.methodManage, 'Switch a manual payment method on or off and change its countries, instructions and payee details', true), alwaysFreshStepUp: true },
     def(PAYMENTS_PERMISSIONS.confirmTransfer, 'Record a bank transfer that arrived (the amount and the bank reference) and apply it to the booking', true),
     def(PAYMENTS_PERMISSIONS.voidTransfer, 'Void a bank transfer that was recorded by mistake (it can then be recorded again)', true),
+    // Task 22.2: both can change what a booking has paid (money applied to it, or posted from an event): step-up.
+    def(PAYMENTS_PERMISSIONS.resolveMismatch, 'Decide about money a gateway collected for another amount or currency than asked: accept it as part of what the booking owes, or record that it went back', true),
+    def(PAYMENTS_PERMISSIONS.webhookEventProcess, 'Process again a payment gateway event that could not be processed (it can record a payment, refund or dispute)', true),
     // Task 4.5: money goes back to a customer, or a copy of their data leaves the app: step-up.
     def(PAYMENTS_PERMISSIONS.refundRequest, "Refund what a payment holds beyond what its booking owes (the amount comes from the app), and settle a refund the gateway did not answer", true),
     // fix-owner-step-up (review round 1): where a refund goes is critical, so always a fresh code, even for an owner.

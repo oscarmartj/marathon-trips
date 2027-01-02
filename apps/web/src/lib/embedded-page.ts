@@ -56,6 +56,8 @@ export const WAYS: Readonly<Record<string, readonly Way[]>> = {
   notOpen: ['checkout', 'result'],
   notPayable: ['booking'],
   underReview: ['contact', 'booking'],
+  // Task 22.2: we have a payment of theirs; nothing here starts another.
+  beingChecked: ['contact', 'booking'],
   notFound: ['booking'],
   signedOut: ['signIn'],
   // What a start from this page answered (its own form is already closed: `retry` shows it again).
@@ -74,6 +76,7 @@ export const WAYS: Readonly<Record<string, readonly Way[]>> = {
   'start.provider_unavailable': ['retry', ...ALL],
   'start.payment_attempt_in_progress': ['retry', 'checkout', 'contact'],
   'start.underReview': ['contact', 'booking'],
+  'start.beingChecked': ['contact', 'booking'],
   'start.approval_expired': ['booking'],
   'start.edition_closed': ['contact', 'booking'],
   'start.booking_not_payable': ['booking'],
@@ -164,6 +167,7 @@ export function embeddedPageErrorKey(status: number, code: string | undefined): 
   // Task 20.3: the page's component cannot be shown for this payment (no key to mount with).
   if (code === 'embedded_component_unavailable') return 'componentUnavailable';
   if (code === 'booking_payment_under_review') return 'underReview';
+  if (code === 'payment_being_checked') return 'beingChecked';
   if (code === 'booking_not_payable' || code === 'approval_expired' || code === 'edition_closed' || code === 'nothing_to_pay') return 'notPayable';
   if (status === 409) return 'notAvailable';
   return 'generic';

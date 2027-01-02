@@ -17,7 +17,7 @@ import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
 import { closeCatalogue } from '../../support/catalogue';
 import { cleanBookingEvents } from '../../support/bookings';
 import { pricedWorld } from '../../support/pricing';
-import { PayingCustomer, approvedBooking, cleanPayments, expireNow, onlyAccount, payingCustomer, paymentsStaff, resetGatewayHealth, sendWebhook } from '../../support/payments';
+import { PayingCustomer, approvedBooking, cleanPayments, expireNow, onlyAccount, payingCustomer, paymentsStaff, resetGatewayHealth, sendWebhook, chargedLater } from '../../support/payments';
 import { FakePayPal } from '../../contract/subjects/paypal-fake';
 import { ledgerOf } from '../../support/ledger';
 
@@ -193,6 +193,23 @@ describe('PayPal checkout through the API (plan 4.3)', () => {
     await expireNow(b.p.id);
     await t.app.get(PaymentAttemptSyncService).run(b.p.id, 'expire');
     expect((await t.prisma.payment.findUniqueOrThrow({ where: { id: b.p.id } })).status).toBe('succeeded');
+  });
+
+  it('money_on_hold_is_never_joined_by_a_capture (task 22.2): an approved order is not captured while other money of the booking is being checked', async () => {
+    const b = await approvedBooking(t, admin, await pricedWorld(admin), c);
+    const first = await chargedLater(t, c, b, acc.id);
+    expect((await c.pay(b.reference, { method: 'card' })).status).toBe(201);
+    const p = await t.prisma.payment.findFirstOrThrow({ where: { liveBookingId: b.bookingId } });
+    fake.approve(acc.clientId, p.providerPaymentRef!, 'good');
+    await first.charged();
+    const before = captures();
+    // The customer coming back, the sweep's look and the expiry are the ways an approved order is finished.
+    await t.app.get(PaymentAttemptSyncService).run(p.id, 'sync');
+    expect(captures() - before).toBe(0);
+    await expireNow(p.id);
+    await t.app.get(PaymentAttemptSyncService).run(p.id, 'expire');
+    expect(captures() - before).toBe(0);
+    expect((await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).status).toBe('expired');
   });
 
   it('review point 1: approved then cancelled, replaced or orphaned, or on a paused account: nothing is captured', async () => {

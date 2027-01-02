@@ -16,13 +16,14 @@ import { ApiError, conflict, notFound, tooManyRequests } from '../../../platform
 import { JobsService } from '../../../platform/jobs/jobs.service';
 import { QUEUES } from '../../../platform/jobs/queues';
 import { todayInBrisbane } from '../../bookings';
-import { PAYMENT_EVENTS } from './attempt-state';
+import { PAYMENT_EVENTS, lockPayment } from './attempt-state';
 import { PaymentAttemptsService } from './attempts.service';
 import { DisputeSyncService } from './dispute-sync.service';
-import { ProviderGateway } from './gateway';
+import { ProviderGateway, failureCodeOf } from './gateway';
 import type { PaymentProvider, ProviderActivity, ProviderContext } from './provider';
 import { ProviderError } from './provider';
-import { CUT_OFF_AFTER, CUT_OFF_CODES, Difference, dedupe, differencesSchema, moneySide } from './reconciliation-types';
+import { CUT_OFF_AFTER, CUT_OFF_CODES, Difference, MAX_UNREAD_ITEMS, UnreadItem, dedupe, differencesSchema, moneySide, unreadItemsSchema } from './reconciliation-types';
+import { PaymentMismatchService } from './payment-mismatch.service';
 import { LATE_PENDING_CODE, PaymentRefundStateMachine } from './refunds.service';
 import { readBookingForPayments } from '../../bookings';
 import { runTransaction } from '../../../platform/database/transaction';
@@ -79,6 +80,8 @@ export interface RunView {
   /** Task 19.8: for a difference about one of our own payments, refunds or disputes, the booking it belongs to, by object id. */
   records: Record<string, { bookingId: string; bookingReference: string } | { gatewayReference: string }>;
   differences: Difference[];
+  /** Task 22.2: gateway items this run could not read, so they were not compared. */
+  unreadItems: UnreadItem[];
   startedAt: Date;
   finishedAt: Date | null;
 }
@@ -104,6 +107,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(PaymentRefundStateMachine) private readonly refunds: PaymentRefundStateMachine,
     @Inject(PaymentAttemptsService) private readonly attempts: PaymentAttemptsService,
+    @Inject(PaymentMismatchService) private readonly mismatch: PaymentMismatchService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -164,6 +168,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
     if (!provider || NO_GATEWAY.has(account.adapterKey)) return this.close(runId, accountId, forDate, 'not_applicable', null, 0, []);
 
     const differences: Difference[] = [];
+    const unread: UnreadItem[] = [];
     let checked = 0;
     let incomplete: string | null = null;
     const call = this.caller(accountId);
@@ -211,14 +216,17 @@ export class ReconciliationService implements OnApplicationBootstrap {
       if (ended.errors > 0) incomplete = incomplete ?? 'gateway_errors';
       // 4. The gateway's activity against ours.
       if (caps?.activity && provider.listActivity) {
+        // Task 22.2: what it finds is kept as it goes, so a listing that stops half way loses nothing already found.
+        const act = { differences, unread, checked: 0 };
         try {
-          const act = await this.compareActivity(accountId, mode, call, { since, settled, forDate, runId });
-          differences.push(...act.differences);
-          checked += act.checked;
+          await this.compareActivity(accountId, mode, call, { since, settled, forDate, runId }, act);
+          if (unread.length > 0) incomplete = incomplete ?? 'gateway_errors';
         } catch (err) {
           if (err instanceof CutOff || !(err instanceof ProviderError)) throw err;
           if (err.code === 'provider_auth_failed') throw err;
           incomplete = incomplete ?? 'activity_not_listed';
+        } finally {
+          checked += act.checked;
         }
       }
       // 5. Internal: receipts and payouts that should exist by now.
@@ -226,11 +234,11 @@ export class ReconciliationService implements OnApplicationBootstrap {
     } catch (err) {
       const code = err instanceof CutOff ? err.code : err instanceof ProviderError ? err.code : err instanceof ApiError ? err.code : 'reconciliation_error';
       const safe = /^[a-z0-9_]{1,64}$/.test(code) ? code : 'reconciliation_error';
-      return this.close(runId, accountId, forDate, 'failed', safe, checked, dedupe(differences));
+      return this.close(runId, accountId, forDate, 'failed', safe, checked, dedupe(differences), unread);
     }
     const list = dedupe(differences);
     const status = list.length > 0 ? 'mismatch' : incomplete ? 'partial' : 'matched';
-    return this.close(runId, accountId, forDate, status, incomplete, checked, list);
+    return this.close(runId, accountId, forDate, status, incomplete, checked, list, unread);
   }
 
   /** The manual run from the panel: permission and step-up are checked by the route; at most a few an hour per person. */
@@ -270,7 +278,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
     }
   }
 
-  private async close(runId: string, accountId: string, forDate: string, status: 'matched' | 'mismatch' | 'partial' | 'failed' | 'not_applicable', errorCode: string | null, checked: number, differences: Difference[]): Promise<RunView> {
+  private async close(runId: string, accountId: string, forDate: string, status: 'matched' | 'mismatch' | 'partial' | 'failed' | 'not_applicable', errorCode: string | null, checked: number, differences: Difference[], unread: UnreadItem[] = []): Promise<RunView> {
     // Code review, minor 7: a difference that does not pass the schema never leaves the run open; it closes as failed.
     const parsed = differencesSchema.safeParse(differences.slice(0, 5000));
     if (!parsed.success) {
@@ -281,7 +289,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
     await this.prisma.$transaction(async (tx) => {
       const n = await tx.$executeRaw`
         UPDATE reconciliation_runs SET status = ${status}::"ReconciliationRunStatus", "errorCode" = ${errorCode}, "checkedObjects" = ${checked},
-               differences = ${JSON.stringify(list)}::jsonb, "finishedAt" = now()
+               differences = ${JSON.stringify(list)}::jsonb, "unreadItems" = ${JSON.stringify(unread.slice(0, MAX_UNREAD_ITEMS))}::jsonb, "finishedAt" = now()
         WHERE id = ${runId}::uuid AND status = 'running'`;
       if (n === 0) return;
       for (const d of list) await this.tasks.createSystemIn(tx, this.differenceTask(accountId, d));
@@ -428,9 +436,16 @@ export class ReconciliationService implements OnApplicationBootstrap {
     const r = await call((provider, ctx) => provider.retrievePayment(ctx, { ref: p.providerPaymentRef! }));
     if (!r) return p.status === 'succeeded' ? { code: 'payment_missing_at_gateway', entityType: 'Payment', entityId: id, ours } : null;
     const gateway = moneySide(r.amount.amountMinor, r.amount.currency, r.status);
+    if (r.status === 'succeeded' && (await this.recordedInOtherCurrency(id, r.amount))) return null;
     if ((p.status === 'succeeded') !== (r.status === 'succeeded')) return { code: 'payment_status_differs', entityType: 'Payment', entityId: id, ours, gateway };
     if (r.amount.amountMinor !== p.amountMinor || r.amount.currency !== p.currency) return { code: 'payment_amount_differs', entityType: 'Payment', entityId: id, ours, gateway };
     return null;
+  }
+
+  /** Task 22.2: money the gateway collected in another currency, recorded as that and with its own task: no difference. */
+  private async recordedInOtherCurrency(paymentId: string, amount: { amountMinor: bigint; currency: string }): Promise<boolean> {
+    const m = await this.prisma.paymentMismatch.findUnique({ where: { paymentId }, select: { state: true, expectedCurrency: true, reportedMinor: true, reportedCurrency: true } });
+    return !!m && m.state !== 'no_money' && m.reportedCurrency !== m.expectedCurrency && m.reportedCurrency === amount.currency && m.reportedMinor === amount.amountMinor;
   }
 
   private async refundDifference(id: string, call: GatewayCaller): Promise<Difference | null> {
@@ -445,21 +460,28 @@ export class ReconciliationService implements OnApplicationBootstrap {
     return null;
   }
 
-  private async compareActivity(accountId: string, mode: Mode, call: GatewayCaller, w: { since: Date; settled: Date; forDate: string; runId: string }) {
-    const differences: Difference[] = [];
-    let checked = 0;
+  /**
+   * The gateway's own list against ours, into `out` as it goes. One item that cannot be read (or placed) is noted with its
+   * reference and code, and the others go on (task 22.2); an outage or refused credentials still stop the run.
+   */
+  private async compareActivity(accountId: string, mode: Mode, call: GatewayCaller, w: { since: Date; settled: Date; forDate: string; runId: string }, out: { differences: Difference[]; unread: UnreadItem[]; checked: number }): Promise<void> {
     let cursor: string | undefined;
     for (let pageNo = 0; pageNo < 500; pageNo++) {
       const page = await call((p, ctx) => p.listActivity!(ctx, { from: w.since, to: w.settled, ...(cursor ? { cursor } : {}) }));
       for (const item of page.items) {
-        checked += 1;
-        const d = await this.activityDifference(accountId, mode, item, call, w);
-        if (d) differences.push(d);
+        out.checked += 1;
+        try {
+          const d = await this.activityDifference(accountId, mode, item, call, w);
+          if (d) out.differences.push(d);
+        } catch (err) {
+          if (err instanceof CutOff || (err instanceof ProviderError && err.code === 'provider_auth_failed')) throw err;
+          const code = failureCodeOf(err);
+          out.unread.push({ kind: item.kind, ref: item.ref, code: /^[a-zA-Z0-9_]{1,64}$/.test(code) ? code : 'error' });
+        }
       }
       if (!page.next) break;
       cursor = page.next;
     }
-    return { differences, checked };
   }
 
   private async activityDifference(accountId: string, mode: Mode, item: ProviderActivity, call: GatewayCaller, w: { forDate: string; runId: string }): Promise<Difference | null> {
@@ -477,11 +499,15 @@ export class ReconciliationService implements OnApplicationBootstrap {
         select: { id: true, status: true, amountMinor: true, currency: true },
       });
       if (!ours) return { code: 'unknown_gateway_payment', entityType: 'GatewayObject', entityId: item.ref, gateway };
+      if (await this.recordedInOtherCurrency(ours.id, item.amount)) return null;
       if (ours.amountMinor !== item.amount.amountMinor || ours.currency !== item.amount.currency) return { code: 'gateway_amount_differs', entityType: 'Payment', entityId: ours.id, ours: moneySide(ours.amountMinor, ours.currency, ours.status), gateway };
       if (ours.status !== 'succeeded' && ours.status !== 'voided') return { code: 'payment_status_differs', entityType: 'Payment', entityId: ours.id, ours: moneySide(ours.amountMinor, ours.currency, ours.status), gateway };
       return null;
     }
     if (item.kind === 'refund') {
+      const other = item.paymentRef ? await this.otherCurrencyRefund(accountId, mode, item.paymentRef, item.ref, call) : 'none';
+      if (other === 'recorded') return null;
+      if (other === 'refused') return { code: 'unknown_gateway_refund', entityType: 'GatewayObject', entityId: item.ref, gateway };
       if (item.status !== 'succeeded' && item.status !== 'pending') return null;
       const ours = await this.prisma.refund.findFirst({
         where: { providerAccountId: accountId, mode, OR: [...(ourId ? [{ id: ourId }] : []), { providerRefundRef: item.ref }] },
@@ -517,9 +543,28 @@ export class ReconciliationService implements OnApplicationBootstrap {
     const remote = await call(async (p, ctx) => (p.retrieveDispute ? p.retrieveDispute(ctx, item.ref) : null));
     if (remote) {
       const out = await this.disputes.apply(accountId, remote, `sweep:new:${w.forDate}:${w.runId}`, undefined, call);
-      if (out === 'applied') return null;
+      // `skipped`: its webhook recorded it while the gateway was asked (task 22.2); it is known now.
+      if (out === 'applied' || out === 'skipped') return null;
     }
     return { code: 'unknown_gateway_dispute', entityType: 'GatewayObject', entityId: item.ref, gateway };
+  }
+
+  /**
+   * Task 22.2: a refund of money that came in another currency than the booking's, whose event was lost: recorded as its
+   * event would have been, or a difference if it cannot be. `none`: the payment is an ordinary one.
+   */
+  private async otherCurrencyRefund(accountId: string, mode: Mode, paymentRef: string, ref: string, call: GatewayCaller): Promise<'none' | 'recorded' | 'refused'> {
+    const payment = await this.prisma.payment.findFirst({ where: { providerAccountId: accountId, mode, providerPaymentRef: paymentRef }, select: { id: true, bookingId: true } });
+    if (!payment || !(await this.mismatch.inOtherCurrency(this.prisma, payment.id))) return 'none';
+    const refund = await call((p, ctx) => p.retrieveRefund(ctx, { ref }));
+    if (!refund) return 'refused';
+    const code = await runTransaction(this.prisma, async (tx) => {
+      const b = await readBookingForPayments(tx, { id: payment.bookingId }, true);
+      const p = b ? await lockPayment(tx, b, payment.id) : null;
+      return b && p ? this.mismatch.returnedByGateway(tx, b, p, refund) : 'refund_of_uncollected_payment';
+    }, PAYMENT_TX_OPTIONS);
+    // One on its way, or that never gave anything back, moved no money: nothing to compare.
+    return code === null || code === 'other_currency_refund_pending' || code === 'other_currency_refund_failed' ? 'recorded' : 'refused';
   }
 
   private async internal(accountId: string, mode: Mode, w: { settled: Date; since: Date; graceDays: number | null; now: Date }): Promise<Difference[]> {
@@ -570,7 +615,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
     return {
       records: await this.recordsOf(differences),
       id: r.id, providerAccountId: r.providerAccountId, forDate: r.forDate.toISOString().slice(0, 10), attempt: r.attempt, trigger: r.trigger, status: r.status,
-      errorCode: r.errorCode, checkedObjects: r.checkedObjects, differences, startedAt: r.startedAt, finishedAt: r.finishedAt,
+      errorCode: r.errorCode, checkedObjects: r.checkedObjects, differences, unreadItems: unreadItemsSchema.parse(r.unreadItems), startedAt: r.startedAt, finishedAt: r.finishedAt,
     };
   }
 
@@ -602,7 +647,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
     return out;
   }
 
-  async list(opts: { accountId?: string; limit?: number } = {}): Promise<Array<Omit<RunView, 'differences' | 'records'> & { differenceCount: number; accountName: string }>> {
+  async list(opts: { accountId?: string; limit?: number } = {}): Promise<Array<Omit<RunView, 'differences' | 'records' | 'unreadItems'> & { differenceCount: number; unreadCount: number; accountName: string }>> {
     const rows = await this.prisma.reconciliationRun.findMany({
       where: { mode: this.gateway.mode, ...(opts.accountId ? { providerAccountId: opts.accountId } : {}) },
       orderBy: [{ startedAt: 'desc' }], take: Math.min(opts.limit ?? 60, 200),
@@ -610,7 +655,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
     });
     return rows.map((r) => ({
       id: r.id, providerAccountId: r.providerAccountId, accountName: r.account.displayName, forDate: r.forDate.toISOString().slice(0, 10), attempt: r.attempt, trigger: r.trigger, status: r.status,
-      errorCode: r.errorCode, checkedObjects: r.checkedObjects, differenceCount: Array.isArray(r.differences) ? r.differences.length : 0, startedAt: r.startedAt, finishedAt: r.finishedAt,
+      errorCode: r.errorCode, checkedObjects: r.checkedObjects, differenceCount: Array.isArray(r.differences) ? r.differences.length : 0, unreadCount: Array.isArray(r.unreadItems) ? r.unreadItems.length : 0, startedAt: r.startedAt, finishedAt: r.finishedAt,
     }));
   }
 }

@@ -5,6 +5,7 @@ import { AuditService, SYSTEM_ACTOR } from '../../../platform/audit/audit.servic
 import type { AppConfig } from '../../../platform/config/config';
 import type { SecretBox } from '../../../platform/crypto/secret-box';
 import { APP_CONFIG, PrismaService } from '../../../platform/database/prisma.service';
+import { safeError } from '../../../platform/errors/safe-error';
 import { ApiError } from '../../../platform/http/api-error';
 import { SECRET_BOX } from '../../../platform/auth/staff-auth.service';
 import type { AdapterManifest, PaymentModeName, PaymentProvider, ProviderContext, ProviderPayment, WebhookVerification } from './provider';
@@ -28,6 +29,9 @@ export interface AccountForCall {
 
 /** Columns of provider_accounts that anything but this file may read: never a secret. */
 export const ACCOUNT_PUBLIC_SELECT = { id: true, adapterKey: true, mode: true, status: true } as const;
+
+/** The code of a failure for a row, a task or a log (task 22.2): a gateway's own closed codes too, never its words. */
+export const failureCodeOf = (err: unknown): string => (err instanceof ProviderError || err instanceof ApiError ? err.code : safeError(err).code);
 
 /** The mode of money this environment counts and charges: live only in production (plan 0.1, P11). */
 export const modeForEnv = (env: AppEnv): PaymentModeName => (env === 'production' ? 'live' : 'test');
@@ -114,7 +118,7 @@ export class ProviderGateway {
     const account = await this.prisma.providerAccount.findUnique({ where: { id: accountId }, select: ACCOUNT_PUBLIC_SELECT });
     if (!account) throw new ApiError(409, 'provider_account_missing', 'The payment account no longer exists');
     const provider = await this.allow(account, op);
-    const { ctx } = await this.context(account);
+    const { ctx, credentialsChangedAt } = await this.context(account);
     // Health (plan 4.2, 15.6 and review M1, B2, B3): only creates count, on the database clock.
     const tracked = HEALTH_OPS.includes(op);
     // If even the clock cannot be read, the create still goes ahead and health is simply not recorded for it.
@@ -126,7 +130,7 @@ export class ProviderGateway {
     } catch (err) {
       // Never the gateway's message: it can carry credentials or the payer's details.
       const e = err instanceof ProviderError ? err : new ProviderError('provider_unavailable', true);
-      if (startedAt) await this.noteFailure(account.id, e.code);
+      if (startedAt) await this.noteFailure(account.id, e.code, credentialsChangedAt);
       throw e;
     }
   }
@@ -155,8 +159,8 @@ export class ProviderGateway {
     return { account, manifest: provider.manifest };
   }
 
-  private async noteFailure(accountId: string, code: string): Promise<void> {
-    if (countsForBreaker(code)) await this.health?.failure(accountId, code);
+  private async noteFailure(accountId: string, code: string, usedSince: Date): Promise<void> {
+    if (countsForBreaker(code)) await this.health?.failure(accountId, code, usedSince);
   }
 
   /** Verifies a webhook with the secret of the account that received it (no network but the adapter's prepareWebhook). */
@@ -195,8 +199,9 @@ export class ProviderGateway {
     const startedAt = await this.health?.dbNow().catch(() => undefined);
     const result = await this.runTest(provider, ctx);
     // A stored account's test feeds its health (plan 4.2, 15.6); candidate tests below never do.
-    if (result === 'ok' && startedAt) await this.health?.success(account.id, startedAt);
-    else if (startedAt) await this.noteFailure(account.id, result);
+    // Task 22.2: a missing webhook secret is told only once the gateway took the key, so the credentials are good.
+    if ((result === 'ok' || result === 'webhook_secret_missing') && startedAt) await this.health?.success(account.id, startedAt, 'test');
+    else if (startedAt) await this.noteFailure(account.id, result, row.credentialsChangedAt);
     return { result, credentialsChangedAt: row.credentialsChangedAt };
   }
 

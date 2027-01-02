@@ -11,6 +11,7 @@ import { NoStoreGuard } from './controllers';
 import { ClientMoneyService } from './core/client-money.service';
 import { ReceiptsService } from './core/receipts.service';
 import { ReconciliationService } from './core/reconciliation.service';
+import { PaymentWebhooksService } from './core/webhooks.service';
 import { PAYMENTS_PERMISSIONS as P } from './manifest';
 
 const uuid = () => new ParseUUIDPipe();
@@ -30,6 +31,7 @@ export class PaymentReconciliationAdminController {
     @Inject(ReconciliationService) private readonly reconciliation: ReconciliationService,
     @Inject(ClientMoneyService) private readonly clientMoney: ClientMoneyService,
     @Inject(ReceiptsService) private readonly receipts: ReceiptsService,
+    @Inject(PaymentWebhooksService) private readonly webhooks: PaymentWebhooksService,
   ) {}
 
   @Get('reconciliation/runs') @RequirePermission(P.reconciliationRead)
@@ -48,6 +50,22 @@ export class PaymentReconciliationAdminController {
   @Post('reconciliation/accounts/:id/run') @HttpCode(200) @RequirePermission(P.reconciliationRun)
   runNow(@Param('id', uuid()) id: string, @Req() req: ApiRequest) {
     return this.reconciliation.runManually(id, actorOf(req));
+  }
+
+  /** Task 22.2: gateway events that could not be processed (codes and dates only), and one processed again. */
+  @Get('webhook-events/failed') @RequirePermission(P.reconciliationRead)
+  async failedEvents() {
+    return { events: await this.webhooks.failedEvents() };
+  }
+
+  @Post('webhook-events/:id/process') @HttpCode(200) @RequirePermission(P.webhookEventProcess)
+  processEvent(@Param('id', uuid()) id: string, @Req() req: ApiRequest) {
+    return this.webhooks.processAgain(id, actorOf(req));
+  }
+
+  @Post('webhook-events/:id/dismiss') @HttpCode(200) @RequirePermission(P.webhookEventProcess)
+  dismissEvent(@Param('id', uuid()) id: string, @Req() req: ApiRequest) {
+    return this.webhooks.dismiss(id, actorOf(req));
   }
 
   @Get('reports/client-money') @RequirePermission(P.clientMoneyReport)

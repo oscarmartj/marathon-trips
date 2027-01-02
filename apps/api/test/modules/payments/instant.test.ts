@@ -9,6 +9,7 @@ import { BookingExpiryService } from '../../../src/modules/bookings/expiry.servi
 import { CrmEmails } from '../../../src/modules/crm/emails';
 import { PaymentStateMachine } from '../../../src/modules/payments/core/attempt-state';
 import { LedgerService } from '../../../src/modules/payments/core/ledger.service';
+import { PaymentLedgerCheckService } from '../../../src/modules/payments/core/ledger-check.service';
 import { STATE_HEADERS, TestApp, createStaff, makeApp, signInStaff, signInStaffWithRecoveryCode } from '../../support/auth';
 import { cleanBookingEvents, makeBookingFor, requestBody, staffCancel } from '../../support/bookings';
 import { setCustomerCancellations } from '../../support/cancellations';
@@ -18,8 +19,7 @@ import { pricedWorld } from '../../support/pricing';
 import type { PricedWorld } from '../../support/pricing';
 import {
   PayingCustomer, SimAccount, acceptCurrentTerms, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, paymentsStaff, resetGatewayHealth, sendWebhook, sim,
-  simulatorAccount,
-} from '../../support/payments';
+  simulatorAccount, gatewayEnds } from '../../support/payments';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -349,7 +349,7 @@ describe('the money confirms the request (plan 10.4, section 5, step 6)', () => 
     const r = await request(await instantWorld());
     const p = await payDeposit(r);
     await collect(p.id);
-    await deliver(t, acc, await eventFor(t, acc, p.id, { status: 'failed' }));
+    await gatewayEnds(t, acc, p.id, 'failed');
     expect([(await booking(r.bookingId)).status, (await t.prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).status]).toEqual(['confirmed', 'succeeded']);
   });
 
@@ -860,5 +860,48 @@ describe('database nets (plan 10.4, section 3)', () => {
       `INSERT INTO payments (id, "bookingId", currency, origin, "attemptNumber", "payerCustomerId", "providerAccountId", mode, "adapterKey", method, "amountMinor", status, "idempotencyKey", "pendingExpiresAt", "instantRequest", "updatedAt")
        SELECT gen_random_uuid(), b.id, b.currency, 'collection', 9, b."customerId", $2::uuid, 'test', 'simulator', 'card', 100, 'created', 'booking:' || b.id || ':attempt:9', now() + interval '1 hour', true, now() FROM bookings b WHERE b.id = $1::uuid`, r.bookingId, acc.id,
     )).rejects.toThrow(/only started on a booking request/);
+  });
+});
+
+describe('a deposit the gateway collected for another amount (task 22.2)', () => {
+  it('never_confirms_a_request_on_its_own: the money waits; staff accept it and approve, and then it counts', async () => {
+    const r = await request(await instantWorld());
+    const p = await payDeposit(r);
+    sim.alterPayment(acc.id, p.providerPaymentRef!, { amountMinor: p.amountMinor + 1n });
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    expect((await deliver(t, acc, await eventFor(t, acc, p.id, { amountMinor: p.amountMinor + 1n }))).outcome).toBe('processed');
+    expect(await lastPayment(r.bookingId)).toMatchObject({ status: 'succeeded', amountMinor: p.amountMinor + 1n, liveBookingId: null });
+    expect((await booking(r.bookingId)).status).toBe('requested');
+    expect((await tasksOf(`payments:instant_review:${p.id}`))).toEqual([]);
+    const { mismatches } = (await admin.get(`/admin/payments/bookings/${r.bookingId}/refunds`)).body;
+    expect((await admin.post(`/admin/payments/payments/${p.id}/mismatch/accept`, { version: mismatches[0].version })).status).toBe(200);
+    expect((await booking(r.bookingId)).status).toBe('requested');
+    const ok = await admin.post(`/admin/bookings/${r.bookingId}/approve`, { version: (await booking(r.bookingId)).version });
+    expect(ok.status).toBe(200);
+    expect((await booking(r.bookingId)).status).toBe('confirmed');
+    expect(await t.app.get(PaymentLedgerCheckService).check({ bookingIds: [r.bookingId] })).toEqual([]);
+  });
+
+  it('a_request_does_not_run_out_with_money_on_hold, whatever its currency: it waits for staff, who decline it, and the money goes back', async () => {
+    const r = await request(await instantWorld());
+    const p = await payDeposit(r);
+    sim.alterPayment(acc.id, p.providerPaymentRef!, { currency: 'NZD' });
+    sim.settle(acc.id, p.providerPaymentRef!, 'succeeded');
+    expect((await deliver(t, acc, await eventFor(t, acc, p.id, { currency: 'NZD' }))).outcome).toBe('processed');
+    expect((await r.c.plan(r.reference)).body).toMatchObject({ payable: false, notPayableReason: 'payment_being_checked' });
+    expect((await r.c.pay(r.reference, { method: 'card' })).body.code).toBe('payment_being_checked');
+    await t.prisma.$executeRawUnsafe(`UPDATE bookings SET "requestExpiresAt" = "requestedAt" + interval '1 millisecond' WHERE id = $1::uuid`, r.bookingId);
+    expect((await t.app.get(BookingExpiryService).run()).failed).toBe(0);
+    expect((await booking(r.bookingId)).status).toBe('requested');
+    await expect(t.prisma.$transaction((tx) => t.app.get(BookingStateMachine).transition(tx, r.bookingId, 'expire_request', { actor: { type: 'system', id: null } as never }))).rejects.toMatchObject({ code: 'request_holds_payment' });
+    const mine = () => t.prisma.task.findMany({ where: { sourceRef: { in: [`bookings:expired_request_payment:${r.bookingId}`, `payments:mismatch:${p.id}`] }, status: 'open' }, orderBy: { sourceRef: 'asc' }, select: { sourceRef: true } });
+    expect((await mine()).map((x) => x.sourceRef)).toEqual([`bookings:expired_request_payment:${r.bookingId}`, `payments:mismatch:${p.id}`]);
+    expect((await admin.post(`/admin/bookings/${r.bookingId}/decline`, { version: (await booking(r.bookingId)).version, reason: 'Request expired' })).status).toBe(200);
+    expect((await mine()).map((x) => x.sourceRef)).toEqual([`payments:mismatch:${p.id}`]);
+    const ref = sim.gatewayRefund(acc.id, p.providerPaymentRef!, p.amountMinor).ref;
+    expect((await deliver(t, acc, sim.refundEvent(acc.secret, acc.id, ref))).outcome).toBe('processed');
+    expect(await mine()).toEqual([]);
+    expect((await booking(r.bookingId)).status).toBe('declined');
+    expect(await t.app.get(PaymentLedgerCheckService).check({ bookingIds: [r.bookingId] })).toEqual([]);
   });
 });

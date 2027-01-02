@@ -88,6 +88,7 @@ export function checkoutErrorKey(status: number, code: string | undefined): stri
   if (isUnconfirmed(code)) return 'outcomeUnconfirmed';
   if (status === 401) return 'signedOut';
   if (status === 429) return 'tooMany';
+  if (code === 'payment_being_checked') return 'beingChecked';
   if (code === 'terms_changed') return 'termsChanged';
   if (code === 'terms_unavailable') return 'termsUnavailable';
   const known = ['terms_not_accepted', 'no_payment_method_available', 'approval_expired', 'edition_closed', 'booking_not_payable', 'nothing_to_pay', 'payment_attempt_in_progress', 'payment_already_recorded', 'provider_unavailable'];
@@ -99,15 +100,19 @@ export function checkoutErrorKey(status: number, code: string | undefined): stri
 
 /** Message key (under checkout.notPayable) for the reason the API gives when the plan cannot be paid. */
 export function notPayableKey(reason: string | undefined): string {
-  return reason && ['booking_not_payable', 'approval_expired', 'edition_closed', 'nothing_to_pay', 'no_payment_method_available', 'booking_payment_under_review'].includes(reason) ? reason : 'generic';
+  return reason && ['booking_not_payable', 'approval_expired', 'edition_closed', 'nothing_to_pay', 'no_payment_method_available', 'booking_payment_under_review', 'payment_being_checked'].includes(reason) ? reason : 'generic';
 }
 
 export const SETTLING = ['created', 'pending', 'requires_action'] as const;
 
-export type PaymentOutcome = 'paid' | 'processing' | 'failed' | 'none';
+export type PaymentOutcome = 'beingChecked' | 'paid' | 'processing' | 'failed' | 'none';
 
-/** What the return page says, from the API's latest attempt only (never from the address). */
+/**
+ * What the return page says, from the API's answer only (never from the address). Money of this booking that we are checking
+ * (task 22.2) goes first, whatever the latest attempt says: it was charged, so nothing here may ask to pay again.
+ */
 export function outcomeOf(view: PaymentRefreshView): PaymentOutcome {
+  if (view.moneyOnHold) return 'beingChecked';
   const a = view.attempt;
   if (!a) return 'none';
   if (a.status === 'succeeded') return 'paid';
@@ -121,7 +126,7 @@ export function outcomeOf(view: PaymentRefreshView): PaymentOutcome {
  * with it. Never for a payment on its way.
  */
 export function canCarryOn(view: PaymentRefreshView, tries: number): boolean {
-  return tries >= REFRESH_MAX_TRIES && (view.attempt?.status === 'requires_action' || view.attempt?.status === 'created');
+  return !view.moneyOnHold && tries >= REFRESH_MAX_TRIES && (view.attempt?.status === 'requires_action' || view.attempt?.status === 'created');
 }
 
 /** How long the return page keeps asking while a payment settles: six more times, two seconds apart. */

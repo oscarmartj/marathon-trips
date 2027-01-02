@@ -14,8 +14,7 @@ import { closeCatalogue } from '../../support/catalogue';
 import { cleanBookingEvents } from '../../support/bookings';
 import { pricedWorld } from '../../support/pricing';
 import {
-  PayingCustomer, SimAccount, approvedBooking, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, paymentsStaff, sendWebhook, sim, simulatorAccount,
-} from '../../support/payments';
+  PayingCustomer, SimAccount, approvedBooking, cleanPayments, deliver, eventFor, onlyAccount, payingCustomer, paymentsStaff, sendWebhook, sim, simulatorAccount, gatewayEnds } from '../../support/payments';
 import { balancesOf, connect, ledgerOf } from '../../support/ledger';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -98,7 +97,7 @@ describe('booking under review after money out (plan 3.3, 12.3)', () => {
     const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
     expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
     const first = await t.prisma.payment.findFirstOrThrow({ where: { bookingId } });
-    await deliver(t, acc, await eventFor(t, acc, first.id, { status: 'failed' }));
+    await gatewayEnds(t, acc, first.id, 'failed');
     expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
     const second = (await t.prisma.payment.findMany({ where: { bookingId }, orderBy: { attemptNumber: 'desc' } }))[0]!;
     sim.settle(acc.id, second.providerPaymentRef!, 'succeeded');
@@ -291,7 +290,7 @@ describe('erasure and refunds (tasks 5.5 and 6.3, plan 3.3, 3.1)', () => {
       const { reference, bookingId } = await approvedBooking(t, admin, await pricedWorld(admin), c);
       expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
       const first = await t.prisma.payment.findFirstOrThrow({ where: { bookingId } });
-      await deliver(t, acc, await eventFor(t, acc, first.id, { status: 'failed' }));
+      await gatewayEnds(t, acc, first.id, 'failed');
       expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
       const second = (await t.prisma.payment.findMany({ where: { bookingId }, orderBy: { attemptNumber: 'desc' } }))[0]!;
       sim.settle(acc.id, second.providerPaymentRef!, 'succeeded');

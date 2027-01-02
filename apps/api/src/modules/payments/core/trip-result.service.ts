@@ -140,6 +140,11 @@ export class TripResultService {
     const sum = (m: Map<string, bigint>, k: string, v: bigint) => m.set(k, (m.get(k) ?? 0n) + v);
     const repMoney = new Map<string, bigint>(), repFees = new Map<string, bigint>(), repPaid = new Map<string, bigint>(), repCost = new Map<string, bigint>();
     for (const b of bookings) { sum(repMoney, b.currency, b.funds + b.over); sum(repFees, b.currency, b.fees); }
+    // Task 22.2: money a gateway collected in another currency waits to go back; it is no trip's revenue, but we hold it.
+    const otherCurrency = await tx.$queryRaw<Array<{ currency: string; held: bigint }>>`
+      SELECT m."reportedCurrency" AS currency, SUM(public.mt_mismatch_left(m.id))::bigint AS held FROM payment_mismatches m JOIN payments p ON p.id = m."paymentId"
+      WHERE m.state = 'held' AND m."reportedCurrency" <> m."expectedCurrency" AND p.mode = ${mode}::"PaymentMode" GROUP BY 1`;
+    for (const o of otherCurrency) sum(repMoney, o.currency, o.held);
     for (const r of rows) {
       sum(repPaid, r.currency, r.result.costPaidMinor); sum(repCost, r.currency, r.result.costCommittedMinor);
       for (const o of r.result.otherCurrencies) { sum(repPaid, o.currency, o.paidMinor); sum(repCost, o.currency, o.committedMinor); }

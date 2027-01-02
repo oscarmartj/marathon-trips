@@ -36,6 +36,17 @@ export const differenceSchema = z.object({
 export type Difference = z.infer<typeof differenceSchema>;
 export const differencesSchema = z.array(differenceSchema).max(5000);
 
+/** Task 22.2: a gateway item a run could not read or place: what it was, its reference and why (a code). */
+export const unreadItemSchema = z.object({
+  kind: z.enum(['payment', 'refund', 'dispute']),
+  ref: z.string().regex(/^[A-Za-z0-9_.:-]{1,255}$/),
+  code: z.string().regex(/^[a-zA-Z0-9_]{1,64}$/),
+}).strict();
+export type UnreadItem = z.infer<typeof unreadItemSchema>;
+/** At most this many are kept with a run: enough to look into; the run says it is incomplete anyway. */
+export const MAX_UNREAD_ITEMS = 500;
+export const unreadItemsSchema = z.array(unreadItemSchema).max(MAX_UNREAD_ITEMS);
+
 export const moneySide = (amountMinor: bigint | null | undefined, currency?: string, status?: string): Difference['ours'] => ({
   ...(status ? { status } : {}),
   ...(amountMinor !== null && amountMinor !== undefined ? { amountMinor: amountMinor.toString() } : {}),
