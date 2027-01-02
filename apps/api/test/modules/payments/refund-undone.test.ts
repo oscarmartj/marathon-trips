@@ -3,6 +3,7 @@
 // reconciliation finds what no webhook told. Through the API and the simulator, failures first.
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ProviderAccountsService } from '../../../src/modules/payments/core/accounts.service';
 import { PaymentAdapterRegistry } from '../../../src/modules/payments/core/registry';
 import { AppRefundsService } from '../../../src/modules/payments/core/app-refunds.service';
 import { formatMinor } from '../../../src/modules/payments/core/format';
@@ -14,12 +15,13 @@ import { ReconciliationService, reconciliationTaskRef } from '../../../src/modul
 import { PaymentRefundStateMachine } from '../../../src/modules/payments/core/refunds.service';
 import { PaymentWebhooksService } from '../../../src/modules/payments/core/webhooks.service';
 import { TasksService } from '../../../src/platform/common/tasks/tasks.service';
-import { TestApp, makeApp } from '../../support/auth';
-import { cleanBookingEvents, staffCancel } from '../../support/bookings';
+import { STATE_HEADERS, TestApp, makeApp } from '../../support/auth';
+import { cleanBookingEvents, requestBody, staffCancel } from '../../support/bookings';
+import { activePolicy, assignPolicy, pct, setCustomerCancellations } from '../../support/cancellations';
 import { Client, closeCatalogue, staffClient } from '../../support/catalogue';
 import { connect, ledgerOf } from '../../support/ledger';
 import { pricedWorld } from '../../support/pricing';
-import { PayingCustomer, SimAccount, approvedBooking, cleanPayments, deliver, eventFor, gatewayEnds, onlyAccount, payingCustomer, paymentsStaff, sendWebhook, sim, simulatorAccount } from '../../support/payments';
+import { PayingCustomer, SimAccount, acceptCurrentTerms, approvedBooking, cleanPayments, deliver, eventFor, gatewayEnds, onlyAccount, payingCustomer, paymentsStaff, sendWebhook, sim, simulatorAccount } from '../../support/payments';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -107,6 +109,20 @@ async function calledOff() {
   await cancel(s.bookingId, true);
   return { ...s, p: await paymentRow(p.id) };
 }
+/** A booking paid in full under a policy that keeps a tenth, whatever the day. */
+async function underPolicy() {
+  const w = await pricedWorld(admin);
+  const policy = await activePolicy(admin, [pct(0, 1000)]);
+  await assignPolicy(admin, w.pkg.id, policy.id);
+  const res = await c.request(requestBody(w, { cancellationPolicy: policy }));
+  expect(res.status).toBe(201);
+  const reference = res.body.reference as string;
+  const b = await t.prisma.booking.findUniqueOrThrow({ where: { reference } });
+  expect((await admin.post(`/admin/bookings/${b.id}/approve`, { version: b.version })).status).toBe(200);
+  await acceptCurrentTerms(t, c, reference);
+  expect((await c.pay(reference, { method: 'card' })).status).toBe(201);
+  return { reference, bookingId: b.id, p: await settled((await lastPayment(b.id)).id) };
+}
 async function appRefund(paymentId: string, purpose?: string) {
   const r = await ask(paymentId, purpose);
   expect([r.status, r.body.status], JSON.stringify(r.body)).toEqual([201, 'succeeded']);
@@ -126,6 +142,16 @@ async function undo(r: { ref: string }, how: 'failed' | 'cancelled' = 'failed') 
 async function wentOut(r: { ref: string }) {
   sim.settleRefund(acc.id, r.ref, 'succeeded');
   expect(await notify(r.ref)).toBe('processed');
+}
+/** Its last change was 36 days ago: out of what the daily reconciliation looks back at. */
+async function longAgo(refundId: string) {
+  const db = await connect('owner');
+  await db.query(`UPDATE refunds SET "updatedAt" = now() - interval '36 days' WHERE id = $1::uuid`, [refundId]);
+  await db.end();
+}
+async function bankTakes(p: { providerPaymentRef: string | null }, amountMinor?: bigint) {
+  const d = sim.openDispute(acc.id, p.providerPaymentRef!, { withdrawn: true, ...(amountMinor ? { amountMinor } : {}) });
+  expect((await deliver(t, acc, sim.disputeEvent(acc.secret, acc.id, d.ref))).outcome).toBe('processed');
 }
 const closeByHand = async (refundId: string, sourceRef: string) => {
   const task = await openTask(refundId, sourceRef);
@@ -274,23 +300,56 @@ describe('how the task closes', () => {
   });
 
   it('one that does not fit whole in the new refund stays open', async () => {
-    const { p } = await cancelledWithMoney();
-    const a = await siteRefund(p, p.amountMinor);
+    const { bookingId, p } = await underPolicy();
+    await cancel(bookingId);
+    const a = await appRefund(p.id, 'cancellation');
     await undo(a);
-    await siteRefund(p, 100n);
-    expect((await appRefund(p.id)).amountMinor).toBe(p.amountMinor - 100n);
+    await siteRefund(p, 50n);
+    expect((await appRefund(p.id, 'cancellation')).amountMinor).toBe(a.amountMinor - 50n);
     expect(await openOf(a.id)).toEqual([undoneRef(a.id)]);
   });
 
-  it('a refund of another payment, or for another purpose, leaves it open', async () => {
+  it('a refund of another payment leaves it open', async () => {
     const { bookingId, p, other } = await paidTwice();
     const a = await appRefund(p.id);
     await undo(a);
     await cancel(bookingId, true);
     await appRefund(other.id);
     expect(await openOf(a.id)).toEqual([undoneRef(a.id)]);
-    expect((await appRefund(p.id, 'cancellation')).amountMinor).toBeGreaterThanOrEqual(a.amountMinor);
+  });
+
+  it('a refund for another purpose that leaves part of the payment with us leaves it open', async () => {
+    const { bookingId, p } = await underPolicy();
+    const a = await siteRefund(p, 50n);
+    await undo(a);
+    await cancel(bookingId);
+    const back = await appRefund(p.id, 'cancellation');
+    expect(back.amountMinor).toBeLessThan(p.amountMinor);
+    expect(back.amountMinor).toBeGreaterThan(50n);
     expect(await openOf(a.id)).toEqual([undoneRef(a.id)]);
+  });
+
+  it('once all of the payment has gone back, whatever for, nothing of it is owed: it closes, and so does one that failed at the gateway\'s own site', async () => {
+    const { bookingId, p, other } = await paidTwice();
+    const a = await appRefund(p.id);
+    await undo(a);
+    const b = await siteRefund(p, 50n, 'failed');
+    expect([await openOf(a.id), await openOf(b.id)]).toEqual([[undoneRef(a.id)], [failedRef(b.id)]]);
+    await cancel(bookingId, true);
+    expect((await appRefund(p.id, 'cancellation')).amountMinor).toBe(p.amountMinor);
+    expect([await openOf(a.id), await openOf(b.id)]).toEqual([[], []]);
+    await appRefund(other.id, 'cancellation');
+    expect(await bookingStatus(bookingId)).toBe('refunded');
+  });
+
+  it("the same when the rest goes back at the gateway's own site", async () => {
+    const { p } = await cancelledWithMoney();
+    const a = await appRefund(p.id);
+    await undo(a);
+    await siteRefund(p, p.amountMinor - 1n);
+    expect(await openOf(a.id)).toEqual([undoneRef(a.id)]);
+    await siteRefund(p, 1n);
+    expect(await openOf(a.id)).toEqual([]);
   });
 
   it('a refund of the same amount already on its way when the first was undone leaves it open: it paid something else', async () => {
@@ -320,7 +379,7 @@ describe('how the task closes', () => {
 });
 
 describe('undone or failed, and sent after all: nobody is paid twice', () => {
-  it('the task changes, says the books still count the money as ours, and no new refund of the booking starts until staff close it', async () => {
+  it('the task changes, says the books still count the money as ours, and no new refund of the booking starts, even if staff close it, until the gateway says that it did not go out', async () => {
     const { reference, bookingId, p, other } = await paidTwice();
     const r = await appRefund(p.id);
     await undo(r);
@@ -329,7 +388,8 @@ describe('undone or failed, and sent after all: nobody is paid twice', () => {
     expect(await openOf(r.id)).toEqual([reviewRef(r.id)]);
     const task = await openTask(r.id, reviewRef(r.id));
     expect(task.title).toBe(`Check before refunding again on booking ${reference}: a refund that did not go through now shows as sent`);
-    for (const words of [formatMinor(r.amountMinor, 'AUD'), 'Nothing was recorded', 'the ledger and the booking still count this money as ours', 'not paid twice']) expect(task.description).toContain(words);
+    for (const words of [formatMinor(r.amountMinor, 'AUD'), 'Nothing was recorded', 'the ledger and the booking still count this money as ours', 'If it did go out, leave this task open, do not refund it again', 'closing this task does not lift it']) expect(task.description).toContain(words);
+    expect(task.description).not.toMatch(/close this task|Another refund/i);
     expect(await keysOf(bookingId, r.id)).toEqual(postedAndReversed(r.id));
     for (const row of await refunds(bookingId)) expect([row.refundableMinor, row.blockedReason]).toEqual(['0', 'undone_refund_to_check']);
     for (const id of [p.id, other.id]) {
@@ -339,10 +399,15 @@ describe('undone or failed, and sent after all: nobody is paid twice', () => {
     expect(sentFor(p.providerPaymentRef!)).toHaveLength(1);
     expect(await notify(r.ref)).toBe('processed');
     expect((await tasksOf(r.id)).filter((x) => x.sourceRef === reviewRef(r.id))).toHaveLength(1);
-    // Staff found that it never went out (the gateway no longer shows it).
-    sim.settleRefund(acc.id, r.ref, 'failed');
+    // Closing the task changes nothing of that: it is the gateway that says it was sent.
     await closeByHand(r.id, reviewRef(r.id));
+    expect((await ask(p.id)).body.code).toBe('undone_refund_to_check');
+    expect(sentFor(p.providerPaymentRef!)).toHaveLength(1);
+    // It did not go out after all, and the gateway says so: it is owed again, and can be refunded.
+    await undo(r);
+    expect(await openOf(r.id)).toEqual([undoneRef(r.id)]);
     expect((await appRefund(p.id)).amountMinor).toBe(r.amountMinor);
+    expect(await openOf(r.id)).toEqual([]);
   });
 
   it('a second refund already asked for and not answered is held: neither the retries nor a new send reach the gateway', async () => {
@@ -360,6 +425,7 @@ describe('undone or failed, and sent after all: nobody is paid twice', () => {
     expect(sentFor(p.providerPaymentRef!)).toHaveLength(1);
     expect(await openOf(second.body.id)).toEqual([reviewRef(second.body.id)]);
     expect(await openOf(r.id)).toEqual([reviewRef(r.id)]);
+    expect((await openTask(r.id, reviewRef(r.id))).description).toContain('Another refund of this booking has been asked for or made since');
     expect(await keysOf(bookingId, second.body.id)).toEqual([]);
   });
 
@@ -387,6 +453,80 @@ describe('undone or failed, and sent after all: nobody is paid twice', () => {
     expect((await appRefund(p.id)).amountMinor).toBe(r.amountMinor);
   });
 
+  it('closed by staff, and then failed again: the customer is owed it again, so there is a task again, once', async () => {
+    const { p } = await cancelledWithMoney();
+    const r = await appRefund(p.id);
+    await undo(r);
+    await wentOut(r);
+    await closeByHand(r.id, reviewRef(r.id));
+    await undo(r);
+    expect(await openOf(r.id)).toEqual([undoneRef(r.id)]);
+    await closeByHand(r.id, undoneRef(r.id));
+    expect(await notify(r.ref)).toBe('processed');
+    expect(await openOf(r.id)).toEqual([]);
+  });
+
+  it('the booking cannot be cancelled meanwhile, by staff or by the customer: what a cancellation leaves refundable is kept for good', async () => {
+    const { reference, bookingId, p } = await underPolicy();
+    const r = await siteRefund(p, 50n);
+    const quote = async () => (await admin.get(`/admin/bookings/${bookingId}/cancellation-quote`)).body as { refundableMinor: string; blockedReason: string | null; quoteDigest: string };
+    const made = BigInt((await quote()).refundableMinor);
+    await undo(r);
+    await wentOut(r);
+    expect((await quote()).blockedReason).toBe('cancellation_blocked_by_refund_in_progress');
+    const { version } = await t.prisma.booking.findUniqueOrThrow({ where: { id: bookingId } });
+    const no = await staffCancel(admin, bookingId, { version, reason: 'Trip off' });
+    expect([no.status, no.body.code]).toEqual([409, 'cancellation_blocked_by_refund_in_progress']);
+    await setCustomerCancellations(t, true);
+    try {
+      const q = await t.http().get(`/account/bookings/${reference}/cancellation-quote`).set('Cookie', c.cookie);
+      expect([q.status, q.body.blockedReason]).toEqual([200, 'cancellation_blocked_by_refund_in_progress']);
+      const theirs = await t.http().post(`/account/bookings/${reference}/cancel`).set(STATE_HEADERS).set('Cookie', c.cookie).set('Idempotency-Key', randomUUID()).send({ quoteDigest: q.body.quoteDigest });
+      expect([theirs.status, theirs.body.code]).toEqual([409, 'cancellation_blocked_by_refund_in_progress']);
+    } finally {
+      await setCustomerCancellations(t, false);
+    }
+    // Nor once staff close the task.
+    await closeByHand(r.id, reviewRef(r.id));
+    expect((await quote()).blockedReason).toBe('cancellation_blocked_by_refund_in_progress');
+    expect(await t.prisma.cancellation.count({ where: { bookingId } })).toBe(0);
+    // It did not go out: the money is ours to give back, and the booking can be cancelled.
+    await undo(r);
+    await cancel(bookingId);
+    expect((await t.prisma.cancellation.findUniqueOrThrow({ where: { bookingId } })).refundableMinor).toBe(made + 50n);
+  });
+
+  it('a refund by bank transfer waits too: its account is not saved or shown; one already sent can still be confirmed', async () => {
+    const manual = await t.app.get(ProviderAccountsService).createManualAccount({ displayName: 'Undone refunds transfer' });
+    try {
+      const s = await started();
+      const p = await settled(s.p.id);
+      const site = await siteRefund(p, 50n, 'failed');
+      const { totalMinor } = await t.prisma.booking.findUniqueOrThrow({ where: { id: s.bookingId } });
+      expect((await admin.post(`/admin/payments/bookings/${s.bookingId}/inbound-payments`, { amountMinor: totalMinor.toString(), reference: `IN-${randomUUID().slice(0, 8)}` })).status).toBe(200);
+      const inbound = await t.prisma.payment.findFirstOrThrow({ where: { bookingId: s.bookingId, origin: 'inbound' } });
+      const asked = await ask(inbound.id);
+      expect([asked.status, asked.body.manualRefund]).toEqual([201, true]);
+      const url = `/admin/payments/refunds/${asked.body.id as string}`;
+      const save = async () => admin.put(`${url}/destination`, { version: (await refundRow(asked.body.id)).version, accountName: 'Mia Fernandez', payId: { type: 'email', value: 'mia@example.test' } });
+      await wentOut(site);
+      const held = await save();
+      expect([held.status, held.body.code]).toEqual([409, 'undone_refund_to_check']);
+      await undo(site);
+      expect((await save()).status).toBe(200);
+      expect((await admin.get(`${url}/destination`)).status).toBe(200);
+      await wentOut(site);
+      const hidden = await admin.get(`${url}/destination`);
+      expect([hidden.status, hidden.body.code]).toEqual([409, 'undone_refund_to_check']);
+      expect(JSON.stringify(hidden.body)).not.toContain('mia@');
+      expect((await openTask(site.id, reviewRef(site.id))).description).toContain('the account for a bank transfer is not shown or saved');
+      const sent = await admin.post(`${url}/confirm-manual`, { version: (await refundRow(asked.body.id)).version, bankReference: `OUT-${randomUUID().slice(0, 8)}` });
+      expect([sent.status, sent.body.status]).toEqual([200, 'succeeded']);
+    } finally {
+      await t.prisma.providerAccount.update({ where: { id: manual.id }, data: { status: 'paused' } });
+    }
+  });
+
   it("the same for the gateway's own site", async () => {
     const { p } = await cancelledWithMoney();
     const r = await siteRefund(p, p.amountMinor, 'failed');
@@ -410,6 +550,22 @@ describe('undone or failed, and sent after all: nobody is paid twice', () => {
     expect((await refunds(row.bookingId)).find((x) => x.paymentId === p.id)!.blockedReason).toBeNull();
   });
 });
+
+/** The gateway's answers about one refund, by turn; what the function gives back is what the reconciliation hears. */
+async function answering(ref: string, turn: (n: number, answer: ProviderRefund | null) => Promise<ProviderRefund | null>, then: () => Promise<void>) {
+  const adapter = t.app.get(PaymentAdapterRegistry).get('simulator')!;
+  const real = adapter.retrieveRefund.bind(adapter);
+  let n = 0;
+  const spy = vi.spyOn(adapter, 'retrieveRefund').mockImplementation(async (ctx, by) => {
+    const answer = await real(ctx, by);
+    return 'ref' in by && by.ref === ref ? turn(++n, answer) : answer;
+  });
+  try {
+    await then();
+  } finally {
+    spy.mockRestore();
+  }
+}
 
 describe('the daily reconciliation, when no event came (criterion 2)', () => {
   it('an undone refund is recorded as its event would have, once, and the event that comes later changes nothing', async () => {
@@ -474,21 +630,6 @@ describe('the daily reconciliation, when no event came (criterion 2)', () => {
     });
   }
 
-  /** The gateway's answers about one refund, by turn; what the function gives back is what the reconciliation hears. */
-  async function answering(ref: string, turn: (n: number, answer: ProviderRefund | null) => Promise<ProviderRefund | null>, then: () => Promise<void>) {
-    const adapter = t.app.get(PaymentAdapterRegistry).get('simulator')!;
-    const real = adapter.retrieveRefund.bind(adapter);
-    let n = 0;
-    const spy = vi.spyOn(adapter, 'retrieveRefund').mockImplementation(async (ctx, by) => {
-      const answer = await real(ctx, by);
-      return 'ref' in by && by.ref === ref ? turn(++n, answer) : answer;
-    });
-    try {
-      await then();
-    } finally {
-      spy.mockRestore();
-    }
-  }
   const last: Array<[string, (answer: ProviderRefund | null) => ProviderRefund | null]> = [
     ['no such refund', () => null],
     ['in progress', (a) => ({ ...a!, status: 'pending' })],
@@ -562,8 +703,78 @@ describe('the daily reconciliation, when no event came (criterion 2)', () => {
       expect(await openOf(r.id)).toEqual([reviewRef(r.id)]);
       expect(await genericTasks(r.id)).toBe(0);
       expect(await ledgerOf(t, bookingId)).toEqual(ledger);
+      // It is followed for as long as it holds the booking, not only the days a run looks back.
+      await closeByHand(r.id, reviewRef(r.id));
+      await longAgo(r.id);
+      expect((await ask(p.id)).body.code).toBe('undone_refund_to_check');
+      expect(about(await reconcile(), r.id)).toEqual(['refund_status_differs']);
+      expect(await openOf(r.id)).toEqual([reviewRef(r.id)]);
+      // And what the gateway says ends it here too, with no event.
+      await longAgo(r.id);
+      await closeByHand(r.id, reviewRef(r.id));
+      sim.settleRefund(acc.id, r.ref, 'failed');
+      expect(about(await reconcile(), r.id)).toEqual([]);
+      expect(await openOf(r.id)).toEqual([name === 'undone' ? undoneRef(r.id) : failedRef(r.id)]);
+      expect(about(await reconcile(), r.id)).toEqual([]);
+      expect((await ask(p.id)).status).toBe(201);
     });
   }
+});
+
+describe('the daily reconciliation and one that went out for another amount, or that the gateway lost', () => {
+  it('for another amount: it holds the booking all the same, and the amount is still reported', async () => {
+    const { p } = await cancelledWithMoney();
+    const r = await appRefund(p.id);
+    await undo(r);
+    sim.settleRefund(acc.id, r.ref, 'succeeded');
+    atGateway(r.ref).amount.amountMinor -= 1n;
+    expect(about(await reconcile(), r.id)).toContain('refund_amount_differs');
+    expect(await openOf(r.id)).toEqual(expect.arrayContaining([reviewRef(r.id)]));
+    expect(await openOf(r.id)).not.toContain(undoneRef(r.id));
+    expect((await ask(p.id)).body.code).toBe('undone_refund_to_check');
+  });
+
+  it('not found there any more: still held and still reported', async () => {
+    const { p } = await cancelledWithMoney();
+    const r = await appRefund(p.id);
+    await undo(r);
+    await wentOut(r);
+    await answering(r.ref, async () => null, async () => expect(about(await reconcile(), r.id)).toEqual(['refund_missing_at_gateway']));
+    expect(await openOf(r.id)).toEqual([reviewRef(r.id)]);
+    expect((await ask(p.id)).body.code).toBe('undone_refund_to_check');
+  });
+});
+
+describe('the customer has the payment back from their bank', () => {
+  for (const from of ['the app', "the gateway's own site"] as const) {
+    it(`a payment of another amount, refunded from ${from} and taken by the bank: staff are told not to refund it again`, async () => {
+      const s = await started();
+      sim.alterPayment(acc.id, s.p.providerPaymentRef!, { amountMinor: s.p.amountMinor + 1n });
+      const p = await settled(s.p.id);
+      const r = from === 'the app' ? await appRefund(p.id) : await siteRefund(p, p.amountMinor);
+      await bankTakes(p);
+      await undo(r);
+      expect((await t.prisma.paymentMismatch.findUniqueOrThrow({ where: { paymentId: p.id } })).state).toBe('charged_back');
+      expect(await openOf(r.id)).toEqual([undoneRef(r.id)]);
+      const task = await openTask(r.id, undoneRef(r.id));
+      expect(task.title).toBe(`Refund undone by the payment gateway on booking ${s.reference}: do not refund it again`);
+      for (const words of [formatMinor(r.amountMinor, 'AUD'), 'Do not refund it again', 'do not ask them for money they no longer owe']) expect(task.description).toContain(words);
+      expect(task.description).not.toMatch(/has NOT received|agree another way/);
+      expect(await checkLedger(s.bookingId)).toEqual([]);
+    });
+  }
+
+  it('an ordinary payment: the same when the bank took all of it, and how much when it took a part', async () => {
+    for (const part of [false, true]) {
+      const { p } = await cancelledWithMoney();
+      const r = await appRefund(p.id);
+      await bankTakes(p, part ? 100n : undefined);
+      await undo(r);
+      const task = await openTask(r.id, undoneRef(r.id));
+      expect(task.title.endsWith('do not refund it again')).toBe(!part);
+      if (part) expect(task.description).toContain(`Their bank has already given them ${formatMinor(100n, 'AUD')} of this payment`);
+    }
+  });
 });
 
 describe('money on hold keeps its own task (criterion 4)', () => {

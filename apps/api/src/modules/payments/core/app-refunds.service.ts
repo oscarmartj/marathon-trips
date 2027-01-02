@@ -26,7 +26,7 @@ import { PAYMENT_TX_OPTIONS } from './payable-states';
 import { ProviderError } from './provider';
 import type { ProviderPayment, ProviderRefund } from './provider';
 import { loadRefundable } from './refundable';
-import { LATE_PENDING_CODE, PaymentRefundStateMachine, lockRefund, refundEventOf, refundPendingTaskRef, refundReviewTaskRef, undoneRefundToCheckSql } from './refunds.service';
+import { LATE_PENDING_CODE, PaymentRefundStateMachine, lockRefund, refundEventOf, refundPendingTaskRef, refundReviewTaskRef, undoneRefundToCheck, undoneRefundToCheckSql } from './refunds.service';
 import type { LockedRefund } from './refunds.service';
 
 type Tx = Prisma.TransactionClient;
@@ -199,7 +199,7 @@ export class AppRefundsService {
       if (entry.blocked === 'disputed') throw conflict('refund_of_disputed_payment_rejected', 'This payment is disputed by the cardholder: it cannot be refunded while the dispute stands.');
       if (entry.blocked === 'booking_disputed') throw conflict('booking_dispute_open', 'A payment of this booking is disputed: nothing is refunded from here until the dispute ends.');
       if (entry.blocked === 'late_refund_in_progress') throw conflict('late_refund_in_progress', 'A refund of this booking that was marked as not made is still being processed by the payment gateway. Resolve it first.');
-      if (entry.blocked === 'undone_refund_to_check') throw conflict('undone_refund_to_check', 'A refund of this booking that did not go through now shows as sent at the payment gateway. Check it there and close its task first.');
+      if (entry.blocked === 'undone_refund_to_check') throw undoneRefundToCheck();
       if (entry.blocked === 'external_refund_in_progress') throw conflict('external_refund_in_progress', 'A refund made at the payment gateway is still in progress on this booking. Wait for it to settle.');
       // Task 6.4 (P9, P10): a cancellation refund belongs to the booking's cancellation and all of them together never go
       // above what it left refundable; money that came in later goes back as an overpayment return.
@@ -438,6 +438,7 @@ export class AppRefundsService {
       if (!cur.manualRefund) throw conflict('destination_only_for_manual_refunds', 'Only a refund of a bank transfer is sent to an account');
       if (cur.status !== 'requested' || cur.destinationHint !== null) throw conflict('destination_already_set', 'This refund already has its destination');
       if (cur.version !== input.version) throw conflict('version_conflict', 'Someone else changed this. Reload and try again.');
+      await this.assertNoUndoneToCheck(tx, row.bookingId);
       const plain = JSON.stringify({ accountName: input.accountName, payId: input.payId, bank: input.bank ? { bsb: bsbDigits(input.bank.bsb), accountNumber: input.bank.accountNumber } : null });
       const sealed = this.box.encrypt(plain, destinationAad(r.id));
       const hint = destinationHint(input);
@@ -455,6 +456,7 @@ export class AppRefundsService {
     const r = await this.prisma.refund.findUnique({ where: { id: refundId }, select: { id: true, bookingId: true, status: true, manualRefund: true, destinationCiphertext: true, destinationKeyVersion: true, amountMinor: true, currency: true } });
     if (!r) throw notFound('refund_not_found', 'Refund not found');
     if (!r.manualRefund || r.status !== 'requested' || !r.destinationCiphertext || r.destinationKeyVersion === null) throw conflict('destination_not_available', 'This refund has no destination to show');
+    await this.assertNoUndoneToCheck(this.prisma, r.bookingId);
     const d = JSON.parse(this.box.decrypt(r.destinationCiphertext, r.destinationKeyVersion, destinationAad(r.id))) as { accountName: string; payId: { type: string; value: string } | null; bank: { bsb: string; accountNumber: string } | null };
     await this.prisma.$transaction((tx) => this.audit.record(tx, { actor, action: 'payments.refund.destination_viewed', entityType: 'Refund', entityId: r.id, context: { bookingId: r.bookingId } }));
     return { ...d, amountMinor: r.amountMinor.toString(), currency: r.currency };
@@ -552,6 +554,12 @@ export class AppRefundsService {
                         AND r.status IN ('pending', 'succeeded'))
            OR ${undoneRefundToCheckSql(Prisma.sql`${row.bookingId}::uuid`, mode)}) AS risk`;
     return x?.risk === true;
+  }
+
+  /** Task 23.8: the account of a bank transfer is not given while another refund of the booking may already have gone out. */
+  private async assertNoUndoneToCheck(db: Pick<Tx, '$queryRaw'>, bookingId: string): Promise<void> {
+    const [x] = await db.$queryRaw<Array<{ held: boolean }>>`SELECT ${undoneRefundToCheckSql(Prisma.sql`${bookingId}::uuid`, this.gateway.mode)} AS held`;
+    if (x?.held) throw undoneRefundToCheck();
   }
 
   private async toReview(refundId: string, code: string): Promise<'review'> {

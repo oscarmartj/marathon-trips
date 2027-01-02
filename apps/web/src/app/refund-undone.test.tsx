@@ -42,6 +42,10 @@ describe('a cancelled booking whose refund was undone', () => {
   });
 
   it('the panel says why no refund can be asked for, in its list and when it is refused', () => {
-    for (const key of ['admin.crm.refunds.blocked.undone_refund_to_check', 'admin.crm.refunds.errors.undone_refund_to_check']) expect(admin(key)).toContain('now shows as sent at the gateway');
+    for (const key of ['admin.crm.refunds.blocked.undone_refund_to_check', 'admin.crm.refunds.errors.undone_refund_to_check']) {
+      expect(admin(key)).toContain('now shows as sent at the gateway');
+      expect(admin(key)).toContain('unless the gateway says that it did not go out');
+      expect(admin(key)).not.toMatch(/close/i);
+    }
   });
 });

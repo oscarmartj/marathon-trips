@@ -31,7 +31,7 @@ export interface PaymentMoney {
   bookingDisputeOpen?: boolean;
   /** Round 4: one of OUR refunds, marked failed, that the gateway is still processing (late_pending_at_gateway). */
   latePending?: boolean;
-  /** Task 23.8: a refund of the booking that did not go through now shows as sent at the gateway, and staff are checking it. */
+  /** Task 23.8: a refund of the booking that did not go through now shows as sent at the gateway. */
   undoneToCheck?: boolean;
   /** Task 22.2: collected for another amount than we asked and not accepted: it fills no plan item and goes back whole. */
   held?: boolean;

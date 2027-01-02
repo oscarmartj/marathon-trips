@@ -24,7 +24,7 @@ import type { PaymentProvider, ProviderActivity, ProviderContext } from './provi
 import { ProviderError } from './provider';
 import { CUT_OFF_AFTER, CUT_OFF_CODES, Difference, MAX_UNREAD_ITEMS, UnreadItem, dedupe, differencesSchema, moneySide, unreadItemsSchema } from './reconciliation-types';
 import { PaymentMismatchService } from './payment-mismatch.service';
-import { LATE_PENDING_CODE, PaymentRefundStateMachine, lockRefund } from './refunds.service';
+import { LATE_PENDING_CODE, PaymentRefundStateMachine, UNDONE_SENT_CODE, lockRefund } from './refunds.service';
 import { readBookingForPayments } from '../../bookings';
 import { runTransaction } from '../../../platform/database/transaction';
 import { PAYMENT_TX_OPTIONS } from './payable-states';
@@ -294,7 +294,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
       if (n === 0) return;
       for (const d of list) {
         // Task 23.8: an undone refund that shows as sent has its own task, which says more.
-        if (d.code === 'refund_status_differs' && (await this.refunds.undoneRefundUnderCheck(tx, d.entityId))) continue;
+        if ((d.code === 'refund_status_differs' || d.code === 'refund_missing_at_gateway') && (await this.refunds.undoneRefundUnderCheck(tx, d.entityId))) continue;
         await this.tasks.createSystemIn(tx, this.differenceTask(accountId, d));
       }
       if (status === 'failed') {
@@ -373,10 +373,14 @@ export class ReconciliationService implements OnApplicationBootstrap {
     const left = Math.max(0, w.maxObjects - checked);
     const refunds = await this.prisma.refund.findMany({
       where: {
-        providerAccountId: accountId, mode, providerRefundRef: { not: null }, manualRefund: false, updatedAt: { lt: w.settled, gte: w.since },
-        // Review R12 (e): a refund 4.5 keeps as late_pending is followed by its own sweep and task.
-        // Task 23.8: an undone one too, in case the gateway shows that it went out after all.
-        OR: [{ status: { in: ['succeeded', 'pending', 'reversed'] } }, { status: 'failed', failureCode: null }, { status: 'failed', failureCode: { not: LATE_PENDING_CODE } }],
+        providerAccountId: accountId, mode, providerRefundRef: { not: null }, manualRefund: false, updatedAt: { lt: w.settled },
+        OR: [
+          // Review R12 (e): a refund 4.5 keeps as late_pending is followed by its own sweep and task.
+          // Task 23.8: an undone one too, in case the gateway shows that it went out after all.
+          { updatedAt: { gte: w.since }, OR: [{ status: { in: ['succeeded', 'pending', 'reversed'] } }, { status: 'failed', failureCode: null }, { status: 'failed', failureCode: { not: LATE_PENDING_CODE } }] },
+          // And one that did, for as long as it holds its booking: only the gateway can lift that.
+          { failureCode: UNDONE_SENT_CODE },
+        ],
       },
       select: { id: true }, orderBy: { updatedAt: 'asc' }, take: left + 1,
     });
@@ -384,7 +388,7 @@ export class ReconciliationService implements OnApplicationBootstrap {
       checked += 1;
       const first = await this.tolerant(() => this.refundDifference(id, call), errors);
       const d = first ? await this.tolerant(() => this.refundDifference(id, call), errors) : null;
-      if (d && !(d.code === 'refund_status_differs' && (await this.followRefund(id, call, errors)))) differences.push(d);
+      if (d && !((d.code === 'refund_status_differs' || d.code === 'refund_amount_differs') && (await this.followRefund(id, call, errors)))) differences.push(d);
     }
     const closed = await this.prisma.dispute.findMany({
       where: { providerAccountId: accountId, mode, status: { in: ['won', 'lost', 'closed'] }, updatedAt: { lt: w.settled, gte: w.since } },
@@ -454,12 +458,14 @@ export class ReconciliationService implements OnApplicationBootstrap {
   }
 
   private async refundDifference(id: string, call: GatewayCaller): Promise<Difference | null> {
-    const r = await this.prisma.refund.findUniqueOrThrow({ where: { id }, select: { id: true, status: true, amountMinor: true, currency: true, providerRefundRef: true, payment: { select: { providerPaymentRef: true } } } });
+    const r = await this.prisma.refund.findUniqueOrThrow({ where: { id }, select: { id: true, status: true, amountMinor: true, currency: true, providerRefundRef: true, failureCode: true } });
+    const sentAfterAll = r.failureCode === UNDONE_SENT_CODE;
     const ours = moneySide(r.amountMinor, r.currency, r.status);
     const g = await call((provider, ctx) => provider.retrieveRefund(ctx, { ref: r.providerRefundRef! }));
-    if (!g) return r.status === 'succeeded' ? { code: 'refund_missing_at_gateway', entityType: 'Refund', entityId: id, ours } : null;
+    if (!g) return r.status === 'succeeded' || sentAfterAll ? { code: 'refund_missing_at_gateway', entityType: 'Refund', entityId: id, ours } : null;
     const gateway = moneySide(g.amount.amountMinor, g.amount.currency, g.status);
-    const same = r.status === 'succeeded' ? g.status === 'succeeded' : r.status === 'pending' ? g.status === 'pending' : g.status === 'failed' || g.status === 'cancelled';
+    // One we hold as sent after all differs whatever it says now: sent, it is reported every day; failed, that is news.
+    const same = sentAfterAll ? false : r.status === 'succeeded' ? g.status === 'succeeded' : r.status === 'pending' ? g.status === 'pending' : g.status === 'failed' || g.status === 'cancelled';
     // The amount first (task 23.8): a refund for another amount is not this one, whatever its state.
     if (g.amount.amountMinor !== r.amountMinor || g.amount.currency !== r.currency) return { code: 'refund_amount_differs', entityType: 'Refund', entityId: id, ours, gateway };
     if (!same) return { code: 'refund_status_differs', entityType: 'Refund', entityId: id, ours, gateway };
@@ -469,16 +475,19 @@ export class ReconciliationService implements OnApplicationBootstrap {
   /**
    * Task 23.8: a refund whose state differs, when its event never came. One we hold as made that the gateway undid is
    * recorded as its event would have been; true then, and there is no difference any more. One that was undone, or failed at
-   * the gateway's own site, and now shows as sent cannot be recorded: staff are told and the booking's refunds wait
-   * (undoneRefundWentOut), and it stays a difference every day. There is no way back from `reversed`, so the gateway is
-   * asked once more and everything has to be this refund's: its reference, our id if it carries one, its amount, and its
-   * payment (asked for, because a refund may name it by another id). Anything else, or an error, only leaves the difference.
+   * the gateway's own site, and now shows as sent cannot be recorded: it holds its booking and staff are told
+   * (undoneRefundWentOut), and it stays a difference every day until the gateway says that it did not go out. There is no way
+   * back from `reversed`, so the gateway is asked once more and everything has to be this refund's: its reference, our id if
+   * it carries one, its payment (asked for, because a refund may name it by another id) and, to change what we hold, its
+   * amount. Anything else, or an error, only leaves the difference.
    */
   private async followRefund(id: string, call: GatewayCaller, errors: { n: number }): Promise<boolean> {
-    const ours = await this.prisma.refund.findUniqueOrThrow({ where: { id }, select: { version: true, bookingId: true, paymentId: true, amountMinor: true, currency: true, providerRefundRef: true, payment: { select: { providerPaymentRef: true } } } });
+    const ours = await this.prisma.refund.findUniqueOrThrow({ where: { id }, select: { status: true, version: true, bookingId: true, paymentId: true, amountMinor: true, currency: true, providerRefundRef: true, payment: { select: { providerPaymentRef: true } } } });
     const g = await this.tolerant(() => call((provider, ctx) => provider.retrieveRefund(ctx, { ref: ours.providerRefundRef! })), errors);
     if (!g || g.ref !== ours.providerRefundRef || (g.ourRefundId && g.ourRefundId !== id)) return false;
-    if (g.amount.amountMinor !== ours.amountMinor || g.amount.currency !== ours.currency) return false;
+    const undone = g.status === 'failed' || g.status === 'cancelled';
+    // One that shows as sent for another amount holds the booking all the same: money may have gone.
+    if (undone && (g.amount.amountMinor !== ours.amountMinor || g.amount.currency !== ours.currency)) return false;
     const paid = await this.tolerant(() => call((provider, ctx) => provider.retrievePayment(ctx, { ref: g.paymentRef })), errors);
     if (!paid || paid.ref !== ours.payment.providerPaymentRef) return false;
     try {
@@ -488,15 +497,11 @@ export class ReconciliationService implements OnApplicationBootstrap {
         const p = b ? await lockPayment(tx, b, ours.paymentId) : null;
         const r = p ? await lockRefund(tx, p, id) : null;
         if (!b || !p || !r) return false;
-        const undone = g.status === 'failed' || g.status === 'cancelled';
         // Its event was processed while the gateway was asked.
-        if (undone && r.status === 'reversed') return true;
+        if (undone && ours.status === 'succeeded' && r.status === 'reversed') return true;
         if (r.version !== ours.version) return false;
-        if (!undone || r.status !== 'succeeded') {
-          await this.refunds.undoneRefundWentOut(tx, b, r, g.status);
-          return false;
-        }
-        await this.refunds.apply(tx, b, p, r, 'reversal_confirmed', { source: 'sweep', failureCode: g.failureCode });
+        if (undone && r.status === 'succeeded') await this.refunds.apply(tx, b, p, r, 'reversal_confirmed', { source: 'sweep', failureCode: g.failureCode });
+        else if ((await this.refunds.undoneRefundWentOut(tx, b, r, g.status)) !== 'cleared') return false;
         await this.tasks.closeSystemIn(tx, reconciliationTaskRef('refund_status_differs', id));
         return true;
       }, PAYMENT_TX_OPTIONS);
