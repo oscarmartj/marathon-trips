@@ -7,7 +7,7 @@
 | # | Tarea | PR | Riesgo | Depende de | Estado |
 |---|---|---|---|---|---|
 | 22.1 | Cambiar las fechas de un paquete con reservas vivas se rechaza; moverlas es una acción explícita (migración 0055). | #195 | Alto | — | Hecha |
-| 22.2 | Los estados de pago que se atascan tienen una salida que el personal ve. | #197 | Alto | — | No cerrada: la tercera revisión dejó un fallo abierto; espera a Oscar |
+| 22.2 | Los estados de pago que se atascan tienen una salida que el personal ve. | #197 | Alto | — | Hecha con pendientes (cuarta ronda «aprobar»; migración 0070) |
 | 22.3 | El permiso de borradores no cambia ni borra lo publicado (migración 0057). | #199 | Alto | — | Hecha |
 | 22.4 | Conocer el correo de alguien del personal no basta para dejarle fuera (migración 0058). | #201 | Alto | — | Hecha |
 | 22.5 | Ningún texto público afirma "oficial", "acreditado" o "entrada garantizada" sin el dato activado (migración 0059). | #198 | Medio | — | Hecha |
@@ -19,7 +19,7 @@
 
 ## Criterios de aceptación
 
-Recogidos de las constancias `docs/done/22.N.md`; cómo se comprobó cada uno está allí. La 22.2 no tiene constancia en `main`.
+Recogidos de las constancias `docs/done/22.N.md`; cómo se comprobó cada uno está allí. Las de la 22.2 están en `docs/done/22.2.md` (plan `docs/plans/22.2-stuck-payment-states.md`).
 
 ### 22.1 (plan `docs/plans/22.1-move-package-dates.md`)
 1. Cambiar fechas con reservas vivas se rechaza y dice cuántas son; el depósito se puede cambiar sin alterar la reserva.

@@ -243,4 +243,5 @@ Decisiones de Oscar al aprobar la fase 12 (2026-12-02; la 1 a la 9 vienen de `do
 | 2026-12-31 | Un rechazo de correo es del destinatario solo cuando es seguro: 5.7.1 siempre es nuestro y se reintenta; 5.2.2 es del destinatario solo si la respuesta entera es una frase conocida de buzón lleno | 24.13 (#225). En la duda, fallo nuestro: no perder correo por una caída propia |
 | 2026-12-31 | La clave de cifrado lleva un número de versión y admite una sola clave anterior, solo para leer; se guarda siempre con la actual | 24.5 (#227). Permite cambiarla sin perder datos; dos claves antiguas se resuelven en dos vueltas |
 | 2026-12-31 | CI fija las acciones por commit y las imágenes de producción por digest, y audita las dependencias con excepciones que caducan | 24.8 (#224). Se renuevan a mano |
-
+| 2027-01-02 | En dinero retenido, un contracargo y un reembolso pueden llegar uno detrás de otro en cualquier orden y cada movimiento se apunta una sola vez | 22.2 (#197). La guarda está en la migración `0070` |
+| 2027-01-02 | Una aprobación cuyo plazo vuelve a empezar nunca acaba después de la víspera de la salida | 22.2 (#197), la misma regla de la 22.8 |
