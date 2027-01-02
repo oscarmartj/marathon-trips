@@ -2,6 +2,9 @@
 // comes from the messages, and each state offers its way out and no other.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { daysFromToday } from '../../../../api/test/support/trip';
+
+const YESTERDAY = daysFromToday(-1);
 
 const answers: Record<string, unknown> = {};
 vi.mock('./catalogue/kit', async (original) => ({ ...(await original<object>()), useLoad: (url: string) => ({ data: answers[url] ?? null, reload: async () => undefined }) }));
@@ -44,7 +47,7 @@ describe('money for another amount or currency (task 22.2)', () => {
   });
 
   it('each part that went back or was taken is listed with its reference, and what is left', () => {
-    const at = '2026-12-30T00:00:00.000Z';
+    const at = `${YESTERDAY}T00:00:00.000Z`;
     const parts = refunds({ mismatches: [mismatch({ reportedMinor: '50000', reportedCurrency: 'NZD', heldMinor: '20000', action: 'record_return', movements: [
       { kind: 'refund', providerRef: 're_1', amountMinor: '10000', at }, { kind: 'refund_reversed', providerRef: 're_1', amountMinor: '10000', at }, { kind: 'chargeback', providerRef: 'dp_1', amountMinor: '30000', at }, { kind: 'chargeback_reversed', providerRef: 'dp_1', amountMinor: '30000', at },
     ] })] });
@@ -54,7 +57,7 @@ describe('money for another amount or currency (task 22.2)', () => {
   });
 
   it('a refund waiting for its gateway reference can be marked as refunded; one that has it cannot', () => {
-    const row = { id: 'r-1', paymentId: 'p-1', origin: 'app', manualRefund: false, amountMinor: '50000', currency: 'AUD', status: 'requested', providerRefundRef: null, failureCode: null, destinationHint: null, hasDestination: false, version: 0, createdAt: '2026-12-30T00:00:00Z' };
+    const row = { id: 'r-1', paymentId: 'p-1', origin: 'app', manualRefund: false, amountMinor: '50000', currency: 'AUD', status: 'requested', providerRefundRef: null, failureCode: null, destinationHint: null, hasDestination: false, version: 0, createdAt: `${YESTERDAY}T00:00:00Z` };
     expect(refunds({ refunds: [row] })).toContain('Mark as refunded');
     expect(refunds({ refunds: [{ ...row, status: 'pending', providerRefundRef: 're_1' }] })).not.toContain('Mark as refunded');
   });
@@ -71,7 +74,7 @@ describe('a second charge while money is on hold (task 22.2)', () => {
 
 describe('payment checks (task 22.2)', () => {
   it('lists the gateway events that failed, each with "Process again" and its booking', () => {
-    answers['/admin/payments/webhook-events/failed'] = { events: [{ id: 'e-1', type: 'payment.updated', attempts: 6, errorCode: 'provider_unavailable', receivedAt: '2026-12-30T00:00:00Z', lastTriedAt: '2026-12-30T01:00:00Z', accountName: 'Card gateway', bookingId: 'b-1', bookingReference: 'MT-ABC123' }] };
+    answers['/admin/payments/webhook-events/failed'] = { events: [{ id: 'e-1', type: 'payment.updated', attempts: 6, errorCode: 'provider_unavailable', receivedAt: `${YESTERDAY}T00:00:00Z`, lastTriedAt: `${YESTERDAY}T01:00:00Z`, accountName: 'Card gateway', bookingId: 'b-1', bookingReference: 'MT-ABC123' }] };
     const html = renderToStaticMarkup(<FailedEventsPanel canOpenBookings />);
     expect(words(html)).toMatch(/Card gateway: payment\.updated, received .* tried 6 times.*provider_unavailable.*MT-ABC123.*Process again/);
     expect(html).toContain('href="/admin/bookings/b-1"');
@@ -81,7 +84,7 @@ describe('payment checks (task 22.2)', () => {
   });
 
   it('an event the gateway does not know can be dismissed, and only that one', () => {
-    const event = { id: 'e-1', type: 'refund.updated', attempts: 6, errorCode: 'refund_not_confirmed_by_gateway', dismissible: true, receivedAt: '2026-12-30T00:00:00Z', lastTriedAt: '2026-12-30T01:00:00Z', accountName: 'Card gateway', bookingId: null, bookingReference: null };
+    const event = { id: 'e-1', type: 'refund.updated', attempts: 6, errorCode: 'refund_not_confirmed_by_gateway', dismissible: true, receivedAt: `${YESTERDAY}T00:00:00Z`, lastTriedAt: `${YESTERDAY}T01:00:00Z`, accountName: 'Card gateway', bookingId: null, bookingReference: null };
     answers['/admin/payments/webhook-events/failed'] = { events: [event] };
     expect(words(renderToStaticMarkup(<FailedEventsPanel />))).toMatch(/Process again.*Dismiss/);
     answers['/admin/payments/webhook-events/failed'] = { events: [{ ...event, errorCode: 'provider_unavailable', dismissible: false }] };
@@ -90,7 +93,7 @@ describe('payment checks (task 22.2)', () => {
   });
 
   it('a run says how many items it could not read', () => {
-    answers['/admin/payments/reconciliation/runs'] = { runs: [{ id: 'n-1', providerAccountId: 'a-1', accountName: 'Card gateway', forDate: '2026-12-30', attempt: 1, trigger: 'scheduled', status: 'partial', errorCode: 'gateway_errors', checkedObjects: 3, differenceCount: 0, unreadCount: 2 }] };
+    answers['/admin/payments/reconciliation/runs'] = { runs: [{ id: 'n-1', providerAccountId: 'a-1', accountName: 'Card gateway', forDate: YESTERDAY, attempt: 1, trigger: 'scheduled', status: 'partial', errorCode: 'gateway_errors', checkedObjects: 3, differenceCount: 0, unreadCount: 2 }] };
     expect(words(renderToStaticMarkup(<ReconciliationPanel />))).toContain('2 gateway items could not be read');
   });
 });
