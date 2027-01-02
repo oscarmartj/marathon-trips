@@ -343,7 +343,7 @@ enum PaymentMismatchMovementKind {
 }
 
 /// Task 22.2 (plan docs/plans/22.2-stuck-payment-states.md, section 3): a payment the gateway holds for another amount or
-/// currency than ours, one row per payment. The guard only lets it move forward; it is never deleted.
+/// currency than ours, one row per payment. The guard only lets it move as its refunds, disputes and movements say; it is never deleted.
 model PaymentMismatch {
   id                  String               @id @default(uuid(7)) @db.Uuid
   paymentId           String               @unique @db.Uuid
